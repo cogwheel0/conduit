@@ -21,18 +21,23 @@ final class _GoneCheck {
   Future<bool>? _next;
 
   /// Runs [send]. A 404 of a proxy's comes out as Open WebUI's own when the
-  /// server runs and a second try is answered so too. The second, since the
-  /// server may have come back after the first. Neither has done anything.
-  Future<T> sure<T>(Future<T> Function() send) async {
+  /// server runs, a second try is answered so too, and the server still runs.
+  /// The second, since the server may have come back after the first. Neither
+  /// has done anything. It is sent while [mayGoAgain]: the account may have
+  /// changed as the server was asked.
+  Future<T> sure<T>(
+    Future<T> Function() send, {
+    required bool Function() mayGoAgain,
+  }) async {
     try {
       return await send();
     } on DioException catch (error) {
-      if (!_inDoubt(error) || !await _serverRuns()) rethrow;
+      if (!_inDoubt(error) || !await _serverRuns() || !mayGoAgain()) rethrow;
     }
     try {
       return await send();
     } on DioException catch (error) {
-      if (!_inDoubt(error)) rethrow;
+      if (!_inDoubt(error) || !await _serverRuns()) rethrow;
       throw error.copyWith(
         response: Response<dynamic>(
           requestOptions: error.requestOptions,

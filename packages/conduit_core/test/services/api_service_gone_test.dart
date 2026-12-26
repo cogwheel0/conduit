@@ -2,18 +2,23 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
-/// A proxy that answers for each deleted note with a page of its own, in front
+/// A proxy that answers for whatever is gone with a page of its own, in front
 /// of a server that says so when it is asked for its settings.
 final class _Server implements HttpClientAdapter {
   /// Every request, in order; each question waits here for its answer.
   final asked = <String>[];
   final questions = <Completer<bool>>[];
+
+  /// The folder of each chat that was to be made.
+  final folders = <String?>[];
 
   /// What the second try of a request gets.
   int second = 404;
@@ -32,6 +37,12 @@ final class _Server implements HttpClientAdapter {
       return await question.future
           ? _json('{"status":true,"version":"0.14.2","features":{}}')
           : _page();
+    }
+    if (path == '/api/v1/chats/new') {
+      folders.add((options.data as Map)['folder_id'] as String?);
+      if (folders.last == null) {
+        return _json('{"id":"made","title":"Reeds","chat":{"title":"Reeds"}}');
+      }
     }
     final again = asked.where((it) => it == asked.last).length > 1;
     return !again || second == 404 ? _page() : _json('true', second);
@@ -96,7 +107,6 @@ void main() {
     await asked(4);
     check(server.questions).length.equals(1);
     server.questions[0].complete(true);
-    check(await first).isFalse();
     // The first one's second try, and one question for the two.
     await asked(6);
     check(server.asked.skip(4)).unorderedEquals(['one', 'config']);
@@ -104,14 +114,91 @@ void main() {
     final waits = [for (final it in others) check(it).throws<DioException>()];
     server.questions[1].complete(false);
     await Future.wait(waits);
-    await asked(6);
+    // Nor does that answer count for the second try, which came after it was
+    // asked for.
+    await asked(7);
+    server.questions[2].complete(true);
+    check(await first).isFalse();
     // And the next one asks anew.
     final last = api.deleteNoteRaw('four');
-    await asked(8);
-    check(server.questions).length.equals(3);
-    server.questions[2].complete(true);
+    await asked(9);
+    server.questions[3].complete(true);
+    await asked(11);
+    server.questions[4].complete(true);
     check(await last).isFalse();
   });
+
+  /// [error] is no word of the server's that something is gone.
+  void saysNothing(Subject<DioException> error) => error
+      .has((it) => isOpenWebUiError(it.response), 'is the server\'s')
+      .isFalse();
+
+  test('a server that stops before the second try has not said that something '
+      'is gone', () async {
+    final deleted = check(api.deleteNoteRaw('one'))
+        .throws<DioException>(saysNothing);
+    await asked(2);
+    server.questions[0].complete(true);
+    await asked(4);
+    check(server.asked).deepEquals(['one', 'config', 'one', 'config']);
+    server.questions[1].complete(false);
+    await deleted;
+  });
+
+  test('nothing is sent again as another account', () async {
+    final deleted = check(api.deleteNoteRaw('one'))
+        .throws<DioException>(saysNothing);
+    await asked(2);
+    api.updateAuthToken('another-invented-token');
+    server.questions.single.complete(true);
+    await deleted;
+    await asked(2);
+  });
+
+  /// What each of these gives when what it names is gone.
+  final gone = <String, (Future<Object?> Function(), void Function(Object?))>{
+    'a rating changed': (
+      () => api.updateFeedback('one', const {}),
+      (it) => check(it).isNull(),
+    ),
+    'a rating taken back': (
+      () => api.deleteFeedback('one'),
+      (it) => check(it).equals(false),
+    ),
+    'the folders others share': (
+      () => api.getSharedFolders(),
+      (it) => check(it).isA<List<Object?>>().isEmpty(),
+    ),
+    'a new chat in a folder': (
+      () => api.createConversation(
+        title: 'Reeds',
+        messages: const [],
+        folderId: 'folder-1',
+      ),
+      (it) {
+        check(it).isA<Conversation>().has((it) => it.id, 'id').equals('made');
+        check(server.folders).deepEquals(['folder-1', 'folder-1', null]);
+      },
+    ),
+  };
+  for (final MapEntry(key: what, value: (send, isGone)) in gone.entries) {
+    test('$what: a stopped server has not said that it is gone', () async {
+      final sent = check(send()).throws<DioException>(saysNothing);
+      await asked(2);
+      server.questions.single.complete(false);
+      await sent;
+      await asked(2);
+    });
+
+    test('$what: gone, behind a proxy with a page of its own', () async {
+      final sent = send();
+      await asked(2);
+      server.questions[0].complete(true);
+      await asked(4);
+      server.questions[1].complete(true);
+      isGone(await sent);
+    });
+  }
 
   test('what the second try gets is the answer', () async {
     server.second = 200;

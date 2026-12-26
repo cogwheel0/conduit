@@ -23,11 +23,13 @@ mixin _EvaluationsApi on _ApiServiceBase {
     Map<String, dynamic> feedback,
   ) async {
     try {
-      final response = await _dio.post(_feedbackPath(id), data: feedback);
+      final response = await sureOf404(
+        () => _dio.post(_feedbackPath(id), data: feedback),
+      );
       return _coerceResponseMap(response.data);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       rethrow;
     }
   }
@@ -47,10 +49,12 @@ mixin _EvaluationsApi on _ApiServiceBase {
   /// DELETE `/api/v1/evaluations/feedback/{id}`. False when already gone.
   Future<bool> deleteFeedback(String id) async {
     try {
-      await _dio.delete(_feedbackPath(id));
+      await sureOf404(() => _dio.delete(_feedbackPath(id)));
       return true;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 404) return false;
+      if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
+        return false;
+      }
       rethrow;
     }
   }

@@ -855,7 +855,7 @@ void main() {
         final last = await here.syncMetaDao.getNotesLastFullReconcileAt();
         check(last > before).equals(!stopped);
         // Five to begin with, as so many at once are unlikely, then each.
-        check(server.configs).equals(stopped ? 1 : 5 + 8);
+        check(server.configs).equals(stopped ? 1 : 2 * (5 + 8));
       },
     );
   }
