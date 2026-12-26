@@ -108,8 +108,9 @@ enum WebEmbedNetwork {
   /// ([pageScriptPolicy], which takes the host's [pageScriptNoncesScript]),
   /// and its frame inherits that. A web page's frame may show only that page's
   /// origin. The policy covers loads alone: that no host is connected to ahead
-  /// of one takes the web view's own rules (`webViewHostRules`), which
-  /// Android's has none of.
+  /// of one takes the web view's own rules (`webViewHostRules`). Android's has
+  /// none; from version 152 on, a page the app answers for is held by a header
+  /// instead (the app's `heldPageAnswer`).
   blocked,
 }
 
