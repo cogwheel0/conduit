@@ -249,6 +249,10 @@ final class FakeOwuiChats {
     ready?.complete();
   }
 
+  /// Tells the answer [messageId] of [chatId] [event], beside its words.
+  void tell(String chatId, String messageId, Map<String, dynamic> event) =>
+      _event(chatId, messageId, event);
+
   void _event(
     String chatId,
     String messageId,

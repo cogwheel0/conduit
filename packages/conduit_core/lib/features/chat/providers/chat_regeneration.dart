@@ -1374,8 +1374,7 @@ Future<void> regenerateMessage(
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);
-    final List<Map<String, dynamic>> conversationMessages =
-        <Map<String, dynamic>>[];
+    final history = <(ChatMessage, Map<String, dynamic>)>[];
     final isTemporary = isTemporaryChat(activeConversation.id);
     var lastUserIndex = -1;
     for (var index = messages.length - 1; index >= 0; index--) {
@@ -1424,18 +1423,20 @@ Future<void> regenerateMessage(
           if (msg.output != null && msg.output!.isNotEmpty) {
             messageMap['output'] = msg.output;
           }
-          conversationMessages.add(messageMap);
+          history.add((msg, messageMap));
         } else {
-          conversationMessages.add({
+          final messageMap = <String, dynamic>{
             'role': msg.role,
             'content': cleaned,
             if (msg.files != null) 'files': msg.files,
             if (msg.output != null) 'output': msg.output,
-          });
+          };
+          history.add((msg, messageMap));
         }
       }
     }
 
+    final conversationMessages = _asServerTakes(ref, history);
     _insertOpenWebUiSystemMessage(
       conversationMessages,
       chatParams: turnSettings.chatParams,

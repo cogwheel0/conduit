@@ -709,6 +709,26 @@ String? _resolveOpenWebUiParentIdForNewUserMessage(List<ChatMessage> messages) {
   return null;
 }
 
+/// [history], each message with what any server is sent of it, as this one takes
+/// it. Asked for once nothing is waited for any more: a message deleted while an
+/// attachment was read has taken the summaries that tell of it along.
+List<Map<String, dynamic>> _asServerTakes(
+  dynamic ref,
+  List<(ChatMessage, Map<String, dynamic>)> history,
+) {
+  if (ref.read(contextCompactionEnabledProvider) != true) {
+    return [for (final (_, sent) in history) sent];
+  }
+  final now = {
+    for (final message in ref.read(chatMessagesProvider) as List<ChatMessage>)
+      message.id: message,
+  };
+  return [
+    for (final (message, sent) in history)
+      asServerThatShortensTakes(message, sent, now: now[message.id]),
+  ];
+}
+
 Map<String, dynamic>? _buildOpenWebUiUserMessage({
   required List<ChatMessage> messages,
   required String? userMessageId,

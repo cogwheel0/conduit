@@ -109,6 +109,15 @@ void main() {
     return container;
   }
 
+  _summaryCases((server, more) => signedInTo(server, overrides: more));
+  group(
+    'a shortened temporary chat:',
+    () => _shortenedChatCases(
+      (server, more) => signedInTo(server, overrides: more),
+      () => store,
+    ),
+  );
+
   // Whether a message is temporary is settled as it is sent. While it waits,
   // the user may leave its chat, which puts the switch back.
   final leave = <String, void Function(ProviderContainer)>{
