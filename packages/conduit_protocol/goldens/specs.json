@@ -927,6 +927,11 @@
       "result": "KnowledgeList"
     },
     {
+      "name": "composer.comparison",
+      "params": "ComparisonQuery",
+      "result": "ComparisonFeaturesDto"
+    },
+    {
       "name": "composer.setTemporary",
       "params": "ComposerTemporary",
       "result": "OkResult"

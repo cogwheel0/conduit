@@ -1042,6 +1042,12 @@ abstract final class ConduitMethodSpecs {
         params: KnowledgeQuery.fromJson,
         result: KnowledgeList.fromJson,
       );
+  static const composerComparison =
+      ConduitMethodSpec<ComparisonQuery, ComparisonFeaturesDto>(
+        ConduitMethods.composerComparison,
+        params: ComparisonQuery.fromJson,
+        result: ComparisonFeaturesDto.fromJson,
+      );
   static const composerSetTemporary =
       ConduitMethodSpec<ComposerTemporary, OkResult>(
         ConduitMethods.composerSetTemporary,
@@ -3291,6 +3297,7 @@ abstract final class ConduitMethodSpecs {
         accessPrincipals,
         composerOptions,
         composerKnowledge,
+        composerComparison,
         composerSetTemporary,
         composerBeginToolSignIn,
         composerCompleteToolSignIn,

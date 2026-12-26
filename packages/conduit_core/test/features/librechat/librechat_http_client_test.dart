@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -8,6 +9,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
@@ -195,6 +197,46 @@ void main() {
     check(
       fake.requests.where((request) => request.path == '/api/user'),
     ).length.equals(1);
+  });
+
+  test('a server out of reach is asked once for every read that waits on the '
+      'renewal; a change still goes, and so does all to one only busy', () async {
+    for (final (method, reached, all) in [
+      ('GET', false, 1),
+      ('POST', false, 4),
+      ('GET', true, 4),
+    ]) {
+      var sent = 0;
+      final (client, handle, _) = await connect();
+      now = now.add(const Duration(minutes: 14, seconds: 45));
+      fake
+        ..on(
+          'POST',
+          '/api/auth/refresh',
+          (request, match) =>
+              FakeLibreChatResponse.json({'message': 'busy'}, statusCode: 503),
+        )
+        ..onRequest = (_) {
+          sent++;
+          if (!reached) throw const SocketException('No route to host');
+        };
+      final asked = [
+        for (var i = 0; i < 3; i++)
+          client.dio
+              .request<dynamic>('/api/user', options: Options(method: method))
+              .then<Object?>(
+                (response) => response.statusCode,
+                onError: (Object error) =>
+                    libreChatErrorOf(error as DioException).reason,
+              ),
+      ];
+      check(
+        await Future.wait(asked),
+      ).deepEquals(List.filled(3, reached ? 200 : AnswerErrorCode.unreachable));
+      check(sent).equals(all);
+      fake.onRequest = null;
+      check(handle.isEnded).isFalse();
+    }
   });
 
   test('an ended session fails the request and clears the store', () async {
