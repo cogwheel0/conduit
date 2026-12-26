@@ -724,6 +724,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   TextRange? _currentPromptRange;
   int _promptSelectionIndex = 0;
   bool _isContextSuggestionLoading = false;
+  bool _contextSearchFailed = false;
   List<_ComposerContextSuggestion> _contextSuggestions =
       const <_ComposerContextSuggestion>[];
   int _contextSuggestionRequestId = 0;
@@ -2423,6 +2424,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final int requestId = ++_contextSuggestionRequestId;
 
     setState(() {
+      _contextSearchFailed = false;
       _isContextSuggestionLoading = true;
       _contextSuggestions = const <_ComposerContextSuggestion>[];
       _promptSelectionIndex = 0;
@@ -2456,20 +2458,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
     // The searches and the rows they become are conduit_core's
     // (composer_commands.dart); this adds the icons.
-    final search = await searchComposerContext(
-      api,
-      query: query,
-      includeNotes: ref.read(notesFeatureEnabledProvider),
-      // As soon as the notes search is refused, not after the slower ones.
-      onNotesForbidden: () {
-        if (mounted &&
-            !_isDeactivated &&
-            identical(ref.read(apiServiceProvider), api) &&
-            sameOpenWebUiSession(ref.read(authTokenProvider3), token)) {
-          ref.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
-        }
-      },
-    );
+    ComposerContextSearch? search;
+    try {
+      search = await searchComposerContext(
+        api,
+        query: query,
+        includeNotes: ref.read(notesFeatureEnabledProvider),
+        // As soon as the notes search is refused, not after the slower ones.
+        onNotesForbidden: () {
+          if (mounted &&
+              !_isDeactivated &&
+              identical(ref.read(apiServiceProvider), api) &&
+              sameOpenWebUiSession(ref.read(authTokenProvider3), token)) {
+            ref.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
+          }
+        },
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'context suggestion search failed',
+        scope: 'chat/context',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
 
     if (!mounted || _isDeactivated) return;
     if (requestId != _contextSuggestionRequestId) return;
@@ -2478,9 +2489,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     final List<_ComposerContextSuggestion> suggestions = [
       for (final suggestion in buildComposerContextSuggestions(
-        notes: search.notes,
-        bases: search.bases,
-        files: search.files,
+        notes: search?.notes ?? const [],
+        bases: search?.bases ?? const [],
+        files: search?.files ?? const [],
         untitledLabel: l10n.untitled,
         knowledgeBaseLabel: l10n.knowledgeBase,
         fileLabel: l10n.file,
@@ -2506,6 +2517,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     setState(() {
       _isContextSuggestionLoading = false;
+      _contextSearchFailed = search == null;
       _contextSuggestions = suggestions;
       if (suggestions.isEmpty) {
         _promptSelectionIndex = 0;
@@ -3505,11 +3517,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       context,
       overlayColor: overlayColor,
       borderColor: borderColor,
-      child: AdaptiveListTile(
-        title: Text(l10n.browseKnowledgeBase),
-        subtitle: Text(l10n.knowledgePickerHint),
-        leading: const Icon(Icons.folder_outlined),
-        onTap: () => _openKnowledgePicker(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_contextSearchFailed) const SuggestionSearchFailed(),
+          AdaptiveListTile(
+            title: Text(l10n.browseKnowledgeBase),
+            subtitle: Text(l10n.knowledgePickerHint),
+            leading: const Icon(Icons.folder_outlined),
+            onTap: () => _openKnowledgePicker(),
+          ),
+        ],
       ),
     );
   }

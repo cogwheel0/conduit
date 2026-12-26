@@ -207,6 +207,34 @@ void main() {
       verify(() => api.searchKnowledgeBases(query: null)).called(1);
     });
 
+    test('is a failed search only when nothing was found and a server could '
+        'not be asked', () async {
+      Future<int> found() async {
+        final result = await searchComposerContext(
+          api,
+          query: 'tides',
+          includeNotes: false,
+        );
+        return result.bases.length + result.files.length;
+      }
+
+      when(() => api.searchKnowledgeBases(query: any(named: 'query')))
+          .thenAnswer((_) async => const []);
+      await check(found()).throws<StateError>();
+      // The account may not search files, or the server is too old to.
+      for (final status in [401, 403, 404]) {
+        final request = RequestOptions(path: '/api/v1/knowledge/search/files');
+        when(() => api.searchKnowledgeFiles(query: any(named: 'query')))
+            .thenThrow(
+              DioException(
+                requestOptions: request,
+                response: Response(requestOptions: request, statusCode: status),
+              ),
+            );
+        check(await found()).equals(0);
+      }
+    });
+
     test('reports notes answering 403', () async {
       when(() => api.searchNotes(query: any(named: 'query'))).thenThrow(
         DioException(
