@@ -99,18 +99,17 @@ pub fn of(session: &HermesSessionDto) -> HermesSessionRef {
     }
 }
 
-/// Session `id` as it is listed, or found by the search showing.
+/// Session `id` as it is listed, or as the search hit showing it was read.
 pub fn listed(stores: &Stores, id: &str, cx: &App) -> HermesSessionRef {
     if let Some(session) = stores.areas.read(cx).hermes_session(id) {
         return of(session);
     }
-    let found = match &stores.chat_list.read(cx).search_hermes {
-        Some(Ok(found)) => found.hits.iter().find(|hit| hit.session_id == id),
-        _ => None,
-    };
     HermesSessionRef {
         id: id.to_string(),
-        connection: found.and_then(|hit| hit.connection.clone()),
+        connection: stores
+            .chat_list
+            .read(cx)
+            .hit_connection(&hermes_chat_id(id)),
     }
 }
 
