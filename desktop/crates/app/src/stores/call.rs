@@ -515,6 +515,9 @@ impl CallStore {
             log::info!("call {}: {:?} ({:?})", state.call, state.phase, state.mode);
         }
         self.state = state;
+        if self.is_active() && !was_active {
+            Self::takes_speaker(cx);
+        }
         // A Standard call's engine, for what it says and hears; a realtime
         // call has its own.
         if self.is_active()

@@ -180,7 +180,7 @@ fn waiting_messages_go_only_after_a_yes(cx: &mut TestAppContext) {
             (store.queue.chat_id.clone(), store.queue.admission_failed)
         })
     };
-    pane.update_in(vcx, |p, window, cx| p.retry_queue(None, window, cx));
+    pane.update_in(vcx, |p, window, cx| p.retry_queue(window, cx));
     vcx.run_until_parked();
     answer(false, vcx);
     assert_eq!(agreements::<methods::QueueRetry>(&daemon), [None]);
@@ -204,9 +204,50 @@ fn waiting_messages_go_only_after_a_yes(cx: &mut TestAppContext) {
     assert!(said(&stores, vcx).is_empty(), "{:?}", said(&stores, vcx));
 }
 
+/// Another chat is opened before Stop & Send is answered: the question, and the
+/// yes, are for the chat it was pressed in.
+#[gpui_kit::test]
+fn stop_and_send_stays_with_its_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::QueueRetry>(|p| unless_agreed(p, waiting(NEXT, false)));
+    daemon.on::<methods::QueueSendNow>(|_| {
+        Ok(serde_json::json!({
+            "outcome": "admissionFailed", "queue": waiting(CHAT, true)
+        }))
+    });
+    let sending = daemon.hold::<methods::QueueSendNow>();
+    pane.update_in(vcx, |p, window, cx| p.send_queued_now("d1", window, cx));
+    vcx.run_until_parked();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open("harbour-log", cx));
+    vcx.run_until_parked();
+    sending.release();
+    vcx.run_until_parked();
+    answer(true, vcx);
+    let asked: Vec<_> = daemon
+        .calls::<methods::QueueRetry>()
+        .iter()
+        .map(|p| (p["id"].clone(), p["draftId"].clone()))
+        .collect();
+    assert_eq!(asked, vec![(CHAT.into(), "d1".into()); 2]);
+}
+
 #[gpui_kit::test]
 fn a_voice_call_starts_only_after_a_yes(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = opened(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    // An answer is read aloud meanwhile, until the call is on.
+    daemon.on::<methods::SpeechToggle>(|_| {
+        Ok(serde_json::json!({
+            "progress": {"status": "speaking", "messageId": "a4", "chatId": CHAT}
+        }))
+    });
+    stores.speech.update(vcx, |s, cx| {
+        s.toggle(CHAT.into(), "a4".into(), cx);
+    });
+    vcx.run_until_parked();
+    let stops = |daemon: &FakeDaemon| daemon.calls::<methods::SpeechStop>().len();
     daemon.on::<methods::CallsStart>(|p| {
         unless_agreed(
             p,
@@ -219,11 +260,13 @@ fn a_voice_call_starts_only_after_a_yes(cx: &mut TestAppContext) {
     answer(false, vcx);
     assert!(!on(vcx));
     assert_eq!(agreements::<methods::CallsStart>(&daemon), [None]);
+    assert_eq!(stops(&daemon), 0, "still read after a no");
 
     pane.update(vcx, |p, cx| p.begin_call(cx));
     vcx.run_until_parked();
     answer(true, vcx);
     assert!(on(vcx));
+    assert_eq!(stops(&daemon), 1);
     assert_eq!(
         agreements::<methods::CallsStart>(&daemon),
         [None, None, yes_to("up-to-m4")]
@@ -243,6 +286,11 @@ fn an_account_without_temporary_chats_is_told_so_and_not_asked(cx: &mut TestAppC
     };
     daemon.on::<methods::TurnsSend>(move |_| refused());
     daemon.on::<methods::CallsStart>(move |_| refused());
+    daemon.on::<methods::QueueSendNow>(|_| {
+        let mut queue = waiting(CHAT, true);
+        queue["refusalArgs"] = serde_json::json!({"reason": "temporaryChatCannotGoOn"});
+        Ok(serde_json::json!({"outcome": "admissionFailed", "queue": queue}))
+    });
     let words = vcx.update(|_, cx| cx.l10n().temporary_chat_cannot_go_on());
 
     pane.update(vcx, |p, cx| p.begin_call(cx));
@@ -256,7 +304,14 @@ fn an_account_without_temporary_chats_is_told_so_and_not_asked(cx: &mut TestAppC
     });
     vcx.run_until_parked();
     assert!(asks_nothing(vcx));
-    assert_eq!(said(&stores, vcx), [words]);
+    assert_eq!(said(&stores, vcx), std::slice::from_ref(&words));
     assert_eq!(text_of(&pane, vcx), "Which tide next?");
     assert_eq!(agreements::<methods::TurnsSend>(&daemon), [None]);
+
+    // Stop & Send says what the card says.
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    pane.update_in(vcx, |p, window, cx| p.send_queued_now("d1", window, cx));
+    vcx.run_until_parked();
+    assert!(asks_nothing(vcx));
+    assert_eq!(said(&stores, vcx), [words]);
 }

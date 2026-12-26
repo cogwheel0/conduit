@@ -222,7 +222,7 @@ pub fn queue_panel(
         };
         Button::new("queue-retry", label)
             .on_click(Rc::new(move |_, window, cx| {
-                let _ = pane.update(cx, |p, cx| p.retry_queue(None, window, cx));
+                let _ = pane.update(cx, |p, cx| p.retry_queue(window, cx));
             }))
             .into_any_element()
     });

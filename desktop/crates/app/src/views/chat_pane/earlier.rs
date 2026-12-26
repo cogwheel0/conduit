@@ -49,26 +49,22 @@ pub async fn send_asking(
 }
 
 impl ChatPane {
-    /// The waiting messages were refused until that is asked.
-    pub(super) fn queue_unsaid(&self, cx: &App) -> bool {
-        self.chat.as_ref().is_some_and(|chat| {
-            let refusal = &chat.store.read(cx).queue.refusal_args;
-            refusal.as_ref().and_then(EarlierMessages::of).is_some()
-        })
+    /// Send, or Try Again after a refusal, on the card of waiting messages.
+    pub fn retry_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = &self.chat {
+            self.retry_queue_of(chat.store.clone(), None, window, cx);
+        }
     }
 
-    /// Send, or Try Again after a refusal, on the card of waiting messages;
-    /// with `draft_id`, Stop & Send of that one goes on.
-    pub fn retry_queue(
-        &mut self,
+    /// Lets the waiting messages of `store`'s chat go, whichever chat shows by
+    /// now; with `draft_id`, Stop & Send of that one goes on.
+    pub(super) fn retry_queue_of(
+        &self,
+        store: Entity<ChatStore>,
         draft_id: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(chat) = &self.chat else {
-            return;
-        };
-        let store = chat.store.clone();
         let stores = self.stores.clone();
         let mut sent = store.update(cx, |s, cx| s.queue_retry(None, draft_id.clone(), cx));
         cx.spawn_in(window, async move |_, cx| {

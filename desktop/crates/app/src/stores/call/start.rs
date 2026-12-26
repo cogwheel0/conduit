@@ -25,8 +25,7 @@ impl CallStore {
     }
 
     /// Starts `call`. The task says what has to be asked before the chat's
-    /// words go to the account's server; any other refusal is said here. A
-    /// reading stops: the call owns the speaker.
+    /// words go to the account's server; any other refusal is said here.
     pub fn begin(
         &mut self,
         call: CallStart,
@@ -38,16 +37,6 @@ impl CallStore {
         self.failure = None;
         self.collapsed = false;
         self.follow_new = call.chat_id.is_none();
-        if let Some(speech) = cx
-            .try_global::<crate::AppState>()
-            .map(|s| s.stores.speech.clone())
-        {
-            speech.update(cx, |s, cx| {
-                if s.is_active() {
-                    s.stop(cx);
-                }
-            });
-        }
         let started = self.rpc.call::<methods::CallsStart>(&call);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = started.await;
@@ -68,6 +57,21 @@ impl CallStore {
             .ok()
             .flatten()
         })
+    }
+
+    /// A call is on: a reading stops, as the call owns the speaker. Not
+    /// before, as a start can still be refused, or asked about first.
+    pub(super) fn takes_speaker(cx: &mut Context<Self>) {
+        if let Some(speech) = cx
+            .try_global::<crate::AppState>()
+            .map(|s| s.stores.speech.clone())
+        {
+            speech.update(cx, |s, cx| {
+                if s.is_active() {
+                    s.stop(cx);
+                }
+            });
+        }
     }
 
     /// A `calls.*` call that failed: said in a toast.

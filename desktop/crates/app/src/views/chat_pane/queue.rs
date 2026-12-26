@@ -7,7 +7,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, Window};
 
 use super::ChatPane;
+use super::send_refusal::queue_refusal_text;
 use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::EarlierMessages;
 use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
 
 impl ChatPane {
@@ -103,9 +105,8 @@ impl ChatPane {
         let Some(chat) = &self.chat else {
             return;
         };
-        let task = chat
-            .store
-            .update(cx, |s, cx| s.queue_send_now(draft_id, cx));
+        let store = chat.store.clone();
+        let task = store.update(cx, |s, cx| s.queue_send_now(draft_id, cx));
         let draft_id = draft_id.to_string();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
@@ -115,9 +116,14 @@ impl ChatPane {
                     Some("admitted") | None => return,
                     Some("stopFailed") => l10n.queued_draft_stop_failed(),
                     Some("blockedByUpload") => l10n.queued_draft_uploading(),
-                    // It waits for a yes: asked as Try Again asks.
-                    Some("admissionFailed") if this.queue_unsaid(cx) => {
-                        return this.retry_queue(Some(draft_id), window, cx);
+                    Some("admissionFailed") => {
+                        let queue = &store.read(cx).queue;
+                        let refusal = queue.refusal_args.as_ref();
+                        // It waits for a yes: asked as Try Again asks.
+                        if refusal.and_then(EarlierMessages::of).is_some() {
+                            return this.retry_queue_of(store, Some(draft_id), window, cx);
+                        }
+                        queue_refusal_text(queue, &l10n)
                     }
                     _ => l10n.queued_drafts_send_failed(),
                 };
