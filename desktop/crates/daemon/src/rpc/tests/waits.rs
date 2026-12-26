@@ -4,7 +4,7 @@ use super::*;
 
 /// A send can ask a person first ("Switch to Orchard?"), who takes as long
 /// as they like; only then does the call's limit run, from the start.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_call_that_waits_for_a_person_has_no_limit_meanwhile() {
     let mut conn = connection();
     let limit = Duration::from_secs(60);
@@ -24,8 +24,8 @@ async fn a_call_that_waits_for_a_person_has_no_limit_meanwhile() {
     };
 
     waits(true, &mut inflight);
-    let hour = Instant::now() + Duration::from_secs(3600);
-    Connection::expire_inflight(&mut inflight, hour);
+    tokio::time::advance(Duration::from_secs(3600)).await;
+    Connection::expire_inflight(&mut inflight, Instant::now());
     assert_eq!(code(&mut others), codes::TIMEOUT);
     assert!(matches!(
         asked.try_recv(),
@@ -33,12 +33,13 @@ async fn a_call_that_waits_for_a_person_has_no_limit_meanwhile() {
     ));
 
     waits(false, &mut inflight);
-    let answered = Instant::now();
-    Connection::expire_inflight(&mut inflight, answered + limit / 2);
+    tokio::time::advance(limit / 2).await;
+    Connection::expire_inflight(&mut inflight, Instant::now());
     assert!(matches!(
         asked.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
     ));
-    Connection::expire_inflight(&mut inflight, answered + limit);
+    tokio::time::advance(limit / 2).await;
+    Connection::expire_inflight(&mut inflight, Instant::now());
     assert_eq!(code(&mut asked), codes::TIMEOUT);
 }

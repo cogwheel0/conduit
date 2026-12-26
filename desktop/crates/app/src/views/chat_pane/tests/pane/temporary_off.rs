@@ -421,3 +421,43 @@ fn a_handoff_stays_temporary_as_the_servers_rule_ends(cx: &mut TestAppContext) {
         assert_eq!(shows(&pane, vcx), (false, true));
     }
 }
+
+/// The rule is not Hermes's: a switch moved by hand in a new chat of its agent
+/// is the user's choice under it too, and the setting doesn't move it back.
+#[gpui_kit::test]
+fn a_hermes_chats_switch_stays_the_users_under_the_servers_rule(cx: &mut TestAppContext) {
+    for by_the_setting in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(serde_json::json!({
+                "models": [{"id": "hermes:agent:default", "name": "Harbour"}],
+                "selectedId": "hermes:agent:default",
+            }))
+        });
+        let only = |only: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: only,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        only(true, vcx);
+        if by_the_setting {
+            by_default(&pane, vcx);
+        }
+        new_chat(!by_the_setting, &stores, vcx);
+        assert!(shows(&pane, vcx).0, "by the setting: {by_the_setting}");
+
+        toggle(&pane, vcx);
+        assert!(!shows(&pane, vcx).0, "by the setting: {by_the_setting}");
+        only(false, vcx);
+        by_default(&pane, vcx);
+        pane.update(vcx, |p, cx| p.start_untouched_again(cx));
+        vcx.run_until_parked();
+        assert!(!shows(&pane, vcx).0, "by the setting: {by_the_setting}");
+    }
+}

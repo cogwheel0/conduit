@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -70,11 +72,19 @@ final class _Gateway extends HermesApiService
 
   var takes = false;
 
+  /// Holds back what it says of itself next.
+  Completer<void>? answering;
+
   /// The words each new session was given.
   final created = <List<String?>>[];
 
   @override
-  Future<bool> takesSessionHistory() async => takes;
+  Future<bool> takesSessionHistory() async {
+    final held = answering;
+    answering = null;
+    await held?.future;
+    return takes;
+  }
 
   @override
   Future<String> createDesktopSession({
@@ -122,6 +132,21 @@ ChatMessage _answer(String id, String content, {bool streaming = false}) =>
       metadata: const <String, dynamic>{'transport': kHermesTransport},
     );
 
+ChatMessage _question(String id, String content) => ChatMessage(
+  id: id,
+  role: 'user',
+  content: content,
+  timestamp: DateTime.utc(2026, 7, 14),
+);
+
+/// A question that was put to the user, and what it said.
+final class _Asked {
+  _Asked({required this.goesAlong});
+
+  final bool goesAlong;
+  final answer = Completer<bool>();
+}
+
 void main() {
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -132,113 +157,224 @@ void main() {
     PreferencesStore.debugReset();
   });
 
-  for (final oneWindow in [false, true]) {
-    for (final goesAlong in [false, true]) {
-      test(
-        'a chat told that its messages ${goesAlong ? '' : 'do not '}go along '
-        'is held to that, whatever another one ${oneWindow ? 'opened there '
-                  'later' : 'in another window'} is told meanwhile',
-        () async {
-          final gateway = _Gateway();
-          final told = <String?, bool>{};
-          final answers = <String?, Completer<bool>>{};
-          final root = ProviderContainer(
-            overrides: [
-              openWebUiDatabaseAccessProvider.overrideWithBuild(
-                (_, _) => OpenWebUiDatabaseAccessPhase.open,
-              ),
-              apiServiceProvider.overrideWithValue(null),
-              socketServiceProvider.overrideWithValue(null),
-              reviewerModeProvider.overrideWithValue(false),
-              hermesConfigProvider.overrideWith(_TwoConnections.new),
-              hermesApiServiceProvider.overrideWithValue(gateway),
-              selectedModelProvider.overrideWith(_HermesModel.new),
-              hermesConnectionSwitchPromptProvider.overrideWithValue((
-                name, {
-                required removed,
-                required withoutHistory,
-                required chatId,
-              }) {
-                told[chatId] = !withoutHistory;
-                return (answers[chatId] = Completer<bool>()).future;
-              }),
-            ],
-          );
-          addTearDown(root.dispose);
-          final first = ChatSessionScope.open(root);
-          final second = oneWindow ? first : ChatSessionScope.open(root);
+  late _Gateway gateway;
+  late ProviderContainer root;
+  late List<_Asked> asked;
+  late Completer<_Asked> asks;
 
-          void open(ChatSessionScope scope, String name, ChatMessage message) {
-            final chat = Conversation(
+  setUp(() {
+    gateway = _Gateway();
+    asked = [];
+    asks = Completer();
+    root = ProviderContainer(
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWithBuild(
+          (_, _) => OpenWebUiDatabaseAccessPhase.open,
+        ),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        hermesConfigProvider.overrideWith(_TwoConnections.new),
+        hermesApiServiceProvider.overrideWithValue(gateway),
+        selectedModelProvider.overrideWith(_HermesModel.new),
+        hermesConnectionSwitchPromptProvider.overrideWithValue((
+          name, {
+          required removed,
+          required withoutHistory,
+          required chatId,
+        }) {
+          final question = _Asked(goesAlong: !withoutHistory);
+          asked.add(question);
+          asks.complete(question);
+          asks = Completer();
+          return question.answer.future;
+        }),
+      ],
+    );
+  });
+  tearDown(() => root.dispose());
+
+  /// Shows [name], a chat of Orchard's, with [messages].
+  void open(ChatSessionScope scope, String name, List<ChatMessage> messages) {
+    scope.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
               id: 'local:hermes_$name',
               title: name,
               createdAt: DateTime.utc(2026, 7, 14),
               updatedAt: DateTime.utc(2026, 7, 14),
-              messages: [message],
+              messages: messages,
               metadata: {
                 'hermesSessionId': name,
                 kHermesConnectionIdentityMetadataKey:
                     HermesConfigController.connectionIdentityFor(_orchard),
               },
+            ),
+          ),
+        );
+    scope.container.read(chatMessagesProvider.notifier).setMessages(messages);
+    scope.container
+        .read(selectedModelProvider.notifier)
+        .set(hermesSyntheticModel());
+  }
+
+  for (final (where, sameWindow, sameChat) in [
+    ('of another chat in another window', false, false),
+    ('of another chat in its window', true, false),
+    ('of its own chat in its window', true, true),
+  ]) {
+    for (final goesAlong in [false, true]) {
+      test('a send told that the messages ${goesAlong ? '' : 'do not '}go '
+          'along is held to that, whatever a later one $where is '
+          'told', () async {
+        final first = ChatSessionScope.open(root);
+        final second = sameWindow ? first : ChatSessionScope.open(root);
+        final other = sameChat ? 'tides' : 'lamps';
+
+        // Asked in the chat [name], and answered: it goes on where it is.
+        Future<HermesHistoryQuestion> isAsked(
+          ChatSessionScope scope,
+          String name,
+        ) async {
+          open(scope, name, [_answer('$name-1', 'Said in $name')]);
+          final question = HermesHistoryQuestion();
+          final asking = asks.future;
+          final done = offerHermesConnectionSwitchForMixedChatForTest(
+            scope.container,
+            question: question,
+          );
+          (await asking).answer.complete(false);
+          await done;
+          return question;
+        }
+
+        Future<void> sends(
+          ChatSessionScope scope,
+          String name,
+          HermesHistoryQuestion question,
+        ) async {
+          final next = _answer('$name-2', '', streaming: true);
+          open(scope, name, [next]);
+          await dispatchHermesRunFromChatForTest(
+            scope.container,
+            assistantMessageId: next.id,
+            assistantSeed: next,
+            input: 'And then?',
+            existingMessages: [_answer('$name-1', 'Said in $name')],
+            question: question,
+          );
+        }
+
+        gateway.takes = goesAlong;
+        final toldFirst = await isAsked(first, 'tides');
+        // Harbour connected again, and it is another build now.
+        gateway.takes = !goesAlong;
+        final toldSecond = await isAsked(second, other);
+        check([
+          for (final question in asked) question.goesAlong,
+        ]).deepEquals([goesAlong, !goesAlong]);
+
+        await sends(first, 'tides', toldFirst);
+        check(gateway.created).isEmpty();
+        check(
+          first.container.read(chatMessagesProvider).last.error,
+        ).isNotNull();
+
+        await sends(second, other, toldSecond);
+        check(gateway.created).deepEquals([
+          if (goesAlong) <String?>[] else ['Said in $other'],
+        ]);
+      });
+    }
+  }
+
+  test('a send whose question is not finished does not go', () async {
+    final scope = ChatSessionScope.open(root);
+    open(scope, 'tides', [_answer('tides-1', 'Said in tides')]);
+    final answering = gateway.answering = Completer();
+    final question = HermesHistoryQuestion();
+    final asking = asks.future;
+    final done = offerHermesConnectionSwitchForMixedChatForTest(
+      scope.container,
+      question: question,
+    );
+    await dispatchHermesRunFromChatForTest(
+      scope.container,
+      assistantMessageId: 'tides-1',
+      input: 'And then?',
+      existingMessages: [_answer('tides-0', 'Said before')],
+      question: question,
+    );
+    check(gateway.created).isEmpty();
+    answering.complete();
+    (await asking).answer.complete(false);
+    await done;
+  });
+
+  // Each way a message or a new answer reaches its gateway takes its own
+  // question along.
+  for (final (name, act)
+      in <(String, Future<void> Function(ProviderContainer))>[
+        ('a message', (c) => durableSend(c, 'And then?', null)),
+        (
+          'a message whose caller asked first',
+          (c) async {
+            final owner = captureChatSendOwner(c);
+            await prepareChatTurnBackend(
+              c,
+              temporary: owner.temporary,
+              question: owner.question,
             );
-            scope.container
-                .read(activeConversationProvider.notifier)
-                .set(markNativeHermesConversation(chat));
-            scope.container.read(chatMessagesProvider.notifier).setMessages([
-              message,
-            ]);
-          }
-
-          Future<void> asks(ChatSessionScope scope, String name) async {
-            open(scope, name, _answer('$name-1', 'Said in $name'));
-            final asked = offerHermesConnectionSwitchForMixedChatForTest(
-              scope.container,
+            await durableSend(
+              c,
+              'And then?',
+              null,
+              askedBy: owner,
+              backendPrepared: true,
             );
-            await pumpEventQueue();
-            check(answers).containsKey('local:hermes_$name');
-            // One window can only ask again once this is answered.
-            if (oneWindow) {
-              answers['local:hermes_$name']!.complete(false);
-              await asked;
-            }
-          }
-
-          Future<void> sends(ChatSessionScope scope, String name) async {
-            if (!oneWindow) answers['local:hermes_$name']!.complete(false);
-            await pumpEventQueue();
-            final next = _answer('$name-2', '', streaming: true);
-            open(scope, name, next);
-            await dispatchHermesRunFromChatForTest(
-              scope.container,
-              assistantMessageId: next.id,
-              assistantSeed: next,
-              input: 'And then?',
-              existingMessages: [_answer('$name-1', 'Said in $name')],
-            );
-          }
-
-          gateway.takes = goesAlong;
-          await asks(first, 'tides');
-          // Harbour connected again, and it is another build now.
-          gateway.takes = !goesAlong;
-          await asks(second, 'lamps');
-          check(told).deepEquals({
-            'local:hermes_tides': goesAlong,
-            'local:hermes_lamps': !goesAlong,
-          });
-
-          await sends(first, 'tides');
-          check(gateway.created).isEmpty();
-          check(
-            first.container.read(chatMessagesProvider).last.error,
-          ).isNotNull();
-
-          await sends(second, 'lamps');
-          check(gateway.created).deepEquals([
-            if (goesAlong) <String?>[] else ['Said in lamps'],
-          ]);
-        },
-      );
+          },
+        ),
+        (
+          'an edited message',
+          (c) => resendEditedUserMessage(
+            c,
+            messageId: 'asked',
+            newText: 'And at noon?',
+          ),
+        ),
+        (
+          'the last answer again',
+          (c) => c.read(regenerateLastMessageProvider)(),
+        ),
+        (
+          'an earlier answer again',
+          (c) => regenerateHistoricalMessageById(c, 'told'),
+        ),
+      ]) {
+    for (final changes in [false, true]) {
+      test('$name ${changes ? 'does not go once' : 'goes while'} what it was '
+          'told ${changes ? 'no longer holds' : 'holds'}', () async {
+        final scope = ChatSessionScope.open(root);
+        open(scope, 'tides', [
+          _question('earlier', 'When is low tide?'),
+          _answer('earlier-told', 'At six.'),
+          _question('asked', 'And high tide?'),
+          _answer('told', 'At twelve.'),
+        ]);
+        final asking = asks.future;
+        final acting = act(
+          scope.container,
+        ).then<Object?>((_) => null, onError: (Object error) => error);
+        final question = await asking;
+        check(question.goesAlong).isFalse();
+        gateway.takes = changes;
+        question.answer.complete(false);
+        await acting;
+        check(gateway.created).deepEquals([if (!changes) <String?>[]]);
+        check(asked).length.equals(1);
+      });
     }
   }
 }

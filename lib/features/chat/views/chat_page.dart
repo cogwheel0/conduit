@@ -1907,6 +1907,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         final preparing = prepareChatTurnBackend(
           ref,
           temporary: owner.temporary,
+          question: owner.question,
         );
         if (preparing != null) await preparing;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {

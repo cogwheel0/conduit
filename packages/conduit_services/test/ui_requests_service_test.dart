@@ -80,51 +80,58 @@ void main() {
 
   // Any question, of whichever feature: the window rests the limit of the call
   // that asked it.
-  test('a call says that it waits for the answer', () async {
-    openWindow();
-    final pipe = StreamChannelController<String>(sync: true);
-    final server = json_rpc.Peer(pipe.local);
-    registerSpecMethod(server, ConduitMethodSpecs.systemPing, (_) async {
-      // As a send does: after other work of its own.
-      await Future<void>.delayed(Duration.zero);
-      final yes = await broker.confirm(title: 'Switch to Orchard?');
-      return PongResult(uptimeMs: yes ? 1 : 0, serverTimeMs: 2);
-    });
-    unawaited(server.listen());
-    addTearDown(server.close);
-    final frames = <Map<String, dynamic>>[];
-    pipe.foreign.stream.listen(
-      (text) => frames.add(jsonDecode(text) as Map<String, dynamic>),
-    );
-    pipe.foreign.sink.add(
-      jsonEncode({
-        'jsonrpc': '2.0',
-        'id': 1,
-        'method': ConduitMethodSpecs.systemPing.name,
-        'params': {kWaitToken: 1},
-      }),
-    );
-    await pumpEventQueue();
-    expect(
-      [for (final frame in frames) frame['params']],
-      [
-        {kWaitToken: 1, 'waits': true},
-      ],
-    );
+  test(
+    'a call says that it waits for the answer',
+    () => fakeAsync((time) {
+      openWindow();
+      final pipe = StreamChannelController<String>(sync: true);
+      final server = json_rpc.Peer(pipe.local);
+      registerSpecMethod(server, ConduitMethodSpecs.systemPing, (_) async {
+        // As a send does: after other work of its own.
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final yes = await broker.confirm(title: 'Switch to Orchard?');
+        return PongResult(uptimeMs: yes ? 1 : 0, serverTimeMs: 2);
+      });
+      unawaited(server.listen());
+      final frames = <Map<String, dynamic>>[];
+      pipe.foreign.stream.listen(
+        (text) => frames.add(jsonDecode(text) as Map<String, dynamic>),
+      );
+      pipe.foreign.sink.add(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': 1,
+          'method': ConduitMethodSpecs.systemPing.name,
+          'params': {kWaitToken: 1},
+        }),
+      );
+      time.flushMicrotasks();
+      expect(frames, isEmpty);
+      time.elapse(const Duration(seconds: 1));
+      expect(
+        [for (final frame in frames) frame['params']],
+        [
+          {kWaitToken: 1, 'waits': true},
+        ],
+      );
 
-    broker.respond(
-      UiResponse(requestId: lastRequest().requestId, choice: 'allow'),
-    );
-    await pumpEventQueue();
-    expect(
-      [for (final frame in frames.skip(1)) frame['params']],
-      [
-        {kWaitToken: 1, 'waits': false},
-        null,
-      ],
-    );
-    expect((frames.last['result'] as Map)['uptimeMs'], 1);
-  });
+      broker.respond(
+        UiResponse(requestId: lastRequest().requestId, choice: 'allow'),
+      );
+      time.flushMicrotasks();
+      expect(
+        [for (final frame in frames.skip(1)) frame['params']],
+        [
+          {kWaitToken: 1, 'waits': false},
+          null,
+        ],
+      );
+      expect((frames.last['result'] as Map)['uptimeMs'], 1);
+      // In the fake zone, where it was opened.
+      unawaited(server.close());
+      time.flushMicrotasks();
+    }),
+  );
 
   test('a confirmation goes to the windows and waits for them', () async {
     openWindow();

@@ -45,7 +45,8 @@ public enum TranscriptRules {
   // MARK: Model names
 
   /// The name an answer's header shows for `model`: in a Hermes bot chat
-  /// the bot's title; else the model's name among the account's models
+  /// the bot's title; for a Hermes agent the name the answer kept, unless it
+  /// is only the id; else the model's name among the account's models
   /// (`models.list`), then a coding agent's name; else the name the answer
   /// kept; else the id. As the Mac names it (`answer_model_name`), which is
   /// what Flutter's `transcriptRowModelPresentation` shows for a listed

@@ -1153,9 +1153,9 @@ impl ChatPane {
     /// The new chat's switch is the user's own from now on, and stands `on`.
     fn own_switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.temporary_by_setting = false;
-        // Where the server allows only temporary chats, nobody chooses: once
-        // that ends, what is begun stays as it is.
-        self.temporary_hand_chosen = !self.only_temporary(cx);
+        // Where the server's rule holds it on, nobody chooses: once that ends,
+        // what is begun stays as it is.
+        self.temporary_hand_chosen = !self.temporary_fixed(cx);
         self.composer_store.update(cx, |c, _| c.ask_temporary(on));
         // The selection says so too.
         if self.selects_new_chat(!on, cx) {
@@ -1378,7 +1378,7 @@ impl ChatPane {
                 // A new chat starts temporary when the setting says so,
                 // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
-                self.temporary_hand_chosen = chosen && !self.only_temporary(cx);
+                self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
                 let folder = self
