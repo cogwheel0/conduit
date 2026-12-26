@@ -10601,17 +10601,17 @@ extension ConduitStrings {
 
   /// Context compacted
   ///
-  /// Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary.
+  /// Line in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary.
   public var contextCompacted: String { self.table.text("contextCompacted") }
 
   /// Compacting context…
   ///
-  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on.
+  /// Line inside an answer of an Open WebUI chat while the server compacts the conversation (replaces its older messages with a summary) before the model goes on.
   public var compactingContext: String { self.table.text("compactingContext") }
 
   /// Context compaction failed
   ///
-  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation.
+  /// Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation.
   public var contextCompactionFailed: String { self.table.text("contextCompactionFailed") }
 
   /// {count, plural, one{1 file changed} other{{count} files changed}}

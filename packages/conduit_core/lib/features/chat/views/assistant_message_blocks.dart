@@ -896,13 +896,21 @@ final class _CompactionSplit {
     return null;
   }
 
-  /// [head] as blocks. A compaction still running shows only while the
+  /// [head] as it shows. A compaction still running shows only while the
   /// answer is written, as the web client hides one on a finished answer.
+  Iterable<Object> shownHead({required bool streaming}) => head.where(
+    (piece) =>
+        streaming ||
+        piece is! OutputCompaction ||
+        piece.stage != OutputCompactionStage.running,
+  );
+
+  /// [shownHead] as blocks.
   List<AssistantBlock> headBlocks({
     required bool streaming,
     required List<int> sourceNumbers,
   }) => [
-    for (final piece in head)
+    for (final piece in shownHead(streaming: streaming))
       ...switch (piece) {
         final String part => [
           for (final block in plainMarkdownContentBlocks(
@@ -912,18 +920,66 @@ final class _CompactionSplit {
           ))
             AssistantMarkdownBlock(block),
         ],
-        final OutputCompaction compaction
-            when streaming ||
-                compaction.stage != OutputCompactionStage.running =>
-          [
-            AssistantCompactionBlock(
-              stage: compaction.stage,
-              summary: compaction.summary,
-            ),
-          ],
+        final OutputCompaction compaction => [
+          AssistantCompactionBlock(
+            stage: compaction.stage,
+            summary: compaction.summary,
+          ),
+        ],
         _ => const <AssistantBlock>[],
       },
   ];
+}
+
+/// A stretch of an answer's text, or a compaction between two of them.
+typedef AnswerPiece = ({String? text, OutputCompaction? compaction});
+
+/// An answer's text cut at the compactions the server ran while it wrote it,
+/// for a host that draws the text itself: the same cut as
+/// [assistantMessageBlocks] makes. One for each answer shown, frame after
+/// frame.
+final class AnswerCompactions {
+  _CompactionSplit? _split;
+  List<Map<String, dynamic>>? _output;
+
+  /// The split [content] was last cut at.
+  _CompactionSplit? _shown;
+
+  /// [content]'s pieces in order, without the blank ones: all of it as one
+  /// where it is not cut.
+  ///
+  /// While the answer is being written the page's text can be a frame behind
+  /// [output]. It is then cut where it was, so the line does not blink.
+  List<AnswerPiece> piecesOf(
+    String content,
+    List<Map<String, dynamic>>? output, {
+    required bool streaming,
+  }) {
+    if (output == null) {
+      _split = null;
+    } else if (_output case final kept? when _sameItems(kept, output)) {
+      // The same split.
+    } else {
+      _split = _CompactionSplit.of(output);
+    }
+    _output = output;
+    for (final split in [_split, if (streaming) _shown]) {
+      final tail = split?.tailFor(content, streaming: streaming);
+      if (split == null || tail == null) continue;
+      _shown = split;
+      return [
+        for (final piece in split.shownHead(streaming: streaming))
+          if (piece is OutputCompaction)
+            (text: null, compaction: piece)
+          else if (piece is String && piece.trim().isNotEmpty)
+            (text: piece, compaction: null),
+        if (tail.trim().isNotEmpty) (text: tail, compaction: null),
+      ];
+    }
+    return [
+      if (content.trim().isNotEmpty) (text: content, compaction: null),
+    ];
+  }
 }
 
 /// [content] (already through [assistantDisplayContent]) as content blocks

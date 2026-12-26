@@ -631,6 +631,65 @@ void main() {
     expect(live.closedLength, greaterThan(0));
   });
 
+  test('an answer drawn as text is cut at its compactions, also while the '
+      'text is a frame behind the output', () {
+    Map<String, dynamic> text(String words) => {
+      'type': 'message',
+      'id': 'm-$words',
+      'role': 'assistant',
+      'content': [
+        {'type': 'output_text', 'text': words},
+      ],
+    };
+    Map<String, dynamic> compaction(String status, [String? summary]) => {
+      'type': 'open_webui:context_compaction',
+      'id': 'cc',
+      'status': status,
+      'summary': ?summary,
+    };
+    String render(List<Map<String, dynamic>> output) =>
+        renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
+    final compactions = AnswerCompactions();
+    List<String> pieces(
+      String content,
+      List<Map<String, dynamic>>? output, {
+      bool streaming = true,
+    }) => [
+      for (final piece in compactions.piecesOf(
+        content,
+        output,
+        streaming: streaming,
+      ))
+        piece.text?.trim() ??
+            '${piece.compaction!.stage.name}:${piece.compaction!.summary}',
+    ];
+
+    final running = [text('Tides first.'), compaction('in_progress')];
+    final done = [text('Tides first.'), compaction('completed', 'In short.')];
+    final more = [...done, text('Then the ferry.')];
+    expect(pieces(render(running), running), ['Tides first.', 'running:']);
+    expect(pieces(render(done), done), ['Tides first.', 'done:In short.']);
+    // The output has the next words, the page's text not yet.
+    expect(pieces(render(done), more), ['Tides first.', 'done:In short.']);
+    expect(pieces('${render(more)} At', more), [
+      'Tides first.',
+      'done:In short.',
+      'Then the ferry. At',
+    ]);
+    expect(pieces(render(more), more, streaming: false), [
+      'Tides first.',
+      'done:In short.',
+      'Then the ferry.',
+    ]);
+    // Stopped while it ran: the web client hides it too.
+    expect(pieces(render(running), running, streaming: false), [
+      'Tides first.',
+    ]);
+    expect(pieces('Edited here.', more, streaming: false), ['Edited here.']);
+    expect(pieces('Plain.', null), ['Plain.']);
+    expect(pieces(' ', null), isEmpty);
+  });
+
   test('an earlier version shows its own parts and no status', () {
     final version = ChatMessageVersion(
       id: 'msg-v0',

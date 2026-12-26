@@ -29,7 +29,10 @@ import 'package:conduit_core/features/direct_connections/services/model_logo_cat
 import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
-    show markStandaloneBase64Images, stripAssistantContentPlaceholders;
+    show
+        AnswerCompactions,
+        markStandaloneBase64Images,
+        stripAssistantContentPlaceholders;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart'
     show isHermesInlineDiffItem;
@@ -124,6 +127,7 @@ import 'package:conduit_core/features/chat/utils/file_utils.dart';
 
 import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
+import 'context_compaction_line.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
@@ -294,6 +298,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   late CurvedAnimation _streamingContentFade;
   String _displayedContent = '';
   late final ValueNotifier<String> _displayedContentListenable;
+  final _compactions = AnswerCompactions();
   Widget? _cachedAvatar;
   String? _cachedAvatarModelName;
   String? _cachedAvatarIconUrl;
@@ -967,18 +972,21 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> activeSources,
   }) {
-    final children = <Widget>[];
-    final trimmedContent = displayedContent.trim();
-    if (trimmedContent.isNotEmpty) {
-      final markdownWidget = _buildEnhancedMarkdownContent(
+    final output = _resolveActiveOutput();
+    final children = answerPieces(
+      _compactions.piecesOf(
         displayedContent,
+        output,
+        streaming: _uiTreatsAsStreaming,
+      ),
+      text: (text, piece) => _buildEnhancedMarkdownContent(
+        text,
+        piece: piece,
         responseBuilder: responseBuilder,
         activeSources: activeSources,
-        output: _resolveActiveOutput(),
-      );
-      children.add(RepaintBoundary(child: markdownWidget));
-    }
-
+        output: output,
+      ),
+    );
     if (children.isEmpty) return const SizedBox.shrink();
     // Keep playback progress local to the content subtree too. Watching this
     // provider from the assistant shell would make every word-progress event
@@ -1468,6 +1476,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         children: [
           // Cached AI Name and Avatar to prevent flashing
           _cachedAvatar ?? const SizedBox.shrink(),
+          if (!showingVersion) ?ContextCompactionLine.of(_chatMessage),
 
           // Every saved answer of a multi-model turn stays reachable, whether
           // or not Advanced is on: only comparison setup depends on it.
@@ -2000,6 +2009,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   Widget _buildEnhancedMarkdownContent(
     String content, {
+    int piece = 0,
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> activeSources,
     required List<Map<String, dynamic>>? output,
@@ -2022,7 +2032,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         // makes streaming trail the model.
         enableStreamingTextFade: false,
         askConduitComposerTargetId: chatComposerTextInsertionTargetId,
-        stateScopeId: _markdownStateScopeId(),
+        stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
         onTapLink: _markdownLinkTapCallback,
         sources: activeSources,
         imageBuilderOverride: _markdownImageBuilder,

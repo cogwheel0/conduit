@@ -12,6 +12,7 @@ import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
+import '../../../shared/widgets/quiet_disclosure_line.dart';
 import '../services/message_link_opener.dart';
 import 'unlisted_chat_navigation.dart';
 
@@ -73,7 +74,7 @@ class ServerWrittenRows extends ConsumerWidget {
   );
 }
 
-class _ServerWrittenRow extends StatefulWidget {
+class _ServerWrittenRow extends StatelessWidget {
   const _ServerWrittenRow({
     super.key,
     required this.row,
@@ -85,17 +86,7 @@ class _ServerWrittenRow extends StatefulWidget {
   final void Function(String url, String title) onLinkTap;
   final void Function(ServerWrittenRow row) onOpenChat;
 
-  @override
-  State<_ServerWrittenRow> createState() => _ServerWrittenRowState();
-}
-
-class _ServerWrittenRowState extends State<_ServerWrittenRow> {
-  bool _open = false;
-
-  void _toggle() => setState(() => _open = !_open);
-
   String _line(AppLocalizations l10n) {
-    final row = widget.row;
     String oneLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
     return switch (row.kind) {
       ServerWrittenKind.subagent => [
@@ -123,68 +114,36 @@ class _ServerWrittenRowState extends State<_ServerWrittenRow> {
 
   @override
   Widget build(BuildContext context) {
-    final row = widget.row;
     final command = row.kind == ServerWrittenKind.process;
     final hasBody = command || row.body.trim().isNotEmpty;
-    // A report that names its chat opens to its Thread, with no result too.
-    final opens = hasBody || row.chatId != null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Spacing.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            button: opens,
-            expanded: opens ? _open : null,
-            // Reached and opened from a keyboard or a switch too.
-            child: FocusableActionDetector(
-              enabled: opens,
-              mouseCursor: opens ? SystemMouseCursors.click : MouseCursor.defer,
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    _toggle();
-                    return null;
+    return QuietDisclosureLine(
+      title: _line(AppLocalizations.of(context)!),
+      // A report that names its chat opens to its Thread, with no result too.
+      body: hasBody || row.chatId != null
+          ? (context) => [
+              if (hasBody)
+                Padding(
+                  padding: const EdgeInsets.only(top: Spacing.xs),
+                  child: switch (row.kind) {
+                    ServerWrittenKind.timer => Text(row.body),
+                    ServerWrittenKind.process => CommandOutputBox(
+                      output: row.body.isEmpty
+                          ? AppLocalizations.of(context)!.commandNoOutput
+                          : row.body,
+                    ),
+                    _ => ConduitMarkdownWidget(
+                      data: row.body,
+                      onLinkTap: onLinkTap,
+                    ),
                   },
                 ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: opens ? _toggle : null,
-                child: AssistantDetailHeader(
-                  title: _line(AppLocalizations.of(context)!),
-                  showShimmer: false,
-                  showChevron: opens,
-                  useInlineChevron: true,
-                  isExpanded: _open,
+              if (row.chatId != null)
+                _Link(
+                  label: AppLocalizations.of(context)!.thread,
+                  onTap: () => onOpenChat(row),
                 ),
-              ),
-            ),
-          ),
-          if (_open && hasBody)
-            Padding(
-              padding: const EdgeInsets.only(top: Spacing.xs),
-              child: switch (row.kind) {
-                ServerWrittenKind.timer => Text(row.body),
-                ServerWrittenKind.process => CommandOutputBox(
-                  output: row.body.isEmpty
-                      ? AppLocalizations.of(context)!.commandNoOutput
-                      : row.body,
-                ),
-                _ => ConduitMarkdownWidget(
-                  data: row.body,
-                  onLinkTap: widget.onLinkTap,
-                ),
-              },
-            ),
-          if (_open && row.chatId != null)
-            _Link(
-              label: AppLocalizations.of(context)!.thread,
-              onTap: () => widget.onOpenChat(row),
-            ),
-        ],
-      ),
+            ]
+          : null,
     );
   }
 }
