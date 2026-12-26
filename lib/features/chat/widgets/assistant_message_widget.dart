@@ -138,6 +138,7 @@ import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
 import 'code_execution_display.dart';
 import 'follow_up_suggestions.dart';
 import 'usage_stats_modal.dart';
+import 'use_https_button.dart';
 
 // Handle both URL formats: /api/v1/files/{id} and /api/v1/files/{id}/content
 final _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
@@ -1796,13 +1797,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             spacing: Spacing.xs,
             runSpacing: Spacing.xs,
             children: [
-              if (!info.parentGone)
-                ConduitButton(
+              ?switch (card.button) {
+                QueuedCardButton.none => null,
+                QueuedCardButton.useHttps => const UseHttpsButton(),
+                QueuedCardButton.retry => ConduitButton(
                   onPressed: () => _retryQueuedCompletion(info),
                   text: l10n.retry,
                   icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
                   isCompact: true,
                 ),
+              },
               if (_isQueuedReasoningEffortRejection(info))
                 ConduitButton(
                   onPressed: () => _retryQueuedWithoutReasoningEffort(info),
