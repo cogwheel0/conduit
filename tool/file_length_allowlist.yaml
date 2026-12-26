@@ -13,7 +13,6 @@ files:
   desktop/crates/app/src/keymap.rs: 2454
   desktop/crates/app/src/lib.rs: 2056
   desktop/crates/app/src/menus.rs: 1660
-  desktop/crates/app/src/stores/call.rs: 1591
   desktop/crates/app/src/stores/chat.rs: 9421
   desktop/crates/app/src/stores/chat_list.rs: 3434
   desktop/crates/app/src/stores/composer.rs: 11159
