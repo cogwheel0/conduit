@@ -50,6 +50,11 @@ abstract class ArtifactDocumentQuery with _$ArtifactDocumentQuery {
 
     /// A BCP 47 tag, such as `en` or `pt-BR`.
     @Default('en') String locale,
+
+    /// Whether the window passes the page's messages on
+    /// (`embeds.artifactMessage`), so that it can save. Without it the page
+    /// says that changes aren't saved.
+    @Default(false) bool saves,
   }) = _ArtifactDocumentQuery;
 
   factory ArtifactDocumentQuery.fromJson(Map<String, dynamic> json) =>
@@ -59,7 +64,8 @@ abstract class ArtifactDocumentQuery with _$ArtifactDocumentQuery {
 /// Reply to `embeds.artifact`: the artifact's page, opened for this account
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
-/// `gone`, `tooLarge` or `failed`.
+/// `gone`, `tooLarge` or `failed`, and with `args.webAddress` ([webAddress])
+/// where it is known.
 ///
 /// It holds the address it was opened at and what the page saved: no description
 /// of it prints them.
@@ -79,9 +85,17 @@ abstract class ArtifactDocument with _$ArtifactDocument {
     @Default(<String>[]) List<String> hosts,
 
     /// The page may load from any site, as in Open WebUI's web client: hold the
-    /// web view to no hosts, and leave out the scripts that keep a page from
-    /// the network. Links and windows still go to the user first.
+    /// web view to no hosts. Links and windows still go to the user first.
     @Default(false) bool anySite,
+
+    /// Run this in every frame, before the page's own scripts. It is right for
+    /// [anySite] or not.
+    @Default('') String frameScripts,
+
+    /// WebKit content rules (a rule list's JSON) that hold the page to [hosts]:
+    /// set them before the page loads, and load none where they can't be set.
+    /// Null with [anySite].
+    String? contentRules,
 
     /// The page asks for files that are not its own, on other sites or elsewhere
     /// on the server, which it does not get: say that parts of it may be missing.
@@ -91,6 +105,9 @@ abstract class ArtifactDocument with _$ArtifactDocument {
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what
     /// Open in Browser and sharing use.
     required String webAddress,
+
+    /// Names the open page in `embeds.artifactMessage`.
+    required String pageId,
   }) = _ArtifactDocument;
 
   factory ArtifactDocument.fromJson(Map<String, dynamic> json) =>
@@ -98,4 +115,77 @@ abstract class ArtifactDocument with _$ArtifactDocument {
 
   @override
   String toString() => 'ArtifactDocument(<redacted>)';
+}
+
+/// Params for `embeds.artifactMessage`, about the open page [pageId]
+/// ([ArtifactDocument.pageId]): one of [payload], [allow], [link] and [closed].
+/// The page is closed as well when the account changes, and then it gets
+/// [ArtifactPageAnswer.closed]. A message with nothing in it asks just that, as
+/// `accounts.changed` comes for less.
+///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
+/// It holds what the page saves: no description of it prints that.
+@freezed
+@redactedOutsideDart
+abstract class ArtifactPageMessage with _$ArtifactPageMessage {
+  const ArtifactPageMessage._();
+
+  const factory ArtifactPageMessage({
+    required String pageId,
+
+    /// What the page posted to the web view's message handler `conduitHost`,
+    /// from its main frame. Taken only for a page opened with
+    /// [ArtifactDocumentQuery.saves].
+    String? payload,
+
+    /// The user's answer to [ArtifactPageAnswer.ask].
+    bool? allow,
+
+    /// Where a link or a window of the page leads. Ask the user before
+    /// [ArtifactPageAnswer.link] is opened, and show that one.
+    String? link,
+
+    /// The window took the page away: what it still wanted to save is not sent.
+    @Default(false) bool closed,
+  }) = _ArtifactPageMessage;
+
+  factory ArtifactPageMessage.fromJson(Map<String, dynamic> json) =>
+      _$ArtifactPageMessageFromJson(json);
+
+  @override
+  String toString() => 'ArtifactPageMessage(<redacted>)';
+}
+
+/// Reply to `embeds.artifactMessage`.
+///
+/// It holds what the page saves: no description of it prints that.
+@freezed
+@redactedOutsideDart
+abstract class ArtifactPageAnswer with _$ArtifactPageAnswer {
+  const ArtifactPageAnswer._();
+
+  const factory ArtifactPageAnswer({
+    /// Hand each to the page's function `conduitDeliver`, in this order.
+    @Default(<String>[]) List<String> deliver,
+
+    /// Ask the user whether the page of the artifact with this title, which can
+    /// be empty, may save changes for everybody who can open it, and send
+    /// [ArtifactPageMessage.allow]. Comes once for an open page.
+    String? ask,
+
+    /// The page is no longer open, as its account is gone: take it away.
+    @Default(false) bool closed,
+
+    /// What to open for [ArtifactPageMessage.link], as the page's own address
+    /// goes nowhere; null for a link the app opens none of.
+    String? link,
+  }) = _ArtifactPageAnswer;
+
+  factory ArtifactPageAnswer.fromJson(Map<String, dynamic> json) =>
+      _$ArtifactPageAnswerFromJson(json);
+
+  @override
+  String toString() => 'ArtifactPageAnswer(<redacted>)';
 }

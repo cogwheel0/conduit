@@ -1279,6 +1279,41 @@ abstract base class CoreStrings {
   /// Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known.
   String get artifactNotOpened;
 
+  /// This page is no longer on your server.
+  ///
+  /// Shown after a tap on a page a model made (an artifact), when the server no longer has it.
+  String get artifactGone;
+
+  /// This page can't use your tools here. Open it in a browser for that.
+  ///
+  /// Shown once under a page (an artifact a model made) when that page tries to use one of the user's tools, which it can't in this app.
+  String get artifactNoTools;
+
+  /// Changes aren't saved, as you chose. To allow it, close this page and open it again.
+  ///
+  /// Shown under a page (an artifact a model made) after the user didn't allow it to save changes, when they change something in it.
+  String get artifactSaveDeclined;
+
+  /// A change wasn't saved.
+  ///
+  /// Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, for a reason not known.
+  String get artifactSaveFailed;
+
+  /// Changes aren't saved. This account can open this page, but not change it.
+  ///
+  /// Shown under a page (an artifact a model made) when the user changes something in it, but their account may only open it.
+  String get artifactSaveNotAllowed;
+
+  /// A change wasn't saved, because your server can't be reached.
+  ///
+  /// Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached.
+  String get artifactSaveOffline;
+
+  /// It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.
+  ///
+  /// Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change.
+  String get artifactSaveUnknown;
+
   /// Switch to {name}?
   ///
   /// Title of the dialog asking whether to switch to the Hermes connection that owns a chat session.
@@ -2079,6 +2114,27 @@ final class _CoreStringsEn extends CoreStrings {
   String get artifactNotOpened => 'This page couldn\'t be opened.';
 
   @override
+  String get artifactGone => 'This page is no longer on your server.';
+
+  @override
+  String get artifactNoTools => 'This page can\'t use your tools here. Open it in a browser for that.';
+
+  @override
+  String get artifactSaveDeclined => 'Changes aren\'t saved, as you chose. To allow it, close this page and open it again.';
+
+  @override
+  String get artifactSaveFailed => 'A change wasn\'t saved.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Changes aren\'t saved. This account can open this page, but not change it.';
+
+  @override
+  String get artifactSaveOffline => 'A change wasn\'t saved, because your server can\'t be reached.';
+
+  @override
+  String get artifactSaveUnknown => 'It isn\'t known whether a change was saved, because your server didn\'t answer. Check it once your server can be reached.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
 
   @override
@@ -2858,6 +2914,27 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Tuto stránku se nepodařilo otevřít.';
+
+  @override
+  String get artifactGone => 'Tato stránka už na vašem serveru není.';
+
+  @override
+  String get artifactNoTools => 'Tato stránka zde nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.';
+
+  @override
+  String get artifactSaveDeclined => 'Změny se neukládají, jak jste si zvolili. Chcete-li je povolit, stránku zavřete a znovu otevřete.';
+
+  @override
+  String get artifactSaveFailed => 'Změna se neuložila.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Změny se neukládají. Tento účet může stránku otevřít, ale ne ji měnit.';
+
+  @override
+  String get artifactSaveOffline => 'Změna se neuložila, protože server není dostupný.';
+
+  @override
+  String get artifactSaveUnknown => 'Není známo, zda se změna uložila, protože server neodpověděl. Zkontrolujte ji, až bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
@@ -3641,6 +3718,27 @@ final class _CoreStringsDe extends CoreStrings {
   String get artifactNotOpened => 'Diese Seite konnte nicht geöffnet werden.';
 
   @override
+  String get artifactGone => 'Diese Seite ist nicht mehr auf deinem Server.';
+
+  @override
+  String get artifactNoTools => 'Diese Seite kann deine Tools hier nicht verwenden. Öffne sie dafür in einem Browser.';
+
+  @override
+  String get artifactSaveDeclined => 'Änderungen werden nicht gespeichert, wie du es gewählt hast. Um es zu erlauben, schließe diese Seite und öffne sie erneut.';
+
+  @override
+  String get artifactSaveFailed => 'Eine Änderung wurde nicht gespeichert.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Änderungen werden nicht gespeichert. Dieses Konto darf diese Seite öffnen, aber nicht ändern.';
+
+  @override
+  String get artifactSaveOffline => 'Eine Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.';
+
+  @override
+  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
 
   @override
@@ -4420,6 +4518,27 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'No se pudo abrir esta página.';
+
+  @override
+  String get artifactGone => 'Esta página ya no está en tu servidor.';
+
+  @override
+  String get artifactNoTools => 'Esta página no puede usar tus herramientas aquí. Para eso, ábrela en un navegador.';
+
+  @override
+  String get artifactSaveDeclined => 'Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.';
+
+  @override
+  String get artifactSaveFailed => 'Un cambio no se guardó.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Los cambios no se guardan. Esta cuenta puede abrir esta página, pero no cambiarla.';
+
+  @override
+  String get artifactSaveOffline => 'Un cambio no se guardó porque no se puede acceder a tu servidor.';
+
+  @override
+  String get artifactSaveUnknown => 'No se sabe si un cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
@@ -5203,6 +5322,27 @@ final class _CoreStringsFr extends CoreStrings {
   String get artifactNotOpened => 'Impossible d\'ouvrir cette page.';
 
   @override
+  String get artifactGone => 'Cette page n\'est plus sur votre serveur.';
+
+  @override
+  String get artifactNoTools => 'Cette page ne peut pas utiliser vos outils ici. Pour cela, ouvrez-la dans un navigateur.';
+
+  @override
+  String get artifactSaveDeclined => 'Les modifications ne sont pas enregistrées, comme vous l\'avez choisi. Pour l\'autoriser, fermez cette page et rouvrez-la.';
+
+  @override
+  String get artifactSaveFailed => 'Une modification n\'a pas été enregistrée.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Les modifications ne sont pas enregistrées. Ce compte peut ouvrir cette page, mais pas la modifier.';
+
+  @override
+  String get artifactSaveOffline => 'Une modification n\'a pas été enregistrée, car votre serveur est injoignable.';
+
+  @override
+  String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée, car votre serveur n\'a pas répondu. Vérifiez-la dès que votre serveur est joignable.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
 
   @override
@@ -5982,6 +6122,27 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Impossibile aprire questa pagina.';
+
+  @override
+  String get artifactGone => 'Questa pagina non è più sul tuo server.';
+
+  @override
+  String get artifactNoTools => 'Questa pagina non può usare i tuoi strumenti qui. Per farlo, aprila in un browser.';
+
+  @override
+  String get artifactSaveDeclined => 'Le modifiche non vengono salvate, come hai scelto. Per consentirlo, chiudi questa pagina e riaprila.';
+
+  @override
+  String get artifactSaveFailed => 'Una modifica non è stata salvata.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Le modifiche non vengono salvate. Questo account può aprire questa pagina, ma non modificarla.';
+
+  @override
+  String get artifactSaveOffline => 'Una modifica non è stata salvata perché il tuo server non è raggiungibile.';
+
+  @override
+  String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
@@ -6765,6 +6926,27 @@ final class _CoreStringsJa extends CoreStrings {
   String get artifactNotOpened => 'このページを開けませんでした。';
 
   @override
+  String get artifactGone => 'このページはサーバーにもうありません。';
+
+  @override
+  String get artifactNoTools => 'このページはここではツールを使えません。必要な場合はブラウザで開いてください。';
+
+  @override
+  String get artifactSaveDeclined => '選択どおり、変更は保存されません。許可するには、このページを閉じてもう一度開いてください。';
+
+  @override
+  String get artifactSaveFailed => '保存されなかった変更があります。';
+
+  @override
+  String get artifactSaveNotAllowed => '変更は保存されません。このアカウントはこのページを開けますが、変更はできません。';
+
+  @override
+  String get artifactSaveOffline => 'サーバーに接続できないため、保存されなかった変更があります。';
+
+  @override
+  String get artifactSaveUnknown => 'サーバーから応答がなかったため、保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
 
   @override
@@ -7544,6 +7726,27 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactNotOpened => '이 페이지를 열 수 없습니다.';
+
+  @override
+  String get artifactGone => '이 페이지는 더 이상 서버에 없습니다.';
+
+  @override
+  String get artifactNoTools => '이 페이지는 여기서 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.';
+
+  @override
+  String get artifactSaveDeclined => '선택한 대로 변경 내용이 저장되지 않습니다. 허용하려면 이 페이지를 닫고 다시 여세요.';
+
+  @override
+  String get artifactSaveFailed => '저장되지 않은 변경 내용이 있습니다.';
+
+  @override
+  String get artifactSaveNotAllowed => '변경 내용이 저장되지 않습니다. 이 계정은 이 페이지를 열 수 있지만 변경할 수는 없습니다.';
+
+  @override
+  String get artifactSaveOffline => '서버에 연결할 수 없어 저장되지 않은 변경 내용이 있습니다.';
+
+  @override
+  String get artifactSaveUnknown => '서버가 응답하지 않아 저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
@@ -8327,6 +8530,27 @@ final class _CoreStringsNl extends CoreStrings {
   String get artifactNotOpened => 'Deze pagina kon niet worden geopend.';
 
   @override
+  String get artifactGone => 'Deze pagina staat niet meer op je server.';
+
+  @override
+  String get artifactNoTools => 'Deze pagina kan je tools hier niet gebruiken. Open de pagina daarvoor in een browser.';
+
+  @override
+  String get artifactSaveDeclined => 'Wijzigingen worden niet opgeslagen, zoals je hebt gekozen. Sluit deze pagina en open die opnieuw om het toe te staan.';
+
+  @override
+  String get artifactSaveFailed => 'Een wijziging is niet opgeslagen.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Wijzigingen worden niet opgeslagen. Dit account mag deze pagina openen, maar niet wijzigen.';
+
+  @override
+  String get artifactSaveOffline => 'Een wijziging is niet opgeslagen, omdat je server niet bereikbaar is.';
+
+  @override
+  String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
 
   @override
@@ -9106,6 +9330,27 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Nie udało się otworzyć tej strony.';
+
+  @override
+  String get artifactGone => 'Tej strony nie ma już na Twoim serwerze.';
+
+  @override
+  String get artifactNoTools => 'Ta strona nie może tu używać Twoich narzędzi. W tym celu otwórz ją w przeglądarce.';
+
+  @override
+  String get artifactSaveDeclined => 'Zmiany nie są zapisywane, zgodnie z Twoim wyborem. Aby na to zezwolić, zamknij tę stronę i otwórz ją ponownie.';
+
+  @override
+  String get artifactSaveFailed => 'Zmiana nie została zapisana.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Zmiany nie są zapisywane. To konto może otworzyć tę stronę, ale nie może jej zmieniać.';
+
+  @override
+  String get artifactSaveOffline => 'Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.';
+
+  @override
+  String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
@@ -9889,6 +10134,27 @@ final class _CoreStringsRu extends CoreStrings {
   String get artifactNotOpened => 'Не удалось открыть эту страницу.';
 
   @override
+  String get artifactGone => 'Этой страницы больше нет на вашем сервере.';
+
+  @override
+  String get artifactNoTools => 'Эта страница не может использовать здесь ваши инструменты. Для этого откройте её в браузере.';
+
+  @override
+  String get artifactSaveDeclined => 'Изменения не сохраняются, как вы выбрали. Чтобы разрешить это, закройте страницу и откройте её снова.';
+
+  @override
+  String get artifactSaveFailed => 'Одно из изменений не сохранено.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Изменения не сохраняются. Этот аккаунт может открыть страницу, но не изменить её.';
+
+  @override
+  String get artifactSaveOffline => 'Одно из изменений не сохранено, потому что сервер недоступен.';
+
+  @override
+  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
 
   @override
@@ -10668,6 +10934,27 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Túto stránku sa nepodarilo otvoriť.';
+
+  @override
+  String get artifactGone => 'Táto stránka už na vašom serveri nie je.';
+
+  @override
+  String get artifactNoTools => 'Táto stránka tu nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.';
+
+  @override
+  String get artifactSaveDeclined => 'Zmeny sa neukladajú, ako ste si zvolili. Ak ich chcete povoliť, stránku zatvorte a znova otvorte.';
+
+  @override
+  String get artifactSaveFailed => 'Zmena sa neuložila.';
+
+  @override
+  String get artifactSaveNotAllowed => 'Zmeny sa neukladajú. Tento účet môže stránku otvoriť, ale nie ju meniť.';
+
+  @override
+  String get artifactSaveOffline => 'Zmena sa neuložila, pretože server nie je dostupný.';
+
+  @override
+  String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
@@ -11451,6 +11738,27 @@ final class _CoreStringsZh extends CoreStrings {
   String get artifactNotOpened => '无法打开此页面。';
 
   @override
+  String get artifactGone => '此页面已不在你的服务器上。';
+
+  @override
+  String get artifactNoTools => '此页面无法在此处使用你的工具。如需使用，请在浏览器中打开。';
+
+  @override
+  String get artifactSaveDeclined => '按照你的选择，更改不会保存。如需允许，请关闭此页面后重新打开。';
+
+  @override
+  String get artifactSaveFailed => '有一项更改未保存。';
+
+  @override
+  String get artifactSaveNotAllowed => '更改不会保存。此账户可以打开此页面，但不能更改它。';
+
+  @override
+  String get artifactSaveOffline => '由于无法连接你的服务器，有一项更改未保存。';
+
+  @override
+  String get artifactSaveUnknown => '服务器没有响应，因此不清楚某项更改是否已保存。请在能够连接服务器后检查。';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
 
   @override
@@ -12230,6 +12538,27 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactNotOpened => '無法開啟此頁面。';
+
+  @override
+  String get artifactGone => '此頁面已不在你的伺服器上。';
+
+  @override
+  String get artifactNoTools => '此頁面無法在此處使用你的工具。如需使用，請在瀏覽器中開啟。';
+
+  @override
+  String get artifactSaveDeclined => '依照你的選擇，變更不會儲存。如需允許，請關閉此頁面後重新開啟。';
+
+  @override
+  String get artifactSaveFailed => '有一項變更未儲存。';
+
+  @override
+  String get artifactSaveNotAllowed => '變更不會儲存。此帳號可以開啟此頁面，但無法變更。';
+
+  @override
+  String get artifactSaveOffline => '由於無法連線至你的伺服器，有一項變更未儲存。';
+
+  @override
+  String get artifactSaveUnknown => '伺服器沒有回應，因此不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';

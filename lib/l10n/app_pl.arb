@@ -8730,6 +8730,15 @@
   },
   "serverHttpsOfferAccept": "Użyj https",
   "serverHttpsOfferDecline": "Zostaw http",
+  "signInHttpsNeeded": "Ten serwer przekierowuje aplikację na adres {address}. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.",
+  "@signInHttpsNeeded": {
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
   "voiceProviderTitle": "Dostawca głosu",
   "voiceProviderDescription": "Czaty Direct i Apple używają tego połączenia, gdy zamiana mowy na tekst lub tekstu na mowę jest ustawiona na Serwer.",
   "voiceProviderConnection": "Połączenie",
@@ -10718,6 +10727,12 @@
   "artifactTooLarge": "Ta strona jest zbyt duża, aby ją tu pokazać.",
   "artifactNotOpened": "Nie udało się otworzyć tej strony.",
   "artifactWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę. Może pomóc aktualizacja Android System WebView.",
+  "artifactNoTools": "Ta strona nie może tu używać Twoich narzędzi. W tym celu otwórz ją w przeglądarce.",
+  "artifactSaveOffline": "Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.",
+  "artifactSaveUnknown": "Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.",
+  "artifactSaveNotAllowed": "Zmiany nie są zapisywane. To konto może otworzyć tę stronę, ale nie może jej zmieniać.",
+  "artifactSaveDeclined": "Zmiany nie są zapisywane, zgodnie z Twoim wyborem. Aby na to zezwolić, zamknij tę stronę i otwórz ją ponownie.",
+  "artifactSaveFailed": "Zmiana nie została zapisana.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

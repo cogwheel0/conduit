@@ -190,11 +190,22 @@ void main() {
 
   test('goes on working when the chat would stop another answer', () {
     working((async) {
-      host.turn.stop = DelegatedStop.notAsked;
-      unawaited(engine.stopWork(engine.state.request ?? 0));
+      host.turn
+        ..stop = DelegatedStop.notAsked
+        ..cancelGate = Completer<void>();
+      final request = engine.state.request!;
+      unawaited(engine.stopWork(request));
+      async.flushMicrotasks();
+      check(engine.state.stopping).isTrue();
+      host.turn.cancelGate!.complete();
       async.flushMicrotasks();
       check(engine.state.working).isTrue();
+      check(engine.state.request).equals(request);
+      check(engine.state.stopping).isFalse();
       check(results()).isEmpty();
+      // The voice says so.
+      check(transport.sent.last)
+          .deepEquals({'type': 'bridge.status', 'status': 'working'});
     });
   });
 
@@ -220,6 +231,8 @@ void main() {
       passesOn(async, 2);
       check(first.cancelled).isTrue();
       unawaited(engine.stopWork(engine.state.request ?? 0));
+      // Over at once, also while the one before it is still being stopped.
+      check(engine.state.request).isNull();
       first.cancelGate!.complete();
       async.flushMicrotasks();
       check(host.delegated).length.equals(1);
