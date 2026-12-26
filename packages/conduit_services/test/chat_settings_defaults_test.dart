@@ -190,7 +190,10 @@ void main() {
 
   test('a save writes only what changed into ui.params, keeping the model '
       'controls, and a field set back to the default is removed', () async {
-    final state = await ChatSettingsService(container).save(
+    final told = <String>[];
+    final events = EventBus()
+      ..attach('window', (event) => told.add(event.event));
+    final state = await ChatSettingsService(container, events: events).save(
       const ChatSettingsEdit(
         accountDefaults: true,
         fields: <ChatSettingFieldEdit>[
@@ -210,6 +213,7 @@ void main() {
     );
 
     check(state.saved).isTrue();
+    check(told).deepEquals([ConduitEvents.settingsInterfaceChanged]);
     // A turn admitted while the server cannot be reached carries the
     // defaults just saved, not the ones the account had before.
     final cached = container

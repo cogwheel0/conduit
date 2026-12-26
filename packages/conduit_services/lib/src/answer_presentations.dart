@@ -300,6 +300,7 @@ ChatUsageDto? answerUsage(Map<String, dynamic>? usage, {int? contextLength}) {
     totalSeconds: summary.totalSeconds,
     queueSeconds: summary.queueSeconds,
     loadSeconds: summary.loadSeconds,
+    hermesRecentCallsPerSecond: summary.hermesRecentCallsPerSecond,
   );
 }
 

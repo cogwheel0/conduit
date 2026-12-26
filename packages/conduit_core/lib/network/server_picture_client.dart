@@ -15,6 +15,7 @@ import 'server_origin.dart';
 /// origin it was for. `dart:io` drops only `Authorization` and cookies on
 /// the way to another one, not the headers a server's own proxy asks for.
 /// Once a request left its origin, a redirect back gets none of them either.
+/// One that is given up ends at whatever address it is by then.
 ///
 /// https on the same host is another origin, as it is to `dart:io`: another
 /// server can be saved there, with its own account and Tailscale routing.
@@ -73,7 +74,14 @@ final class ServerPictureClient extends http.BaseClient {
       };
       url = next;
       response = await _clientFor(url).send(
-        http.Request(request.method, url)
+        http.AbortableRequest(
+            request.method,
+            url,
+            abortTrigger: switch (request) {
+              http.Abortable(:final abortTrigger) => abortTrigger,
+              _ => null,
+            },
+          )
           ..followRedirects = false
           ..headers.addAll(headers),
       );

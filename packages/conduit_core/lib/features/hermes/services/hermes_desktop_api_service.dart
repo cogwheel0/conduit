@@ -55,6 +55,7 @@ import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesSandboxApprovalSummary;
+import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
@@ -782,6 +783,7 @@ final class HermesDesktopApiService
 
   /// The `usage` of each session's last finished turn, by stored id.
   final Map<String, Map<String, dynamic>> _lastTurnUsage = {};
+  final HermesTurnUsageMeter _turnUsage = HermesTurnUsageMeter();
 
   /// Stored ids an explicit compaction rewrote since their chat last read
   /// them: that read may hold fewer messages (a Bot Chat's history leaves
@@ -1050,11 +1052,10 @@ final class HermesDesktopApiService
     title: title,
     options: options,
     cancelToken: cancelToken,
-    history: history.isNotEmpty && await _takesHistory ? history : const [],
+    history: await _sendableHistory(history),
   );
-  late final Future<bool> _takesHistory = _askTakesHistory();
   @override
-  Future<bool> takesSessionHistory() => _takesHistory;
+  Future<bool> takesSessionHistory() => _askTakesHistory();
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
@@ -1516,6 +1517,7 @@ final class HermesDesktopApiService
     _appliedSessionOptions.clear();
     _appliedSessionModels.clear();
     _lastTurnUsage.clear();
+    _turnUsage.clear();
     _compactedTranscripts.clear();
     for (final watch in _pendingCompactions.values) {
       unawaited(watch.cancel());

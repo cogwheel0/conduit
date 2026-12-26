@@ -232,6 +232,7 @@ console.log(JSON.stringify([
   run([{color: 'white', within: {opacity: '0'}}, {color: 'grey'}]),
   run([{color: 'white', opacity: '0'}]),
   run([{color: 'none'}, {color: 'grey'}]),
+  run([{color: 'faint'}, {color: 'grey'}]),
   run([...Array(41).fill({backgroundColor: 'black'}), {color: 'white'}]),
   run([{color: 'white', shown: false}, {color: 'white', text: ' '},
     {color: 'white', visibility: 'hidden'}, {color: 'grey'}]),
@@ -255,7 +256,8 @@ console.log(JSON.stringify([
         [153, 153],
         [153, 153],
         [255, 255],
-        // Beside text in no colour; and after many on cards.
+        // Beside text in no colour, and in a faint one; and after many on cards.
+        [153, 153],
         [153, 153],
         [255, 255],
         [153, 153],

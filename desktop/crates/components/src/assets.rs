@@ -27,7 +27,7 @@ gpui_kit::assets::icon_assets!(
         Cpu, Database, DatabaseBackup, Download, Ellipsis, ExternalLink, Eye, EyeOff,
         FaceSlightlySmilingPlus, FileCode, FileDown, FileMusic, FileText, Film, FlaskConical,
         Folder, FolderClosed, FolderOpen, FolderPlus, Funnel, GitBranch, Github, GitMerge, Globe,
-        Hash, Heading1, Heading2, Heading3, Heart, House, Image, ImageOff, Info, Italic, Keyboard,
+        Hand, Hash, Heading1, Heading2, Heading3, Heart, House, Image, ImageOff, Info, Italic, Keyboard,
         KeyRound, Laptop, Layers, LayoutGrid, LibraryBig, Lightbulb, Link, List, ListChecks,
         ListOrdered, ListTodo, ListTree, LoaderCircle, Lock, LogOut, Mail, Maximize2, Megaphone,
         MessageSquare, MessageSquareDot, MessageSquarePlus, MessagesSquare, Mic, MicOff, Minimize2,

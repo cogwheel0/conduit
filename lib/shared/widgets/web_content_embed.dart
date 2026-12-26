@@ -582,6 +582,8 @@ class _WebContentFrameState extends State<WebContentFrame> {
   }
 
   void _resetControllerState({required bool isLoading}) {
+    _heightTimer?.cancel();
+    _heightTimer = null;
     _disposePopupWebViews();
     _resetRemoteFrameDocumentUrls();
     final hadController = _hasController;
@@ -980,11 +982,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
   /// Waits for the next heights of a page that settles or moves.
   Timer? _heightTimer;
 
-  void _heightChanged(InAppWebViewController controller, int requestId) =>
-      _heightTimer ??= Timer(const Duration(milliseconds: 100), () {
-        _heightTimer = null;
-        unawaited(_updateHeight(controller, requestId));
-      });
+  void _heightChanged(InAppWebViewController controller, int requestId) {
+    if (requestId != _loadRequestId) return;
+    _heightTimer ??= Timer(const Duration(milliseconds: 100), () {
+      _heightTimer = null;
+      unawaited(_updateHeight(controller, requestId));
+    });
+  }
 
   Future<void> _updateHeight(
     InAppWebViewController controller,
