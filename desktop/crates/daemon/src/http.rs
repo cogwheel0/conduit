@@ -51,6 +51,18 @@ pub struct FileBytes {
     pub content_type: String,
 }
 
+/// Whose recording `POST /transcribe` is given: its backend alone hears it.
+#[derive(Clone, Copy, Debug)]
+pub enum TranscribeFor<'a> {
+    /// A chat's: `model`'s backend, or that of the model it was saved with.
+    Chat {
+        model: Option<&'a str>,
+        chat_id: Option<&'a str>,
+    },
+    /// A note's: its Open WebUI server.
+    Note,
+}
+
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
@@ -412,21 +424,30 @@ impl HttpClient {
     }
 
     /// `POST /transcribe`: `wav` (16 kHz mono) as text, by `engine`
-    /// (`server`, `local`; the saved one when None) for `model`'s backend.
+    /// (`server`, `local`; the saved one when None) for the backend of whom it
+    /// is `for_`.
     /// Answers the daemon's `VoiceTranscript` JSON.
     pub async fn transcribe(
         &self,
         wav: Bytes,
         engine: Option<&str>,
-        model: Option<&str>,
+        for_: TranscribeFor<'_>,
     ) -> Result<Value, RpcError> {
         let mut url = format!("{}/transcribe", self.base);
         let mut query = vec![];
         if let Some(engine) = engine {
             query.push(format!("engine={}", encode_component(engine)));
         }
-        if let Some(model) = model {
-            query.push(format!("model={}", encode_component(model)));
+        match for_ {
+            TranscribeFor::Chat { model, chat_id } => {
+                if let Some(model) = model {
+                    query.push(format!("model={}", encode_component(model)));
+                }
+                if let Some(chat_id) = chat_id {
+                    query.push(format!("chatId={}", encode_component(chat_id)));
+                }
+            }
+            TranscribeFor::Note => query.push("note=true".into()),
         }
         if !query.is_empty() {
             url = format!("{url}?{}", query.join("&"));

@@ -313,6 +313,7 @@ final class RecordingsService {
         contentType: 'audio/wav',
         engine: request.engine,
         modelId: request.modelId,
+        chatId: request.openChat ? null : request.chatId,
         session: session,
       );
       if (transcript.text.trim().isEmpty) {

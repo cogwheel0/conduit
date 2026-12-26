@@ -5992,7 +5992,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'dictationTarget': r'''
 {
-  "modelId": "fake-model"
+  "modelId": "fake-model",
+  "chatId": "chat-1"
 }''',
 
   'dictationStatus': r'''

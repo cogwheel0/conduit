@@ -1,5 +1,7 @@
 //! NotePane's attached files: open, download, transcribe, remove, attach; moved out of pane.rs whole.
 
+use conduit_daemon::http::TranscribeFor;
+
 use super::*;
 use crate::stores::accounts::AccountsStore;
 
@@ -133,7 +135,7 @@ impl NotePane {
                 let (tx, rx) = futures::channel::oneshot::channel();
                 conduit_daemon::runtime::shared().spawn(async move {
                     let result = http
-                        .transcribe(bytes.into(), Some("server"), None)
+                        .transcribe(bytes.into(), Some("server"), TranscribeFor::Note)
                         .await
                         .map_err(|e| e.to_string());
                     let _ = tx.send(result);

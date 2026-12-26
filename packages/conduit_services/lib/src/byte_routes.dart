@@ -827,7 +827,8 @@ final class ProtocolByteRoutes {
   /// `POST /transcribe` -- a recording, as text. The body is the
   /// recording and nothing else; its type is the content type. The query
   /// may name the engine (`engine=server|local`) and the chat's model
-  /// (`model=`), whose backend transcribes on the server.
+  /// (`model=`), whose backend transcribes on the server, or the stored chat
+  /// alone (`chatId=`), whose own model says it. `note=true`: a note's audio.
   Future<ByteResponse> _transcribe(ByteRequest request) async {
     final dictation = _services()?.dictation;
     if (dictation == null) {
@@ -850,6 +851,8 @@ final class ProtocolByteRoutes {
         contentType: request.headers['content-type'],
         engine: _nonEmpty(query['engine']),
         modelId: _nonEmpty(query['model']),
+        chatId: _nonEmpty(query['chatId']),
+        forNote: query['note'] == 'true',
         session: session,
       );
       return ByteResponse(

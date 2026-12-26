@@ -8838,9 +8838,13 @@ pub struct DiagramGradientDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationTarget {
-    /// The chat's model, or null for the account's default.
+    /// The chat's model, or null for the one stored chat `chatId` was saved
+    /// with, else the account's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The stored chat, for a window that shows no model in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
 }
 
 /// Why transcribing on the device cannot run here now
@@ -34304,7 +34308,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xefda541974e2, // dto DiagramQuery
     0x2d33ee41b8f6, // dto DiagramSceneDto
     0x26a13bf65f1b, // dto DictationStatus
-    0x94c74b64d5e5, // dto DictationTarget
+    0x785606d4823a, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0xe0e259967dce, // dto DirectConnectionEdit
