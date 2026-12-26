@@ -69,7 +69,8 @@ abstract class DictationStatus with _$DictationStatus {
     /// The whisper model chosen, by id (`base.en`).
     String? localModel,
 
-    /// The transcription language (`de`, `pt-BR`), or null for automatic.
+    /// The transcription language (`de`, `pt-BR`), or null for automatic. With
+    /// `local` and an English-only model it is `en`, whatever is chosen.
     String? language,
 
     /// How long a pause ends dictation, in milliseconds.

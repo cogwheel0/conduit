@@ -20620,7 +20620,8 @@ public struct DictationStatus: Codable, Equatable, Sendable {
   public var localUnavailable: LocalTranscriptionUnavailable?
   /// The whisper model chosen, by id (`base.en`).
   public var localModel: String?
-  /// The transcription language (`de`, `pt-BR`), or null for automatic.
+  /// The transcription language (`de`, `pt-BR`), or null for automatic. With
+  /// `local` and an English-only model it is `en`, whatever is chosen.
   public var language: String?
   /// How long a pause ends dictation, in milliseconds.
   public var silenceMs: Int

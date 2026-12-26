@@ -18,8 +18,9 @@ impl DictationStore {
     }
 
     /// The language this Mac listens in: the one chosen, else the Mac's for its
-    /// own recognizer. Whisper is given the chosen one too and finds any other
-    /// by itself, unsaid. None while a server transcribes.
+    /// own recognizer. For Whisper the daemon says it, English with a model that
+    /// hears no other; without one Whisper finds it by itself, unsaid. None while
+    /// a server transcribes.
     fn heard_in(&self) -> Option<String> {
         let chosen = self.status.as_ref().and_then(|s| s.language.clone());
         match self.engine.as_str() {

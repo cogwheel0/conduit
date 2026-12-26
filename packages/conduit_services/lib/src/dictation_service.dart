@@ -52,10 +52,11 @@ final class DictationService {
       stored.sttLanguageCode,
     );
     final unavailable = await _voice.localUnavailable(language);
+    final engine = stored.sttPreference == SttPreference.deviceOnly
+        ? 'device'
+        : _voice.sttEngine;
     return DictationStatus(
-      engine: stored.sttPreference == SttPreference.deviceOnly
-          ? 'device'
-          : _voice.sttEngine,
+      engine: engine,
       serverAvailable: await _transcribes(speech),
       serverSource: speech?.source.name,
       localAvailable:
@@ -63,7 +64,7 @@ final class DictationService {
       localReady: unavailable == null,
       localUnavailable: unavailable,
       localModel: _voice.localModelId,
-      language: language,
+      language: engine == 'local' ? _voice.localLanguage(language) : language,
       silenceMs: stored.voiceSilenceDuration,
     );
   }

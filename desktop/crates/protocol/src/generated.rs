@@ -8903,7 +8903,8 @@ pub struct DictationStatus {
     /// The whisper model chosen, by id (`base.en`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_model: Option<String>,
-    /// The transcription language (`de`, `pt-BR`), or null for automatic.
+    /// The transcription language (`de`, `pt-BR`), or null for automatic. With
+    /// `local` and an English-only model it is `en`, whatever is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     /// How long a pause ends dictation, in milliseconds.
