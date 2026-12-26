@@ -876,7 +876,7 @@ void main() {
       ),
     ).thenAnswer((_) async {
       // Saved; Cancel lands while the rest is prepared.
-      container.read(accountAdditionOriginProvider.notifier).end('ada-account');
+      container.read(accountAdditionOriginProvider.notifier).endLater()();
       return true;
     });
 
@@ -1076,9 +1076,9 @@ void main() {
       await harness.unmount(tester);
     });
 
-    testWidgets('a browser closed without signing in says nothing', (
-      tester,
-    ) async {
+    // The provider can show its own error and never come back to the app.
+    testWidgets('a browser closed without signing in says nothing, and its '
+        'settings, once removed, leave the in-app SSO', (tester) async {
       final actions = _BrowserAuthActions(outcomes: [false]);
       final harness = await openSignIn(tester, saved: config, actions: actions);
 
@@ -1087,26 +1087,21 @@ void main() {
       check(actions.events).deepEquals(['login:oidc:conduit-app']);
       expect(find.byType(ConnectionAttemptBanner), findsNothing);
       expect(find.text('Sign In with SSO'), findsOneWidget);
-      await harness.unmount(tester);
-    });
 
-    testWidgets('offers its settings only after a failure they fix', (
-      tester,
-    ) async {
-      final actions = _BrowserAuthActions(
-        outcomes: [
-          const BrowserSignInException(BrowserSignInFailure.accessDenied),
-          const BrowserSignInException(BrowserSignInFailure.discoveryNotFound),
-        ],
+      await tester.tap(find.byKey(const ValueKey('browser-sign-in-settings')));
+      await settle(tester);
+      final remove = find.byKey(const ValueKey('browser-sign-in-remove'));
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await settle(tester);
+      await tester.tap(find.text('Remove').last);
+      await settle(tester);
+      check(actions.events.last).equals('save:server-1:null:null');
+      expect(find.text('Works with passkeys and security keys'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('browser-sign-in-settings')),
+        findsNothing,
       );
-      final harness = await openSignIn(tester, saved: config, actions: actions);
-      final settings = find.byKey(const ValueKey('browser-sign-in-settings'));
-
-      await signInWithSso(tester);
-      expect(settings, findsNothing);
-
-      await signInWithSso(tester);
-      expect(settings, findsOne);
       await harness.unmount(tester);
     });
 
@@ -1126,6 +1121,10 @@ void main() {
 
       await signInWithSso(tester);
       expect(inApp, findsNothing);
+      expect(
+        find.byKey(const ValueKey('browser-sign-in-settings')),
+        findsOneWidget,
+      );
 
       await signInWithSso(tester);
       expect(inApp, findsOne);
@@ -1195,7 +1194,7 @@ void main() {
       check(actions.events).deepEquals(['login:oidc:conduit-app']);
       expect(find.text('Waiting for the browser…'), findsWidgets);
 
-      container.read(accountAdditionOriginProvider.notifier).end('ada-account');
+      container.read(accountAdditionOriginProvider.notifier).endLater()();
       browser.complete();
       await settle(tester);
 

@@ -135,6 +135,7 @@ class AdapterPullResult {
     required this.success,
     required this.changed,
     required this.failedFetches,
+    this.listFailed = false,
     required this.watermarkAdvanced,
     required this.maxSeen,
   });
@@ -142,6 +143,9 @@ class AdapterPullResult {
   final bool success;
   final int changed;
   final int failedFetches;
+
+  /// The list could not be read, so nothing was fetched.
+  final bool listFailed;
   final bool watermarkAdvanced;
 
   /// The highest `updatedAt` observed this pass, in the adapter's clock unit
@@ -215,6 +219,7 @@ Future<AdapterPullResult> runPullFor(
       success: false,
       changed: 0,
       failedFetches: 0,
+      listFailed: true,
       watermarkAdvanced: false,
       maxSeen: watermark,
     );

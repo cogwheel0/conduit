@@ -182,6 +182,7 @@ Future<void> _regenerateHermesMessage(
   String? previousUserContent,
   bool promptNeverSent = false,
   void Function()? requireWanted,
+  required HermesHistoryQuestion question,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
@@ -306,6 +307,14 @@ Future<void> _regenerateHermesMessage(
           promptNeverSent: promptNeverSent,
         );
   if (overtaken()) return;
+  await _settleHermesHistory(
+    ref,
+    activeAtStart,
+    serviceGeneration,
+    question,
+    continuityMessages,
+  );
+  if (overtaken()) return;
   requireWanted?.call();
 
   // Historical regeneration leaves the selected assistant at the tail. Reuse
@@ -319,6 +328,7 @@ Future<void> _regenerateHermesMessage(
     assistantSeed: assistant,
     input: replayedUser?.content ?? input,
     existingMessages: continuityMessages,
+    question: question,
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -774,6 +784,7 @@ Future<void> regenerateEditedHermesUserMessage(
   required String messageId,
   required String content,
   void Function()? requireWanted,
+  HermesHistoryQuestion? question,
 }) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (!isNativeHermesConversation(active)) {
@@ -829,6 +840,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesOriginalUserContent: neverSent ? null : storedContent,
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
+      hermesQuestion: question,
       requireWanted: requireWanted,
     );
     requireEditTaken(ref, optimisticMessages);
@@ -846,32 +858,6 @@ Future<void> regenerateEditedHermesUserMessage(
     }
     rethrow;
   }
-}
-
-/// The texts the session may store the replayed turn [replayed] with, for
-/// [hermesDesktopRewindTarget]. An edit passes both its own. Otherwise (a
-/// regenerate) the text before an edit comes from the turn's metadata,
-/// which an edit may not have cleared yet: the text shown is then tried
-/// too. A text the chat no longer shows counts only at the turn's place, so
-/// a later turn another app sent with the old text is never the one cut.
-@visibleForTesting
-({String? originalText, String? previousText}) hermesRewindCandidateTexts({
-  required ChatMessage? replayed,
-  String? originalUserContent,
-  String? previousUserContent,
-}) {
-  final stored = switch (replayed?.metadata?[kHermesStoredUserContentKey]) {
-    final String text => text,
-    _ => null,
-  };
-  return (
-    originalText: originalUserContent ?? stored,
-    previousText:
-        previousUserContent ??
-        (originalUserContent == null && stored != null
-            ? replayed?.content
-            : null),
-  );
 }
 
 /// Drops the text a Desktop turn was stored with before an edit
@@ -1108,6 +1094,9 @@ Future<void> regenerateMessage(
   String? hermesOriginalUserContent,
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
+
+  /// What was asked about its Hermes chat before; null when nothing was.
+  HermesHistoryQuestion? hermesQuestion,
   void Function()? requireWanted,
   String? comparisonAnswerId,
   void Function(ChatSendPlaceholderHandle handle)?
@@ -1247,6 +1236,7 @@ Future<void> regenerateMessage(
       originalUserContent: hermesOriginalUserContent,
       previousUserContent: hermesPreviousUserContent,
       promptNeverSent: hermesPromptNeverSent,
+      question: hermesQuestion ?? HermesHistoryQuestion(),
       requireWanted: requireWanted,
     );
     return;

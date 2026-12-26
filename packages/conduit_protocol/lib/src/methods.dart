@@ -115,6 +115,24 @@ abstract final class ConduitMethods {
   /// Puts a server's addresses in a new order.
   static const String serversAddressesReorder = 'servers.addresses.reorder';
 
+  /// The https address to offer for an http one that is typed or saved, whose
+  /// server sends requests on there; none when there is nothing to offer. Asked
+  /// before the address is checked or an account added at it, which would take
+  /// the redirect for a sign-in proxy. Nothing of the user's is sent for it.
+  static const String serversHttpsOffer = 'servers.httpsOffer';
+
+  /// The https address an account's password has to go to, for a server that
+  /// sends requests on there from http: shown in place of the password's
+  /// fields, with `servers.useHttps` to go on. None when the password may be
+  /// sent. Asked for each way of signing in, and again after one failed.
+  static const String serversSignInHttps = 'servers.signInHttps';
+
+  /// Moves a saved http address to its https one, checked first, and asks as
+  /// `servers.addresses.save` does. For the account signing in, or for a server
+  /// about to be added, whose saved http address moves so that the account
+  /// joins it; with none saved it is done at once.
+  static const String serversUseHttps = 'servers.useHttps';
+
   /// Live state of the active server: capabilities, version, reachability.
   /// `accounts.list` reports what is stored; this asks the server.
   static const String serversStatus = 'servers.status';

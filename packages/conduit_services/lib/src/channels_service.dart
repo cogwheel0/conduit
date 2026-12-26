@@ -1434,10 +1434,7 @@ final class ChannelsService {
   /// shared plain-markdown rules (math, escaped HTML and dollars).
   static String _display(String content) {
     if (content.isEmpty) return content;
-    final mentions = content.replaceAllMapped(
-      mentionRegex,
-      (m) => '**@${m.group(2)}**',
-    );
+    final mentions = replaceMentions(content, (label) => '**@$label**');
     return md.normalizeTextForPlainMarkdown(
       md.ConduitMarkdownPreprocessor.normalize(mentions),
       hasSources: false,

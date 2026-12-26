@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +11,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kTailscaleNotConnectedMessage;
 import 'package:conduit_core/testing.dart';
@@ -176,4 +178,77 @@ void main() {
       },
     );
   }
+
+  test(
+    'a new chat while only the list of models cannot be read is told so, and '
+    'goes once it can',
+    () async {
+      final folder = Directory.systemTemp.createTempSync('librechat-unread');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final runtime = await startTestCore(folder);
+      addTearDown(runtime.dispose);
+      final server = await FakeLibreChatChat.start();
+      addTearDown(server.close);
+      server.fake.addUser(email: 'avery@example.com', password: 'pw-avery');
+      var readable = false;
+      server.fake.on(
+        'GET',
+        '/api/models',
+        (request, match) => readable
+            ? FakeLibreChatResponse.json({
+                'Ollama': ['llama3.2'],
+              })
+            : FakeLibreChatResponse.json({
+                'message': 'Broken',
+              }, statusCode: 500),
+      );
+      final events = EventBus();
+      final turns = TurnsService(runtime.container, events);
+      addTearDown(turns.dispose);
+      // As the app starts: listed before the account is known.
+      await runtime.container.read(modelsProvider.future);
+      await runtime.container.read(libreChatModelCatalogProvider.future);
+      final address = LibreChatServer(baseUrl: server.url);
+      final auth = LibreChatAuthService(address);
+      addTearDown(auth.close);
+      final signedIn = await auth.signIn(
+        email: 'avery@example.com',
+        password: 'pw-avery',
+      ) as LibreChatSignedIn;
+      final account = await runtime.container
+          .read(libreChatAccountsProvider)
+          .saveSignedIn(server: address, session: signedIn.session);
+      final accounts = AccountsService(
+        runtime.container,
+        events: events,
+        turns: turns,
+      );
+      addTearDown(accounts.dispose);
+      await accounts.switchTo(AccountRef(accountId: account.id));
+      await runtime.container.read(libreChatSessionProvider.future);
+
+      final models = ModelsService(runtime.container);
+      addTearDown(models.dispose);
+      for (final send in <Future<Object?> Function()>[
+        // A window asks for the model first.
+        () => models.modelFor(null),
+        () => turns.send(const SendTurn(text: 'Plan a walk')),
+      ]) {
+        await expectLater(
+          send(),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.args['reason'],
+              'reason',
+              'modelsUnread',
+            ),
+          ),
+        );
+      }
+      readable = true;
+      expect(await models.modelFor(null), FakeLibreChatChat.model);
+      unawaited(turns.send(const SendTurn(text: 'Plan a walk')));
+      await server.streamOpened;
+    },
+  );
 }

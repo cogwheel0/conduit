@@ -4,7 +4,7 @@
 use conduit_protocol::{ComparisonFeaturesDto, ComparisonQuery, Event, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
-use super::{ComposerStore, has_params};
+use super::ComposerStore;
 
 /// What was asked last, by whom and in which daemon session, and its answer:
 /// nothing until it is there, and nothing when it can't be had.
@@ -30,8 +30,7 @@ impl ComposerStore {
         };
         let asked = (!models.is_empty()).then(|| {
             let query = ComparisonQuery {
-                chat_params: (list.chat_id.is_none() && has_params(&self.draft_params))
-                    .then(|| self.draft_params.clone()),
+                chat_params: self.new_chat_params(),
                 chat_id: list.chat_id,
                 models,
                 open_chat: false,

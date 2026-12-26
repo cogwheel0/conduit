@@ -24,6 +24,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -181,7 +182,7 @@ void main() {
     await openAddAccountFromChat(tester);
 
     expect(connectionPage, findsOneWidget);
-    check(container.read(accountAdditionOriginProvider)).equals(_active.id);
+    check(container.read(accountAdditionOriginProvider)).equals(PrimaryAccountRef.openWebUi(_active.id));
 
     await tester.tap(
       find.byKey(const ValueKey<String>('server-connection-back-button')),
