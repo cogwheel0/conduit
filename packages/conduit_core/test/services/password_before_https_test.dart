@@ -199,12 +199,14 @@ void main() {
       'http://chat.example/owui',
       redirect: 'https://chat.example',
     );
-    check(api.httpsOfPassword).isNull();
+    check(api.httpsOfPassword(ldap: false)).isNull();
     await check(login(api)).throws<Object>();
-    check(api.httpsOfPassword).equals('https://chat.example/owui');
+    check(api.httpsOfPassword(ldap: false)).equals('https://chat.example/owui');
+    // The other way to sign in was not asked about.
+    check(api.httpsOfPassword(ldap: true)).isNull();
     network.fails = true;
     await check(login(api)).throws<Object>();
-    check(api.httpsOfPassword).isNull();
+    check(api.httpsOfPassword(ldap: false)).isNull();
   });
 
   test('the refusal reads as a server that redirects', () async {
