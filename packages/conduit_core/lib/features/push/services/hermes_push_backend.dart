@@ -35,13 +35,13 @@ const String kConduitHermesPluginRepo = 'cogwheel0/conduit-hermes-push';
 /// the user's server. The copyable command is offered instead, and says that
 /// it installs the latest published version.
 ///
-/// This one is plugin 1.2.2, as of #2105.
+/// This one is plugin 1.2.3, as of #2643.
 const String kConduitHermesPluginRef =
-    '449ea82060dbbd8f88c7a83b19fe6231cccc6783';
+    'b29e62d75ce8221d27bce1ef29886811dfcb2d11';
 
 /// The plugin version at [kConduitHermesPluginRef]: what an older installed
 /// plugin is updated to. MAINTAINERS: change it with the ref, never apart.
-const String kConduitHermesPluginVersion = '1.2.2';
+const String kConduitHermesPluginVersion = '1.2.3';
 
 /// Whether [ref] pins one mirror commit: exactly 40 lowercase hex
 /// characters.
