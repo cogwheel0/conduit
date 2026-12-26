@@ -18334,6 +18334,93 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `composer.comparison`.
+public struct ComparisonQuery: Codable, Equatable, Sendable {
+  /// The open chat; null for a new one.
+  public var chatId: String?
+  /// The models chosen, in their order.
+  public var models: [String]
+  /// The chat is the one the app has open, sent with its composer's switches
+  /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+  /// there names no model. Without it the window goes by its own switches. A
+  /// host with an open chat of its own sends that chat so either way: say it
+  /// for that one.
+  public var openChat: Bool
+  /// A new chat's own settings, as it would be sent with
+  /// (`SendTurn.chatParams`). Not read for a stored chat. With [openChat]
+  /// and none here, the ones that chat keeps.
+  public var chatParams: [String: JSONValue]?
+
+  public init(
+    chatId: String? = nil,
+    models: [String] = [],
+    openChat: Bool = false,
+    chatParams: [String: JSONValue]? = nil
+  ) {
+    self.chatId = chatId
+    self.models = models
+    self.openChat = openChat
+    self.chatParams = chatParams
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case models
+    case openChat
+    case chatParams
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.models = try container.decodeIfPresent([String].self, forKey: .models) ?? []
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+    self.chatParams = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatParams)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.models, forKey: .models)
+    try container.encode(self.openChat, forKey: .openChat)
+    try container.encodeIfPresent(self.chatParams, forKey: .chatParams)
+  }
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
+public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
+  public var webSearch: [String]
+  public var images: [String]
+
+  public init(
+    webSearch: [String] = [],
+    images: [String] = []
+  ) {
+    self.webSearch = webSearch
+    self.images = images
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case webSearch
+    case images
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.webSearch = try container.decodeIfPresent([String].self, forKey: .webSearch) ?? []
+    self.images = try container.decodeIfPresent([String].self, forKey: .images) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.webSearch, forKey: .webSearch)
+    try container.encode(self.images, forKey: .images)
+  }
+}
+
 /// A folder's machine, which every chat in the folder runs on.
 public struct FolderTerminal: Codable, Equatable, Sendable {
   /// The terminal (as `terminal.select` names it) the chat runs on; null
@@ -52808,6 +52895,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.KnowledgeList
   }
 
+  /// Which of the models chosen for Compare Models search the web, and which
+  /// make pictures, where the others don't. For the line that says so before
+  /// the message goes; the message carries one switch for all of them.
+  ///
+  /// `composer.comparison`: ComparisonQuery -> ComparisonFeaturesDto.
+  public enum ComposerComparison: ConduitMethod {
+    public static let name = "composer.comparison"
+    public typealias Params = ConduitProtocol.ComparisonQuery
+    public typealias Result = ConduitProtocol.ComparisonFeaturesDto
+  }
+
   /// The temporary chat switch of the app's own composer, for the chat it
   /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
   /// such chat, such as the desktop's daemon, whose windows send
@@ -56256,6 +56354,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "access.principals", params: "AccessPrincipalQuery", result: "AccessPrincipals"),
   MethodSpec(name: "composer.options", params: "ComposerOptionsQuery", result: "ComposerOptions"),
   MethodSpec(name: "composer.knowledge", params: "KnowledgeQuery", result: "KnowledgeList"),
+  MethodSpec(name: "composer.comparison", params: "ComparisonQuery", result: "ComparisonFeaturesDto"),
   MethodSpec(name: "composer.setTemporary", params: "ComposerTemporary", result: "OkResult"),
   MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
   MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
@@ -57605,6 +57704,8 @@ public enum Conformance {
     "ChatsChanged",
     "CodeRunResult",
     "CompactChat",
+    "ComparisonFeaturesDto",
+    "ComparisonQuery",
     "ComparisonSlotDto",
     "ComposerInsertText",
     "ComposerMentionDto",
@@ -58476,6 +58577,8 @@ public enum Conformance {
     case "ChatsChanged": return try json.roundTrip(ChatsChanged.self)
     case "CodeRunResult": return try json.roundTrip(CodeRunResult.self)
     case "CompactChat": return try json.roundTrip(CompactChat.self)
+    case "ComparisonFeaturesDto": return try json.roundTrip(ComparisonFeaturesDto.self)
+    case "ComparisonQuery": return try json.roundTrip(ComparisonQuery.self)
     case "ComparisonSlotDto": return try json.roundTrip(ComparisonSlotDto.self)
     case "ComposerInsertText": return try json.roundTrip(ComposerInsertText.self)
     case "ComposerMentionDto": return try json.roundTrip(ComposerMentionDto.self)
@@ -59359,6 +59462,8 @@ let wireEntries: [UInt64] = [
   0x15cf23d7d872, // dto ChatsChanged
   0x16aeaec385ab, // dto CodeRunResult
   0x57d6d7fdb44b, // dto CompactChat
+  0x054632a586c4, // dto ComparisonFeaturesDto
+  0x992ee6b2de8d, // dto ComparisonQuery
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
@@ -60342,6 +60447,7 @@ let wireEntries: [UInt64] = [
   0x3243a647c73b, // method chats.unshare
   0x253c5366dc31, // method composer.beginToolSignIn
   0xf0e07dc504e5, // method composer.cancelToolSignIn
+  0x171f3f37d3ab, // method composer.comparison
   0xd49a25de689d, // method composer.completeToolSignIn
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
@@ -60998,6 +61104,7 @@ let wireEntries: [UInt64] = [
   0x458879ca7fc4, // name ConduitMethods.chatsUnshare
   0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
   0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+  0x5e385694db8d, // name ConduitMethods.composerComparison
   0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
   0x9de2faafe212, // name ConduitMethods.composerKnowledge
   0xc5b0b36606b5, // name ConduitMethods.composerOptions

@@ -8,12 +8,16 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show prefilledInputTextProvider;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/services/share_import.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -42,6 +46,7 @@ void main() {
   late DirectModelRegistry registry;
   late Directory directory;
   late List<String> uploaded;
+  void Function()? whileDefaultSettles;
 
   /// A box with the server's model and the switch on, as it stays when it was
   /// turned on with a model of this device.
@@ -51,6 +56,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('refused_temporary_');
     addTearDown(() => directory.delete(recursive: true));
     uploaded = [];
+    whileDefaultSettles = null;
     final queue = AttachmentUploadQueue();
     await queue.initialize(
       onUpload: (_, fileName, {cancelToken}) async {
@@ -68,6 +74,12 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         directModelRegistryProvider.overrideWithValue(registry),
         selectedModelProvider.overrideWith(_Selected.new),
+        defaultModelProvider.overrideWith((_) async {
+          // Once the new chat that asks for it is made.
+          await Future<void>.value();
+          whileDefaultSettles?.call();
+          return _servers;
+        }),
         temporaryChatAllowedProvider.overrideWithValue(false),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
@@ -97,6 +109,10 @@ void main() {
     );
   }
 
+  void saysWhy(FileUploadState file) => check(file)
+    ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
+    ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+
   Future<void> isRefused(Future<void> upload) async {
     await check(upload).throws<AttachmentRouteRefusedException>(
       (it) => it
@@ -111,9 +127,7 @@ void main() {
         '(pasted: $pasted)', () async {
       await open();
       await isRefused(add(pasted: pasted));
-      check(tray().single)
-        ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
-        ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+      saysWhy(tray().single);
 
       container.read(temporaryChatEnabledProvider.notifier).set(false);
       await container
@@ -165,4 +179,70 @@ void main() {
     );
     check(tray()).isEmpty();
   });
+
+  for (final id in [null, '11111111-2222-4333-8444-555555555555']) {
+    test('are left out of a share, which names them and is over '
+        '(${id == null ? "the plugin's" : 'native'})', () async {
+      await open();
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      container
+          .read(sharedAttachmentImportStatusProvider.notifier)
+          .set(
+            SharedAttachmentImportStatus(
+              id: id,
+              expectedFileCount: 2,
+              isInProgress: false,
+              preparedComposer: true,
+            ),
+          );
+      // As the native side stages them.
+      final staging = Directory('${directory.path}/$shareStagingDirectoryName')
+        ..createSync();
+      final prefix = id == null ? '' : '$id-$id-0-';
+      final files = [
+        for (final name in ['tides.txt', 'reeds.txt'])
+          File('${staging.path}/$prefix$name')..writeAsStringSync('Hi!'),
+      ];
+      final copies = <String>[];
+      final named = <List<String>>[];
+      final imports = container.read(shareImportProvider);
+      final share = IncomingShare(
+        id: id,
+        text: 'Which first?',
+        filePaths: [for (final file in files) file.path],
+      );
+      // The plugin's opens its new chat here; the switch is on by then.
+      whileDefaultSettles = () =>
+          container.read(temporaryChatEnabledProvider.notifier).set(true);
+      final result = await imports.process(
+        share,
+        attachmentsAvailable: () => true,
+        nativeStagingRootResolver: () async => staging,
+        incomingFileStager: id != null
+            ? null
+            : (path) async {
+                copies.add('$path.copy');
+                return (file: await File(path).copy(copies.last), copied: true);
+              },
+        stagedFileRollback: (path) async {
+          await File(path).delete();
+          return ShareStagingFileCleanupResult.removed;
+        },
+        uploads: () => container.read(_coordinator),
+        onTemporaryChatNotAllowed: named.add,
+      );
+      check(result).equals(SharedPayloadProcessResult.processed);
+      check(named).deepEquals([
+        ['tides.txt', 'reeds.txt'],
+      ]);
+      check(tray()).isEmpty();
+      check(container.read(prefilledInputTextProvider)).equals('Which first?');
+      check(uploaded).isEmpty();
+      // An upload of an earlier attempt may need what was shared.
+      check([
+        for (final file in files) file.existsSync(),
+      ]).deepEquals([true, true]);
+      check(copies.where((path) => File(path).existsSync())).isEmpty();
+    });
+  }
 }

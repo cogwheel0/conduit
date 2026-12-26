@@ -123,6 +123,7 @@ public struct TranscriptWords {
     case .backend(let refusal): refusal.words(strings)
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
+    case .temporaryNotAllowed: strings.temporaryChatNotAllowed
     case .trayChanged: strings.nativeChatPageTrayChanged
     case .trayNotReady: strings.queuedDraftUploading
     case .hermesFiles(let notAHermesModel):

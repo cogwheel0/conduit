@@ -6636,6 +6636,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "description": "Team policies"
 }''',
 
+  'comparisonQuery': r'''
+{
+  "chatId": "chat-1",
+  "models": [
+    "tide",
+    "pebble"
+  ],
+  "openChat": false,
+  "chatParams": {
+    "function_calling": "native"
+  }
+}''',
+
+  'comparisonFeatures': r'''
+{
+  "webSearch": [
+    "tide"
+  ],
+  "images": [
+    "pebble"
+  ]
+}''',
+
   'knowledgeQuery': r'''
 {
   "query": "hand",
