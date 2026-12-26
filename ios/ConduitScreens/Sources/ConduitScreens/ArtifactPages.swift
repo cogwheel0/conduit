@@ -67,11 +67,10 @@ extension EmbedDocuments {
     }
   }
 
-  /// A message of the open page, or about it. One the core does not take has
-  /// nothing to say to the page.
-  func send(_ message: ArtifactPageMessage) async -> ArtifactPageAnswer {
-    guard let client else { return ArtifactPageAnswer() }
-    return (try? await client.call(Methods.EmbedsArtifactMessage.self, message)) ?? ArtifactPageAnswer()
+  /// A message of the open page, or about it. Nil where the call failed: what
+  /// became of the message is not known then.
+  func send(_ message: ArtifactPageMessage) async -> ArtifactPageAnswer? {
+    try? await client?.call(Methods.EmbedsArtifactMessage.self, message)
   }
 }
 
@@ -79,6 +78,8 @@ extension EmbedDocuments {
 /// be said where the page goes with its account.
 struct UnsettledSaves {
   private var count = 0
+  /// The change the question is about.
+  private var asked: String?
   var isEmpty: Bool { count == 0 }
 
   mutating func sent(_ message: ArtifactPageMessage) {
@@ -88,8 +89,25 @@ struct UnsettledSaves {
   /// A change whose reply is the question is settled by the reply to the
   /// question's answer.
   mutating func answered(_ message: ArtifactPageMessage, _ answer: ArtifactPageAnswer) {
+    if answer.ask != nil { asked = message.payload }
     guard !answer.closed, message.payload != nil && answer.ask == nil || message.allow != nil else { return }
     count -= 1
+  }
+
+  /// The call with `message` failed. A change stays unsettled, and the page
+  /// hears what the core says of one it doesn't know of either
+  /// (`ArtifactSaving._notKnown`): it keeps the value, with `words` under it.
+  func failed(_ message: ArtifactPageMessage, words: String) -> ArtifactPageAnswer {
+    let change = message.payload ?? (message.allow == nil ? nil : asked)
+    guard let read = change.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) }) as? [String: Any],
+      let id = read["id"]
+    else { return ArtifactPageAnswer() }
+    let told: [[String: Any]] = [
+      ["type": "result", "id": id, "error": words, "kept": true], ["type": "saving", "note": words],
+    ]
+    return ArtifactPageAnswer(
+      deliver: told.compactMap { try? JSONSerialization.data(withJSONObject: $0, options: .sortedKeys) }
+        .map { String(decoding: $0, as: UTF8.self) })
   }
 }
 

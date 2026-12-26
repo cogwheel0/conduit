@@ -608,10 +608,10 @@ enum EmbedAddress {
     private func tell(_ message: ArtifactPageMessage) {
       saves.sent(message)
       Task { [weak self, documents] in
-        guard let answer = await documents?.send(message), let self, self.artifact?.pageId == message.pageId else {
-          return
-        }
-        self.saves.answered(message, answer)
+        let reply = await documents?.send(message)
+        guard let self, self.artifact?.pageId == message.pageId else { return }
+        let answer = reply ?? self.saves.failed(message, words: self.strings.artifactSaveUnknown)
+        if reply != nil { self.saves.answered(message, answer) }
         if answer.closed { return self.leave() }
         await answer.handOver { [weak self] in _ = try? await self?.webView?.evaluateJavaScript($0) }
         if let title = answer.ask { self.askToSave(title, page: message.pageId) }

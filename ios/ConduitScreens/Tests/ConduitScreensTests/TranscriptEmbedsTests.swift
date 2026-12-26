@@ -248,4 +248,37 @@ final class TranscriptEmbedsTests: XCTestCase {
       XCTAssertEqual(!saves.isEmpty, unsettled, name)
     }
   }
+
+  /// A call that failed settles nothing, and the page keeps the change with the
+  /// core's own words for it. The one the question was about, too, where its
+  /// answer failed.
+  func testAChangeWhoseCallFailedIsNotKnown() async throws {
+    let embeds = documents()
+    let change = ArtifactPageMessage(pageId: "p1", payload: #"{"type":"set","id":7,"key":"done","value":"socks"}"#)
+    let answer = ArtifactPageMessage(pageId: "p1", allow: true)
+    host.fail(Methods.EmbedsArtifactMessage.self, .serverError)
+    let failed = await embeds.send(change)
+    XCTAssertNil(failed)
+    host.answers[Methods.EmbedsArtifactMessage.name] = nil
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let given = await embeds.send(change)
+    XCTAssertEqual(given, ArtifactPageAnswer())
+
+    let words = "Check it"
+    let told = [
+      #"{"error":"Check it","id":7,"kept":true,"type":"result"}"#, #"{"note":"Check it","type":"saving"}"#,
+    ]
+    var saves = UnsettledSaves()
+    saves.sent(change)
+    XCTAssertEqual(saves.failed(change, words: words).deliver, told)
+    XCTAssertFalse(saves.isEmpty)
+
+    saves = UnsettledSaves()
+    saves.sent(change)
+    saves.answered(change, ArtifactPageAnswer(ask: "Packing"))
+    saves.sent(answer)
+    XCTAssertEqual(saves.failed(answer, words: words).deliver, told)
+    XCTAssertFalse(saves.isEmpty)
+    XCTAssertEqual(saves.failed(ArtifactPageMessage(pageId: "p1"), words: words).deliver, [])
+  }
 }
