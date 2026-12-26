@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/features/direct_connections/providers/apple_pcc_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 
 class AdaptiveAuthHarness {
   AdaptiveAuthHarness({
@@ -71,6 +72,7 @@ class AdaptiveAuthHarness {
     this.chosenBrowserSignIn,
     this.authState,
     this.activeServer,
+    this.noServerInUse = false,
     this.savedAccounts = const [],
     this.libreChatAccounts = const [],
     this.saveServerSettings,
@@ -102,11 +104,10 @@ class AdaptiveAuthHarness {
     when(
       () => _storage.sweepOrphanBrowserSignInSessions(),
     ).thenAnswer((_) async => const []);
-    if (savedServersError case final error?) {
-      when(
-        () => _storage.getOpenWebUiRegistryStrict(),
-      ).thenAnswer((_) async => throw error);
-    }
+    when(() => _storage.getOpenWebUiRegistryStrict()).thenAnswer((_) async {
+      if (savedServersError case final error?) throw error;
+      return OpenWebUiRegistry.empty;
+    });
     if (authActions != null) {
       // A sign-in attempt first saves the server it was opened for.
       registerFallbackValue(server);
@@ -216,6 +217,9 @@ class AdaptiveAuthHarness {
 
   /// The account in use, when it is not the one [server] adds.
   final ServerConfig? activeServer;
+
+  /// Whether no Open WebUI account is in use, as while LibreChat has the chats.
+  final bool noServerInUse;
 
   /// The saved Open WebUI accounts, the one in use among them.
   final List<ServerConfig> savedAccounts;
@@ -427,7 +431,9 @@ class AdaptiveAuthHarness {
           ),
         activeServerProvider.overrideWith((_) async {
           await activeServerHeld?.future;
-          return _switchedTo ?? activeServer ?? server;
+          return _switchedTo ??
+              activeServer ??
+              (noServerInUse ? null : server);
         }),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
@@ -560,7 +566,7 @@ final class _AddingAccountFrom extends AccountAdditionOrigin {
   final String accountId;
 
   @override
-  String? build() => accountId;
+  PrimaryAccountRef? build() => PrimaryAccountRef.openWebUi(accountId);
 }
 
 PlatformPccStatus _unavailableAppleStatus() => PlatformPccStatus(

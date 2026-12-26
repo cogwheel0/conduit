@@ -80,6 +80,18 @@ final class _Storage extends OptimizedStorageService {
   Completer<void>? strictGate;
   final reading = Completer<void>();
 
+  /// The next read of who has a session fails, as with a locked keychain.
+  bool locked = false;
+
+  @override
+  Future<Set<String>> accountIdsWithSession() async {
+    if (locked) {
+      locked = false;
+      throw StateError('the keychain is locked');
+    }
+    return super.accountIdsWithSession();
+  }
+
   @override
   Future<List<ServerConfig>> getServerConfigsStrict() async {
     final gate = strictGate;
@@ -124,8 +136,18 @@ final class _Accounts extends OpenWebUiAccountsController {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
     signOuts.add(accountId);
+    await storage.saveServerConfigs([
+      for (final config in await storage.getServerConfigsStrict())
+        if (config.id != accountId) config,
+    ]);
     return OpenWebUiAccountChangeResult.done;
   }
+
+  /// Whether an addition from Open WebUI could be left.
+  bool leaves = true;
+
+  @override
+  Future<bool> abandonPendingSignIn() async => leaves;
 
   @override
   Future<OpenWebUiAccountChangeResult> switchTo(
@@ -600,12 +622,199 @@ void main() {
     check((repliesStopped, callsEnded)).equals((1, 1));
   });
 
+  /// Takes [accountId] into use, as a sign-in to it begins.
+  Future<void> use(String accountId) async {
+    await storage.switchActiveServer(
+      fromServerId: await storage.getEffectiveActiveServerId(),
+      toServerId: accountId,
+    );
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    await container.read(activeServerProvider.future);
+  }
+
+  /// Takes [accountId] into use for a sign-in to it, as the sign-in page does.
+  Future<void> selectToSignIn(String accountId) async {
+    await switcher().selectUnauthenticatedOpenWebUi(
+      ServerConfig(
+        id: accountId,
+        name: accountId,
+        url: 'https://$accountId.example.com',
+      ),
+      canCommit: () => true,
+    );
+    await container.read(activeServerProvider.future);
+  }
+
+  /// Saves account [id], which nobody is known to have signed in to: one
+  /// carried over from before accounts existed, its session gone since.
+  Future<void> saveOldAccount(String id) async => storage.saveServerConfigs([
+    ...await storage.getServerConfigsStrict(),
+    ServerConfig(id: id, name: id, url: 'https://$id.example.com'),
+  ]);
+
+  /// An account added from LibreChat, in use, with no sign-in yet.
+  Future<void> addFromLibreChat() async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    container
+        .read(accountAdditionOriginProvider.notifier)
+        .begin(container.read(primaryAccountProvider));
+    await selectToSignIn('added');
+  }
+
+  test('an addition begun from Open WebUI is over once it was left', () async {
+    final addition = container.read(accountAdditionOriginProvider.notifier)
+      ..begin(const PrimaryAccountRef.openWebUi('owui'));
+    accounts.leaves = false;
+    check(await switcher().abandonPendingSignIn()).isFalse();
+    check(container.read(accountAdditionOriginProvider)).isNotNull();
+
+    // Still going on from the account in use, the sign-in pages would stay.
+    accounts.leaves = true;
+    check(await switcher().abandonPendingSignIn()).isTrue();
+    check(container.read(accountAdditionOriginProvider)).isNull();
+
+    // One begun meanwhile is not it.
+    addition.begin(const PrimaryAccountRef.openWebUi('owui'));
+    final leaving = switcher().abandonPendingSignIn();
+    addition.begin(const PrimaryAccountRef.openWebUi('owui'));
+    check(await leaving).isFalse();
+    check(container.read(accountAdditionOriginProvider)).isNotNull();
+  });
+
+  test('an addition begun from LibreChat is left for it, and its account '
+      'goes', () async {
+    await addFromLibreChat();
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isTrue();
+
+    check(await switcher().abandonPendingSignIn()).isTrue();
+
+    check(accounts.signOuts).deepEquals(['added']);
+    check(await storage.getEffectiveActiveServerId()).isNull();
+    check(container.read(accountAdditionOriginProvider)).isNull();
+    check(container.read(primaryAccountProvider)).equals(
+      PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
+    );
+  });
+
+  test('an addition begun from LibreChat is left for the LibreChat account '
+      'that has the chats by then', () async {
+    final other = LibreChatAccount.forUser(
+      server,
+      const LibreChatUser(id: 'lc-other', name: 'Kit'),
+    );
+    PrimaryAccountRef inCharge() => container.read(primaryAccountProvider);
+    // Before Cancel, and just ahead of it.
+    for (final waits in [true, false]) {
+      await addFromLibreChat();
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .save(other, activate: false);
+      final switching = switcher().useLibreChat(other.id, force: true);
+      if (waits) {
+        await switching;
+        check(await container.read(pendingSignInAbandonableProvider.future))
+            .isTrue();
+      }
+      check(await switcher().abandonPendingSignIn()).isTrue();
+      await switching;
+
+      check(accounts.signOuts).deepEquals(['added']);
+      check(accounts.switches).isEmpty();
+      check(await storage.getEffectiveActiveServerId()).isNull();
+      check(inCharge()).equals(PrimaryAccountRef.libreChat(other.id));
+      accounts.signOuts.clear();
+    }
+  });
+
+  test('Cancel can be pressed again when it could not be read whether the '
+      'account signed in', () async {
+    await addFromLibreChat();
+    auth.duringPark = () async => storage.locked = true;
+    await check(switcher().abandonPendingSignIn()).throws<StateError>();
+    check(accounts.signOuts).isEmpty();
+    check(container.read(accountAdditionOriginProvider)).isNotNull();
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isTrue();
+
+    auth.duringPark = null;
+    check(await switcher().abandonPendingSignIn()).isTrue();
+    check(accounts.signOuts).deepEquals(['added']);
+    check(container.read(primaryAccountProvider))
+        .equals(PrimaryAccountRef.libreChat(libreChatAccount.id));
+  });
+
+  test('a saved account picked while another is added is not dropped by '
+      'Cancel', () async {
+    await addFromLibreChat();
+    await saveOldAccount('old');
+    // A notification of it, say, takes it into use beside LibreChat.
+    await use('old');
+    for (final signsInToIt in [false, true]) {
+      if (signsInToIt) await selectToSignIn('old');
+      check(await container.read(pendingSignInAbandonableProvider.future))
+          .isFalse();
+      check(await switcher().abandonPendingSignIn()).isFalse();
+      check(accounts.signOuts).isEmpty();
+      check(await storage.getEffectiveActiveServerId()).equals('old');
+    }
+  });
+
+  test('Cancel that failed goes on for an account that has signed in since, '
+      'and keeps it', () async {
+    await addFromLibreChat();
+    auth.duringPark = () async {
+      await storage.saveAuthToken('added-token');
+      storage.locked = true;
+    };
+    await check(switcher().abandonPendingSignIn()).throws<StateError>();
+    // Read again, as the real park has them.
+    container.invalidate(activeServerProvider);
+    await container.read(activeServerProvider.future);
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isTrue();
+
+    auth.duringPark = null;
+    check(await switcher().abandonPendingSignIn()).isTrue();
+    check(accounts.signOuts).isEmpty();
+    check(await storage.vaultedServerIds()).contains('added');
+    check(container.read(accountAdditionOriginProvider)).isNull();
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isFalse();
+    check(container.read(primaryAccountProvider))
+        .equals(PrimaryAccountRef.libreChat(libreChatAccount.id));
+  });
+
+  test('an account that signed in is not dropped with the addition', () async {
+    await addFromLibreChat();
+    // It signs in just as Cancel puts it away.
+    auth.duringPark = () => storage.saveAuthToken('added-token');
+    check(await switcher().abandonPendingSignIn()).isTrue();
+    check(accounts.signOuts).isEmpty();
+    check(await storage.vaultedServerIds()).contains('added');
+    check(container.read(primaryAccountProvider).kind)
+        .equals(PrimaryAccountKind.libreChat);
+
+    // Or before.
+    auth.duringPark = null;
+    await use('added');
+    container
+        .read(accountAdditionOriginProvider.notifier)
+        .begin(PrimaryAccountRef.libreChat(libreChatAccount.id));
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isFalse();
+    check(await switcher().abandonPendingSignIn()).isFalse();
+    check(await storage.getEffectiveActiveServerId()).equals('added');
+    check(accounts.signOuts).isEmpty();
+  });
+
   test('Cancel that failed after the account was put away goes on when asked '
       'again', () async {
-    await switcher().useLibreChat(libreChatAccount.id);
-    await storage.switchActiveServer(toServerId: 'owui');
+    await addFromLibreChat();
     Future<PrimarySwitchResult?> cancel() => switcher().cancelAddition(
-      'owui',
+      'added',
       backTo: libreChatAccount.id,
       stillAdding: () => true,
     );
@@ -617,7 +826,7 @@ void main() {
 
     accounts.failSignOut = false;
     check(await cancel()).equals(PrimarySwitchResult.done);
-    check(accounts.signOuts).deepEquals(['owui']);
+    check(accounts.signOuts).deepEquals(['added']);
     check(container.read(primaryAccountProvider)).equals(
       PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
     );
