@@ -43,8 +43,14 @@ final class _Storage implements OptimizedStorageService {
   /// The versions of the settings saved.
   final List<String?> saved = [];
 
+  /// While set, what is kept is found once it completes.
+  Completer<void>? holdKept;
+
   @override
-  Future<BackendConfig?> getLocalBackendConfig() async => null;
+  Future<BackendConfig?> getLocalBackendConfig() async {
+    await holdKept?.future;
+    return null;
+  }
 
   @override
   Future<void> saveLocalBackendConfig(BackendConfig? config) async =>
@@ -128,6 +134,22 @@ void main() {
       check(storage.saved).deepEquals(['first', 'first']);
     });
   }
+
+  test('closed while it is built again, it raises nothing', () async {
+    final escaped = <Object>[];
+    await runZonedGuarded(() async {
+      await firstAnswered();
+      storage.holdKept = Completer();
+      container.read(openWebUiDatabaseAccessProvider.notifier).open();
+      final built = container.read(backendConfigProvider.future);
+      unawaited(built.then((_) {}, onError: escaped.add));
+      await settle();
+      container.dispose();
+      storage.holdKept!.complete();
+      await settle();
+    }, (error, _) => escaped.add(error));
+    check(escaped).isEmpty();
+  });
 
   test('a newer read under way as the account becomes known is the one '
       'shown and saved in the end', () async {
