@@ -73,6 +73,7 @@ class AdaptiveAuthHarness {
     this.activeServer,
     this.savedAccounts = const [],
     this.libreChatAccounts = const [],
+    this.serverSettingsKept = true,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
       await savedSignInHeld?.future;
@@ -122,14 +123,18 @@ class AdaptiveAuthHarness {
       registerFallbackValue(const BackendConfig());
       when(() => _storage.getLocalBackendConfig())
           .thenAnswer((_) async => null);
-      when(() => _storage.saveLocalBackendConfig(any()))
-          .thenAnswer((_) async {});
+      when(() => _storage.saveLocalBackendConfig(any())).thenAnswer((_) async {
+        if (!serverSettingsKept) throw StateError('nothing can be saved');
+      });
       when(() => _storage.saveLocalTransportOptions(any()))
           .thenAnswer((_) async {});
     }
   }
 
   final ServerConfig server;
+
+  /// Whether what the server offers can be saved as a sign-in begins.
+  final bool serverSettingsKept;
   final TargetPlatform platform;
   final BackendConfig? backendConfig;
   final bool disableAnimations;

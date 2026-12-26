@@ -334,14 +334,16 @@ mixin _HealthApi on _ApiServiceBase {
   ///
   /// Returns `BackendConfig` if the server is valid, `null` otherwise.
   /// This combines server verification and config fetching in a single call.
-  Future<BackendConfig?> verifyAndGetConfig() async {
+  /// Without [withAudio] the server isn't asked for its audio config and voices.
+  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async {
     try {
-      final response = await _dio.get('/api/config');
+      final response = await _sharedGet('/api/config');
       if (!_isOpenWebUiConfig(response)) return null;
 
       final data = response.data as Map<String, dynamic>;
       _setChatRequestMetadataFormatFromVersion(data['version']);
       _setMemoryDefaultFromConfig(data);
+      if (!withAudio) return BackendConfig.fromJson(data);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(data),
       );
@@ -360,6 +362,9 @@ mixin _HealthApi on _ApiServiceBase {
   /// The server's `/api/config`, enriched by its audio config and voices
   /// unless [withAudio] is false (for a caller that needs only the
   /// config's own flags, and shouldn't wait on the audio reads).
+  ///
+  /// Every request here begins after this call, so the answer shows what the
+  /// caller may know to have changed.
   Future<BackendConfig?> getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
     bool withAudio = true,
@@ -387,10 +392,12 @@ mixin _HealthApi on _ApiServiceBase {
     required void Function() onAnswered,
     required bool withAudio,
   }) async {
+    final since = _sharedReadsBegun;
     try {
-      final response = await _dio.get(
+      final response = await _sharedGet(
         '/api/config',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        authSnapshot: authSnapshot,
+        since: since,
       );
       final data = response.data;
       Map<String, dynamic>? jsonMap;
@@ -412,6 +419,7 @@ mixin _HealthApi on _ApiServiceBase {
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,
+        since: since,
       );
     } on DioException catch (e, stackTrace) {
       _traceApi('Backend config request failed: $e');
@@ -436,7 +444,7 @@ mixin _HealthApi on _ApiServiceBase {
 
   Future<ServerAboutInfo> getServerAboutInfo() async {
     final results = await Future.wait<dynamic>([
-      _dio.get('/api/config').then((response) => response.data),
+      _sharedGet('/api/config').then((response) => response.data),
       (() async {
         try {
           return (await _dio.get('/api/version')).data;
