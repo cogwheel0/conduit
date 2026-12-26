@@ -7793,6 +7793,7 @@ mod tests {
         mod compare_refusals;
         mod drawings;
         mod earlier_messages;
+        mod embeds;
         mod files;
         mod first_message;
         mod settings;
