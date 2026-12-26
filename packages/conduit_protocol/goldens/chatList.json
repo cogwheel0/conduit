@@ -21,7 +21,7 @@
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     }
   ],

@@ -69,6 +69,7 @@ final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
       ref.watch(apiServiceProvider) != null &&
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
+      ref.watch(openWebUiComparisonSwitchedOnProvider) &&
       !ref.watch(reviewerModeProvider) &&
       _comparisonTakes(ref.watch, model),
 );
@@ -89,7 +90,7 @@ final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
       ref.watch(_comparisonModelAvailable(model));
 });
 
-/// Advanced gates only the manual command. Saved pairs still compare.
+/// Advanced gates only the manual command: a pair saved before still compares.
 final comparisonCommandAvailableProvider = Provider<bool>((ref) {
   if (!ref.watch(
     appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
