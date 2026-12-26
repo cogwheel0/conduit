@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
@@ -79,6 +80,9 @@ Future<CoreRuntime> startTestCore(
     () async => preferences ?? InMemoryKeyValueStore(),
   );
   await PreferencesStore.ensureInitialized();
+  // So is what each address said its version is, and a new server may get the
+  // port of an earlier test's older one.
+  OpenWebUiServerVersions.debugReset();
 
   Hive.init('${dataDir.path}/hive');
   final connectivity = TestConnectivity();
