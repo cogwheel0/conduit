@@ -301,46 +301,91 @@ void _whatWasAgreedToCases(
         .throws<TemporaryChatNeedsConnectionException>();
   });
 
-  test("an answer a Direct model gives again in the account's chat has not "
-      'been to its server', () async {
-    final reef = DirectConnectionProfile(
-      id: 'reef',
-      name: 'Reef',
-      adapterKey: kOllamaAdapterKey,
-      baseUrl: 'http://reef.example.test',
-    );
-    final server = _Server();
-    final container = await opened(
-      server,
-      more: [
-        directConnectionProfilesProvider.overrideWith(() => _Profiles([reef])),
-        directProviderAdapterRegistryProvider.overrideWithValue(
-          DirectProviderAdapterRegistry([_Reef()]),
-        ),
-      ],
-    );
-    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
-    await readyToTakeEarlierMessages(container, yes);
-    check(takeAgreedEarlierMessages(container, yes)).isTrue();
-    check(earlierMessagesNotSent(container, model: _model)).isNull();
+  for (final stopped in [false, true]) {
+    test("an answer a Direct model gives again in the account's chat "
+        '${stopped ? 'is as if never asked for when it is stopped before it '
+                  'is sent' : 'has not been to its server'}', () async {
+      final reef = DirectConnectionProfile(
+        id: 'reef',
+        name: 'Reef',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://reef.example.test',
+      );
+      final server = _Server();
+      final provider = _Reef();
+      final container = await opened(
+        server,
+        more: [
+          directConnectionProfilesProvider.overrideWith(
+            () => _Profiles([reef]),
+          ),
+          directProviderAdapterRegistryProvider.overrideWithValue(
+            DirectProviderAdapterRegistry([provider]),
+          ),
+        ],
+      );
+      final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+      await readyToTakeEarlierMessages(container, yes);
+      check(takeAgreedEarlierMessages(container, yes)).isTrue();
+      check(earlierMessagesNotSent(container, model: _model)).isNull();
 
-    final direct = container
-        .read(directModelRegistryProvider)
-        .replaceProfileModels(reef, [DirectRemoteModel(id: 'reef')])
-        .single;
-    container.read(selectedModelProvider.notifier).set(direct);
-    await regenerateMessage(container, asked.first.content, null);
-    await pumpEventQueue();
+      final direct = container
+          .read(directModelRegistryProvider)
+          .replaceProfileModels(reef, [DirectRemoteModel(id: 'reef')])
+          .single;
+      container.read(selectedModelProvider.notifier).set(direct);
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      final before = container.read(activeConversationProvider)!;
+      if (stopped) {
+        final watch = container.listen(chatMessagesProvider, (_, messages) {
+          if (messages.last.isStreaming) {
+            unawaited(container.read(stopGenerationSettledProvider)());
+          }
+        });
+        addTearDown(watch.close);
+      }
+      await regenerateMessage(container, asked.first.content, null);
+      await pumpEventQueue();
+      if (stopped) {
+        check(provider.asked).equals(0);
+        final now = container.read(activeConversationProvider)!;
+        check((now.id, now.model)).equals((before.id, before.model));
+        check(container.read(chatMessagesProvider).last.content).equals('Two.');
+        check(earlierMessagesNotSent(container, model: _model)).isNull();
+        check(container.read(selectedModelProvider)?.id).equals(direct.id);
+        return;
+      }
 
-    final answer = container.read(chatMessagesProvider).last;
-    check(answer.content.trim()).equals('Three.');
-    check(answer.metadata!['transport']).equals('direct');
-    check(answer.isStreaming).isFalse();
-    check(answer.error).isNull();
-    check(server.completions).isEmpty();
-    check(earlierMessagesNotSent(container, model: _model)).isNotNull();
-    check(chatOwnerOf(container.read(activeConversationProvider)!))
-        .equals(ChatOwner.openWebUi);
+      final answer = container.read(chatMessagesProvider).last;
+      check(answer.content.trim()).equals('Three.');
+      check(answer.metadata!['transport']).equals('direct');
+      check(answer.isStreaming).isFalse();
+      check(answer.error).isNull();
+      check(server.completions).isEmpty();
+      check(earlierMessagesNotSent(container, model: _model)).isNotNull();
+      check(chatOwnerOf(container.read(activeConversationProvider)!))
+          .equals(ChatOwner.openWebUi);
+    });
+  }
+
+  test('the draft of a Hermes chat follows it to another session, and to no '
+      'other chat', () {
+    const from = '${kHermesSessionConversationIdPrefix}tides';
+    const to = '${kHermesSessionConversationIdPrefix}tides-again';
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    bool follows(String next) =>
+        draftFollowsChat(container.read, previousId: from, nextId: next);
+    check(follows(to)).isFalse();
+    container
+        .read(activeConversationInPlaceRemapProvider.notifier)
+        .mark(
+          fromId: from,
+          toId: to,
+          namespace: ActiveConversationRemapNamespace.hermes,
+        );
+    check(follows(to)).isTrue();
+    check(follows('${kHermesSessionConversationIdPrefix}rails')).isFalse();
   });
 }
 
@@ -354,6 +399,8 @@ final class _Profiles extends DirectConnectionProfilesController {
 
 /// A connection that answers at once.
 final class _Reef implements DirectProviderAdapter {
+  int asked = 0;
+
   @override
   String get key => kOllamaAdapterKey;
 
@@ -370,15 +417,18 @@ final class _Reef implements DirectProviderAdapter {
   DirectCompletionRun startCompletion(
     DirectConnectionProfile profile,
     DirectCompletionRequest request,
-  ) => DirectCompletionRun(
-    id: 'reef-run',
-    profileId: profile.id,
-    remoteModelId: request.remoteModelId,
-    events: Stream.fromIterable(const [
-      DirectContentDelta('Three.'),
-      DirectStreamDone(),
-    ]),
-    cancelToken: CancelToken(),
-    done: Future.value(),
-  );
+  ) {
+    asked++;
+    return DirectCompletionRun(
+      id: 'reef-run',
+      profileId: profile.id,
+      remoteModelId: request.remoteModelId,
+      events: Stream.fromIterable(const [
+        DirectContentDelta('Three.'),
+        DirectStreamDone(),
+      ]),
+      cancelToken: CancelToken(),
+      done: Future.value(),
+    );
+  }
 }

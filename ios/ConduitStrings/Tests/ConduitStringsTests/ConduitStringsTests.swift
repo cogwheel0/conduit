@@ -45,6 +45,7 @@ final class ConduitStringsTests: XCTestCase {
       "fileRefusalTooManyPages", "fileRefusalUnpacksTooLarge", "fileRefusalNotUtf8",
       "fileRefusalAttachedForAnotherModel", "fileRefusalNotSentWithEdit",
       "chatStatusSearchingKnowledge", "chatStatusSources", "chatBackendSignInRequired",
+      "earlierMessagesTitle", "earlierMessagesMessage",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
