@@ -83,6 +83,10 @@ fn not_known(change: &str, words: &str) -> Option<[String; 2]> {
     ])
 }
 
+/// What the page around it says once the model's page is gone from it
+/// (`kArtifactPageEnded`). All else it sends is a change.
+const PAGE_ENDED: &str = r#"{"type":"ended"}"#;
+
 /// How long a save may wait for the user's word on the first.
 const SAVE_WAIT: Duration = Duration::from_secs(60 * 60);
 
@@ -559,8 +563,8 @@ impl MadePage {
 
     /// Tells the daemon `message`, and hands the page what comes back.
     fn send(&mut self, message: ArtifactPageMessage, window: &mut Window, cx: &mut Context<Self>) {
-        let (change, word) = (message.payload.is_some(), message.allow.is_some());
-        let sent = message.payload.clone();
+        let sent = message.payload.clone().filter(|p| p != PAGE_ENDED);
+        let (change, word) = (sent.is_some(), message.allow.is_some());
         self.unsettled += usize::from(change);
         let rpc = &self.rpc;
         let asked = rpc.call_with_timeout::<methods::EmbedsArtifactMessage>(&message, SAVE_WAIT);
@@ -924,19 +928,20 @@ mod tests {
                 json!({"type": "saving", "note": "Check \"it\""}),
             ]
         );
-        assert_eq!(not_known(r#"{"type":"ended"}"#, ""), None);
+        assert_eq!(not_known(PAGE_ENDED, ""), None);
     }
 
     /// A call that failed says at once that a change may not be saved, also the
     /// one with the user's word: by a notice where there is no page to tell, as in
     /// a test window, and then not again as the account goes. A link that failed
-    /// says nothing.
+    /// says nothing, nor does the page's word that it ended.
     #[gpui_kit::test]
     fn a_failed_call_is_said_once(cx: &mut TestAppContext) {
-        for (case, fails, said) in [
-            ("the change", "payload", 1),
-            ("the word", "allow", 1),
-            ("a link", "link", 0),
+        for (case, fails, payload, said) in [
+            ("the change", "payload", "{}", 1),
+            ("the word", "allow", "{}", 1),
+            ("a link", "link", "", 0),
+            ("the end", "payload", PAGE_ENDED, 0),
         ] {
             let daemon = chats();
             let _opening = daemon.hold::<methods::EmbedsArtifact>();
@@ -959,7 +964,7 @@ mod tests {
                 if fails == "link" {
                     message.link = Some("https://harbour.example/".into());
                 } else {
-                    message.payload = Some("{}".into());
+                    message.payload = Some(payload.into());
                 }
                 p.send(message, window, cx);
             });

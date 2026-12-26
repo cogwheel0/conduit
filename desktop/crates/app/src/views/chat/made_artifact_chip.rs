@@ -132,6 +132,21 @@ fn open(host: &RowHost, artifact: &MadeArtifactDto, window: &mut Window, cx: &mu
     open_in_browser(host, artifact, cx);
 }
 
+/// Whether the window has the chat of `host` open since then: one that was left
+/// and opened again has another store.
+fn still_open(host: &RowHost, cx: &App) -> bool {
+    let store = match &host.pane {
+        RowSink::Pane(pane) => pane
+            .upgrade()
+            .and_then(|p| Some(p.read(cx).chat.as_ref()?.store.entity_id())),
+        RowSink::QuickAsk(ask) => ask
+            .upgrade()
+            .and_then(|a| Some(a.read(cx).chat.as_ref()?.store.entity_id())),
+        RowSink::None => None,
+    };
+    store == Some(host.store.entity_id())
+}
+
 fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
     let stores = cx.try_global::<crate::AppState>().map(|s| s.stores.clone());
     let (Some(stores), Some(chat)) = (stores, host.store.upgrade()) else {
@@ -160,7 +175,7 @@ fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
                 give_back(&rpc, &page.page_id);
             }
             let last = cx.global::<Clicks>().0 == click;
-            if !last || !session.lasts(cx) || !host.shows(&chat, cx) {
+            if !last || !session.lasts(cx) || !host.shows(&chat, cx) || !still_open(&host, cx) {
                 return;
             }
             let refusal = match answer {
@@ -342,8 +357,8 @@ mod tests {
     }
 
     /// A page asked for before its chat was left opens nothing and says nothing,
-    /// and a click for the browser takes the place of a page still on its way
-    /// into the pane.
+    /// also once the chat is open again, and a click for the browser takes the
+    /// place of a page still on its way into the pane.
     #[cfg(target_os = "macos")]
     #[gpui_kit::test]
     fn a_click_for_the_browser_goes_with_its_chat_and_counts_last(cx: &mut TestAppContext) {
@@ -392,7 +407,10 @@ mod tests {
         assert_eq!(given_back, ["a1", "a2"], "the pane kept its page");
 
         let mut asked = 2;
-        for refusal in [None, Some("offline"), Some("tooLarge")] {
+        for (refusal, back) in [None, Some("offline"), Some("tooLarge")]
+            .into_iter()
+            .flat_map(|refusal| [(refusal, false), (refusal, true)])
+        {
             if let Some(reason) = refusal {
                 daemon.once::<methods::EmbedsArtifact>(Err(refused(reason)));
             }
@@ -402,12 +420,16 @@ mod tests {
             vcx.run_until_parked();
             stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
             vcx.run_until_parked();
+            if back {
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+            }
             slow.release();
             vcx.run_until_parked();
             asked += 1;
             assert_eq!(daemon.calls::<methods::EmbedsArtifact>().len(), asked);
-            assert_eq!(vcx.opened_url().as_deref(), Some(url), "{refusal:?}");
-            assert_eq!(said(&stores, vcx), 0, "{refusal:?}");
+            assert_eq!(vcx.opened_url().as_deref(), Some(url), "{refusal:?} {back}");
+            assert_eq!(said(&stores, vcx), 0, "{refusal:?} {back}");
             stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
             vcx.run_until_parked();
         }
@@ -419,11 +441,7 @@ mod tests {
         use crate::stores::settings::SettingsStore;
         use crate::views::quick_ask::QuickAskView;
         let daemon = chats();
-        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
-        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
-        let store = pane.read_with(vcx, |p, _| {
-            p.chat.as_ref().expect("no chat").store.downgrade()
-        });
+        let (stores, _view, vcx) = bench_on_a_chat(&daemon, cx);
         let temp = crate::temp_dir_for_test();
         let prefs = temp.path().join("prefs.json");
         let ask = vcx.update(|window, cx| {
@@ -436,7 +454,9 @@ mod tests {
         });
         vcx.run_until_parked();
         let host = RowHost {
-            store,
+            store: ask.read_with(vcx, |a, _| {
+                a.chat.as_ref().expect("no chat").store.downgrade()
+            }),
             pane: RowSink::QuickAsk(ask.downgrade()),
             server_id: None,
             composer: None,
