@@ -37,7 +37,7 @@ final class ConduitStringsTests: XCTestCase {
       "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",
       "chatComparisonSlotLabel", "chatCompareErrorModelUnavailable", "chatCompareErrorVision",
       "chatCompareErrorTerminal", "chatCompareErrorInterpreter", "chatCompareErrorEffortOverride",
-      "chatCompareModelPair",
+      "chatCompareModelPair", "chatCompareOnlyDraws", "chatCompareOnlySearches",
       "hermesApprovalCost", "hermesApprovalSpentOfLimit", "hermesApprovalSpent", "hermesApprovalSpendLimit",
       "openWebUiElicitationInvalidValue",
       "fileRefusalTooManyImages", "fileRefusalTooManyFiles", "fileRefusalTooLargeTogether", "fileRefusalFileTooLarge",

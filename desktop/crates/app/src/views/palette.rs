@@ -234,7 +234,10 @@ impl PaletteView {
         let keymap = cx
             .try_global::<AppState>()
             .map(|s| s.settings.read(cx).keymap());
-        let commands = commands(&l, keymap.as_ref());
+        let mut commands = commands(&l, keymap.as_ref());
+        if !crate::menus::temporary_offered(cx) {
+            commands.retain(|c| c.command != PaletteCommand::NewTemporaryChat);
+        }
         let store = self.stores.palette.read(cx);
         let query = store.query().trim().to_string();
         let searching = store.searching;
