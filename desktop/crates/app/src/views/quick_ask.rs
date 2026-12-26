@@ -1560,6 +1560,7 @@ mod tests {
     mod failed_sends;
     mod notices;
     mod requests;
+    mod sent_once;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.

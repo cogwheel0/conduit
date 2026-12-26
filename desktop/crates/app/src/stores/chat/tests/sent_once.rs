@@ -1,0 +1,239 @@
+//! A message sent stands in the transcript once, whichever comes first: the
+//! stored copy that has it, or the send's own answer, which names it.
+
+use super::*;
+
+fn accepted(n: u32) -> SendTurnAccepted {
+    SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: format!("u{n}"),
+        assistant_message_id: format!("a{n}"),
+    }
+}
+
+/// The chat as stored with `turns` questions, all with the same words. The
+/// answer to the last is empty yet, as the server makes it.
+fn stored(turns: u32) -> ChatResult {
+    let messages = (1..=turns).flat_map(|n| {
+        let answer = if n == turns && n > 1 { "" } else { "At six" };
+        let mut answer = message(&format!("a{n}"), "assistant", answer);
+        answer.streaming = n == turns && n > 1;
+        [message(&format!("u{n}"), "user", "High water?"), answer]
+    });
+    chat("c1", messages.collect())
+}
+
+/// The stored copy with `turns` questions is read, as a change of it is told.
+fn arrives(daemon: &FakeDaemon, store: &Entity<ChatStore>, turns: u32, cx: &mut TestAppContext) {
+    daemon.returns::<methods::ChatsGet>(stored(turns));
+    store.update(cx, |s, cx| {
+        s.on_event(
+            &Event::ChatsChanged(ChatsChanged {
+                chat_id: Some("c1".into()),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
+fn send(store: &Entity<ChatStore>, cx: &mut TestAppContext) {
+    store.update(cx, |s, cx| {
+        let turn = TurnOptions::default().into_turn("High water?".into(), None, false);
+        s.send(turn, PendingMessage::new("High water?"), cx)
+            .detach();
+    });
+    cx.run_until_parked();
+}
+
+/// The same words sent again are a question of their own; it stands there once
+/// at every step, in either order.
+#[gpui_kit::test]
+fn a_question_sent_stands_there_once(cx: &mut TestAppContext) {
+    for stored_first in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsSend>(accepted(2));
+        let (store, _) = open(&daemon, "c1", cx);
+        let answer = daemon.hold::<methods::TurnsSend>();
+        send(&store, cx);
+        assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "waiting"]);
+        if stored_first {
+            arrives(&daemon, &store, 2, cx);
+            assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "waiting"]);
+            // Its answer begins: the row it is written in, once.
+            store.update(cx, |s, cx| {
+                s.on_event(&blocks("c1", "a2", vec![text_block("At")]), cx)
+            });
+            assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "a2"]);
+            answer.release();
+            cx.run_until_parked();
+        } else {
+            answer.release();
+            cx.run_until_parked();
+            assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "a2"]);
+            arrives(&daemon, &store, 2, cx);
+        }
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"], "{stored_first}");
+    }
+}
+
+/// An edited question, too.
+#[gpui_kit::test]
+fn a_question_edited_stands_there_once(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let before = ["High water?", "At six", "High water?", "At six"];
+    let before = before.into_iter().zip(["u1", "a1", "u2", "a2"]);
+    let role = |id: &str| {
+        if id.starts_with('u') {
+            "user"
+        } else {
+            "assistant"
+        }
+    };
+    let before = before.map(|(words, id)| message(id, role(id), words));
+    daemon.returns::<methods::ChatsGet>(chat("c1", before.collect()));
+    daemon.returns::<methods::TurnsEdit>(accepted(3));
+    let (store, _) = open(&daemon, "c1", cx);
+    let answer = daemon.hold::<methods::TurnsEdit>();
+    store.update(cx, |s, cx| s.edit("u2", "Low water?".into(), cx));
+    cx.run_until_parked();
+    daemon.returns::<methods::ChatsGet>(chat(
+        "c1",
+        vec![
+            message("u1", "user", "High water?"),
+            message("a1", "assistant", "At six"),
+            message("u3", "user", "Low water?"),
+            message("a3", "assistant", ""),
+        ],
+    ));
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "waiting"]);
+    answer.release();
+    cx.run_until_parked();
+    assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
+}
+
+/// Older messages read meanwhile are no news of the send, and what a chat has
+/// is all shown while nothing says which of it was there.
+#[gpui_kit::test]
+fn only_what_came_after_the_send_waits_for_its_answer(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon
+        .returns::<methods::ChatsGet>(chat("c1", stored(3).chat.unwrap().messages[2..4].to_vec()));
+    daemon.returns::<methods::TurnsSend>(accepted(3));
+    let (store, _) = open(&daemon, "c1", cx);
+    let _answer = daemon.hold::<methods::TurnsSend>();
+    send(&store, cx);
+    arrives(&daemon, &store, 3, cx);
+    assert_eq!(
+        keys(&store, cx),
+        ["u1", "a1", "u2", "a2", "pending", "waiting"]
+    );
+
+    // Sent before the chat was read.
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(stored(1));
+    daemon.returns::<methods::TurnsSend>(accepted(2));
+    let _answer = daemon.hold::<methods::TurnsSend>();
+    let reading = daemon.hold::<methods::ChatsGet>();
+    let (store, _) = open(&daemon, "c1", cx);
+    send(&store, cx);
+    reading.release();
+    cx.run_until_parked();
+    assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "waiting"]);
+
+    // A chat that had none.
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", vec![]));
+    daemon.returns::<methods::TurnsSend>(accepted(1));
+    let _answer = daemon.hold::<methods::TurnsSend>();
+    let (store, _) = open(&daemon, "c1", cx);
+    send(&store, cx);
+    arrives(&daemon, &store, 1, cx);
+    assert_eq!(keys(&store, cx), ["pending", "waiting"]);
+}
+
+/// Two sent before either is answered: each stands there once it is known,
+/// and the first one's answer leaves the second's question alone.
+#[gpui_kit::test]
+fn two_sent_quickly_are_two_questions(cx: &mut TestAppContext) {
+    for second_fails in [false, true] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.once::<methods::TurnsSend>(Ok(accepted(2)));
+        daemon.once::<methods::TurnsSend>(match second_fails {
+            true => Err(conduit_daemon::protocol::error("conflict", "generating")),
+            false => Ok(accepted(3)),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let answers = daemon.hold::<methods::TurnsSend>();
+        send(&store, cx);
+        send(&store, cx);
+        answers.release_one();
+        cx.run_until_parked();
+        arrives(&daemon, &store, 2, cx);
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2", "pending"]);
+        if second_fails {
+            answers.release();
+            cx.run_until_parked();
+            assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
+            continue;
+        }
+        arrives(&daemon, &store, 3, cx);
+        let shown = keys(&store, cx);
+        assert_eq!(shown[..5], ["u1", "a1", "u2", "a2", "pending"]);
+        answers.release();
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2", "u3", "a3"]);
+    }
+}
+
+/// A send that fails takes its question back; one that was stored all the same
+/// is shown as it is stored.
+#[gpui_kit::test]
+fn a_send_that_fails_leaves_what_is_stored(cx: &mut TestAppContext) {
+    for stored_all_the_same in [false, true] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.once::<methods::TurnsSend>(Err(conduit_daemon::protocol::error(
+            "rpc.timeout",
+            "slow",
+        )));
+        let (store, _) = open(&daemon, "c1", cx);
+        let answer = daemon.hold::<methods::TurnsSend>();
+        send(&store, cx);
+        if stored_all_the_same {
+            arrives(&daemon, &store, 2, cx);
+        }
+        answer.release();
+        cx.run_until_parked();
+        let left: &[&str] = match stored_all_the_same {
+            true => &["u1", "a1", "u2", "a2"],
+            false => &["u1", "a1"],
+        };
+        assert_eq!(keys(&store, cx), left);
+    }
+}
+
+/// The answer above a question just sent is over: it keeps its action row, and
+/// the room of it, so nothing moves when the stored question takes over.
+#[gpui_kit::test]
+fn the_answer_above_a_question_just_sent_is_over(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(stored(1));
+    daemon.returns::<methods::TurnsSend>(accepted(2));
+    let (store, _) = open(&daemon, "c1", cx);
+    let running = |cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| s.item(Row::Stored(1)).unwrap().turn_running)
+    };
+    let answer = daemon.hold::<methods::TurnsSend>();
+    send(&store, cx);
+    assert!(!running(cx));
+    answer.release();
+    cx.run_until_parked();
+    assert!(!running(cx));
+    arrives(&daemon, &store, 2, cx);
+    assert!(!running(cx));
+}
