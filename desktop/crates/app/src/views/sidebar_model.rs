@@ -1614,9 +1614,19 @@ pub enum Stamp {
     /// Today, or a little ahead of now (clock skew).
     Time,
     Yesterday,
-    /// Two to six days ago; from seven the name would repeat today's.
+    /// Two days ago to less than six whole days before today began, as the
+    /// core dates a Hermes room; from seven the name would repeat today's.
     Weekday(Weekday),
     Date,
+}
+
+/// Whether `ms` is six whole days or more before `now`'s day began.
+fn six_whole_days<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> bool {
+    now.date_naive()
+        .and_time(chrono::NaiveTime::MIN)
+        .and_local_timezone(now.timezone())
+        .earliest()
+        .is_some_and(|today| today.timestamp_millis() - ms >= 6 * 86_400_000)
 }
 
 /// The stamp a row shows for `ms`, counted in calendar days in `now`'s time
@@ -1626,7 +1636,8 @@ pub fn stamp_for<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> Stamp {
     match (now.date_naive() - day).num_days() {
         ..=0 => Stamp::Time,
         1 => Stamp::Yesterday,
-        2..=6 => Stamp::Weekday(day.weekday()),
+        2..=5 => Stamp::Weekday(day.weekday()),
+        6 if !six_whole_days(ms, now) => Stamp::Weekday(day.weekday()),
         _ => Stamp::Date,
     }
 }
@@ -1657,6 +1668,8 @@ mod hermes_groups;
 
 #[cfg(test)]
 mod tests {
+    mod shared_dates;
+
     use chrono::{Duration, Utc};
 
     use super::*;
@@ -3399,9 +3412,9 @@ mod tests {
 
     // The core's shared cases (`sidebar_sections.json`, the core's
     // `sidebarChatSections`): the sections every chat lands in, and the
-    // folder tree. The dated buckets are the desktop's own: every case's
-    // chats carry one time, so Recent is one bucket here, in the list's
-    // order.
+    // folder tree. Every case's chats carry one time, so Recent is one
+    // section here, in the list's order; its sections have cases of their
+    // own (`shared_dates`).
 
     #[test]
     fn the_core_shared_sidebar_cases() {
@@ -3450,50 +3463,6 @@ mod tests {
             })
             .collect();
         verdict("sidebar_sections.json", results, &[]);
-    }
-
-    /// Cases on which the desktop dates a Hermes room differently from the
-    /// core, each with its row in
-    /// docs/parity/desktop.md.
-    const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[(
-        "six whole days before",
-        "the desktop counts calendar days, so midnight six days back is still a \
-             weekday; the core wants the date from six whole days before today \
-             began. Its row is in docs/parity/desktop.md",
-    )];
-
-    /// The core's shared cases (`hermes_room_activity.json`): how a Hermes
-    /// room's row dates its last activity, which the desktop's room row
-    /// takes from [`stamp_for`] (`dates::stamp`).
-    #[test]
-    fn the_core_shared_room_activity_cases() {
-        use crate::shared_cases::{cases, same, str_at, verdict};
-
-        let wall = |s: &str| {
-            Utc.from_utc_datetime(
-                &chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap(),
-            )
-        };
-        let results = cases("hermes_room_activity.json")
-            .iter()
-            .map(|case| {
-                let f = case.take(&["now", "at", "kind"]);
-                let now = wall(str_at(f, "now").unwrap());
-                let at = wall(str_at(f, "at").unwrap()).timestamp_millis();
-                let kind = match stamp_for(at, &now) {
-                    Stamp::Time => "time",
-                    Stamp::Yesterday => "yesterday",
-                    Stamp::Weekday(_) => "weekday",
-                    Stamp::Date => "date",
-                };
-                (case.name.clone(), same(kind, str_at(f, "kind").unwrap()))
-            })
-            .collect();
-        verdict(
-            "hermes_room_activity.json",
-            results,
-            ROOM_ACTIVITY_DIFFERENCES,
-        );
     }
 
     /// A row shows at most "99+" unread (VoiceOver still hears the count).
