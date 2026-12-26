@@ -285,6 +285,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
         "finishDirectSetup": .text("Začít chatovat"),
         "libreChatTemporaryChatOff": .text("LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat."),
+        "temporaryChatNotAllowed": .text("Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat."),
         "edit": .text("Upravit"),
         "nativeChatPageEditing": .text("Úprava"),
         "deleteMessagesTitle": .text("Smazat zprávy"),
@@ -915,6 +916,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
         "finishDirectSetup": .text("Chat starten"),
         "libreChatTemporaryChatOff": .text("LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden."),
+        "temporaryChatNotAllowed": .text("Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Schalte den temporären Chat aus, um zu senden."),
         "edit": .text("Bearbeiten"),
         "nativeChatPageEditing": .text("Bearbeitung"),
         "deleteMessagesTitle": .text("Nachrichten löschen"),
@@ -1545,6 +1547,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
         "finishDirectSetup": .text("Empezar a chatear"),
         "libreChatTemporaryChatOff": .text("LibreChat guarda todos los chats. Desactiva el chat temporal para enviar."),
+        "temporaryChatNotAllowed": .text("Tu servidor ha desactivado los chats temporales para tu cuenta. Desactiva el chat temporal para enviar."),
         "edit": .text("Editar"),
         "nativeChatPageEditing": .text("Editando"),
         "deleteMessagesTitle": .text("Eliminar mensajes"),
@@ -2175,6 +2178,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
         "finishDirectSetup": .text("Commencer à discuter"),
         "libreChatTemporaryChatOff": .text("LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer."),
+        "temporaryChatNotAllowed": .text("Votre serveur a désactivé les chats temporaires pour votre compte. Désactivez le chat temporaire pour envoyer."),
         "edit": .text("Modifier"),
         "nativeChatPageEditing": .text("Modification"),
         "deleteMessagesTitle": .text("Supprimer les messages"),
@@ -2805,6 +2809,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
         "finishDirectSetup": .text("Inizia a chattare"),
         "libreChatTemporaryChatOff": .text("LibreChat salva ogni chat. Disattiva la chat temporanea per inviare."),
+        "temporaryChatNotAllowed": .text("Il tuo server ha disattivato le chat temporanee per il tuo account. Disattiva la chat temporanea per inviare."),
         "edit": .text("Modifica"),
         "nativeChatPageEditing": .text("Modifica in corso"),
         "deleteMessagesTitle": .text("Elimina messaggi"),
@@ -3435,6 +3440,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
         "finishDirectSetup": .text("チャットを始める"),
         "libreChatTemporaryChatOff": .text("LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。"),
+        "temporaryChatNotAllowed": .text("サーバーがこのアカウントの一時チャットをオフにしています。送信するには一時チャットをオフにしてください。"),
         "edit": .text("編集"),
         "nativeChatPageEditing": .text("編集中"),
         "deleteMessagesTitle": .text("メッセージを削除"),
@@ -4065,6 +4071,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
         "finishDirectSetup": .text("채팅 시작"),
         "libreChatTemporaryChatOff": .text("LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요."),
+        "temporaryChatNotAllowed": .text("서버에서 이 계정의 임시 채팅을 껐습니다. 보내려면 임시 채팅을 끄세요."),
         "edit": .text("편집"),
         "nativeChatPageEditing": .text("편집 중"),
         "deleteMessagesTitle": .text("메시지 삭제"),
@@ -4695,6 +4702,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
         "finishDirectSetup": .text("Beginnen met chatten"),
         "libreChatTemporaryChatOff": .text("LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden."),
+        "temporaryChatNotAllowed": .text("Je server heeft tijdelijke chats uitgeschakeld voor je account. Zet tijdelijke chat uit om te verzenden."),
         "edit": .text("Bewerken"),
         "nativeChatPageEditing": .text("Bewerken"),
         "deleteMessagesTitle": .text("Berichten verwijderen"),
@@ -5325,6 +5333,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
         "finishDirectSetup": .text("Rozpocznij czat"),
         "libreChatTemporaryChatOff": .text("LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać."),
+        "temporaryChatNotAllowed": .text("Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać."),
         "edit": .text("Edytuj"),
         "nativeChatPageEditing": .text("Edycja"),
         "deleteMessagesTitle": .text("Usuń wiadomości"),
@@ -5955,6 +5964,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
         "finishDirectSetup": .text("Начать общение"),
         "libreChatTemporaryChatOff": .text("LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат."),
+        "temporaryChatNotAllowed": .text("Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить сообщение, выключите временный чат."),
         "edit": .text("Редактировать"),
         "nativeChatPageEditing": .text("Редактирование"),
         "deleteMessagesTitle": .text("Удалить сообщения"),
@@ -6585,6 +6595,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
         "finishDirectSetup": .text("Začať chatovať"),
         "libreChatTemporaryChatOff": .text("LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat."),
+        "temporaryChatNotAllowed": .text("Váš server vypol dočasné chaty pre váš účet. Na odoslanie vypnite dočasný chat."),
         "edit": .text("Upraviť"),
         "nativeChatPageEditing": .text("Úprava"),
         "deleteMessagesTitle": .text("Odstrániť správy"),
@@ -7215,6 +7226,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
         "finishDirectSetup": .text("开始聊天"),
         "libreChatTemporaryChatOff": .text("LibreChat 会保存所有聊天。请关闭临时聊天后再发送。"),
+        "temporaryChatNotAllowed": .text("您的服务器已为您的账户关闭临时聊天。请关闭临时聊天后再发送。"),
         "edit": .text("编辑"),
         "nativeChatPageEditing": .text("正在编辑"),
         "deleteMessagesTitle": .text("删除消息"),
@@ -7845,6 +7857,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
         "finishDirectSetup": .text("開始聊天"),
         "libreChatTemporaryChatOff": .text("LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。"),
+        "temporaryChatNotAllowed": .text("您的伺服器已為您的帳戶關閉暫時聊天。請關閉暫時聊天後再傳送。"),
         "edit": .text("編輯"),
         "nativeChatPageEditing": .text("正在編輯"),
         "deleteMessagesTitle": .text("刪除消息"),
@@ -8475,6 +8488,7 @@ extension ConduitStrings {
         "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
         "finishDirectSetup": .text("Start Chatting"),
         "libreChatTemporaryChatOff": .text("LibreChat saves every chat. Turn off Temporary Chat to send."),
+        "temporaryChatNotAllowed": .text("Your server has turned off temporary chats for your account. Turn off Temporary Chat to send."),
         "edit": .text("Edit"),
         "nativeChatPageEditing": .text("Editing"),
         "deleteMessagesTitle": .text("Delete Messages"),
@@ -9082,6 +9096,7 @@ extension ConduitStrings {
     ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
     ("finishDirectSetup", \.finishDirectSetup),
     ("libreChatTemporaryChatOff", \.libreChatTemporaryChatOff),
+    ("temporaryChatNotAllowed", \.temporaryChatNotAllowed),
     ("edit", \.edit),
     ("nativeChatPageEditing", \.nativeChatPageEditing),
     ("deleteMessagesTitle", \.deleteMessagesTitle),
@@ -10804,6 +10819,11 @@ extension ConduitStrings {
   ///
   /// Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat.
   public var libreChatTemporaryChatOff: String { self.table.text("libreChatTemporaryChatOff") }
+
+  /// Your server has turned off temporary chats for your account. Turn off Temporary Chat to send.
+  ///
+  /// Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat.
+  public var temporaryChatNotAllowed: String { self.table.text("temporaryChatNotAllowed") }
 
   /// Edit
   ///

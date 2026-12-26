@@ -269,4 +269,22 @@ extension _SignInServer on _AuthenticationPageState {
     }
     throw StateError('The selected server connection was not ready in time.');
   }
+
+  String _serverAddressForDisplay(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final value = rawUrl.trim();
+    final uri = Uri.tryParse(value);
+    final scheme = uri?.scheme.toLowerCase();
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (scheme != 'http' && scheme != 'https')) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final path = uri.path == '/' ? '' : uri.path;
+    return '${uri.origin}$path';
+  }
 }

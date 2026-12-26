@@ -313,6 +313,7 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
     show chatIsOpenWebUis;
 import 'package:conduit_core/features/chat/services/chat_data_controls.dart';
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
+import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -336,6 +337,7 @@ part 'chat_attachments.dart';
 part 'chat_branch_controller.dart';
 part 'chat_capability_providers.dart';
 part 'chat_comparison_controller.dart';
+part 'chat_comparison_features.dart';
 part 'chat_composer_providers.dart';
 part 'chat_context_readers.dart';
 part 'chat_continue_response.dart';

@@ -4008,6 +4008,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           ? PlatformNativeChatDictation.starting
           : PlatformNativeChatDictation.idle,
     );
+    _draftBinding?.listeningChanged();
     _relistNativePanel();
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
       if ((previous ?? true) && !next) {
