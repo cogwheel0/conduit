@@ -43,8 +43,8 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::protocol::{
     APP_ORIGIN, EVENT_NOTIFICATION, EventEnvelope, HandshakeRequest, HandshakeResponse,
-    PROTOCOL_VERSION, RpcError, RpcErrorExt as _, RpcMethod, SUBPROTOCOL, WindowKind, codes, error,
-    error_from_wire,
+    PROTOCOL_VERSION, RpcError, RpcErrorExt as _, RpcMethod, SUBPROTOCOL, WAIT_NOTIFICATION,
+    WAIT_TOKEN, WindowKind, codes, error, error_from_wire,
 };
 use crate::secrets::subprotocol_token;
 
@@ -217,11 +217,19 @@ struct PendingCall {
     params: Value,
     reply: oneshot::Sender<Result<Value, RpcError>>,
     created: Instant,
+    limit: Duration,
     deadline: Instant,
+    /// The daemon asked a person something for it, and it has no limit until
+    /// they answer.
+    waits: bool,
     unavailable_retries: u32,
 }
 
 impl PendingCall {
+    fn expired(&self, now: Instant) -> bool {
+        !self.waits && self.deadline <= now
+    }
+
     fn finish(self, result: Result<Value, RpcError>) {
         let _ = self.reply.send(result);
     }
@@ -318,7 +326,9 @@ impl RpcClient {
             params,
             reply,
             created: now,
+            limit: call_timeout,
             deadline: now + call_timeout,
+            waits: false,
             unavailable_retries: 0,
         }));
         async move {
@@ -480,6 +490,22 @@ impl Connection {
         }
         for (_, call) in self.delayed.drain(..) {
             call.finish(Err(error()));
+        }
+    }
+
+    fn expire_inflight(inflight: &mut HashMap<u64, Inflight>, now: Instant) {
+        let expired: Vec<u64> = inflight
+            .iter()
+            .filter_map(|(id, f)| match f {
+                Inflight::User(c) if c.expired(now) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for id in expired {
+            if let Some(Inflight::User(call)) = inflight.remove(&id) {
+                let e = timeout_error(&call.method);
+                call.finish(Err(e));
+            }
         }
     }
 
@@ -841,19 +867,7 @@ impl Connection {
                         unanswered_since.get_or_insert(now);
                     }
                     // Calls past their deadline.
-                    let expired: Vec<u64> = inflight
-                        .iter()
-                        .filter_map(|(id, f)| match f {
-                            Inflight::User(c) if c.deadline <= now => Some(*id),
-                            _ => None,
-                        })
-                        .collect();
-                    for id in expired {
-                        if let Some(Inflight::User(call)) = inflight.remove(&id) {
-                            let e = timeout_error(&call.method);
-                            call.finish(Err(e));
-                        }
-                    }
+                    Self::expire_inflight(&mut inflight, now);
                     self.expire_waiting(now);
                     // `daemonUnavailable` retries that are due.
                     if let Err(error) = self.send_due(&mut sink, &mut inflight, now).await {
@@ -905,7 +919,11 @@ impl Connection {
             return Err(e);
         }
         let id = self.id();
-        let frame = Self::request_frame(id, &call.method, &call.params);
+        let mut params = call.params.clone();
+        if let Some(params) = params.as_object_mut() {
+            params.insert(WAIT_TOKEN.into(), id.into());
+        }
+        let frame = Self::request_frame(id, &call.method, &params);
         let written = match sink.start_send_unpin(frame) {
             Ok(()) => bounded(limit, std::future::poll_fn(|cx| sink.poll_flush_unpin(cx))).await,
             Err(e) => Err(e.to_string()),
@@ -1036,6 +1054,15 @@ impl Connection {
                     }
                     Err(e) => log::warn!("bad event envelope: {e}"),
                 }
+            } else if method == WAIT_NOTIFICATION
+                && let Some(params) = v.get("params")
+                && let Some(id) = params.get(WAIT_TOKEN).and_then(Value::as_u64)
+                && let Some(waits) = params.get("waits").and_then(Value::as_bool)
+                && let Some(Inflight::User(call)) = inflight.get_mut(&id)
+            {
+                call.waits = waits;
+                // What comes after the answer has the whole limit again.
+                call.deadline = Instant::now() + call.limit;
             }
             return None;
         }
@@ -1081,6 +1108,8 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod waits;
 
     #[test]
     fn jitter_stays_under_the_ceiling() {
@@ -1326,7 +1355,9 @@ mod tests {
             params: Value::Null,
             reply,
             created: Instant::now(),
+            limit: Duration::from_secs(60),
             deadline,
+            waits: false,
             unavailable_retries: 0,
         };
         (call, rx)
