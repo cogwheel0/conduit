@@ -660,13 +660,102 @@ void main() {
       }
     }
 
-    test('a session the server ended keeps no new cookie', () async {
+    // The version is known only once a client has heard it, or from the config
+    // kept of the account in use. The kept token says it too.
+    test('with the access token run out, the session renews on a server whose '
+        'version is not known', () async {
+      server.expireAccessTokens();
+      OpenWebUiServerVersions.debugReset();
+
+      await renew('renewed');
+
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.authenticated);
+      check(sameOpenWebUiSession(after.token, began)).isTrue();
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+    });
+
+    // Open WebUI itself answers through the new cookies, and wants its own
+    // sign-in: without them, the app would ask for the proxy's again, for ever.
+    for (final runOut in [true, false]) {
+      test('a session the server ended${runOut ? ', its token run out,' : ''} '
+          'keeps the new cookie, and the account signs in to Open WebUI',
+          () async {
+        if (runOut) server.expireAccessTokens();
+        server.revoke(jwtClaims(began)!['sid'] as String);
+
+        await renew('renewed');
+
+        check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+        check(process.current.status).equals(AuthStatus.credentialError);
+        check(process.current.token).isNull();
+        check(
+          await process.auth.login(
+            email,
+            'invented-password-a',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+      });
+    }
+
+    // A password sign-in from before the app kept such sessions, or a token
+    // pasted in: nothing renews it, and the server has refused it.
+    test('a session nothing renews ends once its token has run out, and the '
+        'new cookie stays', () async {
+      await device.storage.deleteSavedCredentials();
+      server.expireAccessTokens();
+
+      await renew('renewed');
+
+      check(process.current.token).isNull();
+      check(process.current.status)
+          .not((it) => it.equals(AuthStatus.authenticated));
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+    });
+
+    // The password is sent through the new cookies, and only there.
+    for (final (cookie, stored) in [
+      ('renewed', 'proxy_session=renewed'),
+      ('other', 'proxy_session=old'),
+    ]) {
+      test('a session with a saved password signs in again with it: '
+          'the cookie "$cookie"', () async {
+        await device.storage.saveCredentials(
+          serverId: 'a',
+          username: email,
+          password: 'invented-password-a',
+        );
+        server.expireAccessTokens();
+
+        await (cookie == 'other'
+            ? check(renew(cookie)).throws<Object>()
+            : renew(cookie));
+
+        check(await storedCookies()).deepEquals([stored]);
+        if (cookie == 'other') {
+          check(process.current.status)
+              .not((it) => it.equals(AuthStatus.authenticated));
+          return;
+        }
+        final after = await process.settled();
+        check(after.status).equals(AuthStatus.authenticated);
+        check(after.user?.id).equals('user-a');
+      });
+    }
+
+    // Nobody said that the session ended: it stays, and so does the issue.
+    test('a renewal that finds no network keeps the session and the earlier '
+        'cookie', () async {
       server
         ..expireAccessTokens()
-        ..revoke(jwtClaims(began)!['sid'] as String);
+        ..refreshOffline = true;
 
       await check(renew('renewed')).throws<Object>();
 
+      check(process.current.status).equals(AuthStatus.error);
+      check(process.current.token).equals(began);
       check(await storedCookies()).deepEquals(['proxy_session=old']);
     });
   });
@@ -724,16 +813,23 @@ final class _CookieProxy {
       [],
       (all, part) => all..addAll(part),
     );
-    var answer = await server.fetch(
-      RequestOptions(
-        method: request.method,
-        path: request.uri.toString(),
-        baseUrl: url,
-        headers: headers,
-      ),
-      Stream.value(Uint8List.fromList(body)),
-      null,
-    );
+    ResponseBody answer;
+    try {
+      answer = await server.fetch(
+        RequestOptions(
+          method: request.method,
+          path: request.uri.toString(),
+          baseUrl: url,
+          headers: headers,
+        ),
+        Stream.value(Uint8List.fromList(body)),
+        null,
+      );
+    } on DioException {
+      request.response.statusCode = HttpStatus.badGateway;
+      await request.response.close();
+      return;
+    }
     var bytes = await answer.stream.fold<List<int>>(
       [],
       (all, part) => all..addAll(part),

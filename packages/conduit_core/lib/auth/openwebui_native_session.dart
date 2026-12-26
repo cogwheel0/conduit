@@ -447,6 +447,9 @@ class OpenWebUiSessionRenewer {
     };
   }
 
+  /// Whether Open WebUI itself refused [refreshToken] for good.
+  bool refusedByServer(String refreshToken) => _ended.containsKey(refreshToken);
+
   /// The rotation of [spent] is saved: its request is done.
   Future<void> saved(String accountId, {required String spent}) async {
     try {
