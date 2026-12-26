@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart' show RequestOptions, Response;
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
@@ -103,6 +104,9 @@ final class _Profile extends AccountProfile {
   /// Holds a password change back until completed, when set.
   Completer<void>? passwordGate;
 
+  /// What a password change is refused with, when set.
+  Object? passwordRefusal;
+
   /// Holds a profile save back until completed, when set.
   Completer<void>? saveGate;
 
@@ -123,6 +127,7 @@ final class _Profile extends AccountProfile {
     required String newPassword,
   }) async {
     passwordChanges.add((password: password, newPassword: newPassword));
+    if (passwordRefusal case final refusal?) throw refusal;
     await passwordGate?.future;
   }
 
@@ -753,6 +758,24 @@ void main() {
       // Done left to tap.
       check(rig.rows('password').single.title).equals(_l10n.passwordUpdated);
       check(rig.page('password')!.confirmActionId).isNull();
+    });
+
+    testWidgets('a password that was not sent, as the server leads to https, '
+        'says so', (tester) async {
+      final rig = await _pump(tester);
+      rig.pages.register([
+        buildNativePasswordDetail(_l10n, passwordChangeEnabled: true),
+      ]);
+      rig.profile.passwordRefusal = PasswordNeedsHttps(
+        'https://chat.example',
+        Response(requestOptions: RequestOptions(), statusCode: 301),
+      );
+      await rig.change('current-password', 'old');
+      await rig.change('new-password', 'next');
+      await rig.change('confirm-password', 'next');
+      await rig.change(nativePasswordSaveActionId, true);
+      check(rig.page('password')!.subtitle)
+          .equals(_l10n.serverRedirectingHttps);
     });
 
     testWidgets('a change made lets AutoFill save the new password; a '
