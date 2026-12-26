@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dar
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:dio/dio.dart';
@@ -205,8 +206,16 @@ class _FakeRoom extends HermesRoomController {
       continued.add(discussionEventId);
 
   @override
-  Future<void> answer(HermesRoomPendingAction action, {String? choice}) async =>
-      answers.add((action.taskId, choice));
+  Future<void> answer(HermesRoomPendingAction action, {String? choice}) async {
+    if (refusal case final refusal?) {
+      witnessed(refusal);
+      throw StateError('Hermes gateway disconnected.');
+    }
+    answers.add((action.taskId, choice));
+  }
+
+  /// What Tailscale holds an answer back with, when set.
+  TailscaleRouteRefused? refusal;
 
   @override
   Future<HermesRoomContext> saveContext(HermesRoomContext context) async {
@@ -858,6 +867,22 @@ void main() {
       await tester.pump();
       check(room.answers).deepEquals([('task-9', 'once')]);
 
+      await unmount(tester);
+    });
+
+    testWidgets('an answer Tailscale holds back says why', (tester) async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      await pumpRoom(tester, liveView());
+      room.refusal = const TailscaleRouteRefused(
+        TailscaleRefusalReason.needsLogin,
+        always: true,
+      );
+      await tester.tap(find.text('Allow Once'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(l10n.tailscaleAlwaysNotConnected), findsOneWidget);
+      expect(find.text(l10n.hermesRoomActionFailed), findsNothing);
+      check(room.answers).isEmpty();
       await unmount(tester);
     });
 

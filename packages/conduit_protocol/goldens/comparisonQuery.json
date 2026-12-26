@@ -1,0 +1,11 @@
+{
+  "chatId": "chat-1",
+  "models": [
+    "tide",
+    "pebble"
+  ],
+  "openChat": false,
+  "chatParams": {
+    "function_calling": "native"
+  }
+}
