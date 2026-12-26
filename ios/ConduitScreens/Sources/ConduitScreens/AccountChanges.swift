@@ -11,6 +11,10 @@ final class AccountChanges {
   /// Counts the changes: the same number, the same account.
   var count: Int { inCharge?.count ?? 0 }
 
+  /// Whether the last change was for certain to another account, or to none:
+  /// not only in doubt, as while the host can't say.
+  var certain: Bool { inCharge?.certain ?? false }
+
   private let inCharge: AccountInCharge?
   private var watching: AnyObject?
 
@@ -43,6 +47,7 @@ private final class AccountInCharge {
   }
 
   private(set) var count = 0
+  private(set) var certain = false
   private weak var client: ScreenHostClient?
   private var watching: AnyObject?
   private var watchers: [(token: () -> Token?, onChange: () -> Void)] = []
@@ -132,12 +137,14 @@ private final class AccountInCharge {
     self.activeId = activeId
     inDoubt = false
     let same = !word.isEmpty && word == inCharge
+    let certain = !word.isEmpty && inCharge != nil
     inCharge = word.isEmpty ? nil : word
-    if !same { changed() }
+    if !same { changed(certain: certain) }
   }
 
-  private func changed() {
+  private func changed(certain: Bool = false) {
     count += 1
+    self.certain = certain
     watchers.removeAll { $0.token() == nil }
     for watcher in watchers where watcher.token() != nil { watcher.onChange() }
   }

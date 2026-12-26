@@ -125,7 +125,7 @@ final class TranscriptEmbedsTests: XCTestCase {
     // With nothing asked, the open sheet hears of it too: its page was the
     // earlier account's.
     var heard = 0
-    embeds.onAccountsChanged = { heard += 1 }
+    embeds.onAccountsChanged = { _ in heard += 1 }
     host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
     XCTAssertEqual(heard, 1)
   }
@@ -195,6 +195,24 @@ final class TranscriptEmbedsTests: XCTestCase {
     let held = await host.untilHeld(Methods.EmbedsArtifact.self)
     XCTAssertTrue(held)
     shown = ("c2", 2)
+    host.release(Methods.EmbedsArtifact.self)
+    let outcome = await asked.value
+    XCTAssertEqual(outcome, .ignored)
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifactMessage.self), [ArtifactPageMessage(pageId: "p1", closed: true)])
+  }
+
+  /// The sheet went while its page was asked for: a page that comes after that
+  /// is given back.
+  func testAnArtifactThatComesAfterItsSheetIsGivenBack() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let embeds = documents()
+    host.hold(Methods.EmbedsArtifact.self)
+    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+    XCTAssertTrue(held)
+    asked.cancel()
     host.release(Methods.EmbedsArtifact.self)
     let outcome = await asked.value
     XCTAssertEqual(outcome, .ignored)

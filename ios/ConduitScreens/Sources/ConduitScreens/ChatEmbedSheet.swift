@@ -22,14 +22,18 @@ public final class EmbedDocuments {
   private let accounts: AccountChanges
   private var watching: AnyObject?
   /// Another account in charge, or a session gone, heard while the
-  /// sheet is up: the page it shows was the earlier account's.
-  var onAccountsChanged: (() -> Void)?
+  /// sheet is up: the page it shows was the earlier account's. True where that
+  /// is certain (`AccountChanges.certain`).
+  var onAccountsChanged: ((Bool) -> Void)?
 
   public init(client: ScreenHostClient?, current: @escaping () -> (chatId: String?, conversation: Int)) {
     self.client = client
     self.current = current
     accounts = AccountChanges(client)
-    watching = AccountChanges(client) { [weak self] in self?.onAccountsChanged?() }
+    watching = AccountChanges(client) { [weak self] in
+      guard let self else { return }
+      self.onAccountsChanged?(self.accounts.certain)
+    }
   }
 
   /// The chat and the account now.
@@ -289,12 +293,9 @@ enum EmbedAddress {
         failure.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
         failure.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
       ])
-      documents?.onAccountsChanged = { [weak self] in
+      documents?.onAccountsChanged = { [weak self] certain in
         guard let self else { return }
-        guard case .artifact = self.embed else {
-          self.presentingViewController?.dismiss(animated: false)
-          return
-        }
+        guard case .artifact = self.embed, !certain else { return self.leave() }
         // Heard for a lost connection as well, which a page outlives.
         if let page = self.artifact { self.tell(ArtifactPageMessage(pageId: page.pageId)) }
       }
@@ -453,9 +454,7 @@ enum EmbedAddress {
         let outcome = await documents?.artifact(artifact, dark: dark, locale: locale) ?? .ignored
         guard let self, !Task.isCancelled else {
           // The sheet went meanwhile: so does the page.
-          if case .page(let page) = outcome {
-            _ = await documents?.send(ArtifactPageMessage(pageId: page.pageId, closed: true))
-          }
+          if case .page(let page) = outcome { documents?.giveBack(page) }
           return
         }
         switch outcome {
@@ -595,7 +594,7 @@ enum EmbedAddress {
       if page.contentRules != nil {
         WKContentRuleListStore.default().removeContentRuleList(forIdentifier: Self.rulesName) { _ in }
       }
-      Task { [documents] in _ = await documents?.send(ArtifactPageMessage(pageId: page.pageId, closed: true)) }
+      documents?.giveBack(page)
     }
 
     func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -622,6 +621,13 @@ enum EmbedAddress {
     /// The app takes the sheet away, for another account or chat: a change that
     /// may be lost is said then. After Done or a swipe nothing is.
     func leave() {
+      if navigationController?.isBeingDismissed == true {
+        // Being dragged away: back up, it would stay over the other chat.
+        transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] in
+          if $0.isCancelled { self?.leave() }
+        }
+        return
+      }
       let words = artifact == nil || saves.isEmpty ? nil : strings.artifactSaveUnknown
       closeArtifact()
       presentingViewController?.dismiss(animated: false) { [say] in words.map { say?($0) } }

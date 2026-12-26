@@ -53,11 +53,15 @@ extension EmbedDocuments {
     guard let client else { return .refused(ArtifactRefusal(reason: .failed)) }
     let asked = moment.conversation
     do {
-      let page = try await client.call(
-        Methods.EmbedsArtifact.self,
-        ArtifactDocumentQuery(artifact: artifact, theme: dark ? "dark" : "light", locale: locale, saves: true))
-      guard asked == moment.conversation else {
-        _ = await send(ArtifactPageMessage(pageId: page.pageId, closed: true))
+      // In a task of its own: cancelled, the call would drop a page that comes
+      // later, and nobody could give that back.
+      let page = try await Task {
+        try await client.call(
+          Methods.EmbedsArtifact.self,
+          ArtifactDocumentQuery(artifact: artifact, theme: dark ? "dark" : "light", locale: locale, saves: true))
+      }.value
+      guard asked == moment.conversation, !Task.isCancelled else {
+        await giveBack(page).value
         return .ignored
       }
       return .page(page)
@@ -65,6 +69,13 @@ extension EmbedDocuments {
       guard asked == moment.conversation else { return .ignored }
       return .refused(ArtifactRefusal(error))
     }
+  }
+
+  /// Tells the core that `page` is not needed any more, also from a task that
+  /// was cancelled, whose own calls don't go out.
+  @discardableResult
+  func giveBack(_ page: ArtifactDocument) -> Task<Void, Never> {
+    Task { _ = await send(ArtifactPageMessage(pageId: page.pageId, closed: true)) }
   }
 
   /// A message of the open page, or about it. Nil where the call failed: what

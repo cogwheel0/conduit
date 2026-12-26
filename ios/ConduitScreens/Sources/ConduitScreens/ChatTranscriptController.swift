@@ -289,9 +289,7 @@
         if let diffSheet, !diffSheet.isBeingDismissed {
           diffSheet.presentingViewController?.dismiss(animated: false)
         }
-        if let embedSheet, !embedSheet.isBeingDismissed {
-          (embedSheet.viewControllers.first as? ChatEmbedSheet)?.leave()
-        }
+        (embedSheet?.viewControllers.first as? ChatEmbedSheet)?.leave()
         filePreviews?.leave()
       }
       var next: [String: TranscriptRow] = [:]
