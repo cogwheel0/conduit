@@ -246,11 +246,13 @@ final class _Store extends NoteAudioUploadStore {
     required String serverId,
     String accountId = '',
     required String noteId,
+    Iterable<PendingNoteAudioUpload> known = const [],
   }) async {
     final items = await super.loadForNote(
       serverId: serverId,
       accountId: accountId,
       noteId: noteId,
+      known: known,
     );
     if (reading case final reading?) {
       if (!found.isCompleted) found.complete();
