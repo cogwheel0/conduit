@@ -51,10 +51,12 @@ use gpui_kit::{
 
 mod aside;
 mod kind;
+mod new_chat;
 mod owed;
 mod pins;
 mod settings;
 pub use aside::RequestTicket;
+pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
@@ -321,35 +323,6 @@ pub enum UploadState {
         error: String,
         retry: bool,
     },
-}
-
-/// The draft a new chat's settings were set in, its round, and which
-/// assignment they were in it ([`ComposerStore::params_owner`]): every save
-/// is its own owner, even two in one round. `folder`: the new chat's folder
-/// (a temporary one keeps no draft key), so another folder's new chat
-/// never takes them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ParamsOwner {
-    draft: Option<DraftKey>,
-    folder: Option<String>,
-    round: u64,
-    rev: u64,
-}
-
-/// What a new chat's message takes of its draft's settings as it is sent
-/// ([`ComposerStore::sent_params`]): `owner`'s, and all that were set or picked
-/// in `round` by then.
-#[derive(Clone, Debug)]
-pub struct SentParams {
-    owner: Option<ParamsOwner>,
-    round: u64,
-    rev: u64,
-}
-
-impl SentParams {
-    fn took(&self, owner: &ParamsOwner) -> bool {
-        self.owner.as_ref() == Some(owner) || self.round == owner.round && owner.rev <= self.rev
-    }
 }
 
 /// What of the draft's a message took with it.
@@ -1015,13 +988,9 @@ pub struct ComposerStore {
     /// A new chat's own settings (Chat Settings on a new chat): its first
     /// message takes them. Dropped once another chat, or another folder's
     /// new chat, opens, as mobile drops its pending settings.
-    pub draft_params: serde_json::Value,
-    /// Whose [`Self::draft_params`] they are: the draft (and its round)
-    /// they were set in. A send forgets only settings it still owns.
-    params_owner: Option<ParamsOwner>,
-    /// Bumped whenever the settings change: a reply asked before then
-    /// never puts older ones back.
-    params_rev: u64,
+    new_chat: new_chat::NewChatSettings,
+    /// How many compositions had settings of their own.
+    new_chats: u64,
     /// The model a new chat in a folder starts on: the folder's default
     /// (`folders.draftModel`), until the user picks another.
     pub draft_model: Option<String>,
@@ -1031,13 +1000,12 @@ pub struct ComposerStore {
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
+    /// What they answer for.
+    model_options_for: Option<settings::AskedFor>,
     _model_options: Option<Task<()>>,
     /// The settings of them, each with a task that no read replaces.
     options_set: settings::Settings,
     _set_effort: Option<Task<()>>,
-    /// Whose settings the effort on its way will be. None: none is, or a
-    /// message sent since ended it.
-    effort_out: Option<ParamsOwner>,
     _set_fast_tier: Option<Task<()>>,
     /// The selected model's own controls (a coding agent's reasoning
     /// effort or service tier: `models.controls`), drawn as rows under the
@@ -1211,17 +1179,16 @@ impl ComposerStore {
             compare_with: vec![],
             knowledge: vec![],
             context: vec![],
-            draft_params: serde_json::Value::Null,
-            params_owner: None,
-            params_rev: 0,
+            new_chat: new_chat::NewChatSettings::new(0),
+            new_chats: 0,
             draft_model: None,
             _draft_model: None,
             draft_model_out: false,
             model_options: None,
+            model_options_for: None,
             _model_options: None,
             options_set: Default::default(),
             _set_effort: None,
-            effort_out: None,
             _set_fast_tier: None,
             model_controls: None,
             _model_controls: None,
@@ -1405,13 +1372,13 @@ impl ComposerStore {
         self.selected_model().is_some() && self.answered_options().is_some_and(|o| o.voice_call)
     }
 
-    /// The selected model's reasoning effort and Fast tier, once answered
-    /// for it.
+    /// The selected model's reasoning effort and Fast tier, once answered for
+    /// it in this chat, and in a new one for its settings as they are.
     pub fn answered_model_options(&self) -> Option<&conduit_protocol::ModelOptionsDto> {
-        let selected = self.selected_model().map(|m| m.id.as_str());
+        let current = self.options_asked_for();
         self.model_options
             .as_ref()
-            .filter(|o| selected.is_some() && o.model_id.as_deref() == selected)
+            .filter(|_| current.is_some() && self.model_options_for == current)
     }
 
     /// The selected model's controls, once answered for it.
@@ -1779,6 +1746,7 @@ impl ComposerStore {
                 draft: self.new_chat_params(),
             });
         let session = self.session;
+        let asked_for = self.options_asked_for();
         let since = self.settled(&self.options_set);
         self._model_options = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1787,7 +1755,7 @@ impl ComposerStore {
                     _ if s.session != session => {}
                     _ if since.is_none() || s.settled(&s.options_set) != since => {}
                     Ok(options) if options.model_id.as_deref() == Some(model_id.as_str()) => {
-                        s.model_options = Some(options);
+                        (s.model_options, s.model_options_for) = (Some(options), asked_for);
                         cx.notify();
                     }
                     Ok(_) => {}
@@ -1807,19 +1775,14 @@ impl ComposerStore {
         let new_chat = chat_id.is_none();
         let asked = self.asking(&model_id, false);
         let number = self.options_set.begin(asked.clone());
-        let owner = self.params_owner.clone();
-        // Counted as set now, not once it is answered: a message sent since
-        // ends it with the draft's other settings.
-        let mark = self.next_params_owner();
-        self.effort_out = Some(mark.clone());
+        let pick = self.new_chat.pick();
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
                 model_id,
                 chat_id,
-                draft: if self.draft_params.is_null() {
-                    serde_json::json!({})
-                } else {
-                    self.draft_params.clone()
+                draft: match self.new_chat.params() {
+                    serde_json::Value::Null => serde_json::json!({}),
+                    params => params,
                 },
                 effort: effort.to_string(),
             },
@@ -1829,24 +1792,22 @@ impl ComposerStore {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     let newest = s.options_set.end(number);
-                    let kept = s.effort_out.take_if(|out| *out == mark).is_some();
                     // Another draft, account or model since: not its answer.
-                    if !s.still_asking(&asked) {
-                        s.effort_for_aside(&asked, kept.then_some((owner, mark)), result, cx);
+                    if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
+                        s.effort_for_aside(&asked, pick, result, cx);
                         return;
                     }
                     match result {
                         Ok(options) => {
-                            // Settings saved since it was asked stay.
-                            if new_chat
-                                && kept
-                                && s.params_owner == owner
-                                && let Some(draft) = options.draft.clone()
-                            {
-                                (s.draft_params, s.params_owner) = (draft, Some(mark));
+                            if new_chat && let Some(draft) = &options.draft {
+                                s.new_chat.picked(pick, draft);
                             }
-                            if newest {
-                                s.model_options = Some(options);
+                            if newest && new_chat && !s.new_chat.counts(pick) {
+                                // Saved or sent since: it is no longer what
+                                // the draft sends.
+                                s.refresh_model_options(cx);
+                            } else if newest {
+                                s.show_model_options(options);
                             }
                             cx.notify();
                         }
@@ -1880,7 +1841,7 @@ impl ComposerStore {
                     }
                     match result {
                         Ok(options) if newest => {
-                            s.model_options = Some(options);
+                            s.show_model_options(options);
                             cx.notify();
                         }
                         Ok(_) => {}
@@ -1926,12 +1887,11 @@ impl ComposerStore {
         cx.notify();
     }
 
-    /// Asks for the picker's extras again when the selected model is not
-    /// the one they are for.
+    /// Asks for the picker's extras again when they are not for the selected
+    /// model in the chat, or the new chat's settings, shown.
     fn follow_model_options(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_model().map(|m| m.id.clone());
-        let shown = self.model_options.as_ref().and_then(|o| o.model_id.clone());
-        if selected != shown {
+        if self.answered_model_options().is_none() {
             self.refresh_model_options(cx);
         }
         let controls = self
@@ -4510,49 +4470,40 @@ impl ComposerStore {
     /// Settings sent with a new chat that was made after the user moved on
     /// ([`Self::new_chat_sent`] is for the chat that opens): they went with
     /// it, so the next new chat does not take them too.
-    pub fn forget_sent_params(&mut self, sent: &SentParams, cx: &mut Context<Self>) {
-        self.forget_asides_params(sent);
-        self.effort_out.take_if(|out| sent.took(out));
-        // Only the settings that send carried, still owned by its draft:
-        // never another draft's, even with the same values.
-        if self.params_owner.as_ref().is_some_and(|o| sent.took(o)) {
-            self.set_params(serde_json::Value::Null);
-            cx.notify();
-        }
+    pub fn forget_sent_params(&mut self, sent: Turn, cx: &mut Context<Self>) {
+        self.new_chat.taken(sent);
+        self.aside_taken(sent);
+        // What the model menu shows may have gone with it.
+        self.follow_model_options(cx);
+        cx.notify();
     }
 
     /// A new chat's own settings, as its first message takes them.
     fn new_chat_params(&self) -> Option<serde_json::Value> {
         let new_chat = self.draft.as_ref().is_none_or(|k| k.chat_id.is_none());
-        (new_chat && has_params(&self.draft_params)).then(|| self.draft_params.clone())
+        let params = self.new_chat.params();
+        (new_chat && has_params(&params)).then_some(params)
+    }
+
+    /// A new chat's own settings (Chat Settings on a new chat, and the effort
+    /// picked for it); null when it has none.
+    pub fn draft_params(&self) -> serde_json::Value {
+        self.new_chat.params()
     }
 
     /// The settings a send takes with it, so its late answer forgets only
     /// those ([`Self::forget_sent_params`]).
-    pub fn sent_params(&self) -> SentParams {
-        SentParams {
-            owner: self.params_owner.clone(),
-            round: self.draft_round,
-            rev: self.params_rev,
-        }
+    pub fn sent_params(&self) -> Turn {
+        self.new_chat.now()
     }
 
-    /// The owner of settings set now, in this draft and round.
-    fn next_params_owner(&mut self) -> ParamsOwner {
-        self.params_rev += 1;
-        ParamsOwner {
-            draft: self.draft.clone(),
-            folder: self.new_chat_folder.clone(),
-            round: self.draft_round,
-            rev: self.params_rev,
-        }
-    }
-
-    /// The settings now, owned by this draft and round.
-    fn set_params(&mut self, params: serde_json::Value) {
-        let owner = self.next_params_owner();
-        self.params_owner = (!params.is_null()).then_some(owner);
-        self.draft_params = params;
+    /// Another composition: it has no settings yet.
+    fn no_settings(&mut self) -> new_chat::NewChatSettings {
+        self.new_chats += 1;
+        std::mem::replace(
+            &mut self.new_chat,
+            new_chat::NewChatSettings::new(self.new_chats),
+        )
     }
 
     /// The draft open now and its round: what a Chat Settings sheet on a
@@ -4579,7 +4530,7 @@ impl ComposerStore {
 
     /// Keeps a new chat's settings for its first message.
     pub fn set_draft_params(&mut self, params: serde_json::Value, cx: &mut Context<Self>) {
-        self.set_params(params);
+        self.new_chat.save(params);
         // They can set the effort the model menu shows.
         self.refresh_model_options(cx);
         cx.notify();
@@ -4592,7 +4543,7 @@ impl ComposerStore {
         self.new_round();
         self.asked_temporary = None;
         self.outside_sent(cx);
-        self.set_params(serde_json::Value::Null);
+        self.no_settings();
         self.new_chat_folder = None;
         self.draft_model = None;
         self._draft_model = None;
@@ -4889,6 +4840,7 @@ impl ComposerStore {
         self.draft_saved = String::new();
         self.draft_unknown = false;
         self.draft = key.clone();
+        let elsewhere = self.new_chat_folder != folder;
         self.new_chat_folder = folder.clone();
         (self.asked_temporary, self.temporary) = (asked, temporary);
         // Another chat's draft: a send still on its way from the last one
@@ -4903,12 +4855,8 @@ impl ComposerStore {
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
-        let elsewhere = self
-            .params_owner
-            .as_ref()
-            .is_some_and(|o| o.folder != folder);
         if opened || elsewhere {
-            self.set_params(serde_json::Value::Null);
+            self.no_settings();
         }
         if !opened && let Some(folder) = folder {
             self.resolve_draft_model(folder, cx);
@@ -5316,7 +5264,7 @@ impl ComposerStore {
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
-        self.set_params(serde_json::Value::Null);
+        self.no_settings();
         self.draft_model = None;
         self._draft_model = None;
         self.draft_model_out = false;
@@ -8397,7 +8345,7 @@ mod tests {
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert!(
-                s.draft_params.is_null(),
+                s.draft_params().is_null(),
                 "the new chat's settings came back"
             );
         });
@@ -8450,9 +8398,10 @@ mod tests {
             let sent = s.sent_params();
             // Saved again in the same draft while that send is out.
             s.set_draft_params(saved.clone(), cx);
-            s.forget_sent_params(&sent, cx);
+            s.forget_sent_params(sent, cx);
             assert_eq!(
-                s.draft_params, saved,
+                s.draft_params(),
+                saved,
                 "the later save went with the first send"
             );
         });
@@ -8517,7 +8466,7 @@ mod tests {
             }
             let expected = if refused { "low" } else { "high" };
             store.read_with(cx, |s, _| {
-                assert_eq!(s.draft_params["reasoning_effort"], expected);
+                assert_eq!(s.draft_params()["reasoning_effort"], expected);
                 let shown = s.answered_model_options().unwrap();
                 assert_eq!(shown.reasoning.current, expected);
             });
@@ -8653,7 +8602,8 @@ mod tests {
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert_eq!(
-                s.draft_params, saved,
+                s.draft_params(),
+                saved,
                 "the pick's reply put older settings back"
             );
         });

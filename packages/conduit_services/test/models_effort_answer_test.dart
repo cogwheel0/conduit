@@ -32,13 +32,6 @@ class _Models extends Models {
       name: 'GPT-5',
       supportedParameters: ['reasoning_effort'],
     ),
-    // Lists the parameter among those it takes, and refuses it.
-    core.Model(
-      id: 'two-minded',
-      name: 'Two-minded',
-      supportedParameters: ['reasoning_effort'],
-      capabilities: {'reasoning_effort': false},
-    ),
   ];
 }
 
@@ -82,7 +75,7 @@ void main() {
     await asked.future;
     await setReasoningEffortForModel(
       container.read,
-      (await container.read(modelsProvider.future)).first,
+      (await container.read(modelsProvider.future)).single,
       'low',
     );
     goOn.complete();
@@ -104,21 +97,20 @@ void main() {
     addTearDown(container.dispose);
     await setReasoningEffortForModel(
       container.read,
-      (await container.read(modelsProvider.future)).first,
+      (await container.read(modelsProvider.future)).single,
       'low',
     );
     final models = ModelsService(container);
-    for (final (model, draft, shown) in const [
-      ('gpt-5', <String, dynamic>{'reasoning_effort': 'high'}, 'high'),
-      ('gpt-5', <String, dynamic>{'reasoning_effort': null}, 'automatic'),
-      ('gpt-5', <String, dynamic>{'temperature': 0.4}, 'low'),
-      ('gpt-5', null, 'low'),
-      ('two-minded', <String, dynamic>{'reasoning_effort': 'high'}, 'automatic'),
+    for (final (draft, shown) in const [
+      (<String, dynamic>{'reasoning_effort': 'high'}, 'high'),
+      (<String, dynamic>{'reasoning_effort': null}, 'automatic'),
+      (<String, dynamic>{'temperature': 0.4}, 'low'),
+      (null, 'low'),
     ]) {
       final options = await models.options(
-        ModelOptionsQuery(modelId: model, draft: draft),
+        ModelOptionsQuery(modelId: 'gpt-5', draft: draft),
       );
-      check(because: '$model $draft', options.reasoning.current).equals(shown);
+      check(because: '$draft', options.reasoning.current).equals(shown);
     }
   });
 

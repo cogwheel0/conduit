@@ -106,7 +106,7 @@ fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestApp
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the next new chat takes the made one's settings"
     );
@@ -173,7 +173,7 @@ fn a_temporary_chats_settings_saved_after_it_was_made_reach_no_next_chat(cx: &mu
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the made chat's settings went out with the next new chat"
     );
@@ -241,7 +241,7 @@ fn chat_settings_saved_after_the_chat_was_made_land_on_no_other_draft(cx: &mut T
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the settings went out with the next, unrelated new chat"
     );

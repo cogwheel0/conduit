@@ -19,8 +19,8 @@ pub(super) struct Aside {
     text: Option<String>,
     used: OneShot,
     model: Option<String>,
-    /// Its Chat Settings, and whose they are.
-    params: (serde_json::Value, Option<ParamsOwner>),
+    /// Its own settings.
+    settings: new_chat::NewChatSettings,
     /// The model shown with it, named or not.
     shown: Option<String>,
     /// What is stored for it, with words from outside in front of it or
@@ -109,7 +109,7 @@ impl ComposerStore {
                 return false;
             }
             self.start_over(cx);
-            self.set_params(serde_json::Value::Null);
+            self.no_settings();
             // A handoff's model went with its message.
             if self.draft_model.is_some() {
                 self.draft_model = self.aside.as_ref().and_then(|aside| aside.model.clone());
@@ -133,7 +133,7 @@ impl ComposerStore {
                     .selected_model()
                     .filter(|_| !empty)
                     .map(|m| m.id.clone()),
-                params: (self.draft_params.clone(), self.params_owner.clone()),
+                settings: self.no_settings(),
                 shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
@@ -141,7 +141,6 @@ impl ComposerStore {
                 at: now_ms(),
                 used: self.take_draft(cx).with_mentions(mentions),
             });
-            self.set_params(serde_json::Value::Null);
             self._draft = None;
             self._draft_read = None;
             self.draft_unknown = true;
@@ -151,6 +150,8 @@ impl ComposerStore {
             }
         }
         self.outside = Some(Outside::default());
+        // It has settings of its own: none.
+        self.follow_model_options(cx);
         true
     }
 
@@ -347,7 +348,7 @@ impl ComposerStore {
         self.draft_saved = aside.saved;
         self.draft_unknown = aside.unknown;
         self.draft_model = aside.model;
-        (self.draft_params, self.params_owner) = aside.params;
+        self.new_chat = aside.settings;
         let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
@@ -367,21 +368,18 @@ impl ComposerStore {
     }
 
     /// The answer to an effort `asked` for the draft that was put aside since
-    /// with the same model: its own settings take it, if they are still
-    /// `owner`'s, and are `mark`'s then (None: a message sent since ended it).
-    /// What the model offers is read again when the draft is back.
+    /// with the same model: its own settings take it. What the model offers is
+    /// read again when the draft is back.
     pub(super) fn effort_for_aside(
         &mut self,
         asked: &Asked,
-        kept: Option<(Option<ParamsOwner>, ParamsOwner)>,
+        pick: Turn,
         answer: Result<ModelOptionsDto, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        let shown = self.aside.as_ref().and_then(|aside| {
-            let model = aside.shown.as_deref()?;
-            Some((aside.used.draft, model))
-        });
-        if !shown.is_some_and(|(round, model)| self.asked_in(asked, round, model)) {
+        let aside = self.aside.as_ref().filter(|a| a.settings.has(pick));
+        let shown = aside.and_then(|aside| aside.shown.as_deref());
+        if !shown.is_some_and(|model| self.asked_of(asked, model)) {
             return;
         }
         let options = match answer {
@@ -392,22 +390,15 @@ impl ComposerStore {
                 return;
             }
         };
-        // Settings sent since went with their message.
-        if let Some(aside) = &mut self.aside
-            && let Some((owner, mark)) = kept
-            && aside.params.1 == owner
-            && let Some(params) = options.draft
-        {
-            aside.params = (params, Some(mark));
+        if let (Some(aside), Some(draft)) = (&mut self.aside, &options.draft) {
+            aside.settings.picked(pick, draft);
         }
     }
 
     /// The settings `sent` with a message of the draft put aside went with it.
-    pub(super) fn forget_asides_params(&mut self, sent: &SentParams) {
-        if let Some(aside) = &mut self.aside
-            && aside.params.1.as_ref().is_some_and(|o| sent.took(o))
-        {
-            aside.params = (serde_json::Value::Null, None);
+    pub(super) fn aside_taken(&mut self, sent: Turn) {
+        if let Some(aside) = &mut self.aside {
+            aside.settings.taken(sent);
         }
     }
 

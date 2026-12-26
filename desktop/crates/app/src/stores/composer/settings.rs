@@ -1,7 +1,9 @@
 //! Settings of the selected model that are on their way (its effort, Fast tier
 //! or own controls), and the reads of what it offers beside them.
 
-use super::ComposerStore;
+use conduit_protocol::ModelOptionsDto;
+
+use super::{ComposerStore, new_chat};
 
 /// Whose setting it is: the account, the daemon session, the draft and the
 /// model it was asked for.
@@ -12,6 +14,15 @@ pub(super) struct Asked {
     /// None where the setting is the model's own, in whatever chat.
     round: Option<u64>,
     model_id: String,
+}
+
+/// What the model menu's options answer for: the model, the chat, and a new
+/// one's own settings, which can set the effort.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct AskedFor {
+    model_id: String,
+    chat_id: Option<String>,
+    settings: Option<new_chat::Version>,
 }
 
 /// The settings of one kind: a read under way beside one of them says nothing of
@@ -63,13 +74,26 @@ impl ComposerStore {
                 .is_some_and(|m| m.id == asked.model_id)
     }
 
-    /// Whether `asked` was asked in draft `round` for `model_id`, by this
-    /// account and daemon session.
-    pub(super) fn asked_in(&self, asked: &Asked, round: u64, model_id: &str) -> bool {
-        self.scope == asked.scope
-            && self.session == asked.session
-            && asked.round == Some(round)
-            && asked.model_id == model_id
+    /// Whether `asked` was asked for `model_id`, by this account and daemon
+    /// session.
+    pub(super) fn asked_of(&self, asked: &Asked, model_id: &str) -> bool {
+        self.scope == asked.scope && self.session == asked.session && asked.model_id == model_id
+    }
+
+    /// What the model menu's options have to answer for now.
+    pub(super) fn options_asked_for(&self) -> Option<AskedFor> {
+        let chat_id = self.chat_id();
+        Some(AskedFor {
+            model_id: self.selected_model()?.id.clone(),
+            settings: chat_id.is_none().then(|| self.new_chat.version()),
+            chat_id,
+        })
+    }
+
+    /// The answer to a setting made last: the options as they are now.
+    pub(super) fn show_model_options(&mut self, options: ModelOptionsDto) {
+        self.model_options_for = self.options_asked_for();
+        self.model_options = Some(options);
     }
 
     /// Where a read beside `settings` stands, as it begins and as it is
@@ -165,7 +189,10 @@ mod tests {
                 answer.release();
                 cx.run_until_parked();
                 store.update(cx, |s, cx| {
-                    assert!(s.draft_params.is_null(), "it went to the text from outside");
+                    assert!(
+                        s.draft_params().is_null(),
+                        "it went to the text from outside"
+                    );
                     if let Some(shown) = s.answered_model_options() {
                         assert_eq!(shown.reasoning.current, "low");
                     }
@@ -182,7 +209,7 @@ mod tests {
             cx.run_until_parked();
             let expected = if refused || moved { "low" } else { "high" };
             store.read_with(cx, |s, _| {
-                assert_eq!(s.draft_params["reasoning_effort"], expected);
+                assert_eq!(s.draft_params()["reasoning_effort"], expected);
                 if !moved {
                     let shown = s.answered_model_options().unwrap();
                     assert_eq!(shown.reasoning.current, expected, "{back_first}");
@@ -235,9 +262,54 @@ mod tests {
             s.set_draft_params(serde_json::json!({"reasoning_effort": "high"}), cx);
         });
         assert_eq!(shown(cx), "high");
+
+        // A text from outside, for the same model, sends none of them, and is
+        // not shown the draft's, not even while its own are asked for.
+        let answer = daemon.hold::<methods::ModelsOptions>();
+        store.update(cx, |s, cx| {
+            assert!(s.begin_outside("", vec![], cx));
+            assert!(s.answered_model_options().is_none());
+        });
+        drop(answer);
+        assert_eq!(shown(cx), "low");
+        // Its message is taken once the draft is back: it takes its own.
+        let sent = store.update(cx, |s, cx| {
+            let sent = s.sent_params();
+            s.end_outside(cx);
+            s.forget_sent_params(sent, cx);
+            sent
+        });
+        assert_eq!(shown(cx), "high");
+        store.update(cx, |s, cx| {
+            assert!(s.begin_outside("", vec![], cx));
+            s.forget_sent_params(sent, cx);
+            s.end_outside(cx);
+        });
+        assert_eq!(shown(cx), "high");
+
+        // Settings saved while an effort is on its way: they are what is sent,
+        // and what is shown once it is answered.
+        daemon.on::<methods::ModelsSetReasoningEffort>(|params| {
+            Ok(serde_json::json!({
+                "modelId": "a",
+                "reasoning": {"current": params["effort"]},
+                "draft": {"reasoning_effort": params["effort"]},
+            }))
+        });
+        let effort = daemon.hold_one::<methods::ModelsSetReasoningEffort>(0);
+        store.update(cx, |s, cx| {
+            s.set_reasoning_effort("minimal", cx);
+            s.set_draft_params(serde_json::json!({"reasoning_effort": "medium"}), cx);
+        });
+        cx.run_until_parked();
+        effort.release();
+        assert_eq!(shown(cx), "medium");
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.draft_params()["reasoning_effort"], "medium")
+        });
+
         store.update(cx, |s, cx| {
             s.switch_draft(Some(draft(Some("c1"))), "", cx);
-            s.refresh_model_options(cx);
         });
         assert_eq!(shown(cx), "low");
     }
@@ -272,6 +344,7 @@ mod tests {
                 (true, false, false),
                 (false, false, false),
                 (false, true, true),
+                (true, true, true),
             ] {
                 let daemon = FakeDaemon::new();
                 daemon.returns::<methods::ModelsList>(ModelList {
@@ -310,18 +383,18 @@ mod tests {
                     store.update(cx, |s, cx| match step {
                         Effort => effort.take().unwrap().release(),
                         Aside => assert!(s.begin_outside("", vec![], cx)),
-                        Sent if taken => s.forget_sent_params(&sent, cx),
+                        Sent if taken => s.forget_sent_params(sent, cx),
                         Sent => {}
                         Back => s.end_outside(cx),
                     });
                     cx.run_until_parked();
                 }
-                let left = store.read_with(cx, |s, _| s.draft_params.clone());
-                let went = taken && !picked_after;
-                let kept = if went {
-                    serde_json::Value::Null
-                } else {
-                    picked
+                let left = store.read_with(cx, |s, _| s.draft_params());
+                let kept = match (taken, picked_after) {
+                    (true, false) => serde_json::Value::Null,
+                    // The settings from before the Send went with it.
+                    (true, true) => serde_json::json!({"reasoning_effort": "high"}),
+                    (false, _) => picked,
                 };
                 assert_eq!(left, kept, "{order:?} {before} {taken} {picked_after}");
             }
