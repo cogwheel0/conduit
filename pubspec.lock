@@ -402,12 +402,12 @@ packages:
     source: hosted
     version: "0.3.1"
   elk:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
       path: "third_party/mermaid/packages/elk"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.3.0"
   equatable:
     dependency: transitive
     description:
@@ -1260,13 +1260,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.4.16"
-  katex:
-    dependency: transitive
+  katex_dart:
+    dependency: "direct overridden"
     description:
-      path: "third_party/katex/packages/katex"
+      path: "third_party/katex/packages/katex_dart"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   leak_tracker:
     dependency: transitive
     description:
@@ -1369,14 +1369,14 @@ packages:
       path: "third_party/mermaid/packages/mermaid_core"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.5.0"
   mermaid_flutter:
     dependency: "direct main"
     description:
       path: "third_party/mermaid/packages/mermaid_flutter"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.5.0"
   meta:
     dependency: "direct main"
     description:
