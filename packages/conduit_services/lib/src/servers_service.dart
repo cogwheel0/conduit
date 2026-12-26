@@ -955,6 +955,12 @@ final class ServersService {
         ? await _connectionOf(accountId!)
         : configOf(added, id: '', name: '', url: validateUrl(added.url));
     if (server == null) throw _notFound(accountId!);
+    // Before the server is asked: only the address in use now moves.
+    final move = await beginHttpsMove(
+      _container,
+      server: server,
+      joining: added != null,
+    );
     final address = request.address;
     String? to;
     await for (final https in _httpsOf(server, accountId: accountId)) {
@@ -984,9 +990,8 @@ final class ServersService {
     try {
       failure = await moveSavedAddressToHttps(
         _container,
-        server: server,
+        move,
         to: to,
-        joining: added != null,
         confirmSendingSession: (address) async {
           if (request.sendSessionConfirmed) return true;
           asked = ServerAddressConfirmation.sendSession;

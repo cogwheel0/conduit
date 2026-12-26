@@ -180,6 +180,22 @@ void main() {
     check(await urls()).contains('https://else.example');
   });
 
+  test('another address chosen while the https one is looked for stays, and '
+      'nothing is saved', () async {
+    final account = await add(http);
+    await save(account, OpenWebUiEndpoint(id: 'again', url: http));
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    network.beforeRedirect = () =>
+        storage.selectEndpoint(account.serverId, 'again');
+    final moved = await servers.useHttps(
+      ServerUseHttpsRequest(accountId: account.id),
+    );
+    check(network.beforeRedirect).isNull();
+    check(moved.outcome).equals(ServerAddressChangeOutcome.notSaved);
+    check(await addresses(account)).deepEquals([http, http]);
+    check(storage.endpointSelection[account.serverId]).equals('again');
+  });
+
   test('without one to be found, nothing is saved', () async {
     network.redirects = false;
     final account = await add(http);
@@ -248,7 +264,11 @@ final class _RedirectsToHttps extends HttpOverrides {
     addTearDown(owui.close);
     final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => http.close(force: true));
-    http.listen((request) {
+    late final _RedirectsToHttps network;
+    http.listen((request) async {
+      final first = network.beforeRedirect;
+      network.beforeRedirect = null;
+      await first?.call();
       request.response
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(
@@ -258,12 +278,15 @@ final class _RedirectsToHttps extends HttpOverrides {
         )
         ..close().ignore();
     });
-    return _RedirectsToHttps(Uri.parse(owui.url).port, http.port);
+    return network = _RedirectsToHttps(Uri.parse(owui.url).port, http.port);
   }
 
   final int _owui;
   final int _http;
   var redirects = true;
+
+  /// Done before the next answer at http.
+  Future<void> Function()? beforeRedirect;
 
   @override
   HttpClient createHttpClient(SecurityContext? context) =>
