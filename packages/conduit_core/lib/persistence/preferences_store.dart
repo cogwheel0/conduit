@@ -168,6 +168,19 @@ class PreferencesStore {
     }
   }
 
+  /// [putChecked], after which a value that was not stored does not count
+  /// either: until the app is closed, the store would read back what the disk
+  /// refused.
+  static Future<void> putOrKeep(String key, Object? value) async {
+    final stored = get<Object>(key);
+    try {
+      await putChecked(key, value);
+    } catch (_) {
+      await put(key, stored).onError((_, _) {});
+      rethrow;
+    }
+  }
+
   /// Persists a security-sensitive value only if [canWrite] still owns the
   /// mutation at the exact synchronous cache-write boundary.
   ///

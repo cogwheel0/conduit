@@ -100,10 +100,8 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           activate: false,
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
-    serverAt: (baseUrl) async =>
-        (await ref.read(
-          libreChatRegistryProvider.future,
-        )).asSaved(LibreChatServer(baseUrl: baseUrl)),
+    asSaved: (LibreChatServer asked) async =>
+        (await ref.read(libreChatRegistryProvider.future)).asSaved(asked),
   );
 
   final _serverFocus = FocusNode();

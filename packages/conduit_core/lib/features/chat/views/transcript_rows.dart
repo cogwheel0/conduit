@@ -18,6 +18,7 @@ import '../../../services/chat_completion_transport.dart'
         isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
+import '../../hermes/models/hermes_model.dart' show kHermesModelIdPrefix;
 import '../../direct_connections/services/direct_adapter_helpers.dart'
     show isDirectToolLoopNoAnswerError;
 import '../../direct_connections/services/direct_refusal_words.dart'
@@ -439,6 +440,8 @@ Map<String, Model>? chatModelLookup(
 /// The name shown for a reply by [rawModel], which stored
 /// [fallbackModelName]: the listed model's name when [rawModel] names one
 /// (through [modelLookup], else [models]), else the stored name, else the id.
+/// A Hermes agent's id is the same on every connection, whose name it goes by:
+/// what the reply stored says which one it was. Some chats store the id there.
 ChatModelPresentation chatModelPresentation({
   required String? rawModel,
   String? fallbackModelName,
@@ -457,15 +460,25 @@ ChatModelPresentation chatModelPresentation({
     );
   }
 
+  final kept =
+      trimmedModel.startsWith(kHermesModelIdPrefix) && fallback != trimmedModel
+      ? fallback
+      : null;
   final matched = modelLookup?[trimmedModel];
   if (matched != null) {
-    return (displayName: displayNameForModel(matched), matchedModel: matched);
+    return (
+      displayName: kept ?? displayNameForModel(matched),
+      matchedModel: matched,
+    );
   }
 
   if (models != null && modelLookup == null) {
     for (final model in models) {
       if (model.id == trimmedModel || model.name == trimmedModel) {
-        return (displayName: displayNameForModel(model), matchedModel: model);
+        return (
+          displayName: kept ?? displayNameForModel(model),
+          matchedModel: model,
+        );
       }
     }
   }

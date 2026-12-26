@@ -23,6 +23,7 @@ pub(super) struct NewChatSettings {
     effort: Option<(u64, Option<Value>)>,
     /// The save or send up to which picks are over.
     over: u64,
+    last_pick: u64,
 }
 
 /// A pick, or a send, in one composition.
@@ -48,6 +49,7 @@ impl NewChatSettings {
             saved: None,
             effort: None,
             over: 0,
+            last_pick: 0,
         }
     }
 
@@ -86,7 +88,14 @@ impl NewChatSettings {
     /// An effort goes out.
     pub(super) fn pick(&mut self) -> Turn {
         self.count += 1;
+        self.last_pick = self.count;
         self.now()
+    }
+
+    /// Whether another effort was picked here after `pick`: its answer tells
+    /// what became of the effort.
+    pub(super) fn overtaken(&self, pick: Turn) -> bool {
+        self.has(pick) && pick.at < self.last_pick
     }
 
     /// All that was made in it by now: what a message sent now takes.
