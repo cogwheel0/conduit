@@ -2923,7 +2923,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     var closing = false;
     _Claim? claim;
     // The app's temporary chat is gone once the app opens another, which it
-    // may do during any of the save's waits, the server's too.
+    // may do during any of the save's waits.
     void refuseIfLeft() {
       if (appChat && chatId != _appChatId()) {
         throw const RpcError(
@@ -2961,10 +2961,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
       // Asked again as the request goes out.
+      Conversation? aside;
       final outcome = await saveTemporaryChat(
         scope,
         isCurrentOwner: () => !temporary.isDeleted(chatId),
+        onSavedAside: (saved) => aside = saved,
       );
+      // The app opened another chat once the server had been asked: this one
+      // is saved all the same, and a window that still shows it goes on in it.
+      _refuseDeleted(chatId);
+      if (aside case final saved?) {
+        temporary.forget(chatId);
+        _events.emit(
+          ConduitEventSpecs.routeRemap,
+          RouteRemap(fromId: chatId, toId: saved.id),
+        );
+        _announce(saved.id);
+        return ChatForked(chatId: saved.id);
+      }
       if (outcome == TemporaryChatSaveOutcome.skipped) {
         _refuseDeleted(chatId);
         refuseIfLeft();
