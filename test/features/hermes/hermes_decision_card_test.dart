@@ -1,9 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:clock/clock.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit/features/hermes/widgets/hermes_decision_card.dart';
 import 'package:conduit/features/hermes/widgets/hermes_message_interactions.dart';
@@ -12,9 +20,14 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _DecisionConversation extends ActiveConversationNotifier {
   @override
@@ -34,6 +47,99 @@ class _DecisionMessages extends ChatMessagesNotifier {
 
   @override
   List<ChatMessage> build() => messages;
+}
+
+final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
+
+final class _MockWebSocketSink extends Mock implements WebSocketSink {}
+
+final class _StatusAdapter implements HttpClientAdapter {
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode({'auth_required': false, 'gateway_running': true}),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+}
+
+/// A Desktop Gateway that notes each answer, and refuses those while
+/// [refuses].
+final class _Gateway {
+  _Gateway() {
+    when(() => _channel.ready).thenAnswer((_) async {});
+    when(() => _channel.stream).thenAnswer((_) {
+      scheduleMicrotask(
+        () => _send({
+          'method': 'event',
+          'params': {'type': 'gateway.ready', 'payload': <String, Object?>{}},
+        }),
+      );
+      return _incoming.stream;
+    });
+    when(() => _channel.sink).thenReturn(_sink);
+    when(() => _sink.close()).thenAnswer((_) async {});
+    when(() => _sink.add(any())).thenAnswer((invocation) {
+      final frame =
+          jsonDecode(invocation.positionalArguments.single as String) as Map;
+      final id = frame['id'];
+      if (id == null) return;
+      if (frame['method'] == 'request.answer') {
+        answers.add((frame['params'] as Map)['result']);
+        if (refuses) {
+          scheduleMicrotask(
+            () => _send({
+              'id': id,
+              'error': {'code': -32000, 'message': 'synthetic refusal'},
+            }),
+          );
+          return;
+        }
+      }
+      scheduleMicrotask(
+        () => _send({
+          'id': id,
+          'result': frame['method'] == 'session.resume'
+              ? {
+                  'session_id': 'runtime',
+                  'stored_session_id': 'session',
+                  'running': true,
+                }
+              : {'status': 'ok'},
+        }),
+      );
+    });
+  }
+
+  final _channel = _MockWebSocketChannel();
+  final _sink = _MockWebSocketSink();
+  final _incoming = StreamController<dynamic>.broadcast();
+  final answers = <Object?>[];
+  bool refuses = false;
+
+  void _send(Map<String, Object?> frame) =>
+      _incoming.add(jsonEncode({'jsonrpc': '2.0', ...frame}));
+
+  late final service = HermesDesktopApiService(
+    config: HermesConfig(
+      enabled: true,
+      baseUrl: 'https://hermes.example',
+      mode: HermesBackendMode.desktopGateway,
+      desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+    ),
+    dio: Dio()..httpClientAdapter = _StatusAdapter(),
+    rpc: HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => _channel,
+    ),
+  );
 }
 
 void main() {
@@ -393,6 +499,108 @@ void main() {
       await tester.pump();
       expect(answers, [answer]);
     }
+  });
+
+  for (final kind in [HermesDecisionKind.sudo, HermesDecisionKind.secret]) {
+    testWidgets('Skip on a ${kind.name} card sends an empty value once, and '
+        'the card goes', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway()..refuses = true;
+      addTearDown(gateway.service.close);
+      final message = ChatMessage(
+        id: 'decision',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime(2026),
+        metadata: {
+          'transport': kHermesTransport,
+          kHermesDecisionMeta: {
+            'state': 'pending',
+            'kind': kind.name,
+            'requestId': 'request',
+            'runtimeId': 'runtime',
+            'storedSessionId': 'session',
+            'expiresAt': DateTime.now()
+                .add(const Duration(hours: 1))
+                .toUtc()
+                .toIso8601String(),
+          },
+        },
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeConversationProvider.overrideWith(_DecisionConversation.new),
+            chatMessagesProvider.overrideWith(
+              () => _DecisionMessages([message]),
+            ),
+            hermesApiServiceProvider.overrideWithValue(gateway.service),
+          ],
+          child: CupertinoApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Theme(
+              data: AppTheme.light(TweakcnThemes.t3Chat),
+              child: Consumer(
+                builder: (context, ref, _) =>
+                    switch (findPendingHermesComposerPrompt(
+                      ref.watch(chatMessagesProvider),
+                    )) {
+                      final asked? => HermesComposerPromptOverlay(
+                        message: asked,
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+              ),
+            ),
+          ),
+        ),
+      );
+      // Nothing typed is still no answer.
+      await tester.tap(find.text('Send Response'));
+      await tester.pump();
+      expect(gateway.answers, isEmpty);
+
+      // Hermes can't take it now: the card stays, what was typed is gone.
+      await tester.enterText(find.byType(TextField), 'typed by mistake');
+      await tester.tap(find.text('Skip'));
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(gateway.answers, [
+        {'value': ''},
+      ]);
+      expect(find.text('typed by mistake'), findsNothing);
+      expect(find.byType(HermesDecisionCard), findsOneWidget);
+
+      gateway
+        ..refuses = false
+        ..answers.clear();
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(gateway.answers, [
+        {'value': ''},
+      ]);
+      expect(find.byType(HermesDecisionCard), findsNothing);
+    });
+  }
+
+  testWidgets('a question has no Skip', (tester) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Theme(
+          data: AppTheme.light(TweakcnThemes.t3Chat),
+          child: HermesDecisionCard(
+            kind: HermesDecisionKind.clarification,
+            onSubmit: (_) async => true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Send Response'), findsOneWidget);
+    expect(find.text('Skip'), findsNothing);
   });
 
   testWidgets('keeps the answer when submission fails', (tester) async {
