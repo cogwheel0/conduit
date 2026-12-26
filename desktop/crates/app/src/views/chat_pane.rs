@@ -2167,7 +2167,7 @@ impl ChatPane {
             ..PendingMessage::new(text.clone())
         };
         // Whose settings the first message carries (not their values).
-        let sent_params = self.composer_store.read(cx).params_owner();
+        let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
         if let Some(chat) = &self.chat {
             let turn = options.into_turn(text.clone(), None, false);
@@ -2257,7 +2257,7 @@ impl ChatPane {
                     // where the user went since. Its settings went with it.
                     Ok(_) if !still_here => {
                         this.composer_store
-                            .update(cx, |m, cx| m.forget_sent_params(sent_params.as_ref(), cx));
+                            .update(cx, |m, cx| m.forget_sent_params(sent_params, cx));
                         this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     }
                     Ok(accepted) => {
@@ -3439,7 +3439,7 @@ impl ChatPane {
                 .settings()
                 .advanced_features_enabled,
             has_draft: composer
-                .draft_params
+                .draft_params()
                 .as_object()
                 .is_some_and(|o| !o.is_empty()),
         };
@@ -3461,7 +3461,7 @@ impl ChatPane {
         }
         self.settings_key = Some(key.clone());
         let rpc = self.stores.connection.read(cx).rpc();
-        let draft = composer.draft_params.clone();
+        let draft = composer.draft_params();
         let settings = rpc.call::<methods::ChatSettingsGet>(&conduit_protocol::ChatSettingsQuery {
             chat_id: key.chat_id.clone(),
             model_id: key.model_id.clone(),
@@ -3535,10 +3535,9 @@ impl ChatPane {
         let target = crate::views::chat_settings::ChatSettingsTarget {
             chat_id: self.open_chat_id(cx),
             model_id: composer.selected_model().map(|m| m.id.clone()),
-            draft: if composer.draft_params.is_null() {
-                serde_json::json!({})
-            } else {
-                composer.draft_params.clone()
+            draft: match composer.draft_params() {
+                serde_json::Value::Null => serde_json::json!({}),
+                params => params,
             },
             account_defaults: false,
         };
@@ -8106,7 +8105,7 @@ mod tests {
                 "the chat made in Trips opened over the new chat in the other folder"
             );
             assert_eq!(
-                pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params.clone()),
+                pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params()),
                 settings,
                 "the other folder's settings went with the first chat"
             );

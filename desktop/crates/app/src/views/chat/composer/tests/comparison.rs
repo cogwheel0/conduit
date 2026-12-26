@@ -70,7 +70,7 @@ fn the_models_that_search_or_draw_alone_are_named(cx: &mut TestAppContext) {
     };
 
     store.update(cx, |s, cx| {
-        s.draft_params = serde_json::json!({"function_calling": "native"});
+        s.set_draft_params(serde_json::json!({"function_calling": "native"}), cx);
         s.toggle_compare_with(model("owl", "Owl"), cx);
     });
     assert!(said(cx).is_empty(), "no switch is on");
