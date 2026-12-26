@@ -314,6 +314,9 @@ final class McpAppsService {
             network: embedNetwork,
             fillAvailableHeight: true,
             toHost: request.reportsHeight ? pageToHost : null,
+            asksToSend: request.asksToSend
+                ? "(text) => ($pageToHost)(JSON.stringify({type: 'sendMessage', text}))"
+                : null,
           );
     if (html == null) {
       throw RpcError(

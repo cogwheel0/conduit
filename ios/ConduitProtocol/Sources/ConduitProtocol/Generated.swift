@@ -21749,21 +21749,29 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
   /// for one in a chat that isn't that server's: a Direct connection's, an
   /// Apple model's, Hermes's or LibreChat's.
   public var underServerRule: Bool
+  /// Whether an HTML page may ask to send a message, for a window that puts
+  /// it to the person by the core's rule (`page_messages.json`): it posts
+  /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+  /// frame. Never for a web page's address.
+  public var asksToSend: Bool
 
   public init(
     embed: EmbedDto,
     reportsHeight: Bool = false,
-    underServerRule: Bool = true
+    underServerRule: Bool = true,
+    asksToSend: Bool = false
   ) {
     self.embed = embed
     self.reportsHeight = reportsHeight
     self.underServerRule = underServerRule
+    self.asksToSend = asksToSend
   }
 
   private enum CodingKeys: String, CodingKey {
     case embed
     case reportsHeight
     case underServerRule
+    case asksToSend
   }
 
   public init(from decoder: Decoder) throws {
@@ -21771,6 +21779,7 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
     self.embed = try container.decode(EmbedDto.self, forKey: .embed)
     self.reportsHeight = try container.decodeIfPresent(Bool.self, forKey: .reportsHeight) ?? false
     self.underServerRule = try container.decodeIfPresent(Bool.self, forKey: .underServerRule) ?? true
+    self.asksToSend = try container.decodeIfPresent(Bool.self, forKey: .asksToSend) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21778,6 +21787,7 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
     try container.encode(self.embed, forKey: .embed)
     try container.encode(self.reportsHeight, forKey: .reportsHeight)
     try container.encode(self.underServerRule, forKey: .underServerRule)
+    try container.encode(self.asksToSend, forKey: .asksToSend)
   }
 }
 
@@ -61841,7 +61851,7 @@ let wireEntries: [UInt64] = [
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument
-  0xd8d08bed1850, // dto EmbedDocumentQuery
+  0x151022e4a218, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription

@@ -9480,6 +9480,12 @@ pub struct EmbedDocumentQuery {
     /// Apple model's, Hermes's or LibreChat's.
     #[serde(default = "default_embed_document_query_under_server_rule")]
     pub under_server_rule: bool,
+    /// Whether an HTML page may ask to send a message, for a window that puts
+    /// it to the person by the core's rule (`page_messages.json`): it posts
+    /// `{"type":"sendMessage","text":"…"}` to `conduitHost`, from its main
+    /// frame. Never for a web page's address.
+    #[serde(default)]
+    pub asks_to_send: bool,
 }
 
 fn default_embed_document_query_under_server_rule() -> bool {
@@ -35434,7 +35440,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
-    0xd8d08bed1850, // dto EmbedDocumentQuery
+    0x151022e4a218, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
