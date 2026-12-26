@@ -2164,7 +2164,7 @@ impl ChatPane {
             ..PendingMessage::new(text.clone())
         };
         // Whose settings the first message carries (not their values).
-        let sent_params = self.composer_store.read(cx).params_owner();
+        let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
         if let Some(chat) = &self.chat {
             let turn = options.into_turn(text.clone(), None, false);
@@ -2254,7 +2254,7 @@ impl ChatPane {
                     // where the user went since. Its settings went with it.
                     Ok(_) if !still_here => {
                         this.composer_store
-                            .update(cx, |m, cx| m.forget_sent_params(sent_params.as_ref(), cx));
+                            .update(cx, |m, cx| m.forget_sent_params(&sent_params, cx));
                         this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     }
                     Ok(accepted) => {

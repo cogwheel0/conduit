@@ -241,4 +241,90 @@ mod tests {
         });
         assert_eq!(shown(cx), "low");
     }
+    /// An effort picked before a new chat's Send ends with that message,
+    /// whenever it is answered: a draft put aside meanwhile keeps none of the
+    /// settings once the message is taken, and all of them once it is refused.
+    /// One picked after the Send stays with the draft.
+    #[gpui_kit::test]
+    fn a_taken_send_takes_the_effort_picked_before_it(cx: &mut TestAppContext) {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Step {
+            Effort,
+            Aside,
+            Sent,
+            Back,
+        }
+        use Step::*;
+        let options = |params: &serde_json::Value| ModelOptionsDto {
+            model_id: Some("a".into()),
+            draft: Some(params.clone()),
+            ..Default::default()
+        };
+        for order in [
+            [Aside, Effort, Sent, Back],
+            [Aside, Sent, Effort, Back],
+            [Aside, Sent, Back, Effort],
+            [Effort, Aside, Sent, Back],
+        ] {
+            for (before, taken, picked_after) in [
+                (true, true, false),
+                (false, true, false),
+                (true, false, false),
+                (false, false, false),
+                (false, true, true),
+            ] {
+                let daemon = FakeDaemon::new();
+                daemon.returns::<methods::ModelsList>(ModelList {
+                    models: vec![model("a", "A")],
+                    selected_id: Some("a".into()),
+                    ..Default::default()
+                });
+                daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+                daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+                daemon.returns::<methods::ModelsOptions>(options(&serde_json::Value::Null));
+                let mut picked = serde_json::json!({"reasoning_effort": "high"});
+                if before {
+                    picked["temperature"] = 0.3.into();
+                }
+                daemon.returns::<methods::ModelsSetReasoningEffort>(options(&picked));
+                let store = store(&daemon, Arc::default(), cx);
+                store.update(cx, |s, cx| {
+                    let new_chat = DraftKey {
+                        chat_id: None,
+                        folder_id: None,
+                    };
+                    s.switch_draft(Some(new_chat), "", cx);
+                    s.refresh_models(cx);
+                });
+                cx.run_until_parked();
+                let mut effort = Some(daemon.hold_one::<methods::ModelsSetReasoningEffort>(0));
+                let sent = store.update(cx, |s, cx| {
+                    if before {
+                        s.set_draft_params(serde_json::json!({"temperature": 0.3}), cx);
+                    }
+                    let sent = picked_after.then(|| s.sent_params());
+                    s.set_reasoning_effort("high", cx);
+                    sent.unwrap_or_else(|| s.sent_params())
+                });
+                for step in order {
+                    store.update(cx, |s, cx| match step {
+                        Effort => effort.take().unwrap().release(),
+                        Aside => assert!(s.begin_outside("", vec![], cx)),
+                        Sent if taken => s.forget_sent_params(&sent, cx),
+                        Sent => {}
+                        Back => s.end_outside(cx),
+                    });
+                    cx.run_until_parked();
+                }
+                let left = store.read_with(cx, |s, _| s.draft_params.clone());
+                let went = taken && !picked_after;
+                let kept = if went {
+                    serde_json::Value::Null
+                } else {
+                    picked
+                };
+                assert_eq!(left, kept, "{order:?} {before} {taken} {picked_after}");
+            }
+        }
+    }
 }

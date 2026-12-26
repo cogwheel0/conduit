@@ -368,12 +368,12 @@ impl ComposerStore {
 
     /// The answer to an effort `asked` for the draft that was put aside since
     /// with the same model: its own settings take it, if they are still
-    /// `owner`'s, and are `mark`'s then. What the model offers is read again
-    /// when the draft is back.
+    /// `owner`'s, and are `mark`'s then (None: a message sent since ended it).
+    /// What the model offers is read again when the draft is back.
     pub(super) fn effort_for_aside(
         &mut self,
         asked: &Asked,
-        (owner, mark): (Option<ParamsOwner>, ParamsOwner),
+        kept: Option<(Option<ParamsOwner>, ParamsOwner)>,
         answer: Result<ModelOptionsDto, RpcError>,
         cx: &mut Context<Self>,
     ) {
@@ -392,22 +392,20 @@ impl ComposerStore {
                 return;
             }
         };
-        self.params_rev += 1;
-        let rev = self.params_rev;
         // Settings sent since went with their message.
         if let Some(aside) = &mut self.aside
+            && let Some((owner, mark)) = kept
             && aside.params.1 == owner
             && let Some(params) = options.draft
         {
-            aside.params = (params, Some(ParamsOwner { rev, ..mark }));
+            aside.params = (params, Some(mark));
         }
     }
 
     /// The settings `sent` with a message of the draft put aside went with it.
-    pub(super) fn forget_asides_params(&mut self, sent: Option<&ParamsOwner>) {
+    pub(super) fn forget_asides_params(&mut self, sent: &SentParams) {
         if let Some(aside) = &mut self.aside
-            && sent.is_some()
-            && sent == aside.params.1.as_ref()
+            && aside.params.1.as_ref().is_some_and(|o| sent.took(o))
         {
             aside.params = (serde_json::Value::Null, None);
         }

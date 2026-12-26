@@ -336,6 +336,22 @@ pub struct ParamsOwner {
     rev: u64,
 }
 
+/// What a new chat's message takes of its draft's settings as it is sent
+/// ([`ComposerStore::sent_params`]): `owner`'s, and all that were set or picked
+/// in `round` by then.
+#[derive(Clone, Debug)]
+pub struct SentParams {
+    owner: Option<ParamsOwner>,
+    round: u64,
+    rev: u64,
+}
+
+impl SentParams {
+    fn took(&self, owner: &ParamsOwner) -> bool {
+        self.owner.as_ref() == Some(owner) || self.round == owner.round && owner.rev <= self.rev
+    }
+}
+
 /// What of the draft's a message took with it.
 #[derive(Clone, Debug, Default)]
 pub struct Along {
@@ -1019,6 +1035,9 @@ pub struct ComposerStore {
     /// The settings of them, each with a task that no read replaces.
     options_set: settings::Settings,
     _set_effort: Option<Task<()>>,
+    /// Whose settings the effort on its way will be. None: none is, or a
+    /// message sent since ended it.
+    effort_out: Option<ParamsOwner>,
     _set_fast_tier: Option<Task<()>>,
     /// The selected model's own controls (a coding agent's reasoning
     /// effort or service tier: `models.controls`), drawn as rows under the
@@ -1202,6 +1221,7 @@ impl ComposerStore {
             _model_options: None,
             options_set: Default::default(),
             _set_effort: None,
+            effort_out: None,
             _set_fast_tier: None,
             model_controls: None,
             _model_controls: None,
@@ -1788,12 +1808,10 @@ impl ComposerStore {
         let asked = self.asking(&model_id, false);
         let number = self.options_set.begin(asked.clone());
         let owner = self.params_owner.clone();
-        let mark = ParamsOwner {
-            draft: self.draft.clone(),
-            folder: self.new_chat_folder.clone(),
-            round: self.draft_round,
-            rev: self.params_rev,
-        };
+        // Counted as set now, not once it is answered: a message sent since
+        // ends it with the draft's other settings.
+        let mark = self.next_params_owner();
+        self.effort_out = Some(mark.clone());
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
                 model_id,
@@ -1811,19 +1829,21 @@ impl ComposerStore {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     let newest = s.options_set.end(number);
+                    let kept = s.effort_out.take_if(|out| *out == mark).is_some();
                     // Another draft, account or model since: not its answer.
                     if !s.still_asking(&asked) {
-                        s.effort_for_aside(&asked, (owner, mark), result, cx);
+                        s.effort_for_aside(&asked, kept.then_some((owner, mark)), result, cx);
                         return;
                     }
                     match result {
                         Ok(options) => {
                             // Settings saved since it was asked stay.
                             if new_chat
+                                && kept
                                 && s.params_owner == owner
                                 && let Some(draft) = options.draft.clone()
                             {
-                                s.set_params(draft);
+                                (s.draft_params, s.params_owner) = (draft, Some(mark));
                             }
                             if newest {
                                 s.model_options = Some(options);
@@ -4490,11 +4510,12 @@ impl ComposerStore {
     /// Settings sent with a new chat that was made after the user moved on
     /// ([`Self::new_chat_sent`] is for the chat that opens): they went with
     /// it, so the next new chat does not take them too.
-    pub fn forget_sent_params(&mut self, sent: Option<&ParamsOwner>, cx: &mut Context<Self>) {
+    pub fn forget_sent_params(&mut self, sent: &SentParams, cx: &mut Context<Self>) {
         self.forget_asides_params(sent);
+        self.effort_out.take_if(|out| sent.took(out));
         // Only the settings that send carried, still owned by its draft:
         // never another draft's, even with the same values.
-        if sent.is_some() && sent == self.params_owner.as_ref() {
+        if self.params_owner.as_ref().is_some_and(|o| sent.took(o)) {
             self.set_params(serde_json::Value::Null);
             cx.notify();
         }
@@ -4506,21 +4527,31 @@ impl ComposerStore {
         (new_chat && has_params(&self.draft_params)).then(|| self.draft_params.clone())
     }
 
-    /// Who owns the settings now: what a send takes with it, so its late
-    /// answer forgets only those ([`Self::forget_sent_params`]).
-    pub fn params_owner(&self) -> Option<ParamsOwner> {
-        self.params_owner.clone()
+    /// The settings a send takes with it, so its late answer forgets only
+    /// those ([`Self::forget_sent_params`]).
+    pub fn sent_params(&self) -> SentParams {
+        SentParams {
+            owner: self.params_owner.clone(),
+            round: self.draft_round,
+            rev: self.params_rev,
+        }
     }
 
-    /// The settings now, owned by this draft and round.
-    fn set_params(&mut self, params: serde_json::Value) {
+    /// The owner of settings set now, in this draft and round.
+    fn next_params_owner(&mut self) -> ParamsOwner {
         self.params_rev += 1;
-        self.params_owner = (!params.is_null()).then(|| ParamsOwner {
+        ParamsOwner {
             draft: self.draft.clone(),
             folder: self.new_chat_folder.clone(),
             round: self.draft_round,
             rev: self.params_rev,
-        });
+        }
+    }
+
+    /// The settings now, owned by this draft and round.
+    fn set_params(&mut self, params: serde_json::Value) {
+        let owner = self.next_params_owner();
+        self.params_owner = (!params.is_null()).then_some(owner);
         self.draft_params = params;
     }
 
@@ -8416,10 +8447,10 @@ mod tests {
         let saved = serde_json::json!({"temperature": 0.4});
         store.update(cx, |s, cx| {
             s.set_draft_params(serde_json::json!({"temperature": 0.3}), cx);
-            let sent = s.params_owner();
+            let sent = s.sent_params();
             // Saved again in the same draft while that send is out.
             s.set_draft_params(saved.clone(), cx);
-            s.forget_sent_params(sent.as_ref(), cx);
+            s.forget_sent_params(&sent, cx);
             assert_eq!(
                 s.draft_params, saved,
                 "the later save went with the first send"
