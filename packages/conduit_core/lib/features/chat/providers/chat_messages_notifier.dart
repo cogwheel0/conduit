@@ -270,6 +270,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
                 (!conversationUsesOpenWebUiStorage(previous) ||
                     openWebUiContextStayedExact)) ||
             isActiveConversationInPlaceRemap(ref, previous?.id, next?.id)) {
+          if (previous?.id != next?.id) savePickMadeBefore(ref.container);
           final serverMessages = next?.messages ?? const [];
           // While resuming a reopened, server-active chat the progressive poll
           // owns content; don't let a same-id server snapshot (isStreaming:false)

@@ -89,10 +89,16 @@ extension OpenChatSend on TurnsService {
 
   /// The model a turn in the app's open chat is asked of now; null in another
   /// chat, whose window names it.
-  TurnModel? _openTurn(String chatId) => switch (_openIfNamed(chatId)) {
-    final chat? when _followsAppChat => TurnModel.chosenNow(_container, chat),
-    _ => null,
-  };
+  /// The window may name it by an id it had before.
+  TurnModel? _openTurn(String chatId) {
+    final chat = _container.read(activeConversationProvider);
+    return _followsAppChat &&
+            chat != null &&
+            (conversationMatchesScopedId(chat, chatId) ||
+                isActiveConversationInPlaceRemap(_container, chatId, chat.id))
+        ? TurnModel.chosenNow(_container, chat)
+        : null;
+  }
 
   /// What a turn or a call in [chatId] (null: a new chat) is asked for with,
   /// and whether it is still [wanted].

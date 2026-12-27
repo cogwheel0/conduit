@@ -466,6 +466,7 @@ final class TurnModel {
   String? _connection;
 
   /// The pick a comparison's column may be on.
+  ChatModelPick? get pick => _pick;
   ChatModelPick? _pick;
   Model? _known;
   Model? _selected;
@@ -557,7 +558,8 @@ final class TurnModel {
           ? const NoModel()
           : UsesModel(model);
     }
-    if (!_listed ||
+    // Neither listed nor picked or saved: the one selected, as it is.
+    if (!_listed && _known == null && _savedModelId(_chat).isEmpty ||
         read(modelsProvider).isLoading ||
         _listedNow(ref, model.id) != null) {
       return UsesModel(model);
@@ -569,6 +571,7 @@ final class TurnModel {
           ModelService.of(model),
           chat: _chat,
           known: model,
+          shown: model,
         ) ??
         const NoModel();
   }

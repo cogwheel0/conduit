@@ -307,6 +307,17 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);
 }
 
+/// Saves the pick made in the open chat before its server had it: it has an id
+/// there now, and was saved with the model its first message went to.
+void savePickMadeBefore(ProviderContainer container) {
+  final chat = container.read(activeConversationProvider);
+  final pick = container
+      .read(isManualModelSelectionProvider.notifier)
+      .pickIn(chat);
+  if (chat == null || pick == null || pick.id == chat.model) return;
+  unawaited(saveChatModelChoice(container, pick));
+}
+
 /// Saves chats' model lists, one save at a time.
 ///
 /// Only the newest list asked for each chat is saved, so an earlier pick can

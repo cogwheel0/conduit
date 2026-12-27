@@ -72,7 +72,7 @@ void main() {
               'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw-bo'),
             },
           )
-          ..models = const ['gpt-5'];
+          ..models = const ['gpt-5', 'gpt-6'];
     addTearDown(owui.close);
     events = EventBus();
     final accounts = AccountsService(app, events: events);
@@ -111,7 +111,11 @@ void main() {
     chats = services.chats;
     app
         .read(selectedModelProvider.notifier)
-        .set((await app.read(modelsProvider.future)).single);
+        .set(
+          (await app.read(modelsProvider.future)).firstWhere(
+            (model) => model.id == 'gpt-5',
+          ),
+        );
     await clearing;
   });
 
@@ -210,7 +214,6 @@ void main() {
     final sent = turns.send(const SendTurn(text: 'Herons?', openChat: true));
     sent.ignore();
     await pumpEventQueue();
-    owui.models = const ['gpt-5', 'gpt-6'];
     app.read(isManualModelSelectionProvider.notifier).set(true);
     app
         .read(selectedModelProvider.notifier)
@@ -223,6 +226,57 @@ void main() {
     expect(owui.chats.completions.single['model'], 'gpt-5');
     expect(app.read(selectedModelProvider)?.id, 'gpt-6');
   });
+
+  // A page can still name the chat by the id it had before the server's.
+  for (final edits in [true, false]) {
+    test('${edits ? 'an edit' : 'Regenerate'} that names the chat by its first '
+        'id goes to the model of that moment', () async {
+      final first = Completer<String>();
+      final ended = Completer<void>();
+      final untap = events.tap((event, _, payload) {
+        if (event == ConduitEvents.routeRemap && !first.isCompleted) {
+          first.complete('${payload['fromId']}');
+        }
+        if (event == ConduitEvents.turnFinished && !ended.isCompleted) {
+          ended.complete();
+        }
+      });
+      addTearDown(untap);
+      cleared.complete();
+      final sent = await turns.send(
+        const SendTurn(text: 'Herons?', openChat: true),
+      );
+      final before = await first.future;
+      await ended.future;
+      await turns.settled(app.read(activeConversationProvider)!.id);
+
+      final offered = await app.read(modelsProvider.future);
+      final asked = owui.chats.completions.length;
+      final going = edits
+          ? turns.edit(
+              EditTurn(
+                chatId: before,
+                messageId: sent.userMessageId,
+                text: 'Egrets?',
+              ),
+            )
+          : turns.regenerate(
+              RegenerateTurn(
+                chatId: before,
+                messageId: sent.assistantMessageId,
+              ),
+            );
+      app
+          .read(selectedModelProvider.notifier)
+          .set(offered.firstWhere((model) => model.id == 'gpt-6'));
+      app.read(isManualModelSelectionProvider.notifier).set(true);
+      await going;
+      while (owui.chats.completions.length == asked) {
+        await pumpEventQueue();
+      }
+      expect(owui.chats.completions.last['model'], 'gpt-5');
+    });
+  }
 
   // `closed`, as wherever the app has another chat open: what sent it lets go
   // of the message's row with the chat.
