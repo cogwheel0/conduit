@@ -34,7 +34,8 @@ final class _MicrophoneCall implements MicrophoneCall {
       _current &&
       _controller._muted &&
       !_controller._paused &&
-      !_controller._replying;
+      !_controller._replying &&
+      !_controller._dropsLastWords;
 
   @override
   void saidLast(Future<String> words) {
@@ -66,9 +67,28 @@ final class _MicrophoneCall implements MicrophoneCall {
 }
 
 extension _LastWords on ChatVoiceModeController {
+  void _enqueuePendingFinalTranscript(_FinalTranscript pending) {
+    if (pending.text == _lastSubmittedTranscript ||
+        (_pendingFinalTranscripts.isNotEmpty &&
+            _pendingFinalTranscripts.last.text == pending.text)) {
+      return;
+    }
+    _pendingFinalTranscripts.addLast(pending);
+  }
+
+  _FinalTranscript? _takePendingFinalTranscript() {
+    while (_pendingFinalTranscripts.isNotEmpty) {
+      final pending = _pendingFinalTranscripts.removeFirst();
+      if (pending.text != _lastSubmittedTranscript) return pending;
+    }
+    return null;
+  }
+
   /// Sends what was said before a mute, once it is recognized. The call stays
   /// muted.
   Future<void> _sendLastWords(Future<String> coming, int token) async {
+    final held = _said;
+    _said = null;
     final pauses = _facts.pauses;
     final turn = _facts.turn;
     final language = _transcriptLanguage;
@@ -80,14 +100,27 @@ extension _LastWords on ChatVoiceModeController {
         turn != _facts.turn ||
         _replying;
 
-    final String words;
+    String words;
     try {
       words = await coming;
     } catch (error, stackTrace) {
       if (dropped()) return;
       return _failWith('last-words-failed', error, stackTrace, token);
     }
-    if (dropped() || isOnlyFillerSounds(words, language: language)) return;
+    if (dropped()) return;
+    if (isOnlyFillerSounds(words, language: language)) words = '';
+    if (held != null) words = '${held.words} $words'.trim();
+    if (_talk case final talk?) {
+      // The button is held again: it goes with that.
+      if (words.trim().isNotEmpty) talk.before.add(words.trim());
+      return;
+    }
+    if (words.trim().isEmpty) {
+      if (held != null && !held.tapped) {
+        _tell(ChatVoiceModeNotice.nothingHeard);
+      }
+      return;
+    }
     await _handleFinalTranscript((
       text: words,
       stillCaption: false,

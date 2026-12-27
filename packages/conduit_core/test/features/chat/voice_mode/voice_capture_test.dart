@@ -88,10 +88,19 @@ class _ServerSpeech extends Fake implements ServerSpeechProvider {
 
   /// What the server hears, one for each request; a test completes them.
   final heard = <Completer<String>>[];
+
+  /// The bytes of each recording it was sent.
+  final sizes = <int>[];
   @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName != #transcribe) {
       return super.noSuchMethod(invocation);
+    }
+    for (final argument in [
+      ...invocation.positionalArguments,
+      ...invocation.namedArguments.values,
+    ]) {
+      if (argument is Uint8List) sizes.add(argument.length);
     }
     heard.add(Completer<String>());
     return heard.last.future;
@@ -806,6 +815,33 @@ void main() {
       await capture.dispose();
     });
   }
+
+  test('a listen kept through pauses sends the server all of it, once it is '
+      'finished', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final vad = _Vad();
+    final server = _ServerSpeech(ServerSpeechSource.direct);
+    final capture = container.read(
+      Provider((ref) => _Capture.hearing(ref, vad, server)),
+    )..updatePreference(SttPreference.serverOnly);
+    addTearDown(capture.dispose);
+    capture.listensThroughPauses = true;
+    (await capture.beginListeningEvents()).listen((_) {});
+    await pumpEventQueue();
+    vad.speech.add(List.filled(512, 0.5));
+    await pumpEventQueue();
+    expect(server.heard, isEmpty);
+    expect(capture.isListening, isTrue);
+
+    vad.unfinished = List.filled(256, 0.5);
+    final last = capture.finishListening();
+    await last.closed;
+    // Both stretches: 768 samples of 16 bits, and the WAV header.
+    expect(server.sizes, [768 * 2 + 44]);
+    server.heard.single.complete('two herons and an egret');
+    expect(await last.words, 'two herons and an egret');
+  });
 
   for (final (isFinal, last) in [(false, 'two herons'), (true, '')]) {
     test('a device listen finished for a mute gives its '

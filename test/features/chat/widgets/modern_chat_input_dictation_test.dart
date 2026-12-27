@@ -51,6 +51,9 @@ import 'package:material_ui/material_ui.dart';
 
 part 'support/modern_chat_input_dictation_fakes.dart';
 
+/// When a finger that holds the microphone lets go, by the touch's own time.
+const _held = Duration(seconds: 1);
+
 /// Dictation transcribes into the draft; sending is a separate action.
 void main() {
   const model = Model(id: 'alpha', name: 'Alpha');
@@ -74,6 +77,7 @@ void main() {
     VoiceInputService? service,
     Map<String, dynamic>? chatPermissions,
     bool autoSend = false,
+    bool holds = false,
     ApiService? account,
     Future<bool> Function(String text)? onPostDraft,
   }) async {
@@ -118,7 +122,7 @@ void main() {
         imageGenerationEnabledProvider.overrideWith(_ImageGenerationOff.new),
         authTokenProvider3.overrideWithValue('token'),
         isAuthenticatedProvider2.overrideWithValue(true),
-        appSettingsProvider.overrideWith(_Settings.new),
+        appSettingsProvider.overrideWith(() => _Settings(holds: holds)),
         isChatStreamingProvider.overrideWithValue(false),
         webSearchAvailableProvider.overrideWithValue(false),
         imageGenerationAvailableProvider.overrideWithValue(false),
@@ -282,6 +286,63 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pumpAndSettle();
     expect(sends, ['A small garden. Add a blue pot.']);
+  });
+
+  for (final (what, ends, sent, box) in [
+    ('let go of', (TestGesture finger) => finger.up(timeStamp: _held), true, ''),
+    (
+      'let go of beside it',
+      (TestGesture finger) async {
+        await finger.moveBy(const Offset(0, -200));
+        await finger.up(timeStamp: _held);
+      },
+      false,
+      'A small garden.',
+    ),
+    (
+      'taken from the finger by a phone call',
+      (TestGesture finger) => finger.cancel(timeStamp: _held),
+      false,
+      'A small garden. Add a blue pot.',
+    ),
+  ]) {
+    testWidgets('the microphone held to dictate, $what, '
+        '${sent ? 'sends' : 'does not send'} the words with Auto-Send, and '
+        'leaves "$box"', (tester) async {
+      await pump(tester, autoSend: true, holds: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic)),
+      );
+      await tester.pumpAndSettle();
+      expect(voice.listening, isTrue);
+      expect(voice.listensThroughPauses, isTrue);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(ModernChatInput)),
+      )!;
+      expect(find.text(l10n.voiceHoldRelease), findsOneWidget);
+      voice.transcriptOnStop = 'Add a blue pot.';
+
+      await ends(finger);
+      await tester.pumpAndSettle();
+      expect(voice.listening, isFalse);
+      expect(voice.listensThroughPauses, isFalse);
+      expect(find.text(l10n.voiceHoldRelease), findsNothing);
+      expect(sends, [if (sent) 'A small garden. Add a blue pot.']);
+      expect(composerText(tester), box);
+    });
+  }
+
+  testWidgets('with Hold to Talk, a tap on the microphone dictates until Stop, '
+      'as without it', (tester) async {
+    await pump(tester, holds: true);
+    await startDictation(tester);
+    voice.transcriptOnStop = 'Add a blue pot.';
+    await tester.tap(
+      find.byKey(const ValueKey('composer-dictation-stop-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(composerText(tester), 'Add a blue pot.');
   });
 
   for (final byStop in [true, false]) {

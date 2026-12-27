@@ -18,6 +18,7 @@ import '../../../shared/widgets/native_chrome_visibility.dart';
 import '../services/voice_input_service.dart';
 import '../widgets/voice_input_refusal_notice.dart';
 import 'chat_voice_mode_controller.dart';
+import 'hold_to_talk_area.dart';
 import 'voice_call_refused_notice.dart';
 import 'voice_mode_error_text.dart';
 
@@ -348,7 +349,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _phaseLabel(l10n, snapshot),
+                  _phaseLabel(l10n, snapshot, ref.watch(callHoldTouchProvider)),
                   style: AppTypography.labelStyle.copyWith(
                     color: theme.textPrimary,
                     fontWeight: FontWeight.w700,
@@ -450,7 +451,9 @@ class _ExpandedVoicePanel extends ConsumerWidget {
           children: [
             // The three toggles draw native SF Symbols on iOS 26, which
             // animate each change of state.
-            _CircleAction(
+            _MuteAction(
+              snapshot: snapshot,
+              controller: controller,
               tooltip: snapshot.isMuted ? l10n.unmute : l10n.mute,
               icon: snapshot.isMuted
                   ? (Platform.isIOS
@@ -462,7 +465,6 @@ class _ExpandedVoicePanel extends ConsumerWidget {
               symbol: snapshot.isMuted ? 'mic.slash.fill' : 'mic.fill',
               symbolTransition: AdaptiveSymbolTransition.magic,
               targetSize: buttonSize,
-              onPressed: controller.toggleMute,
             ),
             SizedBox(width: gap),
             _CircleAction(
@@ -614,7 +616,7 @@ class _CollapsedVoicePill extends ConsumerWidget {
     final controller = ref.read(chatVoiceModeControllerProvider.notifier);
 
     final label = Text(
-      _phaseLabel(l10n, snapshot),
+      _phaseLabel(l10n, snapshot, ref.watch(callHoldTouchProvider)),
       style: AppTypography.labelStyle.copyWith(
         color: theme.textPrimary,
         fontWeight: FontWeight.w700,
@@ -1179,6 +1181,52 @@ class _CircleAction extends StatelessWidget {
   }
 }
 
+/// Mutes and unmutes, and in a call that has it, listens while it is held.
+class _MuteAction extends ConsumerWidget {
+  const _MuteAction({
+    required this.snapshot,
+    required this.controller,
+    required this.tooltip,
+    required this.icon,
+    required this.symbol,
+    required this.symbolTransition,
+    required this.targetSize,
+  });
+
+  final ChatVoiceModeSnapshot snapshot;
+  final ChatVoiceModeController controller;
+  final String tooltip;
+  final IconData icon;
+  final String symbol;
+  final AdaptiveSymbolTransition symbolTransition;
+  final double targetSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final button = _CircleAction(
+      tooltip: tooltip,
+      icon: icon,
+      symbol: symbol,
+      symbolTransition: symbolTransition,
+      targetSize: targetSize,
+      onPressed: controller.toggleMute,
+    );
+    if (!snapshot.holdToTalk) return button;
+    final touch = ref.read(callHoldTouchProvider.notifier);
+    return Semantics(
+      button: true,
+      label: tooltip,
+      onTap: controller.toggleMute,
+      child: HoldToTalkArea(
+        onBegin: controller.beginTalking,
+        onEnd: (end, {required takenAway}) => controller.endTalking(end),
+        onTouch: touch.set,
+        child: button,
+      ),
+    );
+  }
+}
+
 class _AdaptiveVoiceAction extends StatelessWidget {
   const _AdaptiveVoiceAction({
     required this.tooltip,
@@ -1266,9 +1314,20 @@ class _AdaptiveVoiceAction extends StatelessWidget {
   }
 }
 
-String _phaseLabel(AppLocalizations l10n, ChatVoiceModeSnapshot snapshot) {
+String _phaseLabel(
+  AppLocalizations l10n,
+  ChatVoiceModeSnapshot snapshot,
+  HoldToTalkTouch touch,
+) {
+  if (touch == HoldToTalkTouch.beside) return l10n.voiceHoldBeside;
   if (snapshot.isMuted) {
-    return l10n.voiceCallMuted;
+    return snapshot.holdToTalk
+        ? l10n.voiceHoldToTalk
+        : l10n.voiceCallMuted;
+  }
+  if (touch == HoldToTalkTouch.onButton &&
+      snapshot.phase == ChatVoiceModePhase.listening) {
+    return l10n.voiceCallHoldRelease;
   }
   return switch (snapshot.phase) {
     ChatVoiceModePhase.idle => l10n.voiceCallReady,

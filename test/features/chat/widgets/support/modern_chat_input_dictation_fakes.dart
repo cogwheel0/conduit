@@ -366,8 +366,12 @@ class _CoveringPage extends Fake implements NativeChatPageLink {
 }
 
 final class _Settings extends AppSettingsNotifier {
+  _Settings({this.holds = false});
+
+  final bool holds;
+
   @override
-  AppSettings build() => const AppSettings(sendOnEnter: true);
+  AppSettings build() => AppSettings(sendOnEnter: true, voiceHoldToTalk: holds);
 }
 
 final class _Personalization extends PersonalizationSettings {

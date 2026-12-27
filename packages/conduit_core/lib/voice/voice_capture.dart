@@ -154,6 +154,9 @@ abstract class VoiceCapture implements VoiceModeInput {
   Timer? _intensityDecayTimer;
   List<double>? _vadPendingSamples;
 
+  @override
+  bool listensThroughPauses = false;
+
   Stream<String> get textStream =>
       _textStreamController?.stream ?? const Stream<String>.empty();
   Stream<VoiceTranscriptEvent> get transcriptEvents =>
@@ -1218,7 +1221,7 @@ abstract class VoiceCapture implements VoiceModeInput {
           : (Float64List(pending.length + samples.length)
               ..setAll(0, pending)
               ..setAll(pending.length, samples));
-      if (_isListening) {
+      if (_isListening && !listensThroughPauses) {
         unawaited(
           _stopListening(
             holdServerRecorderForResponseWait:

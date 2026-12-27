@@ -386,6 +386,7 @@ class _CancelledVoiceStartController extends ChatVoiceModeController {
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async => ChatVoiceModeStartResult.cancelled;
 }
 
@@ -401,6 +402,7 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     state = const ChatVoiceModeSnapshot(
       phase: ChatVoiceModePhase.error,
@@ -426,6 +428,7 @@ class _RecordingVoiceStartController extends ChatVoiceModeController {
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     this.accounts = accounts;
     admittedModels.add(admittedModel);

@@ -126,6 +126,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
+import '../voice_mode/hold_to_talk_area.dart';
 import 'composer_recordings.dart';
 import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
 import 'chat_draft_queue_sheet.dart';
@@ -151,6 +152,7 @@ import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 
 part 'composer_busy_controls.dart';
+part 'composer_hold_to_talk.dart';
 part 'composer_key_actions.dart';
 part 'composer_native_icon_button.dart';
 part 'composer_rules.dart';
@@ -410,6 +412,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   StreamSubscription<int>? _levelSub;
 
   ComposerDictation? _dictation;
+  final _hold = _DictationHold();
 
   /// What the native page's panel was last listed for here.
   ({bool empty, bool recording})? _nativePanelListedFor;
@@ -651,7 +654,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _readingDirection.dispose();
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
-
+    _hold.dispose();
     if (widget.nativePage case final page?
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
@@ -4647,6 +4650,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _hold.anchor,
           ComposerRecordings(
             key: ValueKey(ref.watch(composerDraftContextProvider)),
             owner: ref.watch(composerDraftContextProvider),
@@ -5209,11 +5213,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         label: dictationLabel,
         onTap: onPressed,
         excludeSemantics: true,
-        child: GestureDetector(
-          key: ValueKey<String>(
-            active ? 'composer-dictation-stop' : 'composer-dictation-start',
-          ),
-          behavior: HitTestBehavior.opaque,
+        child: _micTouches(
           onTap: onPressed,
           child: SizedBox.square(
             dimension: buttonSize,
@@ -6160,6 +6160,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       mounted &&
       !_isDeactivated &&
       _dictation == run &&
+      _hold.takenAway != run &&
       widget.enabled &&
       !_expandModalOpen &&
       widget.onPostDraft == null &&

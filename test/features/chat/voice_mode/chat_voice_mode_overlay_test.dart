@@ -63,6 +63,80 @@ void main() {
     expect(tester.getSize(find.byKey(bodyKey)), const Size(300, 500));
   });
 
+  testWidgets('the microphone button is held to talk where the call has that, '
+      'says what letting go does, and stays a toggle to VoiceOver', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    const muted = ChatVoiceModeSnapshot(
+      phase: ChatVoiceModePhase.muted,
+      isMuted: true,
+      holdToTalk: true,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          () => _TestVoiceModeController(muted),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_buildActiveHarness(container));
+    await tester.pumpAndSettle();
+    final controller = container.read(chatVoiceModeControllerProvider.notifier)
+        as _TestVoiceModeController;
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ChatVoiceModeOverlay)),
+    )!;
+    expect(find.text(l10n.voiceHoldToTalk), findsOneWidget);
+    final button = tester.getCenter(find.byIcon(Icons.mic_off_rounded));
+
+    Future<void> hold({Offset? slide, bool cancel = false}) async {
+      final finger = await tester.startGesture(button);
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.listening,
+          holdToTalk: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.text(l10n.voiceCallHoldRelease), findsOneWidget);
+      if (slide != null) {
+        await finger.moveBy(slide);
+        await tester.pump();
+        expect(find.text(l10n.voiceHoldBeside), findsOneWidget);
+      }
+      const after = Duration(seconds: 1);
+      await (cancel
+          ? finger.cancel(timeStamp: after)
+          : finger.up(timeStamp: after));
+      controller.update(muted);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.voiceHoldToTalk), findsOneWidget);
+    }
+
+    await hold();
+    await hold(slide: const Offset(0, -200));
+    await hold(cancel: true);
+    expect(controller.asked, [
+      ...['talk', 'send'],
+      ...['talk', 'discard'],
+      ...['talk', 'discard'],
+    ]);
+
+    controller.asked.clear();
+    tester.semantics.tap(find.semantics.byLabel(l10n.unmute));
+    expect(controller.asked, ['mute']);
+    controller
+      ..asked.clear()
+      ..update(muted.copyWith(holdToTalk: false));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.voiceCallMuted), findsOneWidget);
+    await tester.tapAt(button);
+    expect(controller.asked, ['mute']);
+    semantics.dispose();
+  });
+
   testWidgets('live transcript updates directly and intensity avoids layout', (
     tester,
   ) async {
@@ -949,6 +1023,15 @@ class _TestVoiceModeController extends ChatVoiceModeController {
   ChatVoiceModeSnapshot build() => initialState;
 
   void update(ChatVoiceModeSnapshot next) => state = next;
+
+  /// What the microphone button asked for.
+  final asked = <String>[];
+  @override
+  Future<void> toggleMute() async => asked.add('mute');
+  @override
+  Future<void> beginTalking() async => asked.add('talk');
+  @override
+  Future<void> endTalking(HoldToTalkEnd end) async => asked.add(end.name);
 
   @override
   Future<void> cancelSpeaking() async {

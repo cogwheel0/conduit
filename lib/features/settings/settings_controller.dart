@@ -519,12 +519,11 @@ class SettingsController {
       }
 
       switch (event.id) {
-        case 'voice-barge-in':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setVoiceBargeInEnabled(value);
-          }
+        case 'voice-barge-in' || 'voice-hold-to-talk' when value is bool:
+          final settings = ref.read(appSettingsProvider.notifier);
+          await (event.id == 'voice-barge-in'
+              ? settings.setVoiceBargeInEnabled(value)
+              : settings.setVoiceHoldToTalk(value));
         case 'stt-silence-duration':
           final ms = switch (value) {
             final int i => i,

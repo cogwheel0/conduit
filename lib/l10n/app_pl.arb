@@ -7638,6 +7638,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
+  "voiceCallHoldRelease": "Puść, aby wysłać",
+  "voiceHoldRelease": "Puść, aby zakończyć",
+  "voiceHoldBeside": "Puść, aby odrzucić",
+  "voiceCallNoticeNothingHeard": "Nie usłyszano żadnych słów, więc nic nie wysłano.",
+  "voiceCallNoticeHoldTooLong": "Dłużej nie można przytrzymać. To, co powiedziano, zostało wysłane.",
   "voiceBargeIn": "Przerywanie",
   "@voiceBargeIn": {
     "description": "Setting that allows speech to interrupt a voice response."
