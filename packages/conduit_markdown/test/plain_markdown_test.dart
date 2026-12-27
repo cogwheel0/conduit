@@ -1,9 +1,41 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 String plain(String markdown, {bool hasSources = false}) =>
     normalizeTextForPlainMarkdown(markdown, hasSources: hasSources);
+
+/// Every line break of a paragraph or a heading as a hard one.
+class _EveryBreak extends md.InlineSyntax {
+  _EveryBreak() : super(r'(?:\\|[ \t]*)\n[ \t]*');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.empty('br'));
+    return true;
+  }
+}
+
+/// The examples of CommonMark, but those with a tag or a formula: tags are
+/// shown as text, and dollars and formulas have rules of their own.
+Future<List<String>> _commonMark() async {
+  final package = await Isolate.resolvePackageUri(
+    Uri.parse('package:markdown/markdown.dart'),
+  );
+  final examples = File.fromUri(
+    package!.resolve('../tool/common_mark_tests.json'),
+  ).readAsStringSync();
+  return [
+    for (final example in jsonDecode(examples) as List)
+      if ((example as Map)['markdown'] case final String text
+          when !text.contains(RegExp(r'[<$]|\\[([]')))
+        text,
+  ];
+}
 
 void main() {
   group('math', () {
@@ -60,7 +92,14 @@ void main() {
         plain('The log of the pier\n[10:30]: started\n[11:05]: the kite is up'),
         'The log of the pier  \n[10:30]: started  \n[11:05]: the kite is up',
       );
-      expect(plain('- one\n  two\n- three'), '- one  \n  two  \n- three');
+      expect(plain('- one\n  two\n- three'), '- one  \n  two\n- three');
+      expect(plain('- High\n  - Low\n- Slack'), '- High\n  - Low\n- Slack');
+      expect(
+        plain('1. one\n\n      a\n      b'),
+        '1. one\n\n      a  \n      b',
+      );
+      const numbered = '1. one\n2. ~~~\n   a\n   ~~~';
+      expect(plain(numbered), numbered);
       expect(plain('> one\n> two'), '> one  \n> two');
       expect(plain('`a`\n**b** \nc\t\nd'), '`a`  \n**b**  \nc\t  \nd');
       expect(plain('one\r\ntwo'), 'one  \ntwo');
@@ -95,19 +134,33 @@ void main() {
 
     // The Mac app shows text that isn't an extension of what it drew all at
     // once, instead of at the pace it arrives.
-    test('an answer being written only grows', () {
-      const answer =
-          'The log of the pier\n[10:30]: started \n**The kite** is up\n\n'
-          '- one\n  more\n- two\n\n> quoted\n> on\n\n'
-          '- code\n\n  ~~~\n  a\n  b\n  ~~~\n\n      c\n      d\n\nlast\nline\n';
-      var before = '';
-      for (var end = 1; end <= answer.length; end++) {
-        final now = plain(answer.substring(0, end));
-        expect(now, startsWith(before), reason: answer.substring(0, end));
-        before = now;
+    test('an answer being written only grows', () async {
+      String growing(String text) =>
+          normalizeTextForPlainMarkdown(text, hasSources: false, growing: true);
+      for (final answer in [
+        'The log of the pier\n[10:30]: started \n**The kite** is up\n\n'
+            '- one\n  more\n- two\n\n> quoted\n> on\n\n'
+            '- code\n\n  ~~~\n  a\n  b\n  ~~~\n\n      c\n      d\n\nlast\nline\n',
+        'one `a\nb` two\nthree `c\nd',
+        'Low\n-5 degrees\n- one\n  - two\n10 boats\n1. three\n\nHigh\n12:30',
+        'Tides:\n| a | b |\n|---|---|\n| 1 | 2 |\n\nPier\n| no table\nend',
+        'Log\n```\n}\n- a\n```\nafter\nit',
+        'One\ntwo\n===\nthree\n# four\nfive\n***\nsix',
+        // What defines a link is only known at its end.
+        ...(await _commonMark()).where((text) => !text.contains(']:')),
+      ]) {
+        var before = '';
+        for (var end = 1; end <= answer.length; end++) {
+          final now = growing(answer.substring(0, end));
+          expect(now, startsWith(before), reason: answer.substring(0, end));
+          before = now;
+        }
+        expect(plain(answer), startsWith(before));
       }
-      expect(before, contains('pier  \n[10:30]: started  \n**The'));
-      expect(before, endsWith('last  \nline'));
+      // Until it is certain what comes.
+      expect(growing('Low\n-'), 'Low');
+      expect(plain('Low\n-'), 'Low\n-');
+      expect(growing('```\n}\n-'), '```\n}\n-');
     });
 
     test('code and formulas stay as they are', () {
@@ -123,6 +176,8 @@ void main() {
         '- one\n\n      a\n      b',
         '1. one\n\n    ~~~\n    a\n    b\n    ~~~',
         '> ```\n> a\n> b\n> ```',
+        '> ~~~\n>     ~~~\n> a\n> b\n> ~~~',
+        '>     a\n>     b',
         '```\na\nb',
       ]) {
         expect(plain(text), text, reason: text);
@@ -142,28 +197,52 @@ void main() {
         plain('> ```\n> a\n> ```\n> one\n> two'),
         '> ```\n> a\n> ```\n> one  \n> two',
       );
-      // The quote's end closes its fence.
-      expect(plain('> ```\n> a\none\ntwo'), '> ```\n> a\none  \ntwo');
+      // The end of a quote or an item closes its fence.
+      for (final block in [
+        '> ```\n> a\n\n',
+        '- ```\n  a\n\n',
+        '- ~~~\n  a\n\n',
+      ]) {
+        expect(plain('${block}one\ntwo'), '${block}one  \ntwo');
+      }
     });
 
-    test('headings, tables and definitions parse the same', () {
-      for (final text in [
-        '# One\ntwo',
-        'One\n===\ntwo',
-        '| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |',
-        '[a]:\n  https://example.com\n  "Tide"\n\n[a]',
-        '- one\n- two\n  1. three\n  2. four',
-        'one\n***\ntwo',
-      ]) {
-        String html(String source) => md
-            .markdownToHtml(
-              source,
-              extensionSet: md.ExtensionSet.gitHubFlavored,
-            )
-            .replaceAll('<br />', '')
-            .replaceAll(RegExp(' +\n'), '\n');
-        expect(html(plain(text)), html(text), reason: text);
+    test('each break of a paragraph becomes a hard one, and nothing else '
+        'changes, in the examples of CommonMark', () async {
+      final examples = await _commonMark();
+      String html(String source, {bool everyBreak = false}) => md
+          .markdownToHtml(
+            source,
+            extensionSet: md.ExtensionSet.gitHubFlavored,
+            inlineSyntaxes: [if (everyBreak) _EveryBreak()],
+          )
+          .replaceAll(RegExp(r'\s*<br />\s*'), '<br />')
+          .trim();
+      final texts = [
+        ...examples,
+        '| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |\n\none\ntwo',
+        'Tides:\n| a | b |\n|---|---|\n| 1 | 2 |',
+      ];
+      var read = 0;
+      for (final text in texts) {
+        read++;
+        expect(html(plain(text)), html(text, everyBreak: true), reason: text);
       }
+      expect(read, greaterThan(400));
+    });
+
+    test('a break that a code span may still reach over stays', () {
+      expect(plain('one `a\nb'), 'one `a\nb');
+      expect(plain('one ``a` b\nc'), 'one ``a` b\nc');
+      expect(
+        plain(
+          r'one \`a'
+          '\nb',
+        ),
+        r'one \`a'
+        '  \nb',
+      );
+      expect(plain('one `a\nb` c\nd'), 'one `a\nb` c  \nd');
     });
   });
 
@@ -375,9 +454,7 @@ void main() {
           '  https://example.invalid/harbour-tides';
       expect(
         plain(defined, hasSources: true),
-        defined
-            .replaceFirst('[2]', '[2](conduit-cite:2)')
-            .replaceFirst('[1]:\n', '[1]:  \n'),
+        defined.replaceFirst('[2]', '[2](conduit-cite:2)'),
       );
     });
 
@@ -544,7 +621,7 @@ void main() {
       expect(
         normalizeTextForPlainMarkdown(quotedMultiLineRef, hasSources: true),
         '> [!NOTE]  \n> Heads up.\n\n'
-        '> [1  \n> ]:  \n> https://example.com\n\n'
+        '> [1\n> ]:\n> https://example.com\n\n'
         'See [1] and [2](conduit-cite:2): done.',
       );
     });

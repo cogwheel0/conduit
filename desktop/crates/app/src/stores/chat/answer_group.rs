@@ -291,10 +291,15 @@ impl ChatStore {
         self.regenerate_with(&from, None, true, cx);
     }
 
-    /// Answer `target`'s words as stored (`messages.answerText`); words split
-    /// around tool calls as the core copies them (`messages.copyText`). None
-    /// where the daemon has neither.
+    /// Answer `target`'s words as stored (`messages.answerText`); where there
+    /// are none as one text (split around tool calls, or another backend's), as
+    /// the core copies them (`messages.copyText`). None where the daemon has
+    /// neither, and for the part Continue Response writes: the core's copy may
+    /// be of the words before.
     pub fn stored_answer_text(&self, target: &str, cx: &mut Context<Self>) -> Task<Option<String>> {
+        let continued = self
+            .live_goes_on_in()
+            .is_some_and(|(_, live)| live.message_id == target);
         let rpc = self.rpc.clone();
         let (chat_id, message_id) = (self.chat_id.clone(), target.to_string());
         cx.background_spawn(async move {
@@ -302,12 +307,10 @@ impl ChatStore {
                 chat_id: chat_id.clone(),
                 message_id: message_id.clone(),
             };
-            let stored = rpc
-                .call::<methods::MessagesAnswerText>(&answer)
-                .await
-                .ok()?;
-            if stored.text.is_some() {
-                return stored.text;
+            let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
+            let stored = stored.ok().and_then(|answer| answer.text);
+            if stored.is_some() || continued {
+                return stored;
             }
             let copy = MessageCopyRef {
                 chat_id,

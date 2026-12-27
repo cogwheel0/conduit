@@ -6,6 +6,7 @@ import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
 import 'reference_definitions.dart';
+import 'soft_breaks.dart';
 
 final _mathUnescape = HtmlUnescape();
 
@@ -72,34 +73,40 @@ final _possibleReferenceDefinition = RegExp(
 ///   source has stays text, as the mobile renderer draws a chip only when
 ///   every number it names has a source.
 ///
-/// * **Line breaks.** A line break inside a paragraph becomes a hard one (two
-///   spaces before it): a plain renderer makes a space of it, while Open WebUI
-///   and the mobile renderer start a new line.
+/// * **Line breaks.** A line break inside a paragraph or a heading becomes a
+///   hard one (two spaces before it): a plain renderer makes a space of it,
+///   while Open WebUI and the mobile renderer start a new line.
+///
+/// A text that is still [growing] ends where its end is certain
+/// ([findSoftBreaks]), so that what is given for it is only ever added to.
 ///
 /// The result is meant only for display; keep the original for copying.
 String normalizeTextForPlainMarkdown(
   String markdown, {
   required bool hasSources,
   List<int>? sourceNumbers,
+  bool growing = false,
 }) {
   if (markdown.isEmpty) return markdown;
   final text = markdown.contains('\r')
       ? markdown.replaceAll('\r\n', '\n')
       : markdown;
-  final codeLines = <int>{};
-  final ranges = findVerbatimMarkdownRanges(text, onCodeLine: codeLines.add);
+  final ranges = findVerbatimMarkdownRanges(text);
   final mask = VerbatimMask(text, ranges);
+  // Of what it hides, a code span alone can hold a line's end, and few do.
+  final hidesEnds = ranges.any((range) {
+    final end = text.indexOf('\n', range.start);
+    return end >= 0 && end < range.end;
+  });
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
   var prose = _escapeProse(tokenized);
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
-  final masked = prose;
-  prose = _breakLines(masked, (start, end) {
-    final range = mask.rangeAt(masked, start, end);
-    return range != null && codeLines.contains(ranges[range].start);
-  });
-
+  // A formula's own line breaks are none of the text's: hidden, behind how many
+  // the text has there.
+  final hidden = freeCharacter(mask.masked);
+  final own = freeCharacter('${mask.masked}$hidden');
   final withMath = tokenizer.replaceTokens(prose, (
     _,
     span, {
@@ -111,12 +118,24 @@ String normalizeTextForPlainMarkdown(
       return _escapeProse(source);
     }
     final tex = _mathUnescape.convert(tokenizer.restore(span.tex));
-    if (!span.isDisplay) return _inlineMath(tex);
-    final block = _displayMath(tex);
-    return wrapped ? '\n\n$block\n\n' : block;
+    final block = span.isDisplay ? _displayMath(tex) : _inlineMath(tex);
+    final shown = wrapped ? '\n\n$block\n\n' : block;
+    return '${hidden * _newlines(source)}${shown.replaceAll('\n', own)}';
   });
-  return mask.restore(withMath);
+  final broken = text.contains('\n')
+      ? _breakLines(
+          withMath,
+          findSoftBreaks(text, growing: growing),
+          (line) =>
+              hidden.allMatches(line).length +
+              (hidesEnds ? _newlines(mask.restore(line)) : 0),
+          own,
+        )
+      : withMath;
+  return mask.restore(broken.replaceAll(hidden, '').replaceAll(own, '\n'));
 }
+
+int _newlines(String text) => '\n'.allMatches(text).length;
 
 /// [blocks] with every markdown field run through
 /// [normalizeTextForPlainMarkdown]: text blocks (with [hasSources] and
@@ -127,25 +146,32 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
   List<MessageBlock> blocks, {
   required bool hasSources,
   List<int>? sourceNumbers,
+  bool growing = false,
 }) {
-  String plain(String markdown, {bool sources = false}) =>
-      normalizeTextForPlainMarkdown(
-        markdown,
-        hasSources: sources,
-        sourceNumbers: sources ? sourceNumbers : null,
-      );
+  // Only its last block does.
+  bool grows(MessageBlock block) => growing && identical(block, blocks.last);
+  String plain(
+    String markdown, {
+    required bool growing,
+    bool sources = false,
+  }) => normalizeTextForPlainMarkdown(
+    markdown,
+    growing: growing,
+    hasSources: sources,
+    sourceNumbers: sources ? sourceNumbers : null,
+  );
   return List<MessageBlock>.unmodifiable([
     for (final block in blocks)
       switch (block) {
         TextMessageBlock(:final markdown) => TextMessageBlock(
-          plain(markdown, sources: hasSources),
+          plain(markdown, sources: hasSources, growing: grows(block)),
         ),
         ReasoningMessageBlock() => ReasoningMessageBlock(
           summary: block.summary,
           durationSeconds: block.durationSeconds,
           done: block.done,
           pending: block.pending,
-          body: plain(block.body),
+          body: plain(block.body, growing: grows(block)),
           standalone: block.standalone,
         ),
         // A run read from the server's output is plain text already.
@@ -153,7 +179,7 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
         CodeInterpreterMessageBlock() => CodeInterpreterMessageBlock(
           code: block.code,
           language: block.language,
-          output: plain(block.output),
+          output: plain(block.output, growing: grows(block)),
           done: block.done,
           pending: block.pending,
           standalone: block.standalone,
@@ -161,125 +187,47 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
         DetailsMessageBlock() => DetailsMessageBlock(
           type: block.type,
           summary: block.summary,
-          body: plain(block.body),
+          body: plain(block.body, growing: grows(block)),
           done: block.done,
           pending: block.pending,
         ),
         AlertMessageBlock(:final type, :final markdown) => AlertMessageBlock(
           type: type,
-          markdown: plain(markdown, sources: hasSources),
+          markdown: plain(markdown, sources: hasSources, growing: grows(block)),
         ),
         ToolCallsMessageBlock() => block,
       },
   ]);
 }
 
-// What a line inside quotes and list items starts with.
-final _containers = RegExp(
-  r'(?:[ \t]*(?:>|(?:[*+-]|\d{1,9}[.)])(?=[ \t])))*[ \t]*',
-);
-final _fence = RegExp(r'(`{3,}(?=[^`]*$)|~{3,})');
-
-/// Ends each line of masked [prose] that another line of text follows with a
-/// hard break. In a heading, a table or a definition those spaces mean
-/// nothing. [isCode] knows the lines of code blocks outside quotes and lists;
-/// those inside are found here.
-String _breakLines(String prose, bool Function(int start, int end) isCode) {
-  var end = prose.indexOf('\n');
-  if (end < 0) return prose;
+/// [prose], whose tokens hide what [linesIn] counts, with a hard break where
+/// [breaks] has a line of a paragraph end. A formula that ends with [ownBreak]
+/// stands on its own.
+///
+/// Only ever added to: a renderer drawing the answer as it is written takes any
+/// other change for another text.
+String _breakLines(
+  String prose,
+  SoftBreaks breaks,
+  int Function(String line) linesIn,
+  String ownBreak,
+) {
   final out = StringBuffer();
-  final fences = prose.contains('```') || prose.contains('~~~');
-  var copied = 0;
-  String? fence;
-  var quoted = false;
-  var afterBlank = false;
-  var indentedCode = false;
-  var start = 0;
-  var first = _firstInk(prose, 0, end);
-  while (end < prose.length) {
-    var next = prose.indexOf('\n', end + 1);
-    if (next < 0) next = prose.length;
-    final nextFirst = _firstInk(prose, end + 1, next);
-    if (first == end) {
-      afterBlank = true;
-    } else {
-      var code = false;
-      final unit = prose.codeUnitAt(first);
-      final deep =
-          (afterBlank || indentedCode) && first - start >= 2 && fence == null;
-      // Only a line that may open or go on in a block is read closely.
-      if (fence != null || deep || fences && _mayOpenBlock(unit)) {
-        final line = prose.substring(start, end);
-        final lead = _containers.matchAsPrefix(line)![0]!;
-        final inQuote = lead.contains('>');
-        if (quoted && !inQuote) fence = null;
-        final run = _fence.matchAsPrefix(line, lead.length)?[1];
-        // Four columns past a list item's text: code by its indentation.
-        indentedCode = deep && lead.trim().isEmpty && _width(lead) >= 6;
-        code = fence != null || run != null || indentedCode;
-        if (fence == null) {
-          fence = run;
-          quoted = inQuote;
-        } else if (run != null &&
-            run.startsWith(fence) &&
-            line.substring(lead.length + run.length).trim().isEmpty) {
-          fence = null;
-        }
-      } else {
-        indentedCode = false;
-      }
-      afterBlank = false;
-      if (!code &&
-          (nextFirst < next || next == prose.length) &&
-          !_escapedAt(prose, end) && // A hard break as written.
-          !isCode(start, end)) {
-        // Only ever added to: a renderer drawing the answer as it is written
-        // takes any other change for another text.
-        final spaced = end > 0 && prose.codeUnitAt(end - 1) == 0x20;
-        if (!spaced || end < 2 || prose.codeUnitAt(end - 2) != 0x20) {
-          // Nothing follows yet: it may be a break, or the paragraph's end.
-          if (nextFirst == next) {
-            out.write(prose.substring(copied, end));
-            return out.toString();
-          }
-          out
-            ..write(prose.substring(copied, end))
-            ..write(spaced ? ' ' : '  ');
-          copied = end;
-        }
-      }
+  var number = 0;
+  final lines = prose.split('\n');
+  for (final (index, line) in lines.indexed) {
+    out.write(line);
+    number += linesIn(line);
+    if (number == breaks.end || index + 1 == lines.length) break;
+    if (breaks.after.contains(number) &&
+        !line.endsWith(ownBreak) &&
+        !_escapedAt(line, line.length)) {
+      if (!line.endsWith('  ')) out.write(line.endsWith(' ') ? ' ' : '  ');
     }
-    start = end + 1;
-    end = next;
-    first = nextFirst;
+    out.write('\n');
+    number++;
   }
-  if (copied == 0) return prose;
-  out.write(prose.substring(copied));
   return out.toString();
-}
-
-bool _isBlank(int unit) => unit == 0x20 || unit == 0x09;
-
-int _firstInk(String text, int start, int end) {
-  var at = start;
-  while (at < end && _isBlank(text.codeUnitAt(at))) {
-    at++;
-  }
-  return at;
-}
-
-/// Whether a line's first character may begin a quote, a list item or a fence.
-bool _mayOpenBlock(int unit) => switch (unit) {
-  0x3E || 0x2A || 0x2B || 0x2D || 0x60 || 0x7E => true,
-  _ => unit >= 0x30 && unit <= 0x39,
-};
-
-int _width(String indent) {
-  var width = 0;
-  for (final unit in indent.codeUnits) {
-    width += unit == 0x09 ? 4 - width % 4 : 1;
-  }
-  return width;
 }
 
 /// Escapes unclaimed `$` and unescaped `<` in masked, math-tokenized prose.

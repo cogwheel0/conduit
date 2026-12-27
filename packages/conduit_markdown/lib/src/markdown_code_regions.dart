@@ -57,15 +57,12 @@ const int _maxMultilineCodeSpanCandidates = 4096;
 ///
 /// Without [parse], `package:markdown` does not run, which is far cheaper:
 /// indented code and multi-line code spans are then left out.
-///
-/// [onCodeLine] hears where each line of a code block found here starts.
 List<SourceRange> findVerbatimMarkdownRanges(
   String markdown, {
   bool parse = true,
-  void Function(int start)? onCodeLine,
 }) {
   final lines = markdown.split('\n');
-  final fenced = _fencedCodeLines(lines);
+  final fenced = fencedCodeLines(lines);
   final multilineSpans = parse
       ? _parserConfirmedMultilineCodeSpans(markdown, lines, fenced)
       : const <SourceRange>[];
@@ -89,7 +86,6 @@ List<SourceRange> findVerbatimMarkdownRanges(
     if (fenced[index]) {
       inIndentedCode = false;
       ranges.add(SourceRange(start, lineEnd));
-      onCodeLine?.call(start);
       continue;
     }
 
@@ -98,7 +94,6 @@ List<SourceRange> findVerbatimMarkdownRanges(
     if (inIndentedCode) {
       if (isBlank || isIndented) {
         ranges.add(SourceRange(start, lineEnd));
-        onCodeLine?.call(start);
         continue;
       }
       inIndentedCode = false;
@@ -108,7 +103,6 @@ List<SourceRange> findVerbatimMarkdownRanges(
         indentedLines.contains(index)) {
       inIndentedCode = true;
       ranges.add(SourceRange(start, lineEnd));
-      onCodeLine?.call(start);
       continue;
     }
 
@@ -208,7 +202,9 @@ Set<int> offsetsInCode(
 
 final _mayHoldCode = RegExp(r'[`~]|^[ >*+\-\d.)]*(?:    |\t)', multiLine: true);
 
-List<bool> _fencedCodeLines(List<String> lines) {
+/// Which of [lines] belong to a fenced block, its fences included, that stands in
+/// no list item or quote.
+List<bool> fencedCodeLines(List<String> lines) {
   final fenced = List<bool>.filled(lines.length, false);
   String? openFenceChar;
   var openFenceLength = 0;
@@ -321,14 +317,6 @@ final class VerbatimMask {
   final List<String> _originals;
 
   late final RegExp _token = RegExp('${RegExp.escape(_marker)}x(\\d+)');
-
-  /// The range hidden from [start] to [end] of [text], when that is one token
-  /// and nothing else.
-  int? rangeAt(String text, int start, int end) {
-    if (_originals.isEmpty || !text.startsWith(_marker, start)) return null;
-    final token = _token.matchAsPrefix(text, start);
-    return token?.end == end ? int.parse(token![1]!) : null;
-  }
 
   /// Whether [text] holds any token of this mask.
   bool hasToken(String text) =>
