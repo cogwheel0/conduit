@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "Не удалось изменить «{setting}».",
   "desktopHermesSettingOutcomeUnknown": "Hermes не подтвердил изменение, поэтому неизвестно, было ли оно внесено. Здесь показано, что сейчас у Hermes.",
   "desktopHermesSettingOutcomeUnverified": "Hermes не подтвердил изменение, поэтому неизвестно, было ли оно внесено, и повторно спросить Hermes не удалось.",
+  "desktopHermesApprovalModeKept": "Режим подтверждения не изменён. Установлено: «{mode}».",
   "desktopHermesSettingChangedElsewhere": "«{setting}» тем временем изменили в Hermes. Здесь показано, что сейчас у Hermes.",
   "desktopHermesSettingsNotStored": "Hermes не сохранил изменение. Возможно, его настройками управляет система, через которую он установлен.",
   "desktopHermesTimeZoneUnknown": "«{zone}» — неизвестный Hermes часовой пояс.",

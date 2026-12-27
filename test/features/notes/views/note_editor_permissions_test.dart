@@ -758,6 +758,52 @@ void main() {
     expect(contentController(tester).document.toPlainText().trim(), 'one');
   });
 
+  for (final removed in [true, false]) {
+    testWidgets('a draft of the second page saved as a note of its own keeps '
+        'what was not edited, ${removed ? 'the page removed' : 'the note '
+                  'no longer shared'}', (tester) async {
+      const table = '| Day | Place |\n|---|---|\n| Mon | Pier |';
+      Map<String, dynamic> page(String id, String md) => {
+        'id': id,
+        'title': id,
+        'content': {'md': md, 'html': '', 'json': null},
+      };
+      final pages = [page('main', '- a\n  - b'), page('p2', '$table\n\nEnd')];
+      final note = _noteJson(writeAccess: true, md: 'a', pages: pages);
+      await storeLocally(note);
+      await pumpEditor(tester, _DetailApi(detail: note));
+      await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
+      await tester.pumpAndSettle();
+
+      if (removed) {
+        await storeLocally(
+          _noteJson(writeAccess: true, md: 'a', pages: [pages.first]),
+        );
+      } else {
+        await db.notesDao.storeNoteAccessProjection(
+          'note-1',
+          writeAccess: false,
+        );
+      }
+      final editor = contentController(tester);
+      editor.replaceText(editor.document.length - 1, 0, 'ing');
+      await letAutosaveRun(tester);
+      await tester.tap(find.text(l10n(tester).noteSaveAsOwnNote));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final own = [
+        for (final row in await db.select(db.notes).get())
+          if (row.id.startsWith('local:'))
+            ((decodeJsonMap(row.data)['content'] as Map)['md'] as String)
+                .trim(),
+      ];
+      expect(own, ['$table\n\nEnding']);
+    });
+  }
+
   testWidgets('once a draft whose save as a note of its own failed is '
       'discarded, the next edit is saved to the note', (tester) async {
     final note = twoPageNote();
@@ -1700,7 +1746,7 @@ void main() {
   );
 
   testWidgets('a refused opening says on the page alone whether the access or '
-      'the note is gone, and another failure in general words', (tester) async {
+      'the note is gone, or in general words that it failed', (tester) async {
     for (final status in [403, 404, 500]) {
       final request = RequestOptions(path: '/api/v1/notes/note-1');
       final refusal = DioException(
@@ -1711,16 +1757,13 @@ void main() {
       );
       await pumpEditor(tester, _DetailApi(detailError: refusal));
       final l = l10n(tester);
-      final words = status == 403 ? l.noteNoAccess : l.noteNotFound;
+      final words = switch (status) {
+        403 => l.noteNoAccess,
+        404 => l.noteNotFound,
+        _ => l.errorMessage,
+      };
       expect(find.text(words), findsOneWidget);
-      if (status == 500) {
-        expect(
-          find.widgetWithText(SnackBar, l.errorMessage),
-          findsOneWidget,
-        );
-      } else {
-        expect(find.byType(SnackBar), findsNothing);
-      }
+      expect(find.byType(SnackBar), findsNothing);
       await closeEditor(tester);
     }
   });

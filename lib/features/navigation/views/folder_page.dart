@@ -95,6 +95,7 @@ import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
 import '../widgets/sidebar_page_leading_button.dart';
 import '../widgets/conversation_tile.dart';
+import '../widgets/folder_emoji_field.dart';
 import '../widgets/folder_icon.dart';
 import '../widgets/folder_project_settings_sheet.dart';
 
@@ -1337,34 +1338,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 value: latestFolder.name,
                 placeholder: l10n.folderName,
               ),
-              NativeSheetItemConfig(
-                id: 'folder-icon',
-                title: l10n.icon,
-                subtitle: l10n.folderIconDescription,
-                sfSymbol: 'folder.badge.gearshape',
-                kind: NativeSheetItemKind.searchablePicker,
-                value: currentIconAlias ?? '__default__',
-                options: [
-                  NativeSheetOptionConfig(
-                    id: '__default__',
-                    label: l10n.defaultLabel,
-                    sfSymbol: 'folder',
-                  ),
-                  // An icon chosen on the web stays the folder's choice.
-                  if (customFolderIconAlias(currentIconAlias)
-                      case final custom?)
-                    NativeSheetOptionConfig(
-                      id: custom,
-                      label: customFolderIconLabel(custom),
-                    ),
-                  for (final option in folderIconOptions)
-                    NativeSheetOptionConfig(
-                      id: option.alias,
-                      label: localizedFolderIconLabel(l10n, option),
-                      sfSymbol: option.sfSymbol,
-                    ),
-                ],
-              ),
+              ...folderIconSheetItems(l10n, currentIconAlias),
             ],
           ),
           rethrowErrors: true,
@@ -1385,14 +1359,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(context, l10n.validationMissingRequired);
           return;
         }
-        final selectedIconId = result?.values['folder-icon'] as String?;
         final nextMeta = Map<String, dynamic>.from(
           latestFolder.meta ?? const {},
         );
-        nextMeta['icon'] =
-            selectedIconId == null || selectedIconId == '__default__'
-            ? ''
-            : selectedIconId;
+        nextMeta['icon'] = folderIconFromSheet(result?.values);
         try {
           await api.updateFolder(
             latestFolder.id,
@@ -2348,6 +2318,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                       : (_) => _selectIcon(option.alias),
                 ),
             ],
+          ),
+          const SizedBox(height: Spacing.sm),
+          FolderEmojiField(
+            icon: _selectedIconAlias,
+            enabled: !_isSaving,
+            onChanged: _selectIcon,
           ),
           const SizedBox(height: Spacing.lg),
           Row(

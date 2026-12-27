@@ -51,11 +51,11 @@
   {
    "name": "a formula on a paragraph's second line",
    "input": "First line\nsecond has $v = \\sqrt{GM/r}$ here",
-   "markdown": "First line\nsecond has $v = \\sqrt{GM/r}$ here",
+   "markdown": "First line  \nsecond has $v = \\sqrt{GM/r}$ here",
    "spans": [
     "v = \\sqrt{GM/r}"
    ],
-   "outside": "First line\nsecond has  here"
+   "outside": "First line  \nsecond has  here"
   },
   {
    "name": "a code span across a line break",

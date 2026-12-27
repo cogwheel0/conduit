@@ -1012,6 +1012,7 @@ List<MessageBlock> plainMarkdownContentBlocks(
     segmentAssistantMessage(content, streaming: streaming),
     hasSources: sourceNumbers.isNotEmpty,
     sourceNumbers: sourceNumbers,
+    growing: streaming,
   ),
 );
 

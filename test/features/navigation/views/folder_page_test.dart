@@ -365,6 +365,9 @@ void main() {
         find.byKey(const ValueKey<String>('folder-edit-name-field')),
         'Renamed Work',
       );
+      final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
+      await tester.ensureVisible(emoji);
+      await tester.enterText(emoji, '🔥');
       final formContext = tester.element(
         find.byKey(const ValueKey<String>('folder-edit-name-field')),
       );
@@ -378,7 +381,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.lastUpdatedName, 'Renamed Work');
-      expect(api.lastUpdatedMeta?['icon'], 'briefcase');
+      expect(api.lastUpdatedMeta?['icon'], 'fire');
       expect(api.lastUpdatedData, isNull);
       expect(find.text('Renamed Work'), findsOneWidget);
 

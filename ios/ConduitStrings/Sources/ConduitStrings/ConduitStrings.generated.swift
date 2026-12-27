@@ -12889,14 +12889,14 @@ extension ConduitStrings {
 
   /// Send earlier messages to {server}?
   ///
-  /// Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.
+  /// Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to a server that has not had it: the account's, or a Direct connection's. The buttons say Send and Cancel.
   public func earlierMessagesTitle(server a1: String) -> String {
     self.table.format("earlierMessagesTitle", [a1 as NSString])
   }
 
   /// {model} runs on {server}. To go on here, everything said so far in this chat is sent there.
   ///
-  /// Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.
+  /// Under earlierMessagesTitle. The model just asked runs on that server, which needs the whole chat to answer. The server's name can have its host in brackets after it.
   public func earlierMessagesMessage(model a1: String, server a2: String) -> String {
     self.table.format("earlierMessagesMessage", [a1 as NSString, a2 as NSString])
   }
@@ -12908,7 +12908,7 @@ extension ConduitStrings {
 
   /// The text of your documents stays on this device.
   ///
-  /// The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them.
+  /// The last sentence of the question, where the chat has documents and goes to the account's server: only their names go to the server, not what this device read from them.
   public var earlierMessagesDocuments: String { self.table.text("earlierMessagesDocuments") }
 
   /// Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.

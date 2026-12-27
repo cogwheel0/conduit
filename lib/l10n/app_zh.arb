@@ -1717,6 +1717,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "其他表情符号",
+  "folderIconOtherHint": "输入或粘贴一个表情符号",
+  "folderIconOtherDescription": "将代替上方的图标。",
   "folderIconDescription": "选择文件夹图标。",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -6064,6 +6067,7 @@
   "earlierMessagesMessage": "{model} 在 {server} 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。",
   "earlierMessagesStaysTemporary": "此聊天仍为临时聊天。",
   "earlierMessagesDocuments": "文档的文本会保留在此设备上。",
+  "earlierMessagesDocumentsSent": "文档的文本也会发送。",
   "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。",
   "fileMayHaveArrived": "上传中断。文件可能已在服务器上。",
   "mermaidPreviewTitle": "Mermaid 预览",

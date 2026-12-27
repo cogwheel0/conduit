@@ -1719,6 +1719,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Anderes Emoji",
+  "folderIconOtherHint": "Ein Emoji eingeben oder einsetzen",
+  "folderIconOtherDescription": "Wird anstelle des Symbols oben verwendet.",
   "folderIconDescription": "Wähle das Ordnersymbol.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -6064,6 +6067,7 @@
   "earlierMessagesMessage": "{model} läuft auf {server}. Um hier weiterzumachen, wird alles, was in diesem Chat bisher gesagt wurde, dorthin gesendet.",
   "earlierMessagesStaysTemporary": "Der Chat bleibt temporär.",
   "earlierMessagesDocuments": "Der Text deiner Dokumente bleibt auf diesem Gerät.",
+  "earlierMessagesDocumentsSent": "Der Text deiner Dokumente wird auch gesendet.",
   "terminalFileTooLongToCopy": "Diese Datei ist zu lang zum Kopieren. Lade sie stattdessen herunter.",
   "fileMayHaveArrived": "Das Hochladen wurde unterbrochen. Die Datei ist vielleicht schon auf dem Server.",
   "mermaidPreviewTitle": "Mermaid-Vorschau",

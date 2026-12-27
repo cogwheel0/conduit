@@ -116,6 +116,25 @@ void main() {
     },
   );
 
+  testWidgets('a canvas that no browser opened says so', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (_) async => false,
+    );
+    final l10n = await pump(
+      tester,
+      MadeItemOpening(
+        notes: true,
+        webClient: Uri.parse('https://chat.example.com'),
+      ),
+    );
+    await tester.tap(find.text(l10n.untitled));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(l10n.artifactNotOpened), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
   testWidgets('what does not open is a title and no button', (tester) async {
     final l10n = await pump(
       tester,
