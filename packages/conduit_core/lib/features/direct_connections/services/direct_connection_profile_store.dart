@@ -148,6 +148,31 @@ final class DirectConnectionProfileStore {
   }
 }
 
+/// Whether a request goes to the same place in the same way by both: what a
+/// running answer depends on. A name, tags, a prefix or the listed models are
+/// not part of it.
+bool asksDirectConnectionTheSame(
+  DirectConnectionProfile left,
+  DirectConnectionProfile right,
+) =>
+    left.id == right.id &&
+    left.enabled == right.enabled &&
+    left.adapterKey == right.adapterKey &&
+    left.baseUrl == right.baseUrl &&
+    left.openAiApiMode == right.openAiApiMode &&
+    left.apiKeyAuthMode == right.apiKeyAuthMode &&
+    left.apiVersion == right.apiVersion &&
+    left.apiKey == right.apiKey &&
+    const MapEquality<Object?, Object?>().equals(
+      left.customHeaders,
+      right.customHeaders,
+    ) &&
+    left.allowSelfSignedCertificates == right.allowSelfSignedCertificates &&
+    left.mtlsCertificateChainPem == right.mtlsCertificateChainPem &&
+    left.mtlsPrivateKeyPem == right.mtlsPrivateKeyPem &&
+    left.mtlsPrivateKeyPassword == right.mtlsPrivateKeyPassword &&
+    left.tailscaleRouting == right.tailscaleRouting;
+
 bool sameDirectConnectionProfileValues(
   DirectConnectionProfile left,
   DirectConnectionProfile right,

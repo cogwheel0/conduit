@@ -209,11 +209,18 @@ final codeInterpreterAvailableProvider = Provider<bool>((ref) {
       null;
 });
 
+/// The effort picked for [model], for a request that goes straight to its
+/// provider or gateway; null for none, which it is told nothing of.
+String? _reasoningEffortOf(dynamic ref, Model? model) {
+  final effort = reasoningEffortForModel(ref.read, model);
+  return effort == kAutomaticReasoningEffort ? null : effort;
+}
+
 /// Whether a request built now may carry the interpreter flag: it is selected,
 /// and the server, the account, the model and the terminal selection allow it.
-bool _admitCodeInterpreter(dynamic ref) =>
+bool _admitCodeInterpreter(dynamic ref, Model? model) =>
     ref.read(codeInterpreterEnabledProvider) &&
-    ref.read(codeInterpreterBlockProvider) == null;
+    codeInterpreterBlockFor(ref.read, model) == null;
 
 /// Raised for a queued turn that asked for the interpreter after the server,
 /// the account, or the model stopped allowing it. The turn is not sent without
