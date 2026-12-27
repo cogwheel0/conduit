@@ -1,5 +1,8 @@
+import 'dart:convert';
+
+import 'package:collection/collection.dart';
+
 import '../../../models/chat_message.dart';
-import 'hermes_history_edit.dart' show kHermesRowIdMeta;
 import 'hermes_message_mapper.dart';
 
 /// A turn sent from this device, with the answer as it came here: one message,
@@ -12,6 +15,7 @@ final class HermesKeptTurn {
     this.question,
     this.after = 0,
     this.askedSince = 0,
+    this.at,
   });
 
   final ChatMessage answer;
@@ -22,83 +26,155 @@ final class HermesKeptTurn {
   final Set<int> rows;
 
   /// What was asked, the last row the chat knew before it, and how often the
-  /// same was asked between the two: what tells the turn without [rows].
+  /// same was asked between the two: the turn's place, without [rows].
   final ChatMessage? question;
   final int after;
   final int askedSince;
+
+  /// Where the answer already stands by its own id.
+  final int? at;
 }
 
-/// [messages], a transcript as read or shown, with [turn] in it once: its
-/// answer in the place of the rows that hold the same, or those rows alone
-/// where a finished turn's say more. Null where [messages] don't hold the turn
-/// (Hermes has not stored it yet), or a running one's rows say more than its
-/// stream did. [at] is where the answer already stands, by its own id.
-List<ChatMessage>? withHermesKeptTurn(
+/// A turn found in a transcript: its answer as it is now, and whether the
+/// transcript has it to its end, so that nothing is to be kept of it.
+typedef HermesFoundTurn = ({ChatMessage answer, bool whole});
+
+/// [messages], a transcript as read or shown, with each of [turns] in it once,
+/// and which of them were found there.
+///
+/// A turn is found by what is its own: the rows its receipt names, its answer's
+/// id, or its place among the same questions, if the words there bear that out.
+/// Only [messages] is searched, and a row is one turn's alone. The answer of a
+/// turn that isn't found has to stay beside the others, which is the caller's
+/// to do: shown twice is better than gone.
+///
+/// A finished turn that is there to its end is shown as Hermes stored it, with
+/// what only the kept answer has (its id, its cost, a failure) on its last row.
+/// Until then the kept answer is shown, last in its turn. It hides the rows it
+/// is sure to repeat, and takes from them what they say more of a tool.
+({List<ChatMessage> messages, Map<HermesKeptTurn, HermesFoundTurn> found})
+joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
+  final found = <HermesKeptTurn, HermesFoundTurn>{};
+  final taken = <int>{};
+  final shown = <int, List<ChatMessage>>{};
+  for (final turn in [
+    ...turns.where((turn) => turn.rows.isNotEmpty),
+    ...turns.where((turn) => turn.rows.isEmpty),
+  ]) {
+    if (turn.at case final at?
+        when turn.finished && _isShown(messages[at], turn.answer)) {
+      found[turn] = (answer: turn.answer, whole: false);
+      continue;
+    }
+    final (:held, :whole) = _find(messages, turn);
+    if (held.isEmpty || held.any(taken.contains)) continue;
+    taken.addAll(held);
+    final rows = [for (final index in held) messages[index]];
+    final (:repeated, :answer) = _repeat(turn.answer, rows);
+    if (whole) {
+      final stored = _withKept(
+        rows,
+        turn.answer,
+        // One that says less may have failed here alone.
+        failure: repeated.length == rows.length,
+      );
+      for (final (place, index) in held.indexed) {
+        shown[index] = [stored[place]];
+      }
+      found[turn] = (answer: stored.last, whole: true);
+      continue;
+    }
+    for (final (place, index) in held.indexed) {
+      final row = rows[place];
+      shown[index] = [
+        if (!repeated.contains(place))
+          row.id == answer.id ? row.copyWith(id: '${row.id}-stored') : row,
+        if (index == held.last) answer,
+      ];
+    }
+    found[turn] = (answer: answer, whole: false);
+  }
+  if (found.isEmpty) return (messages: messages, found: found);
+  return (
+    messages: [
+      for (final (index, message) in messages.indexed)
+        ...shown[index] ?? [message],
+    ],
+    found: found,
+  );
+}
+
+/// Whether [message] is [answer] itself, as it was shown before, and no row of
+/// Hermes's: that says nothing of what is stored.
+bool _isShown(ChatMessage message, ChatMessage answer) =>
+    hermesChatMessageRowId(message) == null &&
+    message.content == answer.content &&
+    message.error == answer.error &&
+    const ListEquality<ChatStatusUpdate>().equals(
+      message.statusHistory,
+      answer.statusHistory,
+    );
+
+/// The indices in [messages] of the rows of [turn], and whether they are the
+/// whole of it.
+({List<int> held, bool whole}) _find(
   List<ChatMessage> messages,
-  HermesKeptTurn turn, {
-  int? at,
-}) {
-  final held = _rowsOf(messages, turn, at);
-  if (held.isEmpty) return null;
-  final stored = [for (final index in held) messages[index]];
-  if (!_saysAll(turn.answer, stored)) return turn.finished ? messages : null;
-  // The last row of a turn still running is a step, not its answer.
-  final row = turn.finished ? hermesChatMessageRowId(stored.last) : null;
-  final answer = row == null || hermesChatMessageRowId(turn.answer) != null
-      ? turn.answer
-      : turn.answer.copyWith(
-          metadata: {...?turn.answer.metadata, kHermesRowIdMeta: row},
-        );
-  final replaced = held.toSet();
-  return [
-    for (final (index, message) in messages.indexed)
-      if (index == held.first)
-        answer
-      else if (!replaced.contains(index))
-        message,
-  ];
-}
+  HermesKeptTurn turn,
+) {
+  const none = (held: <int>[], whole: false);
+  ({List<int> held, bool whole}) as(List<int> held) => (
+    held: held,
+    whole:
+        turn.finished &&
+        _holdAll([for (final index in held) messages[index]], turn.answer),
+  );
 
-/// The indices in [messages] of the rows that hold [turn]'s answer.
-List<int> _rowsOf(List<ChatMessage> messages, HermesKeptTurn turn, int? at) {
   if (turn.rows.isNotEmpty) {
     final named = [
       for (final (index, message) in messages.indexed)
         if (message.role == 'assistant' &&
-            (index == at ||
-                turn.rows.contains(hermesChatMessageRowId(message))))
+            turn.rows.contains(hermesChatMessageRowId(message)))
           index,
     ];
-    if (named.isNotEmpty) return named;
+    if (named.isNotEmpty) {
+      // Row ids only grow, and the last is stored last. A tool's row is no
+      // message of its own.
+      final end = turn.rows.max;
+      final there = messages.any(
+        (message) => (hermesChatMessageRowId(message) ?? 0) >= end,
+      );
+      return turn.finished && there ? (held: named, whole: true) : as(named);
+    }
   }
-  if (at != null) return _answerAround(messages, at, turn, at);
+  if (turn.at case final at?) return as(_answerAround(messages, at, turn));
   final question = turn.question;
-  if (question == null) return const [];
-  final answers = <List<int>>[];
-  for (final (asked, message) in messages.indexed) {
-    if (message.role != 'user') continue;
-    // One still running is the session's last.
-    if (!turn.finished) answers.clear();
+  if (question == null) return none;
+  bool isOwn(ChatMessage message) {
     final row = hermesChatMessageRowId(message);
     // A row the chat knew before is an earlier turn's, whatever it asks.
     final earlier = row == null ? !turn.finished : row <= turn.after;
-    if (!earlier && hermesSameQuestion(message, question)) {
-      answers.add(_answerAround(messages, asked + 1, turn, null));
-    }
+    return !earlier && hermesSameQuestion(message, question);
   }
-  if (!turn.finished) return answers.firstOrNull ?? const [];
-  // The same question may have been asked before: only the same answer says
-  // that a finished one is this turn, or a longer one in the turn's own place.
-  final said = _bare(turn.answer.content);
-  String stored(List<int> answer) =>
-      _bare([for (final i in answer) messages[i].content].join());
-  for (final answer in answers.reversed) {
-    if (stored(answer) == said) return answer;
+
+  final asked = [
+    for (final (index, message) in messages.indexed)
+      if (message.role == 'user') index,
+  ];
+  if (!turn.finished) {
+    // One still running is the session's last.
+    if (asked.isEmpty || !isOwn(messages[asked.last])) return none;
+    return (held: _answerAround(messages, asked.last + 1, turn), whole: false);
   }
-  final own = answers.elementAtOrNull(turn.askedSince);
-  return own != null && said.isNotEmpty && stored(own).contains(said)
-      ? own
-      : const [];
+  final place = asked
+      .where((index) => isOwn(messages[index]))
+      .elementAtOrNull(turn.askedSince);
+  if (place == null) return none;
+  final there = as(_answerAround(messages, place + 1, turn));
+  if (there.held.isEmpty || there.whole) return there;
+  final rows = [for (final index in there.held) messages[index]];
+  return _repeat(turn.answer, rows).repeated.length == rows.length
+      ? there
+      : none;
 }
 
 /// The rows of the answer that [index] is in, up to the questions around it.
@@ -108,7 +184,6 @@ List<int> _answerAround(
   List<ChatMessage> messages,
   int index,
   HermesKeptTurn turn,
-  int? at,
 ) {
   var start = index;
   while (start > 0 && messages[start - 1].role != 'user') {
@@ -116,7 +191,7 @@ List<int> _answerAround(
   }
   return [
     for (var i = start; i < messages.length && messages[i].role != 'user'; i++)
-      if (i == at ||
+      if (i == turn.at ||
           messages[i].role == 'assistant' &&
               messages[i].metadata?['archivedVariant'] != true &&
               (hermesChatMessageRowId(messages[i]) != null ||
@@ -126,32 +201,244 @@ List<int> _answerAround(
   ];
 }
 
-/// Whether [answer] says everything [rows] do: their words, their tools, their
-/// pictures, and that the turn failed.
-bool _saysAll(ChatMessage answer, List<ChatMessage> rows) {
-  final words = _bare(answer.content);
-  final tools = _tools([answer]);
-  return rows.every(
-        (row) =>
-            words.contains(_bare(row.content)) &&
-            (row.error == null || answer.error != null),
-      ) &&
-      rows.fold(0, (count, row) => count + (row.files?.length ?? 0)) <=
-          (answer.files?.length ?? 0) &&
-      _tools(rows).entries
-          .every((tool) => (tools[tool.key] ?? 0) >= tool.value);
-}
-
-Map<String, int> _tools(List<ChatMessage> messages) {
-  final counts = <String, int>{};
-  for (final message in messages) {
-    for (final status in message.statusHistory) {
-      final action = status.action;
-      if (action == null || !action.startsWith('hermes_tool_')) continue;
-      counts[action] = (counts[action] ?? 0) + 1;
+/// Whether [rows] hold the words of [answer] and its tools, in its order. They
+/// may hold more, also between what came here.
+bool _holdAll(List<ChatMessage> rows, ChatMessage answer) {
+  final all = [for (final row in rows) row.content].join('\n');
+  if (_Words(all).after(answer.content, 0) == null) {
+    final words = _Words(answer.content);
+    var held = 0;
+    for (final row in rows) {
+      held =
+          words.after(row.content, held, rightThere: true) ??
+          (_Words(row.content).after(words.from(held), 0) == null
+              ? held
+              : words.length);
     }
+    if (held < words.length) return false;
   }
-  return counts;
+  final tools = [for (final row in rows) ...row.statusHistory.where(_isTool)];
+  var next = 0;
+  for (final tool in answer.statusHistory.where(_isTool)) {
+    final there = tools.indexWhere((stored) => _sameTool(stored, tool), next);
+    if (there < 0) return false;
+    next = there + 1;
+  }
+  return true;
 }
 
-String _bare(String text) => text.replaceAll(RegExp(r'\s+'), '');
+/// The places in [rows] of those that [answer] says all of: their words and
+/// their tools, in order and none of it for two of them, and their files. With
+/// it [answer], its tools as those rows have them.
+({Set<int> repeated, ChatMessage answer}) _repeat(
+  ChatMessage answer,
+  List<ChatMessage> rows,
+) {
+  final words = _Words(answer.content);
+  final statuses = [...answer.statusHistory];
+  final repeated = <int>{};
+  var said = 0;
+  var used = 0;
+  for (final (place, row) in rows.indexed) {
+    if (hermesChatMessageRowId(row) == null) {
+      repeated.add(place);
+      continue;
+    }
+    final end = words.after(row.content, said);
+    if (end == null ||
+        row.error != null && answer.error == null ||
+        !(row.files ?? const []).every((file) => _hasFile(answer, file))) {
+      continue;
+    }
+    var next = used;
+    final tools = <int, ChatStatusUpdate>{};
+    final all = row.statusHistory.where(_isTool).every((tool) {
+      final there = statuses.indexWhere(
+        (status) => _isTool(status) && _sameTool(status, tool),
+        next,
+      );
+      if (there < 0) return false;
+      tools[there] = _withDetails(statuses[there], first: tool);
+      next = there + 1;
+      return true;
+    });
+    if (!all) continue;
+    repeated.add(place);
+    said = end;
+    used = next;
+    tools.forEach((index, tool) => statuses[index] = tool);
+  }
+  return (
+    repeated: repeated,
+    answer: const ListEquality<ChatStatusUpdate>().equals(
+          statuses,
+          answer.statusHistory,
+        )
+        ? answer
+        : answer.copyWith(statusHistory: statuses),
+  );
+}
+
+/// [rows], the whole of a turn, with what only [answer] has: what it knows of
+/// their tools, and on the last row the rest, its [failure] too if asked.
+List<ChatMessage> _withKept(
+  List<ChatMessage> rows,
+  ChatMessage answer, {
+  required bool failure,
+}) {
+  final tools = answer.statusHistory.where(_isTool).toList();
+  var next = 0;
+  final stored = [
+    for (final row in rows)
+      row.copyWith(
+        statusHistory: [
+          for (final status in row.statusHistory)
+            if (!_isTool(status))
+              status
+            else if (tools.indexWhere((tool) => _sameTool(status, tool), next)
+                case final there when there >= 0)
+              _withDetails(status, more: tools[(next = there + 1) - 1])
+            else
+              status,
+        ],
+      ),
+  ];
+  final last = stored.removeLast();
+  bool isThere(ChatStatusUpdate status) => rows.any(
+    (row) => row.statusHistory.any(
+      (there) =>
+          there.action == status.action &&
+          there.description == status.description,
+    ),
+  );
+  final files = [
+    ...?last.files,
+    for (final file in answer.files ?? const <Map<String, dynamic>>[])
+      if (!rows.any((row) => _hasFile(row, file))) file,
+  ];
+  return [
+    ...stored,
+    answer.copyWith(
+      content: last.content,
+      attachmentIds: last.attachmentIds,
+      files: files.isEmpty ? null : files,
+      statusHistory: [
+        for (final status in answer.statusHistory)
+          if (!_isTool(status) && !isThere(status)) status,
+        ...last.statusHistory,
+      ],
+      metadata: {...?answer.metadata, ...?last.metadata},
+      error: last.error ?? (failure ? answer.error : null),
+    ),
+  ];
+}
+
+bool _isTool(ChatStatusUpdate status) =>
+    status.action?.startsWith('hermes_tool_') ?? false;
+
+/// Whether [a] and [b] can be one use of a tool, told by its stream and by its
+/// row: the same tool, and not with other arguments.
+bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
+  if (a.action != b.action) return false;
+  final (one, other) = (_arguments(a), _arguments(b));
+  return one == null || other == null || one == other;
+}
+
+/// The arguments of [tool], however they were written: a row has them as JSON,
+/// a stream can have `{place: pier}`. Null where they aren't told, or were cut
+/// short.
+String? _arguments(ChatStatusUpdate tool) {
+  final text = tool.items
+      .where((item) => item.title == 'Arguments')
+      .firstOrNull
+      ?.snippet;
+  if (text == null || text.length >= 2048) return null;
+  Object? said = text;
+  try {
+    said = jsonDecode(text);
+  } on FormatException {
+    // Not JSON.
+  }
+  return '$said'.replaceAll(_space, '');
+}
+
+/// [tool] with the details [first] has, or those it lacks itself and [more]
+/// has.
+ChatStatusUpdate _withDetails(
+  ChatStatusUpdate tool, {
+  ChatStatusUpdate? first,
+  ChatStatusUpdate? more,
+}) {
+  final own = first?.items ?? tool.items;
+  final others = first == null ? more!.items : tool.items;
+  final titles = {for (final item in own) item.title};
+  return tool.copyWith(
+    items: [
+      ...own,
+      for (final item in others)
+        if (!titles.contains(item.title)) item,
+    ],
+    done: tool.done == true || (first ?? more)?.done == true,
+  );
+}
+
+bool _hasFile(ChatMessage message, Map<String, dynamic> file) =>
+    (message.files ?? const <Map<String, dynamic>>[]).any(
+      (own) => file['url'] is String
+          ? own['url'] == file['url']
+          : const DeepCollectionEquality().equals(own, file),
+    );
+
+final _space = RegExp(r'\s+');
+final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// A text to find others in, whatever space is between their words.
+final class _Words {
+  _Words(String text) {
+    final bare = StringBuffer();
+    for (final part in _space.allMatches(text)) {
+      _add(bare, text, part.start);
+      _read = part.end;
+    }
+    _add(bare, text, text.length);
+    _bare = bare.toString();
+  }
+
+  late final String _bare;
+  int _read = 0;
+
+  /// Where a word begins after space.
+  final _starts = <int>{};
+
+  void _add(StringBuffer bare, String text, int end) {
+    if (_read >= end) return;
+    _starts.add(bare.length);
+    bare.write(text.substring(_read, end));
+  }
+
+  int get length => _bare.length;
+
+  String from(int start) => _bare.substring(start);
+
+  /// Where [text] ends in this one, looked for from [from] on, or only
+  /// [rightThere]; null where it isn't, or only within longer words.
+  int? after(String text, int from, {bool rightThere = false}) {
+    final bare = text.replaceAll(_space, '');
+    if (bare.isEmpty) return from;
+    bool cuts(int at) =>
+        at > 0 &&
+        at < _bare.length &&
+        !_starts.contains(at) &&
+        _letter.hasMatch(_bare[at - 1]) &&
+        _letter.hasMatch(_bare[at]);
+    for (
+      var at = _bare.indexOf(bare, from);
+      at >= 0;
+      at = _bare.indexOf(bare, at + 1)
+    ) {
+      if (rightThere && at > from) return null;
+      if (!cuts(at) && !cuts(at + bare.length)) return at + bare.length;
+    }
+    return null;
+  }
+}

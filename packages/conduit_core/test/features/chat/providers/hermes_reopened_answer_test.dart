@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -70,7 +71,12 @@ final class _Api extends HermesApiService {
 const _asked = 'Is the harbour open?';
 const _said = 'Yes, until ten.';
 
-const _toolStarts = HermesToolProgress(toolName: 'look_up', done: false);
+// As a gateway tells them: the arguments not as JSON, and not with the end.
+const _toolStarts = HermesToolProgress(
+  toolName: 'look_up',
+  arguments: '{place: pier}',
+  done: false,
+);
 const _toolEnds = HermesToolProgress(toolName: 'look_up', done: true);
 
 /// The rows Hermes stores for a question, one tool call and the answer, from
@@ -90,7 +96,7 @@ List<Map<String, dynamic>> _rows(
       'tool_calls': [
         {
           'id': 'call-$first',
-          'function': {'name': 'look_up', 'arguments': '{}'},
+          'function': {'name': 'look_up', 'arguments': '{"place": "pier"}'},
         },
       ],
     },
@@ -127,7 +133,8 @@ void main() {
   late ProviderContainer container;
   late Completer<HermesCapabilities> capabilities;
 
-  setUp(() {
+  /// The app anew, with the chat open.
+  void openApp({int? keepsBytes}) {
     capabilities = Completer()..complete(const HermesCapabilities());
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
@@ -142,30 +149,47 @@ void main() {
         hermesCapabilitiesProvider.overrideWith((ref) => capabilities.future),
         selectedModelProvider.overrideWith(_Selected.new),
         reviewerModeProvider.overrideWithValue(false),
+        if (keepsBytes != null)
+          hermesProjectionRetentionLimitsProvider.overrideWithValue(
+            (maxProjections: 32, maxBytes: keepsBytes),
+          ),
       ],
     );
     addTearDown(container.dispose);
-    addTearDown(PreferencesStore.debugReset);
     container
         .read(activeConversationProvider.notifier)
         .set(chat('session-1', const []));
     container.read(chatMessagesProvider);
-  });
-
-  /// Waits, for a bounded number of turns of the event queue.
-  Future<void> until(bool Function(ChatMessage answer) reached) async {
-    for (var i = 0; i < 200; i++) {
-      final last = container.read(chatMessagesProvider).lastOrNull;
-      if (last != null && last.role == 'assistant' && reached(last)) return;
-      await pumpEventQueue(times: 5);
-    }
-    fail(
-      'the answer did not get there: ${container.read(chatMessagesProvider)}',
-    );
   }
 
+  setUp(() {
+    openApp();
+    addTearDown(PreferencesStore.debugReset);
+  });
+
+  Future<void> untilAnswer(bool Function(ChatMessage answer) reached) {
+    final there = Completer<void>();
+    final watch = container.listen(chatMessagesProvider, (_, messages) {
+      final last = messages.lastOrNull;
+      if (last?.role == 'assistant' && reached(last!) && !there.isCompleted) {
+        there.complete();
+      }
+    }, fireImmediately: true);
+    return there.future.whenComplete(watch.close);
+  }
+
+  Future<void> answerEnds() => untilAnswer((answer) => !answer.isStreaming);
+  Future<void> toolEnds() => untilAnswer(
+    (answer) => answer.statusHistory.lastOrNull?.done ?? false,
+  );
+
   /// Sends the question and tells [events] of its turn; ends it if [ends].
-  Future<void> ask(List<HermesRunEvent> events, {bool ends = true}) async {
+  Future<void> ask(
+    List<HermesRunEvent> events, {
+    bool ends = true,
+    String question = _asked,
+    List<Map<String, dynamic>>? files,
+  }) async {
     service.turn = StreamController<HermesRunEvent>();
     final before = container.read(chatMessagesProvider);
     final number = before.length;
@@ -182,7 +206,8 @@ void main() {
       ChatMessage(
         id: 'question-$number',
         role: 'user',
-        content: _asked,
+        content: question,
+        files: files,
         timestamp: DateTime.utc(2026, 12, 27),
       ),
       answer,
@@ -197,12 +222,9 @@ void main() {
         responseInput: HermesChatInput.text(_asked),
       ),
     );
+    final reached = ends ? answerEnds() : toolEnds();
     [...events, if (ends) const HermesRunDone()].forEach(service.turn.add);
-    await until(
-      (answer) => ends
-          ? !answer.isStreaming
-          : answer.statusHistory.lastOrNull?.done ?? false,
-    );
+    await reached;
     await pumpEventQueue();
   }
 
@@ -239,13 +261,13 @@ void main() {
         '$from', () async {
       await ask([...live, ...receipt]);
       check(shown()).deepEquals(once);
-      openAgain(_rows(10));
-      check(shown()).deepEquals(once);
-      openAgain(_rows(10));
-      check(shown()).deepEquals(asStored);
+      for (var again = 0; again < 2; again++) {
+        openAgain(_rows(10));
+        check(shown()).deepEquals(asStored);
+      }
     });
 
-    test('a chat read again while it is open keeps one row for the tool, from '
+    test('a chat read again while it is open has the tool once, from '
         '$from', () async {
       await ask([...live, ...receipt]);
       container
@@ -256,7 +278,8 @@ void main() {
               container.read(chatMessagesProvider),
             ),
           );
-      check(shown()).deepEquals(once);
+      check(shown()).deepEquals(asStored);
+      check(container.read(chatMessagesProvider).last.id).equals('answer-0');
     });
   }
 
@@ -276,7 +299,7 @@ void main() {
     await pumpEventQueue();
     check(shown()).deepEquals(once);
     openAgain(_rows(10));
-    check(shown()).deepEquals(once);
+    check(shown()).deepEquals(asStored);
   });
 
   test(
@@ -292,7 +315,7 @@ void main() {
         ..add(const HermesRunDone());
       await pumpEventQueue();
       openAgain(_rows(10));
-      check(shown()).deepEquals(once);
+      check(shown()).deepEquals(asStored);
     },
   );
 
@@ -339,17 +362,24 @@ void main() {
     });
   }
 
-  test('a sentence an answer says twice stays twice', () async {
-    await ask([
-      const HermesTokenDelta('$_said\n\n'),
-      _toolStarts,
-      _toolEnds,
-      const HermesTokenDelta(_said),
-      _receipt(10),
-    ]);
-    openAgain(_rows(10, step: _said));
-    check(shown())
-        .deepEquals(['user: $_asked (0)', 'assistant: $_said\n\n$_said (1)']);
+  test('a sentence an answer says twice stays twice, also where it came here '
+      'once', () async {
+    for (final came in ['$_said\n\n', '']) {
+      await ask([
+        HermesTokenDelta(came),
+        _toolStarts,
+        _toolEnds,
+        const HermesTokenDelta(_said),
+        _receipt(10),
+      ]);
+      openAgain(_rows(10, step: _said));
+      check(shown()).deepEquals([
+        'user: $_asked (0)',
+        'assistant: $_said (1)',
+        'assistant: $_said (0)',
+      ]);
+      container.read(chatMessagesProvider.notifier).setMessages(const []);
+    }
   });
 
   for (final (names, receipt) in [
@@ -422,4 +452,275 @@ void main() {
     openAgain([..._rows(10), ..._rows(14)]);
     check(shown().where((row) => row.contains(_said))).length.equals(2);
   });
+
+  // Without a receipt, its place is what tells a turn, never the words alone.
+  test('the same question answered the same twice, one of them stored: both '
+      'answers stay', () async {
+    for (final stored in [1, 2]) {
+      for (var turn = 0; turn < stored + 1; turn++) {
+        await ask(live);
+      }
+      openAgain([for (var turn = 0; turn < stored; turn++) ..._rows(10 + 4 * turn)]);
+      check(shown().where((row) => row.contains(_said))).length
+          .equals(stored + 1);
+      openApp();
+    }
+  });
+
+  test('an answer without words is found by its place, and its tool is there '
+      'once', () async {
+    await ask(const [_toolStarts, _toolEnds]);
+    openAgain(_rows(10, step: 'Let me look.', without: 1));
+    check(shown())
+        .deepEquals(['user: $_asked (0)', 'assistant: Let me look. (1)']);
+  });
+
+  test('an answer stored in part is there at every return, until it is stored '
+      'whole', () async {
+    await ask(live);
+    for (var again = 0; again < 3; again++) {
+      openAgain(_rows(10, without: 1));
+      check(shown()).deepEquals(once);
+    }
+    openAgain(_rows(10));
+    check(shown()).deepEquals(asStored);
+  });
+
+  /// What each tool shown says of itself.
+  List<List<String?>> details() => [
+    for (final message in container.read(chatMessagesProvider))
+      for (final status in message.statusHistory)
+        if (status.action?.startsWith('hermes_tool_') ?? false)
+          [for (final item in status.items) item.snippet],
+  ];
+
+  for (final ends in [true, false]) {
+    test("a stored tool's result is there, in an answer "
+        '${ends ? 'that ended' : 'still written'}', () async {
+      await ask([
+        _toolStarts,
+        _toolEnds,
+        if (ends) const HermesTokenDelta(_said),
+      ], ends: ends);
+      openAgain(_rows(10, without: 1));
+      check(details()).deepEquals([
+        ['{"place": "pier"}', 'open'],
+      ]);
+      check(container.read(chatMessagesProvider)).length.equals(2);
+    });
+  }
+
+  test('a step Hermes stored that did not come here stays before an answer '
+      'still written, and what did come is there once', () async {
+    await ask(const [
+      HermesTokenDelta('Let me look.'),
+      _toolStarts,
+      _toolEnds,
+    ], ends: false);
+    final rows = [
+      ..._rows(10, step: 'Let me look.', without: 1),
+      ..._rows(12, step: 'And the tide.', without: 1).skip(1),
+    ];
+    for (var again = 0; again < 2; again++) {
+      openAgain(rows);
+      check(shown()).deepEquals([
+        'user: $_asked (0)',
+        'assistant: And the tide. (1)',
+        'assistant: Let me look. (1)',
+      ]);
+    }
+    service.turn
+      ..add(const HermesTokenDelta(_said))
+      ..add(const HermesRunDone());
+    await answerEnds();
+    openAgain([
+      ...rows,
+      {'id': 15, 'role': 'assistant', 'content': _said},
+    ]);
+    check(shown()).deepEquals([
+      'user: $_asked (0)',
+      'assistant: Let me look. (1)',
+      'assistant: And the tide. (1)',
+      'assistant: $_said (0)',
+    ]);
+  });
+
+  test('another picture than the stored one takes nothing away', () async {
+    Map<String, dynamic> picture(String name) => {
+      'type': 'image_url',
+      'image_url': {'url': 'https://hermes.example/$name.png'},
+    };
+    await ask([...live, _receipt(10)]);
+    final rows = _rows(10)
+      ..last['content'] = [
+        {'type': 'text', 'text': _said},
+        picture('harbour'),
+      ];
+    openAgain(rows);
+    check(container.read(chatMessagesProvider).last.files!.map((f) => f['url']))
+        .deepEquals(['https://hermes.example/harbour.png']);
+  });
+
+  test('what only came here is on the stored answer: a note, and no failure of '
+      'the stream where Hermes has more', () async {
+    await ask([
+      const HermesTokenDelta('Yes, until'),
+      _receipt(10),
+      const HermesRunError('The line was cut.'),
+    ]);
+    final kept = container.read(chatMessagesProvider).last;
+    check(kept.error).isNotNull();
+    openAgain(_rows(10));
+    check(container.read(chatMessagesProvider).last)
+      ..has((it) => it.content, 'content').equals(_said)
+      ..has((it) => it.id, 'id').equals(kept.id)
+      ..has((it) => it.error, 'error').isNull();
+  });
+
+  test('a question kept to find its answer counts towards what is kept, but '
+      'for its pictures, which are not kept', () async {
+    openApp(keepsBytes: 64 * 1024);
+    await ask(live, question: 'x' * 100 * 1024);
+    openAgain(const []);
+    check(shown()).isEmpty();
+
+    openApp(keepsBytes: 64 * 1024);
+    await ask(
+      live,
+      files: [
+        {
+          'type': 'image',
+          'name': 'harbour.png',
+          'url': 'data:image/png;base64,${'A' * 200 * 1024}',
+        },
+      ],
+    );
+    openAgain(const []);
+    check(shown()).deepEquals([once.last]);
+  });
+
+  // The table: each turn is there once whatever Hermes named, stored or was
+  // still writing, and all it stored is there.
+  for (final receipt in [true, false]) {
+    for (final turns in [1, 2]) {
+      for (final state in ['finished', 'running', 'stopped']) {
+        for (final has in ['text', 'tools only', 'a picture']) {
+          if (receipt && state == 'running') continue;
+          test('${receipt ? 'a receipt' : 'no receipt'}, asked $turns times, '
+              '$state, $has: once, whatever is stored', () async {
+            final said = has == 'tools only'
+                ? ''
+                : state == 'stopped'
+                ? 'Yes,'
+                : _said;
+            List<Map<String, dynamic>> stored(int turn) {
+              final last = turn == turns - 1;
+              final rows = _rows(
+                10 + 4 * turn,
+                said: last ? said : _said,
+                step: 'Let me look.',
+                without: last && (said.isEmpty || state == 'running') ? 1 : 0,
+              );
+              if (has == 'a picture' && last && state != 'running') {
+                rows.last['content'] = [
+                  {'type': 'text', 'text': said},
+                  {
+                    'type': 'image_url',
+                    'image_url': {'url': 'https://hermes.example/a.png'},
+                  },
+                ];
+              }
+              return rows;
+            }
+
+            for (var seed = 0; seed < 12; seed++) {
+              final random = Random(seed);
+              openApp();
+              for (var turn = 0; turn < turns; turn++) {
+                final last = turn == turns - 1;
+                await ask([
+                  const HermesTokenDelta('Let me look.'),
+                  _toolStarts,
+                  _toolEnds,
+                  if (!last)
+                    const HermesTokenDelta(_said)
+                  else if (state != 'running' && said.isNotEmpty)
+                    HermesTokenDelta(said),
+                  if (receipt) _receipt(10 + 4 * turn),
+                ], ends: !last || state != 'running');
+              }
+              final all = [
+                for (var turn = 0; turn < turns; turn++) ...stored(turn),
+              ];
+              // More of it with each read, all of it in the end.
+              final reads = [
+                for (var read = 0; read < 3; read++) random.nextInt(all.length),
+                all.length,
+              ]..sort();
+              final steps = 'Let me look.';
+              for (final count in reads) {
+                final read_ = read(all.sublist(0, count));
+                final reopened = random.nextBool();
+                if (reopened) {
+                  container
+                      .read(activeConversationProvider.notifier)
+                      .set(chat('elsewhere', const []));
+                  container
+                      .read(activeConversationProvider.notifier)
+                      .set(chat('session-1', read_));
+                } else {
+                  container
+                      .read(chatMessagesProvider.notifier)
+                      .setMessages(
+                        keepShownHermesMessageIds(
+                          read_,
+                          container.read(chatMessagesProvider),
+                        ),
+                      );
+                }
+                final now = container.read(chatMessagesProvider);
+                final where =
+                    'seed $seed, $count of ${all.length} rows of $reads, '
+                    '${reopened ? 'reopened' : 'read again'}: ${shown()}';
+                int times(String words) =>
+                    words.allMatches(now.map((m) => m.content).join('|')).length;
+                final storedSteps = steps
+                    .allMatches(read_.map((m) => m.content).join('|'))
+                    .length;
+                check(because: where, times(steps))
+                  ..isLessOrEqual(turns)
+                  ..isGreaterOrEqual(storedSteps);
+                check(because: where, details().length)
+                  ..isLessOrEqual(turns)
+                  ..isGreaterOrEqual(storedSteps);
+                check(because: where, now.map((m) => m.id).toSet())
+                    .length
+                    .equals(now.length);
+                if (count == all.length) {
+                  check(because: where, times(steps)).equals(turns);
+                  check(because: where, details()).deepEquals([
+                    for (var turn = 0; turn < turns; turn++) ['{"place": "pier"}', 'open'],
+                  ]);
+                  check(because: where, times(_said)).equals(
+                    turns - 1 + (said == _said && state != 'running' ? 1 : 0),
+                  );
+                  check(
+                    because: where,
+                    now.expand((m) => m.files ?? const []).length,
+                  ).equals(has == 'a picture' && state != 'running' ? 1 : 0);
+                  check(because: where, now.where((m) => m.role == 'user'))
+                      .length
+                      .equals(turns);
+                }
+              }
+              if (state == 'running') {
+                service.turn.add(const HermesRunDone());
+                await answerEnds();
+              }
+            }
+          });
+        }
+      }
+    }
+  }
 }
