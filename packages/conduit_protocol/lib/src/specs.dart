@@ -1180,6 +1180,12 @@ abstract final class ConduitMethodSpecs {
     params: HeldFileIds.fromJson,
     result: OkResult.fromJson,
   );
+  static const filesResolveLink =
+      ConduitMethodSpec<FileLinkRef, FileLinkTarget>(
+        ConduitMethods.filesResolveLink,
+        params: FileLinkRef.fromJson,
+        result: FileLinkTarget.fromJson,
+      );
 
   static const promptsList = ConduitMethodSpec<void, PromptList>(
     ConduitMethods.promptsList,
@@ -3340,6 +3346,7 @@ abstract final class ConduitMethodSpecs {
         contextFetchUrl,
         filesList,
         filesReleaseHeld,
+        filesResolveLink,
         promptsList,
         promptsRender,
         directList,

@@ -20626,34 +20626,42 @@ public struct DiagramGradientDto: Codable, Equatable, Sendable {
 /// gateway for Hermes, a LibreChat server for its own.
 public struct DictationTarget: Codable, Equatable, Sendable {
   /// The chat's model, or null for the one stored chat [chatId] was saved
-  /// with, else the account's default.
+  /// with. Named neither, and no [note], no server is offered.
   public var modelId: String?
   /// The stored chat, for a window that shows no model in it.
   public var chatId: String?
+  /// Dictation into a note, which only its account's Open WebUI server may
+  /// write down, whatever else is named.
+  public var note: Bool
 
   public init(
     modelId: String? = nil,
-    chatId: String? = nil
+    chatId: String? = nil,
+    note: Bool = false
   ) {
     self.modelId = modelId
     self.chatId = chatId
+    self.note = note
   }
 
   private enum CodingKeys: String, CodingKey {
     case modelId
     case chatId
+    case note
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.note = try container.decodeIfPresent(Bool.self, forKey: .note) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.note, forKey: .note)
   }
 }
 
@@ -22262,6 +22270,66 @@ public struct HeldFileIds: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.ids, forKey: .ids)
+  }
+}
+
+/// Params for `files.resolveLink`: a link as the message holds it.
+public struct FileLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+  /// The account the message is shown for, whose server the link can name:
+  /// no other account in charge is asked.
+  public var accountId: String
+
+  public init(
+    url: String,
+    accountId: String
+  ) {
+    self.url = url
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `files.resolveLink`.
+public struct FileLinkTarget: Codable, Equatable, Sendable {
+  /// The file to open, as one attached to a message; null for a link that
+  /// opens as any other.
+  public var file: ChatFileDto?
+
+  public init(
+    file: ChatFileDto? = nil
+  ) {
+    self.file = file
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case file
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.file = try container.decodeIfPresent(ChatFileDto.self, forKey: .file)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.file, forKey: .file)
   }
 }
 
@@ -34854,6 +34922,9 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// comes from, as Open WebUI names it (`<device> · <connection>`); null
   /// for every other model.
   public var device: String?
+  /// Compare Models offers it (the core's `comparisonOffers`): one of the
+  /// account's own that the pickers show, which a comparison can hold.
+  public var comparable: Bool
 
   public init(
     id: String,
@@ -34866,7 +34937,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
-    device: String? = nil
+    device: String? = nil,
+    comparable: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -34879,6 +34951,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = logo
     self.agent = agent
     self.device = device
+    self.comparable = comparable
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34893,6 +34966,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case logo
     case agent
     case device
+    case comparable
   }
 
   public init(from decoder: Decoder) throws {
@@ -34908,6 +34982,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
+    self.comparable = try container.decodeIfPresent(Bool.self, forKey: .comparable) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34923,6 +34998,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
+    try container.encode(self.comparable, forKey: .comparable)
   }
 }
 
@@ -53557,6 +53633,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The file on the account's own Open WebUI server that a link clicked in a
+  /// message names, with its name and type. Only reads: its bytes come from
+  /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+  /// may not see the file, or it is gone. Asked only for a link in words Open
+  /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+  /// the server wrote).
+  ///
+  /// `files.resolveLink`: FileLinkRef -> FileLinkTarget.
+  public enum FilesResolveLink: ConduitMethod {
+    public static let name = "files.resolveLink"
+    public typealias Params = ConduitProtocol.FileLinkRef
+    public typealias Result = ConduitProtocol.FileLinkTarget
+  }
+
   /// The account's saved prompts, for the composer's `/` menu.
   ///
   /// `prompts.list`: no params -> PromptList.
@@ -56814,6 +56904,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "context.fetchUrl", params: "FetchUrl", result: "FetchedUrl"),
   MethodSpec(name: "files.list", params: "ComposerSearch", result: "ServerFileList"),
   MethodSpec(name: "files.releaseHeld", params: "HeldFileIds", result: "OkResult"),
+  MethodSpec(name: "files.resolveLink", params: "FileLinkRef", result: "FileLinkTarget"),
   MethodSpec(name: "prompts.list", params: nil, result: "PromptList"),
   MethodSpec(name: "prompts.render", params: "RenderPrompt", result: "RenderedPrompt"),
   MethodSpec(name: "direct.list", params: nil, result: "DirectConnectionList"),
@@ -58209,6 +58300,8 @@ public enum Conformance {
     "ExternalAuthCompletion",
     "FetchUrl",
     "FetchedUrl",
+    "FileLinkRef",
+    "FileLinkTarget",
     "FolderAutomationDto",
     "FolderContents",
     "FolderCreated",
@@ -59088,6 +59181,8 @@ public enum Conformance {
     case "ExternalAuthCompletion": return try json.roundTrip(ExternalAuthCompletion.self)
     case "FetchUrl": return try json.roundTrip(FetchUrl.self)
     case "FetchedUrl": return try json.roundTrip(FetchedUrl.self)
+    case "FileLinkRef": return try json.roundTrip(FileLinkRef.self)
+    case "FileLinkTarget": return try json.roundTrip(FileLinkTarget.self)
     case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
@@ -59951,7 +60046,7 @@ let wireEntries: [UInt64] = [
   0xefda541974e2, // dto DiagramQuery
   0x2d33ee41b8f6, // dto DiagramSceneDto
   0x26a13bf65f1b, // dto DictationStatus
-  0x785606d4823a, // dto DictationTarget
+  0xc187bddf1cbb, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0x3dde62c49084, // dto DirectConnectionEdit
@@ -59981,6 +60076,8 @@ let wireEntries: [UInt64] = [
   0x62f848522534, // dto ExternalAuthCompletion
   0x4ebd93d6c606, // dto FetchUrl
   0x56e3925128c9, // dto FetchedUrl
+  0x736ecee38cb0, // dto FileLinkRef
+  0x637e5c29f80c, // dto FileLinkTarget
   0x347a147c5b36, // dto FolderAutomationDto
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
@@ -60242,7 +60339,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0xfc0bb9255144, // dto ModelSummary
+  0x9fe0856786d3, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport
@@ -60957,6 +61054,7 @@ let wireEntries: [UInt64] = [
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
+  0x8b7316eb0c5b, // method files.resolveLink
   0x85f333764bf1, // method folders.create
   0x2091c554faef, // method folders.delete
   0x505a5f92aaff, // method folders.draftModel
@@ -61627,6 +61725,7 @@ let wireEntries: [UInt64] = [
   0x0f9ffe22f422, // name ConduitMethods.filesList
   0x971f5138b1a1, // name ConduitMethods.filesPrefix
   0xd9afe08860d3, // name ConduitMethods.filesReleaseHeld
+  0x37d1e7b6e890, // name ConduitMethods.filesResolveLink
   0x112afcb5c713, // name ConduitMethods.foldersCreate
   0x33a96dafa72e, // name ConduitMethods.foldersDelete
   0xda809c4ad3bf, // name ConduitMethods.foldersDraftModel

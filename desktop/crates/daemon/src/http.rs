@@ -51,7 +51,8 @@ pub struct FileBytes {
     pub content_type: String,
 }
 
-/// Whose recording `POST /transcribe` is given: its backend alone hears it.
+/// Whose recording `POST /transcribe` is given: its backend alone hears it,
+/// and none hears one of a chat that names neither.
 #[derive(Clone, Copy, Debug)]
 pub enum TranscribeFor<'a> {
     /// A chat's: `model`'s backend, or that of the model it was saved with.
@@ -59,8 +60,9 @@ pub enum TranscribeFor<'a> {
         model: Option<&'a str>,
         chat_id: Option<&'a str>,
     },
-    /// A note's: its Open WebUI server.
-    Note,
+    /// A note's: the Open WebUI server of `account`, whose note it is; refused
+    /// once another account is in use.
+    Note { account: Option<&'a str> },
 }
 
 #[derive(Clone)]
@@ -435,6 +437,7 @@ impl HttpClient {
     ) -> Result<Value, RpcError> {
         let mut url = format!("{}/transcribe", self.base);
         let mut query = vec![];
+        let mut headers = vec![];
         if let Some(engine) = engine {
             query.push(format!("engine={}", encode_component(engine)));
         }
@@ -447,20 +450,23 @@ impl HttpClient {
                     query.push(format!("chatId={}", encode_component(chat_id)));
                 }
             }
-            TranscribeFor::Note => query.push("note=true".into()),
+            TranscribeFor::Note { account } => {
+                query.push("note=true".into());
+                headers = named(account);
+            }
         }
         if !query.is_empty() {
             url = format!("{url}?{}", query.join("&"));
         }
-        let response = self
+        let mut request = self
             .client
             .post(url)
             .header("authorization", self.bearer())
-            .header("content-type", "audio/wav")
-            .body(wav)
-            .send()
-            .await
-            .map_err(transport)?;
+            .header("content-type", "audio/wav");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request.body(wav).send().await.map_err(transport)?;
         let status = response.status();
         let text = response.text().await.map_err(transport)?;
         if !status.is_success() {

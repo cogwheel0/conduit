@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use conduit_daemon::RpcError;
-use conduit_daemon::http::{HttpClient, TranscribeFor};
+use conduit_daemon::http::HttpClient;
 use conduit_protocol::{
     DictationStatus, RecordingChunk, RecordingDto, RecordingRef, RecordingTranscribe,
     VoiceTranscript, methods,
@@ -753,8 +753,7 @@ impl DictationStore {
         cx.notify();
         let http = self.http(cx);
         let engine = self.engine.clone();
-        let model = self.target.model_id.clone();
-        let chat_id = self.target.chat_id.clone();
+        let target = self.target.clone();
         self._run = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result: Result<VoiceTranscript, String> = match http {
@@ -762,10 +761,7 @@ impl DictationStore {
                         http.transcribe(
                             bytes::Bytes::from(voice::pcm::wav(&pcm)),
                             Some(&engine),
-                            TranscribeFor::Chat {
-                                model: model.as_deref(),
-                                chat_id: chat_id.as_deref(),
-                            },
+                            target.heard_by(),
                         )
                         .await
                         .map_err(|e| e.to_string())
@@ -1318,6 +1314,7 @@ mod tests {
             folder_id: None,
             model_id: Some("m".into()),
             keeps_recordings: true,
+            note: None,
         }
     }
 
@@ -1451,7 +1448,7 @@ mod tests {
         });
         assert_eq!(
             daemon.calls::<methods::DictationStatus>(),
-            [serde_json::json!({"chatId": "c1"})]
+            [serde_json::json!({"chatId": "c1", "note": false})]
         );
         assert!(daemon.calls::<methods::RecordingsBegin>().is_empty());
     }

@@ -839,6 +839,8 @@
   "@recordingCaptureInterrupted": {"description": "Details explaining that a capture failure may have left only part of a saved recording."},
   "transcribeOnDeviceNeedsNewerIos": "Needs iOS 26 or later",
   "@transcribeOnDeviceNeedsNewerIos": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later."},
+  "transcribeOnDeviceNeedsNewerAndroid": "Needs Android 12 or later",
+  "@transcribeOnDeviceNeedsNewerAndroid": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on an Android phone needs Android 12 or later."},
   "transcribeOnDeviceLanguageNotSupported": "Not available for this language",
   "@transcribeOnDeviceLanguageNotSupported": {"description": "Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language."},
   "transcribeOnDeviceNotAvailable": "Not available on this device",
@@ -11219,7 +11221,7 @@
   },
   "hermesClarifySkip": "Skip",
   "@hermesClarifySkip": {
-    "description": "Toggle on one question of a Hermes question form that sends no answer for it."
+    "description": "Toggle on one question of a Hermes question form that sends no answer for it; also the button on a card asking for a sudo password or a secret that goes on without one."
   },
   "hermesClarifySkipped": "Skipped",
   "@hermesClarifySkipped": {
@@ -14498,6 +14500,18 @@
   "webPageServersUnread": "This page can't be shown because Conduit couldn't read your list of saved servers. Restart Conduit.",
   "@webPageServersUnread": {
     "description": "In place of a sign-in page in a web view (single sign-on, a sign-in proxy, a tool, LibreChat, the Hermes dashboard): a list of saved servers could not be read, so no web page may load, as one of the servers may be set to always use Tailscale. Restarting is the only way out: Direct only, which savedServersUnread names, does not help a web page. The words of desktopEmbedServersUnread."
+  },
+  "tailscaleAlwaysNotSavedNotConnected": "Not changed: Always needs Tailscale, and Tailscale isn't connected.",
+  "@tailscaleAlwaysNotSavedNotConnected": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as inbuilt Tailscale is not connected (off, starting, needing a login, or in error). The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
+  },
+  "tailscaleAlwaysNotSavedNotInBuild": "Not changed: Always needs Tailscale, which isn't included in this build.",
+  "@tailscaleAlwaysNotSavedNotInBuild": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as this build has no Tailscale library. The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
+  },
+  "tailscaleAlwaysNotSavedNoRoute": "Not changed: Always needs Tailscale, but Tailscale has no route to this server.",
+  "@tailscaleAlwaysNotSavedNoRoute": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as inbuilt Tailscale is connected but the tailnet has no route to the server's address. The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
   },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all. Some live video in web pages from it doesn't work.",
   "@tailscaleAlwaysNote": {

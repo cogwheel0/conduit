@@ -9,8 +9,55 @@ Future<List<ServerConfig>> serverConfigs(Ref ref) async {
   return storage.getServerConfigsStrict();
 }
 
+/// Shows session headers just saved for the active server at once.
+final savedSessionHeadersProvider = Provider<SavedSessionHeaders>(
+  SavedSessionHeaders._,
+);
+
+final class SavedSessionHeaders {
+  SavedSessionHeaders._(this._ref);
+
+  final Ref _ref;
+
+  /// What the next build of [activeServerProvider] shows without reading it.
+  ServerConfig? _server;
+
+  /// [server] was saved with [headers] in place of its session headers: every
+  /// new request goes out with them from here on. Where the active server is
+  /// being read again, or is another by now, that reading says what it is.
+  void saved(ServerConfig server, Map<String, String> headers) {
+    final container = _ref.container;
+    final now = container.read(activeServerProvider);
+    final shown = now.value;
+    if (!now.isLoading &&
+        shown != null &&
+        shown.id == server.id &&
+        OpenWebUiEndpoint.fromConfig(
+          shown,
+        ).sameConnection(OpenWebUiEndpoint.fromConfig(server))) {
+      _server = withSessionHeaders(shown, headers);
+    }
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider)
+      // Built here and now: a later build is for another reason.
+      ..read(activeServerProvider);
+    _server = null;
+  }
+}
+
 @Riverpod(keepAlive: true)
-Future<ServerConfig?> activeServer(Ref ref) async {
+FutureOr<ServerConfig?> activeServer(Ref ref) {
+  final saved = ref.read(savedSessionHeadersProvider)._server;
+  if (saved == null) return _readActiveServer(ref);
+  // Built again when reading it would be.
+  ref
+    ..watch(optimizedStorageServiceProvider)
+    ..watch(serverConfigsProvider.future);
+  return saved;
+}
+
+Future<ServerConfig?> _readActiveServer(Ref ref) async {
   final storage = ref.watch(optimizedStorageServiceProvider);
   final configs = await ref.watch(serverConfigsProvider.future);
   // A trusted-proxy login stages its validated config before committing the

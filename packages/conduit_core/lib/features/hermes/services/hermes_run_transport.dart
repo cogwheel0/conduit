@@ -29,8 +29,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
-import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
@@ -198,8 +198,8 @@ Future<bool> dispatchHermesTurn({
   /// the turn is stopped.
   void Function()? onTurnAccepted,
 
-  /// Hermes named the row it stored the turn's prompt in.
-  void Function(int rowId)? onPromptStored,
+  /// Hermes named the rows it stored the turn in.
+  void Function(HermesPromptStored stored)? onPromptStored,
   required void Function(String content) appendContent,
   void Function(String content)? replaceContent,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -388,8 +388,8 @@ Future<bool> dispatchHermesTurn({
           finalOutput = text;
         case HermesComposerPrefill(:final text):
           prefillComposer?.call(text);
-        case HermesPromptStored(:final rowId):
-          onPromptStored?.call(rowId);
+        case HermesPromptStored():
+          onPromptStored?.call(event);
         case HermesResponseCreated(:final responseId):
           final announcedId = _validatedHermesOpaqueIdentifier(
             responseId,
@@ -2002,32 +2002,20 @@ void _handleEvent(
           ? null
           : sanitizeHermesProviderErrorMessage(
               failureDetail,
-              sensitiveValues: sensitiveValues,
+              sensitiveValues: secretsAsSpelled(sensitiveValues),
             );
       final safeDetail = failed
           ? safeFailureDetail
           : _sanitizeHermesStatusDetail(
               detail ?? '',
-              sensitiveValues: sensitiveValues,
+              sensitiveValues: secretsAsSpelled(sensitiveValues),
             );
       final details = <ChatStatusItem>[
-        ?hermesToolDetailItem(
-          'Arguments',
-          arguments,
-          sanitize: (raw) => sanitizeHermesProviderErrorMessage(
-            raw,
-            sensitiveValues: sensitiveValues,
-            maxCharacters: 2048,
-          ),
-        ),
-        ?hermesToolDetailItem(
+        ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
+        ?hermesToolResultItem(
           failed ? 'Error' : 'Result',
           result,
-          sanitize: (raw) => sanitizeHermesProviderErrorMessage(
-            raw,
-            sensitiveValues: sensitiveValues,
-            maxCharacters: 2048,
-          ),
+          sensitiveValues: sensitiveValues,
         ),
         // Kept line by line, so the reply can show it as a diff card.
         if (inlineDiff == null

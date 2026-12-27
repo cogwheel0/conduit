@@ -3615,7 +3615,12 @@ void main() {
         () async {
           final voice = VoiceService(runtime.container);
           final dictation = DictationService(runtime.container, voice: voice);
-          final status = await dictation.status(const DictationTarget());
+          final modelId = (await ModelsService(
+            runtime.container,
+          ).list()).selectedId;
+          final status = await dictation.status(
+            DictationTarget(modelId: modelId),
+          );
           if (!status.serverAvailable) {
             markTestSkipped('the server does not transcribe');
             return;
@@ -3625,6 +3630,7 @@ void main() {
             _toneWav(),
             contentType: 'audio/wav',
             engine: 'server',
+            modelId: modelId,
           );
           expect(heard.text, isNotEmpty);
 
@@ -3648,7 +3654,11 @@ void main() {
           );
           await recordings.close(RecordingRef(id: id));
           final transcript = await recordings.transcribe(
-            RecordingTranscribe(id: id, folderId: 'live-dictation'),
+            RecordingTranscribe(
+              id: id,
+              folderId: 'live-dictation',
+              modelId: modelId,
+            ),
           );
           expect(transcript.text, isNotEmpty);
         },

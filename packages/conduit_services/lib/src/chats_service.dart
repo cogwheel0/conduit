@@ -168,6 +168,7 @@ import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
+import 'chat_speech.dart' show ReadAloudAnswer;
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
@@ -1945,21 +1946,20 @@ final class ChatsService {
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
   /// a temporary chat's is in this daemon's memory.
-  Future<({String content, String? model})> answerFor(
-    String chatId,
-    String messageId,
-  ) async {
+  Future<ReadAloudAnswer> answerFor(String chatId, String messageId) async {
     final List<core.ChatMessage> messages;
+    Conversation? chat;
     String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
       messages = await _hermesAnswers(chatId, sessionId, _hermes);
       botTitle = _hermes.chatState(sessionId).bot?.title;
     } else if (_temporary.contains(chatId)) {
+      chat = _temporary.conversation(chatId);
       messages = _temporary.transcript(chatId);
     } else if (mutations.isSharedLinkChatId(chatId)) {
       messages = _sharedMessages(chatId);
     } else {
-      final conversation = await _load(chatId);
+      final conversation = chat = await _load(chatId);
       messages = conversation.messages;
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
@@ -1968,11 +1968,15 @@ final class ChatsService {
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
-        return (content: whole ?? message.content, model: message.model);
+        return (
+          content: whole ?? message.content,
+          model: message.model,
+          chat: chat,
+        );
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
-          return (content: version.content, model: version.model);
+          return (content: version.content, model: version.model, chat: chat);
         }
       }
     }
@@ -1982,9 +1986,6 @@ final class ChatsService {
       debugMessage: 'no such message in that chat',
     );
   }
-
-  /// The model [chatId] answers with.
-  Future<String?> modelOf(String chatId) async => (await _load(chatId)).model;
 
   /// [chatId] as the core loads it, or not found.
   Future<Conversation> _load(String chatId) async {
