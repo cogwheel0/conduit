@@ -479,7 +479,8 @@ pub fn server_version_banner(session: &Entity<SessionStore>, cx: &App) -> Option
     ))
 }
 
-fn notice_banner(
+/// [`banner_pill`] over the content, spoken, with what `close` offers.
+pub(crate) fn notice_banner(
     id: &'static str,
     mark: gpui_kit::Svg,
     text: SharedString,

@@ -12,7 +12,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::navigation::AreaItem;
 use crate::views::chat::markdown::open_web_link;
-use crate::views::{panes, shared_link};
+use crate::views::{linked_file, panes, shared_link};
 
 /// What a clicked link does here.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,21 +51,24 @@ impl Click {
 
 /// The one way a clicked link opens, from every text and button: a shared
 /// chat's here when it is on the user's server; one to a channel of the
-/// account's server here too, from words Open WebUI holds (`server`); any
-/// other in the browser.
+/// account's server, or to a file on it, here too, from words Open WebUI
+/// holds (`server`); any other in the browser.
 pub fn clicked(url: &str, server: bool, cx: &mut App) {
     if shared_link::is_shared_chat_link(url) {
         return shared_link::open(url.to_string(), true, cx);
     }
-    // Only a link that can be a channel's is asked about: any other opens at
-    // once.
+    // Only a link that can be a channel's or a file's is asked about: any other
+    // opens at once.
     let stores = cx
         .try_global::<crate::AppState>()
-        .filter(|_| server && url.contains("/channels/"))
+        .filter(|_| server)
         .map(|s| s.stores.clone());
     let Some(stores) = stores else {
         return open_web_link(url, cx);
     };
+    if !url.contains("/channels/") {
+        return other(&stores, url, cx);
+    }
     let link = url.to_string();
     resolve(
         &stores.clone(),
@@ -90,10 +93,20 @@ pub fn clicked(url: &str, server: bool, cx: &mut App) {
                     .toasts
                     .update(cx, |t, cx| t.show(NoticeLevel::Warning, text, cx));
             }
-            Plan::Web => open_web_link(&link, cx),
+            Plan::Web => other(&stores, &link, cx),
         },
         cx,
     );
+}
+
+/// A link in Open WebUI's words that is no channel's: to a file there
+/// (`linked_file`), or the browser's.
+fn other(stores: &Stores, url: &str, cx: &mut App) {
+    if linked_file::may_be_file(url) {
+        linked_file::open(stores, url, cx);
+    } else {
+        open_web_link(url, cx);
+    }
 }
 
 /// Asks the daemon about `url` and hands `done` what to do. Nothing once

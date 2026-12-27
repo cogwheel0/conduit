@@ -29,7 +29,7 @@ use crate::stores::hermes_agent_settings::Section;
 use crate::stores::hermes_tasks::{TASK_EFFORTS, TaskEdit, TasksEnded, TasksNotice};
 use crate::views::sheet::{self, SheetBody};
 
-use super::controls::{Choice, popup, popup_menu, value};
+use super::controls::{self, Choice, popup, popup_menu, value};
 use super::hermes_agent::effort_label;
 use super::hermes_fallbacks::fallback_label;
 use super::hermes_model::notice_text;
@@ -343,7 +343,7 @@ impl Render for TasksSheet {
         // task it is about; above the list for Use Main Model for All.
         if let Some(n) = notice.as_ref().filter(|n| notice_above(n, &tasks)) {
             let title = l.desktop_hermes_background_tasks();
-            rows.push(note(notice_text(&n.notice, &title, &l), cx));
+            rows.push(controls::note_row(notice_text(&n.notice, &title, &l), cx));
         }
         for task in &tasks {
             let said = notice
@@ -650,17 +650,6 @@ fn route_json(route: &HermesTaskRouteDto) -> String {
 
 fn menu_id(epoch: u64, task: &str, seen: &HermesTaskRouteDto) -> String {
     format!("{MENU_PREFIX}{epoch}{SEP}{task}{SEP}{}", route_json(seen))
-}
-
-fn note(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(SharedString::from(text))
-        .into_any_element()
 }
 
 #[cfg(test)]

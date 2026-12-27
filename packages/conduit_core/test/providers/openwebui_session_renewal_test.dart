@@ -76,7 +76,9 @@ ProviderContainer _container({List<Override> overrides = const []}) {
 /// What the auth state manager publishes for a session: the bearer the live
 /// client is built with, then the token and user.
 void _publish(ProviderContainer container, String token, String userId) {
-  container.read(apiAuthTokenMirrorProvider.notifier).set(token);
+  container
+      .read(apiAuthTokenMirrorProvider.notifier)
+      .set(token, account: _server.id);
   container.read(_signedProvider.notifier).set((token: token, userId: userId));
 }
 
@@ -107,6 +109,19 @@ void main() {
     check(container.read(apiServiceProvider)).identicalTo(api);
     check(container.read(syncApiClientProvider)).identicalTo(sync);
     check(api.authToken).equals(renewed);
+  });
+
+  test('a client built while the session in use is another account\'s has '
+      'none', () async {
+    final container = _container();
+    await container.read(activeServerProvider.future);
+    final token = sessionToken(user: 'user-2', session: 'session-b');
+    final session = container.read(apiAuthTokenMirrorProvider.notifier);
+    session.set(token, account: 'other');
+    check(container.read(apiServiceProvider)!.authToken).isNull();
+    session.set(token, account: _server.id);
+    container.invalidate(apiServiceProvider);
+    check(container.read(apiServiceProvider)!.authToken).equals(token);
   });
 
   test('another session, another user, or tokens naming no session start '

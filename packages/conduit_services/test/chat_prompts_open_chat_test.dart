@@ -754,6 +754,80 @@ void main() {
     check(waiting()).isEmpty();
   });
 
+  test('a question a function gives twenty seconds in a window\'s turn says '
+      'under its answer that it ran out', () async {
+    const chatId = 'chat-lamps';
+    seed(chatId);
+    subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    await syncAtRest(runtime);
+    final stream = owui.chats.holdStream = Completer<void>();
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Lamps?'),
+    );
+    await hears((e) => e.event == ConduitEvents.turnStarted);
+
+    // What the question waits with is held, and passes when the test says so.
+    final waits = <_HeldTimer>[];
+    final answers = <Object?>[];
+    runZoned(
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, after, passed) {
+          if (after < const Duration(seconds: 10)) {
+            return parent.createTimer(zone, after, passed);
+          }
+          waits.add(_HeldTimer(after, passed));
+          return waits.last;
+        },
+      ),
+      () =>
+      runtime.container.read(socketServiceProvider)!.debugHandleChatEvent({
+        'chat_id': chatId,
+        'message_id': sent.assistantMessageId,
+        'data': {
+          'type': 'request:user_input',
+          'data': {
+            'questions': [
+              {
+                'id': 'lamp',
+                'header': 'Lamp',
+                'question': 'Which lamp first?',
+                'options': [
+                  {'label': 'North', 'description': 'By the pier'},
+                  {'label': 'South', 'description': 'By the shed'},
+                ],
+              },
+            ],
+            'allow_other': true,
+            'timeout_ms': 20000,
+            'interaction_id': 'i-lamp',
+          },
+        },
+      }, ([Object? answer]) => answers.add(answer)),
+    );
+    await hears(prompted(chatId, (p) => p != null));
+    final wait = waits
+        .where((t) => t.isActive && (t.after.inMilliseconds - 20000).abs() < 1000)
+        .toList();
+    check(because: '${waits.map((t) => t.after)}', wait).length.equals(1);
+    wait.single.pass();
+    await hears(prompted(chatId, (p) => p == null));
+    check(answers).length.equals(1);
+
+    stream.complete();
+    await hears(
+      (e) =>
+          (e.event == ConduitEvents.turnCompleted ||
+              e.event == ConduitEvents.turnFailed) &&
+          e.payload['messageId'] == sent.assistantMessageId,
+    );
+    final chats = ChatsService(runtime.container, events: events);
+    addTearDown(chats.dispose);
+    check([
+      for (final message in (await chats.get(chatId))!.messages)
+        if (message.questionRanOut) message.id,
+    ]).deepEquals([sent.assistantMessageId]);
+  });
+
   test('a saved prompt is offered before a live one, and the live one once '
       'the saved one is answered', () async {
     const chatId = 'chat-shelf';
@@ -1186,5 +1260,27 @@ void main() {
         runtime.container.read(openWebUiLivePromptProvider)?.prompt.kind,
       ).equals(kind);
     });
+  }
+}
+
+/// A timer that passes when the test says so.
+final class _HeldTimer implements Timer {
+  _HeldTimer(this.after, this._passed);
+
+  final Duration after;
+  final void Function() _passed;
+
+  @override
+  bool isActive = true;
+
+  @override
+  int get tick => 0;
+
+  @override
+  void cancel() => isActive = false;
+
+  void pass() {
+    isActive = false;
+    _passed();
   }
 }
