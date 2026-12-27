@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
@@ -370,6 +371,9 @@ void main() {
       container.read(activeConversationProvider.notifier).clear();
       final box = container.read(attachedFilesProvider.notifier) as _Box
         ..addFinished(_file('next.txt', 'file-2'));
+      container
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'packing', displayName: 'Packing list');
 
       spoken
           ? await container.read(chatVoiceSendProvider)(
@@ -382,6 +386,15 @@ void main() {
       check(container.read(activeConversationProvider)).isNotNull();
       check(container.read(attachedFilesProvider)).length.equals(spoken ? 0 : 1);
       check(box.everywhere.single.fileId).equals('file-2');
+      // The typed one took the note along, the spoken one nothing.
+      check(container.read(contextAttachmentsProvider)).isEmpty();
+      container.read(activeConversationProvider.notifier).clear();
+      check(container.read(contextAttachmentsProvider))
+          .length
+          .equals(spoken ? 1 : 0);
+      check((await _storedFiles(rig.db)).single! as List)
+          .length
+          .equals(spoken ? 0 : 1);
     });
   }
 

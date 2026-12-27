@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -90,7 +92,15 @@ void main() {
     container.read(activeConversationProvider.notifier).set(_chat(id));
     // The composer shows it.
     container.read(attachedFilesProvider);
+    container.read(contextAttachmentsProvider);
   }
+
+  ContextAttachmentsNotifier beside() =>
+      container.read(contextAttachmentsProvider.notifier);
+  void note(String id) => beside().addNote(noteId: id, displayName: id);
+  List<String> notes() => [
+    for (final note in container.read(contextAttachmentsProvider)) note.id,
+  ];
 
   void newChat() => startNewChat(container);
   void pick(Model model) {
@@ -124,6 +134,7 @@ void main() {
     );
     addTearDown(container.dispose);
     container.read(attachedFilesProvider);
+    container.read(contextAttachmentsProvider);
   }
 
   test('each chat keeps its files, and a new chat its own', () {
@@ -341,6 +352,68 @@ void main() {
     newChat();
     check(shown()).deepEquals(['a.png']);
     box().removeFile('/synthetic/tray/a.png');
+    check(emptied).equals(1);
+  });
+
+  // Web pages, notes and knowledge were cleared as another chat was opened.
+  test('notes stay with their chat as files do, and go with it', () {
+    start(_serverModel);
+    note('new');
+    open('a');
+    check(notes()).isEmpty();
+    note('a');
+    open('b');
+    note('b');
+    newChat();
+    check(notes()).deepEquals(['new']);
+    open('a');
+    check(notes()).deepEquals(['a']);
+
+    container.read(draftBoxesProvider).forgetSelection('b');
+    open('b');
+    check(notes()).isEmpty();
+    beside().clearEverywhere();
+    open('a');
+    check(notes()).isEmpty();
+  });
+
+  test('what a message took leaves its own chat, whichever is open', () {
+    start(_serverModel);
+    open('a');
+    note('sent');
+    final sent = container.read(contextAttachmentsProvider);
+    note('next');
+    open('b');
+    note('b');
+    beside().removeTaken(sent);
+    check(notes()).deepEquals(['b']);
+    open('a');
+    check(notes()).deepEquals(['next']);
+  });
+
+  // Hermes takes none: along with it, they would only keep Send from going.
+  test('a default of Hermes that comes late leaves notes in the draft', () async {
+    start(_serverModel, defaultModel: hermesSyntheticModel());
+    newChat();
+    note('packing');
+    attach('receipt.png');
+    await container.read(defaultModelProvider.future);
+    await Future<void>.value();
+    check(shown()).deepEquals(['receipt.png']);
+    check(notes()).isEmpty();
+    pick(_serverModel);
+    check(notes()).deepEquals(['packing']);
+  });
+
+  test('the temporary switch waits for both files and notes to go', () {
+    start(_serverModel);
+    var emptied = 0;
+    container.read(draftBoxesProvider).whenEmpty(() => emptied++);
+    attach('a.png');
+    note('a');
+    box().removeFile('/synthetic/tray/a.png');
+    check(emptied).equals(0);
+    beside().remove('a');
     check(emptied).equals(1);
   });
 }
