@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiNotConnectedException;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -598,6 +600,65 @@ void main() {
     expect(find.text('Child Folder'), findsOneWidget);
     expect(controllers.savedFolderExpansions, isEmpty);
   });
+
+  for (final (action, failed) in [
+    ('Rename', 'Failed to rename folder'),
+    ('Move', 'Failed to move folder'),
+    ('Delete', 'Failed to delete folder'),
+  ]) {
+    testWidgets('$action of a folder says when the server is away, and that it '
+        'failed when the server refused', (tester) async {
+      final controllers = SidebarTestSidebarHarnessControllers();
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: controllers,
+          folders: const [
+            Folder(id: 'parent-folder', name: 'Parent Folder'),
+            Folder(id: 'other-folder', name: 'Other Folder'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final menu = tester.widget<ConduitContextMenu>(
+        find
+            .ancestor(
+              of: find.byKey(
+                const ValueKey<String>('folder-open-parent-folder'),
+              ),
+              matching: find.byType(ConduitContextMenu),
+            )
+            .first,
+      );
+      for (final (error, said) in [
+        (
+          const OpenWebUiNotConnectedException(),
+          'Unable to connect to server. Please check your connection.',
+        ),
+        (StateError('refused'), failed),
+      ]) {
+        controllers.folderChangeFails = error;
+        final changing = menu.actions
+            .singleWhere((offered) => offered.label == action)
+            .onSelected();
+        await tester.pumpAndSettle();
+        switch (action) {
+          case 'Rename':
+            await tester.enterText(find.byType(EditableText).last, 'Shed');
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Save'));
+          case 'Delete':
+            await tester.tap(find.text('Delete').last);
+          default:
+            await tester.tap(find.text('Other Folder').last);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(said), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await changing;
+      }
+    });
+  }
 
   testWidgets('folders with missing parents fall back to the root level', (
     tester,

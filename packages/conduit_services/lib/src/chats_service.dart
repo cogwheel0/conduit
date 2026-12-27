@@ -2041,6 +2041,7 @@ final class ChatsService {
   /// reason in `args.reason`.
   static RpcError branchError(ChatBranchException error) => RpcError(
     code: switch (error.reason) {
+      _ when error.notReached => ConduitErrorCodes.connectionFailed,
       ChatBranchFailure.responseRunning ||
       ChatBranchFailure.responseWaiting ||
       ChatBranchFailure.forkConflict => ConduitErrorCodes.conflict,

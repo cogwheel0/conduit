@@ -7,6 +7,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/widgets/measure_size.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -21,7 +22,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException, openWebUiNotReached;
+    show OpenWebUiAccountChangedException;
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatPageMoreItem;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
@@ -448,6 +449,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
           _ => failed,
         },
+        error,
       );
     } catch (error) {
       if (!context.mounted) return;
@@ -1052,9 +1054,7 @@ Future<void> _showConversationError(
     context,
     title: l10n.errorMessage,
     content: Text(
-      error != null && openWebUiNotReached(error)
-          ? l10n.unableToConnectServer
-          : message,
+      failedOrNotReached(l10n, error, message),
       style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
     ),
     actions: [

@@ -26,6 +26,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/utils/conversation_context_menu.dart';
+import '../../../shared/utils/not_reached_message.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
@@ -1289,7 +1290,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
-  Future<void> _showDrawerError(String message) async {
+  Future<void> _showDrawerError(String message, [Object? error]) async {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
@@ -1297,14 +1298,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       context,
       title: l10n.errorMessage,
       content: Text(
-        message,
+        failedOrNotReached(l10n, error, message),
         style: AppTypography.bodyMediumStyle.copyWith(
           color: theme.textSecondary,
         ),
       ),
       actions: [
         AdaptiveButton(
-          onPressed: () => Navigator.of(context).pop(),
+          // The dialog is on the root navigator, not on the drawer's.
+          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
           label: l10n.ok,
           style: AdaptiveButtonStyle.plain,
         ),
@@ -1454,7 +1456,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToMoveFolder);
+      await _showDrawerError(l10n.failedToMoveFolder, e);
     }
   }
 
@@ -1596,7 +1598,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToRenameFolder);
+      await _showDrawerError(l10n.failedToRenameFolder, e);
     }
   }
 
@@ -1615,7 +1617,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     if (!mounted) return;
     if (!confirmed) return;
 
-    final deleteFolderError = l10n.failedToDeleteFolder;
     try {
       await ref.read(foldersProvider.notifier).deleteFolder(folder.id);
       // Back no longer returns to the deleted folder.
@@ -1629,7 +1630,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(deleteFolderError);
+      await _showDrawerError(l10n.failedToDeleteFolder, e);
     }
   }
 
