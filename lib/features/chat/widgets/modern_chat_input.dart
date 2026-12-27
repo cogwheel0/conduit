@@ -824,6 +824,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       previous,
       next,
     ) {
+      // Its files leave with the words: worked out while those are still here.
+      ref.read(attachedFilesProvider);
       if (previous != null &&
           previous != next &&
           (_isRecording || _startingVoice)) {
@@ -917,7 +919,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   VoiceInputService get _voiceInputService {
     final VoiceInputService service =
-        _voiceService ?? ref.read(voiceInputServiceProvider);
+        _voiceService ?? ref.read(composerVoiceInputServiceProvider);
     _voiceService = service;
     return service;
   }

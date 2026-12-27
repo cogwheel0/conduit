@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 /// What the engine was told, and a step the test can hold.
@@ -41,8 +43,9 @@ final class _Engine implements VoiceModeSpeech {
   Object? startError;
 
   @override
-  Future<void> startStreamingTts({bool again = false}) async {
-    await _tell(again ? 'start again' : 'start');
+  Future<void> startStreamingTts({bool again = false, Object? speaker}) async {
+    final who = (speaker as ServerSpeechProvider?)?.source.name;
+    await _tell(again ? 'start again' : 'start${who == null ? '' : ' $who'}');
     if (startError case final error?) throw error;
   }
 
@@ -55,6 +58,12 @@ final class _Engine implements VoiceModeSpeech {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+final class _Voice extends Fake implements ServerSpeechProvider {
+  _Voice(this.source);
+  @override
+  final ServerSpeechSource source;
 }
 
 void main() {
@@ -77,6 +86,86 @@ void main() {
     await speech.begins();
     engine.told.clear();
   }
+
+  group('a reply', () {
+    final openWebUi = _Voice(ServerSpeechSource.openWebUi);
+    late ReplySpeech writer;
+    setUp(() async {
+      writer = (known: false, speaker: null);
+      speech = ChatVoiceSpeech(
+        engine,
+        facts,
+        (error, _) => lost.add(error),
+        () => writer,
+      );
+      await speech.prepare(openWebUi);
+      speech.open();
+      engine.told.clear();
+    });
+
+    test('by the model expected is begun once', () async {
+      writer = (known: true, speaker: _Voice(ServerSpeechSource.openWebUi));
+      await speech.say('The kettle');
+      check(engine.told).deepEquals(['feed The kettle']);
+    });
+
+    for (final (who, speaker) in [
+      (' hermes', _Voice(ServerSpeechSource.hermes)),
+      ('', null),
+    ]) {
+      test('by another model is given to nobody but its own speaker, whole and '
+          'once:$who', () async {
+        writer = (known: true, speaker: speaker);
+        final gate = engine.gate = Completer<void>();
+        final said = speech.say('The kettle');
+        await speech.say('The kettle is');
+        await speech.say('The kettle is ready.', whole: true);
+        check(engine.told).deepEquals(['start$who']);
+        engine.gate = null;
+        gate.complete();
+        await said;
+        check(engine.told)
+            .deepEquals(['start$who', 'finish The kettle is ready.']);
+      });
+    }
+
+    test('held while its speaker is begun waits, and is said on the way '
+        'back', () async {
+      writer = (known: true, speaker: _Voice(ServerSpeechSource.hermes));
+      final gate = engine.gate = Completer<void>();
+      final said = speech.say('The kettle');
+      facts.pause();
+      engine.gate = null;
+      gate.complete();
+      await said;
+      await pumpEventQueue();
+      check(engine.told).not((it) => it.contains('feed The kettle'));
+      facts.comeBack();
+      await pumpEventQueue();
+      check(engine.told).contains('feed The kettle');
+    });
+
+    test('that ends while its speaker is begun says nothing in the '
+        'next', () async {
+      writer = (known: true, speaker: _Voice(ServerSpeechSource.hermes));
+      final gate = engine.gate = Completer<void>();
+      final said = speech.say('The kettle');
+      speech.open();
+      engine.gate = null;
+      gate.complete();
+      await said;
+      check(engine.told).deepEquals(['start hermes']);
+      check(lost).isEmpty();
+    });
+
+    test('whose speaker can\'t be begun is told as lost', () async {
+      writer = (known: true, speaker: null);
+      engine.startError = StateError('no voice');
+      await speech.say('The kettle');
+      check(lost).length.equals(1);
+      check(engine.told).deepEquals(['start']);
+    });
+  });
 
   final ways = <(String, void Function(), void Function())>[
     ('a pause', () => facts.pause(), () => facts.comeBack()),

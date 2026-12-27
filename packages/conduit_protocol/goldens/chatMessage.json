@@ -48,6 +48,7 @@
     "parentGone": false
   },
   "held": false,
+  "questionRanOut": false,
   "contextSummary": "The crew agreed on the north berth.",
   "serverRows": [],
   "hidden": true,

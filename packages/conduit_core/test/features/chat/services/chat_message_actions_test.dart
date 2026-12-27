@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -313,6 +314,9 @@ void main() {
             _NullConversationNotifier.new,
           ),
           apiServiceProvider.overrideWithValue(null),
+          messagesOnTheirWayProvider.overrideWithValue(
+            MessagesOnTheirWay(pause: (_) => Completer<void>().future),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -343,6 +347,20 @@ void main() {
       ).throws<StateError>();
 
       check(ref.read(chatMessagesProvider)).length.equals(4);
+    });
+
+    test('is a message on its way from its first wait on', () async {
+      final ref = container();
+      final onTheirWay = ref.read(messagesOnTheirWayProvider);
+
+      final editing = resendEditedUserMessage(
+        ref,
+        messageId: 'u2',
+        newText: 'new text',
+      );
+      check(onTheirWay.sent).isNotNull();
+      await check(editing).throws<StateError>();
+      check(onTheirWay.sent).isNull();
     });
   });
 }

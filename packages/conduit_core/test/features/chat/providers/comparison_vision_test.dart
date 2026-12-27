@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -353,6 +355,9 @@ void main() {
             () => _Models([neither, searches, draws]),
           ),
           selectedModelProvider.overrideWithValue(chosen.first),
+          messagesOnTheirWayProvider.overrideWithValue(
+            MessagesOnTheirWay(pause: (_) => Completer<void>().future),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -361,7 +366,15 @@ void main() {
       container.read(webSearchEnabledProvider.notifier).set(on);
       container.read(imageGenerationEnabledProvider.notifier).set(on);
 
-      await durableCompareSend(container, 'Which bird?', null, models: chosen);
+      final sending = durableCompareSend(
+        container,
+        'Which bird?',
+        null,
+        models: chosen,
+      );
+      // The session doesn't end under it.
+      check(container.read(messagesOnTheirWayProvider).sent).isNotNull();
+      await sending;
       final op = (await db.select(db.outboxOps).get())
           .firstWhere((op) => op.kind == OutboxKind.requestCompletion.name);
       final payload = RequestCompletionPayload.fromJson(

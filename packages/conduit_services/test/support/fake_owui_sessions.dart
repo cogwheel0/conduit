@@ -7,6 +7,9 @@ final class FakeOwuiSessionRoutes {
   bool enabled = false;
 
   final _emails = <String, String>{};
+
+  /// Ends every session given: none is renewed any more.
+  void endAll() => _emails.clear();
   var _count = 0;
 
   String _access(FakeOwuiAuthServer owui, String email, String session) {

@@ -7,7 +7,6 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -403,16 +402,6 @@ void main() {
 
     await durableSend(rig.container, 'And this one?', [_image]);
     check(rig.hermes.inputs).length.equals(2);
-  });
-
-  test('a picture added in another chat for a Direct model is not sent to '
-      'Hermes', () async {
-    final picture = _imageState()..leftIn = 'direct-chat';
-    final rig = await _setUp(active: null, tray: [picture]);
-
-    await check(durableSend(rig.container, 'What does it show?', [_image]))
-        .throws<OtherModelFileException>();
-    check(rig.hermes.inputs).isEmpty();
   });
 
   // A refused edit leaves the transcript as it was: the check before the cut

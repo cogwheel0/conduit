@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show MessageBoxes, messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show resolveComposerDraftContext;
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
@@ -262,6 +263,10 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
+    (ref.read(draftBoxesProvider) as DraftBoxes).moved(
+      sourceId,
+      conversationScopedId(created),
+    );
     if (!isOpen()) {
       // What was written in a deleted chat went with it.
       if (!deleted()) temporaryChatSavedAside(ref, from: source, to: created);

@@ -145,6 +145,11 @@ impl SignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&token, window, on_input),
             cx.observe(&two_step, |_, _, cx| cx.notify()),
+            cx.subscribe(&stores.connection, |this: &mut Self, _, event, cx| {
+                if crate::views::https_address::may_answer_now(event) {
+                    this.https_again(cx);
+                }
+            }),
             // Its window can close before it hears of the change of account.
             cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
             // Another account to sign in to (a switch, Back, an addition)
