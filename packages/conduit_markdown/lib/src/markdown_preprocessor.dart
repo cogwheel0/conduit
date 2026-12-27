@@ -118,6 +118,9 @@ class ConduitMarkdownPreprocessor {
     r'^ {0,3}(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\3~*[ \t]*(?=\n|$)',
     multiLine: true,
   );
+  static final _containersOnly = RegExp(
+    r'^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*$',
+  );
   static final _fenceStart = RegExp(r'[ ]*(?:`{3,}[^`\n]*\n|~{3})');
 
   // ============================================================
@@ -712,14 +715,14 @@ class ConduitMarkdownPreprocessor {
       // A block says so: what stands under it is no part of a paragraph.
       final block =
           match[0]!.startsWith(_fenceStart) &&
-          (match.start == 0 ||
-              input
-                  .substring(
-                    input.lastIndexOf('\n', match.start - 1) + 1,
-                    match.start,
-                  )
-                  .trim()
-                  .isEmpty);
+          _containersOnly.hasMatch(
+            input.substring(
+              match.start == 0
+                  ? 0
+                  : input.lastIndexOf('\n', match.start - 1) + 1,
+              match.start,
+            ),
+          );
       return '$marker$index${block ? '\u0001' : ''}\u0000';
     });
     final transformed = transform(masked);

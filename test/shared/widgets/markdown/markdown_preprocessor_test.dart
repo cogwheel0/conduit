@@ -644,6 +644,18 @@ after''';
     }
   });
 
+  test(
+    'a definition right under a fence in a list or a quote is not shown',
+    () {
+      for (final fence in ['- ```\n  x\n  ```', '> ```\n> x\n> ```']) {
+        check(
+          because: fence,
+          ConduitMarkdownPreprocessor.sanitize('$fence\n[a]: b\nEnd.'),
+        ).equals('$fence\n\nEnd.');
+      }
+    },
+  );
+
   group('ConduitMarkdownPreprocessor.toPlainText', () {
     test('whitespace-only returns empty', () {
       check(ConduitMarkdownPreprocessor.toPlainText('   ')).equals('');

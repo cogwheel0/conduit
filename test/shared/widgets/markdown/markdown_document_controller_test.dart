@@ -338,6 +338,24 @@ void main() {
     expect(split['fallbackReason'], isNull);
   });
 
+  test('a line of text shaped like a definition freezes with its paragraph, '
+      'but for one the parser takes for a definition', () {
+    const log = 'Log:\n[10:30]: started\n[10:31]: failed\n\n';
+    final split = debugSplitStreamingPreparedContentForTesting('${log}Tail');
+    expect(split['frozenPrefix'], log);
+    expect(split['mutableTail'], 'Tail');
+    expect(split['fallbackReason'], isNull);
+
+    for (final content in [
+      'See [d].\n\n> A quote\n[d]: https://example.com\n\nTail',
+      'See [d].\n\n> A quote\ngoes on\n[d]: https://example.com\n\nTail',
+      'See [d].\n\n# Head\n[d]: https://example.com\n\nTail',
+    ]) {
+      final split = debugSplitStreamingPreparedContentForTesting(content);
+      expect(split['fallbackReason'], 'referenceDefinitions', reason: content);
+    }
+  });
+
   test('splitter keeps loose list continuations in the mutable tail', () {
     const content = '- First paragraph.\n\n  Second paragraph.';
 

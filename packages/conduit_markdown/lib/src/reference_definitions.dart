@@ -11,7 +11,7 @@ Iterable<RegExpMatch> definitionsToHide(
 ) sync* {
   (int, bool)? above;
   for (final line in lines) {
-    final inParagraph = _continuesParagraph(text, line.start, above);
+    final inParagraph = continuesParagraph(text, line.start, above: above);
     above = (line.end, inParagraph);
     if (!inParagraph || _marker.hasMatch(line[0]!)) yield line;
   }
@@ -22,7 +22,7 @@ final _marker = RegExp(r'\]:[ \t]*#[ \t]*$');
 /// Whether the line that begins at [start] stands right under a line of a
 /// paragraph. [above] is where the definition before it ends, and whether that
 /// one did.
-bool _continuesParagraph(String text, int start, (int, bool)? above) {
+bool continuesParagraph(String text, int start, {(int, bool)? above}) {
   var next = start;
   // An underline makes what is above it a heading, or else is text itself.
   var underlined = false;

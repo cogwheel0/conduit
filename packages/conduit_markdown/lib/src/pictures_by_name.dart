@@ -26,7 +26,7 @@ final _attribute = RegExp(
 String picturesByName(String markdown, {bool hidesUnused = false}) {
   final used = <String>{};
   // Without one of them, what follows may be code no longer.
-  var text = markdown;
+  var text = markdown.replaceAll('\r\n', '\n');
   while (true) {
     final named = _named(text, used);
     if (named == text) break;
