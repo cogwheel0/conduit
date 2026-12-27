@@ -8029,39 +8029,48 @@ mod selection_tests {
         );
     }
 
-    /// ⌘⌫ with the list's keyboard on a Hermes search hit deletes the
-    /// session through Hermes, never as one of the account's chats.
+    /// ⌘⌫ on a Hermes search hit, as any change of it, goes through Hermes and
+    /// names the hit's connection, also while the search is asked again.
     #[gpui_kit::test]
-    fn the_delete_shortcut_on_a_hermes_search_hit_deletes_the_session(cx: &mut TestAppContext) {
+    fn a_change_of_a_hermes_search_hit_names_the_hits_connection(cx: &mut TestAppContext) {
         use conduit_protocol::methods;
+        const HIT: &str = "local:hermes_s2";
         let daemon = FakeDaemon::new();
-        daemon.on::<methods::HermesDeleteSession>(|_| Ok(serde_json::json!({"sessions": []})));
+        daemon.on::<methods::ChatsSearch>(|_| Ok(serde_json::json!({"hits": []})));
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Ok(serde_json::json!({"offered": true, "hits": [{
+                "sessionId": "s2", "chatId": HIT, "title": "Ferry", "connection": "run1:2",
+            }]}))
+        });
         let (stores, view, vcx) = bench_on(daemon.clone(), cx);
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
-        stores.chat_list.update(vcx, |c, _| {
-            c.set_query_for_test("ferry", "ferry");
-            c.results = Some(conduit_protocol::ChatSearchResults {
-                hits: serde_json::from_value(serde_json::json!([
-                    {"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 2},
-                    {"chatId": "local:hermes_s2", "title": "Ferry times", "updatedAtMs": 0},
-                ]))
-                .unwrap(),
-                complete: true,
-            });
+        let search = stores.chat_list.clone();
+        search.update(vcx, |c, cx| c.set_query("ferry", cx));
+        vcx.executor()
+            .advance_clock(crate::stores::chat_list::SEARCH_DEBOUNCE);
+        vcx.run_until_parked();
+        // Both parts are out: what was found stays up meanwhile.
+        let _held = daemon.hold::<methods::HermesSessionsSearch>();
+        let _held = (_held, daemon.hold::<methods::ChatsSearch>());
+        search.update(vcx, |c, cx| c.on_chats_changed(cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |s, window, cx| {
+            s.rebuild_if_needed(cx);
+            s.run(HIT, ChatCommand::Pin, window, cx);
+            window.focus(&s.list_focus, cx);
         });
-        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
-        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
         vcx.update(|window, cx| window.draw(cx).clear(cx));
-        view.update(vcx, |s, _| {
-            s.cursor = Some(KeyRow::Chat("local:hermes_s2".into()))
-        });
+        view.update(vcx, |s, _| s.cursor = Some(KeyRow::Chat(HIT.into())));
         vcx.dispatch_action(DeleteChat);
         vcx.run_until_parked();
 
-        assert_eq!(
+        for sent in [
+            daemon.calls::<methods::HermesSessionsUpdate>(),
             daemon.calls::<methods::HermesDeleteSession>(),
-            vec![serde_json::json!({"id": "s2"})]
-        );
+        ] {
+            let named = (&sent[0]["id"], &sent[0]["connection"]);
+            assert_eq!(named, (&"s2".into(), &"run1:2".into()));
+        }
         assert!(daemon.calls::<methods::ChatsDelete>().is_empty());
     }
 
