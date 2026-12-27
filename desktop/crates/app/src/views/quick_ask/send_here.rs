@@ -1,0 +1,72 @@
+//! Sends into the panel's chat, as `chat_pane::send_here` does.
+
+use super::*;
+use crate::stores::chat::TurnOptions;
+use crate::stores::composer::OneShot;
+
+impl QuickAskView {
+    /// Sends `text`, a suggestion of the transcript's, as the next message, with
+    /// the chat's model and tools. The composer keeps what it holds.
+    pub fn send_suggestion(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self.composer_store.read(cx);
+        if self.chat.is_none() || !composer.can_name_model() {
+            self.composer_store
+                .update(cx, |c, cx| c.ask_list_again(true, cx));
+            self.composer
+                .update(cx, |c, cx| c.restore_with(&text, &[], window, cx));
+            return;
+        }
+        let options = composer.words_alone();
+        let model = composer.selected_model().map(|m| m.name.clone());
+        self.notice = None;
+        self.send_here(options, PendingMessage::new(text), model, None, window, cx);
+    }
+
+    /// Sends `pending` in the panel's chat. Refused, what it `used` goes back
+    /// to the composer, as in the main window.
+    pub(super) fn send_here(
+        &mut self,
+        options: TurnOptions,
+        pending: PendingMessage,
+        model: Option<String>,
+        used: Option<OneShot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = &self.chat else {
+            return;
+        };
+        let text = pending.text.clone();
+        let turn = options.into_turn(text.clone(), None, false);
+        let task = chat.store.update(cx, |s, cx| {
+            s.model_hint = model;
+            s.send(turn.clone(), pending.clone(), cx)
+        });
+        let (asker, store) = (Asker::new(&self.stores, cx), chat.store.clone());
+        chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        let composer = self.composer.downgrade();
+        let models = self.composer_store.downgrade();
+        cx.spawn_in(window, async move |this, cx| {
+            let sent = send_asking(&asker, store, turn, pending, task, cx).await;
+            if let (Err(e), Some(used)) = (&sent, &used) {
+                // Not after New Chat or another account (give_back). One
+                // notice: on the file's chip, else the send's own.
+                let marked = composer
+                    .update_in(cx, |c, window, cx| {
+                        c.send_failed(&text, used.clone(), e, window, cx)
+                    })
+                    .unwrap_or(false);
+                if !marked && e.args.contains_key("fileId") {
+                    let _ = this.update(cx, |v, cx| {
+                        let models = v.composer_store.read(cx).models.clone();
+                        v.notice = Some(send_failure_text(&e.args, models.as_ref(), cx.l10n()));
+                        cx.notify();
+                    });
+                }
+            }
+            // The daemon may have picked the model just now.
+            let _ = models.update(cx, |m, cx| m.refresh_models(cx));
+        })
+        .detach();
+    }
+}
