@@ -81,7 +81,7 @@ files:
   lib/features/settings/pages/hermes_settings_pages.dart: 2997
   lib/features/settings/pages/personal_connection_settings_pages.dart: 1519
   lib/features/settings/pages/scheduled_task_settings_pages.dart: 2523
-  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2085
+  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2076
   lib/features/settings/pages/workspace_model_settings_pages.dart: 1697
   lib/features/settings/pages/workspace_prompt_settings_pages.dart: 1600
   lib/features/settings/pages/workspace_tool_settings_pages.dart: 1706

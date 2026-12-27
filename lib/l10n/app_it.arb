@@ -6035,5 +6035,6 @@
   "earlierMessagesMessage": "{model} è in esecuzione su {server}. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì.",
   "earlierMessagesStaysTemporary": "La chat resta temporanea.",
   "earlierMessagesDocuments": "Il testo dei tuoi documenti resta su questo dispositivo.",
-  "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece."
+  "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece.",
+  "serverTakesFilesHttpsOnly": "Questo server accetta file solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi."
 }

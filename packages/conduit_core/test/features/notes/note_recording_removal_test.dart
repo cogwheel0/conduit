@@ -368,6 +368,18 @@ void main() {
     check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
   });
 
+  test('a recording for a server that takes files at https only says '
+      'so', () async {
+    final open = editor();
+    await open.loadPending();
+    final attempt = open.retry(showFeedback: true);
+    await api.entered.future;
+    api.uploaded.completeError(_sentOnToHttps());
+    await attempt;
+    check(open.pending).length.equals(1);
+    check(notices).deepEquals([NoteAudioNotice.needsHttps]);
+  });
+
   for (final (moment, loaded) in [
     ('at once', false),
     ('after its recordings are read again', true),
@@ -400,4 +412,19 @@ void main() {
       check(api.uploads).equals(1);
     });
   }
+}
+
+DioException _sentOnToHttps() {
+  final options = RequestOptions(path: 'http://chat.example/api/v1/files/');
+  return DioException.badResponse(
+    statusCode: 301,
+    requestOptions: options,
+    response: Response<void>(
+      requestOptions: options,
+      statusCode: 301,
+      headers: Headers.fromMap({
+        'location': ['https://chat.example/api/v1/files/'],
+      }),
+    ),
+  );
 }
