@@ -7,8 +7,13 @@ import 'package:conduit_core/features/chat/read_aloud/finished_answer_reading.da
 import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageAuthorIdMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:fake_async/fake_async.dart';
@@ -24,6 +29,7 @@ ChatMessage _message(
   bool writing = false,
   ChatMessageError? error,
   int versions = 0,
+  String? by,
 }) => ChatMessage(
   id: id,
   role: role,
@@ -32,6 +38,7 @@ ChatMessage _message(
   model: 'heron',
   isStreaming: writing,
   error: error,
+  metadata: by == null ? null : {kMessageAuthorIdMetadataKey: by},
   versions: [
     for (var i = 0; i < versions; i++)
       ChatMessageVersion(id: '$id-$i', content: 'Old.', timestamp: _at),
@@ -153,6 +160,14 @@ void main() {
         overrides: [
           chatMessagesProvider.overrideWith(_Messages.new),
           textToSpeechControllerProvider.overrideWith(_Speech.new),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'wren',
+              username: 'Wren',
+              email: 'wren@example.com',
+              role: 'user',
+            ),
+          ),
           readFinishedAnswersProvider.overrideWith(_Switch.new),
           activeChatPermissionsProvider.overrideWith(
             (ref) => (
@@ -250,11 +265,78 @@ void main() {
     answer('a3', 'Six.', meanwhile: () => stopped({'elsewhere'}));
     pass();
     check(speech.asked.last.$1).equals('a3');
-    // None named, as between two messages of an answer: what is written.
-    speech.stop();
-    answer('a4', 'Seven.', meanwhile: () => stopped({}));
+  });
+
+  run('a stop leaves another person\'s answer beside it to be read', () {
+    messages.show([
+      question,
+      _message('mine', writing: true, by: 'wren'),
+      _message('theirs', writing: true, by: 'rowan'),
+    ]);
     pass();
-    check(speech.asked.last.$1).equals('a3');
+    container.read(stopGenerationProvider)();
+    final mine = _message('mine', text: 'Noo', by: 'wren');
+    messages.show([
+      question,
+      mine,
+      _message('theirs', writing: true, by: 'rowan'),
+    ]);
+    pass();
+    messages.show([
+      question,
+      mine,
+      _message('theirs', text: 'Midnight.', by: 'rowan'),
+    ]);
+    pass();
+    check(speech.heard).deepEquals(['theirs']);
+    // Nor is the stopped one read once its stored copy comes.
+    speech.stop();
+    answer('mine', 'Noon, as stored.');
+    pass();
+    check(speech.heard).deepEquals(['theirs']);
+  });
+
+  run('covered as an answer ends, however shortly, it is not read', () {
+    answer('a1', 'Noon.');
+    pass(const Duration(milliseconds: 100));
+    reader.noLongerInFront();
+    pass();
+    check(speech.asked).isEmpty();
+
+    // Covered between two of its messages, it ends in front again.
+    messages.show([question, _message('b1', writing: true)]);
+    pass();
+    final first = _message('b1', text: 'I look.');
+    messages.show([question, first]);
+    pass(const Duration(milliseconds: 100));
+    reader.noLongerInFront();
+    messages.show([question, first, _message('b2', writing: true)]);
+    pass();
+    messages.show([question, first, _message('b2', text: 'Midnight.')]);
+    pass();
+    check(speech.heard).deepEquals(['b2']);
+  });
+
+  run('a reading still prepared ends with the page, one that is heard not', () {
+    final slow = Completer<void>();
+    speech.prepared = slow.future;
+    answer('a1', 'Noon.');
+    pass();
+    reader.close();
+    pass();
+    slow.complete();
+    pass();
+    check(speech.heard).isEmpty();
+    check(container.read(textToSpeechControllerProvider).hasPlayback).isFalse();
+
+    speech.prepared = null;
+    reader = FinishedAnswerReader(container, isInFront: () => inFront);
+    answer('a2', 'Midnight.');
+    pass();
+    reader.close();
+    pass();
+    check(speech.heard).deepEquals(['a2']);
+    check(container.read(textToSpeechControllerProvider).hasPlayback).isTrue();
   });
 
   run('three answers are read in turn, however long each takes to start', () {
@@ -333,6 +415,7 @@ void main() {
       check(container.read(textToSpeechControllerProvider).hasPlayback)
           .isFalse();
     }
+    check(speech.heard).isEmpty();
   });
 
   run('an answer is read once it is finished, without its markup', () {

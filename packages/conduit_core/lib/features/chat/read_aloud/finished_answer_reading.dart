@@ -27,25 +27,27 @@ final finishedAnswerReadersProvider = Provider<FinishedAnswerReaders>(
 class FinishedAnswerReaders {
   final _readers = <FinishedAnswerReader>{};
 
-  /// The answers [ids] were stopped, or whatever is being written where none
-  /// is named: they are not read.
+  /// The answers [ids] were stopped: they are not read.
   void answersStopped(Set<String> ids) {
     for (final reader in _readers) {
       for (final turn in reader._turns) {
-        if (ids.isEmpty || turn.ids.any(ids.contains)) turn.stopped = true;
+        turn.stopped.addAll(ids);
       }
     }
   }
 }
 
-/// One answer being written: the messages of it seen so, up to the person's
-/// next one.
+/// The answer to one message of the person's: its messages seen being written,
+/// and those of any other answer beside it.
 class _Turn {
   final ids = <String>{};
-  bool stopped = false;
+  final stopped = <String>{};
 
   /// Runs while none of it is being written.
   Timer? settling;
+
+  /// Whether the chat was in front as that began, and has been since.
+  bool inFront = false;
 }
 
 typedef _Answer = ({List<String> ids, String text, AnswerOwner owner});
@@ -81,6 +83,7 @@ class FinishedAnswerReader {
         activeConversationProvider.select((chat) => chat?.id),
         (_, _) => _leaveIfAnother(),
       ),
+      _container.listen(chatPicksSessionProvider, (_, _) => _leaveIfAnother()),
       _container.listen<TextToSpeechState>(
         textToSpeechControllerProvider,
         _speechChanged,
@@ -96,6 +99,7 @@ class FinishedAnswerReader {
 
   late final FinishedAnswerReaders _all;
   late final List<ProviderSubscription<Object?>> _subs;
+  ProviderSubscription<bool>? _calls;
   late Object _chat;
   bool _closed = false;
 
@@ -117,9 +121,11 @@ class FinishedAnswerReader {
       _container.read(chatPicksSessionProvider.notifier).conversation;
 
   void close() {
+    // No bar is left to stop it from.
+    _dropUnheard();
     _closed = true;
     _forgetTurns();
-    for (final sub in _subs) {
+    for (final sub in [..._subs, ?_calls]) {
       sub.close();
     }
     _waiting.clear();
@@ -142,21 +148,23 @@ class FinishedAnswerReader {
   }
 
   /// The page is covered, or the app no longer in front: what waits is
-  /// dropped, and what would sound later. What sounds goes on.
-  void noLongerInFront() => _dropUnheard();
+  /// dropped, what would sound later, and what just ended. What sounds goes on.
+  void noLongerInFront() {
+    for (final turn in _turns) {
+      turn.inFront = false;
+    }
+    _dropUnheard();
+  }
 
   void _dropUnheard() {
     _waiting.clear();
-    if (_reading == null || _sounds) return;
+    final id = _reading;
+    if (id == null || _sounds) return;
     _reading = null;
+    final speech = _container.read(textToSpeechControllerProvider.notifier);
     // As Stop Speaking ends it, whoever speaks. Not from within the change
     // that is being told.
-    scheduleMicrotask(() {
-      if (_closed) return;
-      unawaited(
-        _container.read(textToSpeechControllerProvider.notifier).stop(),
-      );
-    });
+    scheduleMicrotask(() => unawaited(speech.stopReading(id)));
   }
 
   void _writing(Set<String> writing) {
@@ -170,14 +178,14 @@ class FinishedAnswerReader {
           .ids
           .add(id);
     }
-    // Where it ended is where it counts.
-    final inFront = isInFront();
     for (final turn in _turns) {
       if (turn.ids.any(writing.contains)) {
         turn.settling?.cancel();
         turn.settling = null;
-      } else {
-        turn.settling ??= Timer(_settles, () => _ended(turn, inFront: inFront));
+      } else if (turn.settling == null) {
+        // Where it ended is where it counts.
+        turn.inFront = isInFront();
+        turn.settling = Timer(_settles, () => _ended(turn));
       }
     }
   }
@@ -194,31 +202,41 @@ class FinishedAnswerReader {
             .any((message) => message.role == 'user');
   }
 
-  void _ended(_Turn turn, {required bool inFront}) {
+  void _ended(_Turn turn) {
     _leaveIfAnother();
     if (!_turns.remove(turn)) return;
     final messages = _container.read(chatMessagesProvider);
-    final answer = _answerOf(messages, turn.ids);
+    for (final message in messages) {
+      if (turn.stopped.contains(message.id)) {
+        _taken.add((message.id, message.versions.length));
+      }
+    }
+    final answer = _answerOf(messages, turn);
     if (answer == null) return;
     final last = messages.lastWhere((m) => m.id == answer.ids.last);
     // Taken also when it isn't read: switched on later, nothing is caught up.
     if (!_taken.add((last.id, last.versions.length))) return;
-    if (turn.stopped || !inFront || !_mayRead) return;
+    if (!turn.inFront || !_mayRead) return;
     _waiting.add(answer);
     _next();
   }
 
-  /// The answer that [turn] wrote last, with all rows of its response: the
-  /// shown one of a comparison. Null when it failed or says nothing.
-  _Answer? _answerOf(List<ChatMessage> messages, Set<String> turn) {
-    final index = messages.lastIndexWhere((m) => turn.contains(m.id));
+  /// The answer that [turn] wrote last, with all rows of its response but
+  /// those stopped: the shown one of a comparison. Null when it failed or says
+  /// nothing.
+  _Answer? _answerOf(List<ChatMessage> messages, _Turn turn) {
+    bool stopped(ChatMessage m) => turn.stopped.contains(m.id);
+    final index = messages.lastIndexWhere(
+      (m) => turn.ids.contains(m.id) && !stopped(m),
+    );
     if (index < 0) return null;
     final group = transcriptRowLayouts(
       messages,
       displayModelNames: [for (final message in messages) message.model],
     )[index].groupIndices;
     final rows = [
-      for (final row in group.isEmpty ? [index] : group) messages[row],
+      for (final row in group.isEmpty ? [index] : group)
+        if (!stopped(messages[row])) messages[row],
     ];
     if (rows.any((row) => row.role != 'assistant' || row.error != null)) {
       return null;
@@ -261,6 +279,10 @@ class FinishedAnswerReader {
       final answer = _waiting.removeAt(0);
       if (!answer.ids.every(shown.contains)) continue;
       final id = _reading = answer.ids.last;
+      // Only now, as a call's controller is made by asking for it.
+      _calls ??= _container.listen<bool>(voiceSamplesAllowedProvider, (_, on) {
+        if (!on) _dropUnheard();
+      });
       _sounds = false;
       unawaited(
         _container
