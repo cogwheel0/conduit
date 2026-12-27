@@ -36,6 +36,7 @@ import '../../features/navigation/providers/conversation_selection_provider.dart
     show conversationSelectionProvider;
 import '../../platform/android_assistant_handler.dart';
 import '../../platform/app_intents_service.dart';
+import '../../platform/conduit_links.dart';
 import '../../platform/home_widget_service.dart';
 import '../services/image_attachment_cache_service.dart';
 import '../services/media_upload_controller.dart';
@@ -992,6 +993,11 @@ class AppStartupFlow extends _$AppStartupFlow {
       const Duration(milliseconds: 64),
       homeWidgetCoordinatorProvider,
       label: 'home-widget',
+    );
+    _scheduleAfterDelay(
+      const Duration(milliseconds: 64),
+      () => ref.read(conduitLinksProvider).start(),
+      label: 'conduit-links',
     );
     // Push setup runs once accounts and connections are known, and stays
     // idle while push is off.

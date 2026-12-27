@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/services/shared_link_opener.dart';
@@ -43,8 +42,14 @@ class ConduitLinks {
   String? _chatThen;
   final _watches = <void Function()>[];
 
+  static bool get _onAPhone =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  /// Listens from here on, and takes the link the app was started with.
   Future<void> start() async {
-    if (kIsWeb || !Platform.isIOS && !Platform.isAndroid) return;
+    if (!_onAPhone) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'linkWaiting') await _take();
     });
@@ -53,7 +58,7 @@ class ConduitLinks {
 
   void _dispose() {
     _forget();
-    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+    if (_onAPhone) {
       _channel.setMethodCallHandler(null);
     }
   }

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:riverpod/riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
@@ -497,13 +496,3 @@ bool homeWidgetVoiceActionCanDispatch(
 }) {
   return homeWidgetActionOf(uri) == WidgetActions.mic && canBypassOpenWebUiAuth;
 }
-
-/// Provider to trigger home widget initialization at app startup.
-final homeWidgetInitializerProvider = Provider<void>((ref) {
-  if (kIsWeb) return;
-  if (!Platform.isIOS && !Platform.isAndroid) return;
-
-  // Initialize the coordinator which sets up widget click handling
-  ref.watch(homeWidgetCoordinatorProvider);
-  unawaited(ref.read(conduitLinksProvider).start());
-});
