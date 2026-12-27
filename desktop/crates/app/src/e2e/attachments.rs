@@ -526,6 +526,7 @@ pub(super) async fn save_direct(rpc: &crate::stores::rpc::Rpc, openai: String) -
         private_key_pem: None,
         private_key_label: None,
         private_key_password: None,
+        allow_plain_http: false,
         filled_with: None,
     })
     .await
