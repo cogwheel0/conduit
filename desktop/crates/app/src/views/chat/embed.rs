@@ -49,7 +49,7 @@ use gpui_kit::{
     Subscription, WeakEntity, Window, div, px,
 };
 
-use super::held_page::frame_may_show;
+use super::held_page::{frame_may_show, from_its_start};
 use super::inline_web::{InlineWebView, inline_web};
 use super::preview::{self, EMBED_DEFAULT_HEIGHT};
 use crate::l10n::ActiveL10n as _;
@@ -636,7 +636,7 @@ impl EmbedView {
             .with_transparent(true)
             // The page is loaded once and never navigates, and the app's
             // links go through the host (confirmed first): only frames do.
-            .with_navigation_handler(move |url: String| frame_may_show(&url, &frames));
+            .with_navigation_handler(from_its_start(move |url| frame_may_show(url, &frames)));
         let reach = Reach::Hosts {
             hosts: [session.connect_domains, session.resource_domains].concat(),
             frames: session.frame_domains,

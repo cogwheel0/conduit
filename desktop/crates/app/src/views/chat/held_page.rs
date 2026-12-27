@@ -241,7 +241,15 @@ fn has_user_place(url: &str) -> bool {
 /// Whether `url` is a document that a page wrote into a frame of its own (the
 /// core's `isOwnFrameDocument`).
 fn own_frame_document(url: &str) -> bool {
-    matches!(url, "about:blank" | "about:srcdoc") || url.starts_with("about:srcdoc#")
+    url == "about:srcdoc" || url.starts_with("about:srcdoc#")
+}
+
+/// A web view's answer to where its page may go, by `may`. The view starts the
+/// page it is given at `about:blank`, and doesn't say which frame asks: so that
+/// one passes once, before anything of the page runs.
+pub fn from_its_start(may: impl Fn(&str) -> bool) -> impl Fn(String) -> bool {
+    let started = std::cell::Cell::new(false);
+    move |url| url == "about:blank" && !started.replace(true) || may(&url)
 }
 
 /// Whether a frame of a page may show `url`: its own documents, and the sites
@@ -490,6 +498,15 @@ mod tests {
         for case in host_cases()["ownDocuments"].as_array().unwrap() {
             let url = case["address"].as_str().unwrap();
             assert_eq!(frame_may_show(url, &[]), case["own"], "{url}");
+        }
+        let held = from_its_start(|url| frame_may_show(url, &frames));
+        for (url, may) in [
+            ("about:blank", true),
+            ("about:srcdoc", true),
+            ("about:blank", false),
+            ("about:srcdoc#pier", true),
+        ] {
+            assert_eq!(held(url.into()), may, "{url}");
         }
         let cases = addresses["cases"].as_array().unwrap();
         assert!(!cases.is_empty());

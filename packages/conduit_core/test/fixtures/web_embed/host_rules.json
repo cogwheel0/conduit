@@ -1,5 +1,5 @@
 {
-  "about": "What an MCP app declares, and the WebKit content rules its page is held to (the core's web_view_host_rules.dart): `hosts` are its connect and resource domains, `frameHosts` its frame domains. Every UI that shows such a page in WebKit runs these. `addresses` are what a request or a frame may go to when an app declares its `hosts`. `ownDocuments` says which addresses are a document that a page wrote into a frame of its own: any other `about:` one is an empty page that would take the place of what is there.",
+  "about": "What an MCP app declares, and the WebKit content rules its page is held to (the core's web_view_host_rules.dart): `hosts` are its connect and resource domains, `frameHosts` its frame domains. Every UI that shows such a page in WebKit runs these. `addresses` are what a request or a frame may go to when an app declares its `hosts`. `ownDocuments` says which addresses are a document that a page wrote into a frame of its own: any other `about:` one, `about:blank` too, is an empty page that would take the place of what is there. A web view that is given a whole page may start it at `about:blank`; that is not a frame's step.",
   "cases": [
     {
       "name": "no host: nothing loads",
@@ -983,7 +983,7 @@
     },
     {
       "address": "about:blank",
-      "own": true
+      "own": false
     },
     {
       "address": "about:blank#pier",
