@@ -65,6 +65,9 @@ class _RecordingShareApiService extends ApiService {
   /// How many reads of the chat fail before one is answered, as offline.
   int unansweredReads = 0;
 
+  /// What such a read fails with.
+  Object readError = StateError('offline');
+
   /// While set, reads of the chat wait for it.
   Completer<void>? heldReads;
 
@@ -77,7 +80,7 @@ class _RecordingShareApiService extends ApiService {
     await heldReads?.future;
     if (unansweredReads > 0) {
       unansweredReads -= 1;
-      throw StateError('offline');
+      throw readError;
     }
     return <String, dynamic>{'id': id, 'share_id': serverShareId};
   }
@@ -806,6 +809,58 @@ void main() {
       }
     });
   }
+
+  testWidgets('Copy Link says that the server was not reached, over the '
+      'sheet, when it could not say what link there is', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final api = _RecordingShareApiService(serverShareId: 'existing-share')
+      ..unansweredReads = 100
+      ..readError = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/x'),
+        reason: 'refused',
+      );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          isAuthenticatedProvider2.overrideWithValue(true),
+          apiServiceProvider.overrideWithValue(api),
+          currentUserProvider2.overrideWithValue(_testUser),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+          conversationsProvider.overrideWith(_TestConversations.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => ChatShareSheet(
+                    conversation: _chat().copyWith(shareId: 'existing-share'),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byKey(const Key('chat-share-copy')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text(l10n.unableToConnectServer).hitTestable(), findsOneWidget);
+    expect(api.shareCalls, 0);
+    await _settleToasts(tester);
+  });
 
   testWidgets('platform share uses the latest re-snapshotted URL', (
     tester,

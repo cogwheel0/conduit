@@ -17,7 +17,8 @@ enum AdaptiveSnackBarType { info, success, warning, error }
 class AdaptiveSnackBar {
   AdaptiveSnackBar._();
 
-  static OverlayEntry? _activeIOSEntry;
+  /// The message on an overlay.
+  static OverlayEntry? _activeEntry;
 
   /// Shows [message]. What it returns takes the message away again: nothing
   /// happens once it has gone by itself, and nothing for iOS's own toast.
@@ -54,9 +55,9 @@ class AdaptiveSnackBar {
     }
 
     if (!PlatformUiCapabilities.isIOS) {
-      final status = _statusColors(context, type);
+      final over = _overPopup(context);
       final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) return _nothing;
+      if (over == null && messenger == null) return _nothing;
       // Only the one on screen can be closed: one still waiting behind
       // another, or sliding in, closes as soon as it is there.
       var visible = false;
@@ -65,61 +66,63 @@ class AdaptiveSnackBar {
       late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
       void close() {
         unwanted = true;
-        if (visible && !gone && messenger.mounted) bar.close();
+        if (visible && !gone && messenger!.mounted) bar.close();
       }
 
-      bar = messenger.showSnackBar(
-        SnackBar(
-          onVisible: () {
-            visible = true;
-            if (unwanted) close();
-          },
-          content: Text(
-            message,
-            style: status == null ? null : TextStyle(color: status.onBase),
-          ),
-          duration: duration,
-          // Material keeps one with an action until it is used, over whatever
-          // is at the bottom of the screen: a chat's message field. Only a
-          // screen reader's user needs that long to reach the action.
-          persist: action != null && MediaQuery.accessibleNavigationOf(context),
-          backgroundColor:
-              status?.base ??
-              switch (type) {
-                AdaptiveSnackBarType.info => Theme.of(
-                  context,
-                ).snackBarTheme.backgroundColor,
-                AdaptiveSnackBarType.success => Colors.green.shade700,
-                AdaptiveSnackBarType.warning => Colors.orange.shade700,
-                AdaptiveSnackBarType.error => Colors.red.shade700,
-              },
-          action: action == null
-              ? null
-              : SnackBarAction(
-                  label: action,
-                  textColor: status?.onBase,
-                  onPressed: onActionPressed ?? () {},
-                ),
+      final status = _statusColors(context, type);
+      final snackBar = SnackBar(
+        onVisible: () {
+          visible = true;
+          if (unwanted) close();
+        },
+        content: Text(
+          message,
+          style: status == null ? null : TextStyle(color: status.onBase),
         ),
+        duration: duration,
+        // Material keeps one with an action until it is used, over whatever
+        // is at the bottom of the screen: a chat's message field. Only a
+        // screen reader's user needs that long to reach the action.
+        persist: action != null && MediaQuery.accessibleNavigationOf(context),
+        // Its own way out ends in a scaffold.
+        dismissDirection: over == null ? null : DismissDirection.none,
+        backgroundColor:
+            status?.base ??
+            switch (type) {
+              AdaptiveSnackBarType.info => Theme.of(
+                context,
+              ).snackBarTheme.backgroundColor,
+              AdaptiveSnackBarType.success => Colors.green.shade700,
+              AdaptiveSnackBarType.warning => Colors.orange.shade700,
+              AdaptiveSnackBarType.error => Colors.red.shade700,
+            },
+        action: action == null
+            ? null
+            : SnackBarAction(
+                label: action,
+                textColor: status?.onBase,
+                onPressed: () {
+                  onActionPressed?.call();
+                  if (over != null) _removeActiveEntry();
+                },
+              ),
       );
+      if (over != null) {
+        return _insert(
+          over,
+          (dismiss) => _SnackBarOverPopup(bar: snackBar, onDismiss: dismiss),
+        );
+      }
+      bar = messenger!.showSnackBar(snackBar);
       bar.closed.then((_) => gone = true).ignore();
       return close;
     }
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
     if (overlay == null) return _nothing;
-    _activeIOSEntry?.remove();
-    late final OverlayEntry entry;
-    // The active one is the only one there: removed once, before its first
-    // frame too.
-    void dismiss() {
-      if (!identical(_activeIOSEntry, entry)) return;
-      _activeIOSEntry = null;
-      entry.remove();
-    }
-
-    entry = OverlayEntry(
-      builder: (context) => _IOSBanner(
+    return _insert(
+      overlay,
+      (dismiss) => _IOSBanner(
         message: message,
         type: type,
         duration: duration,
@@ -128,17 +131,55 @@ class AdaptiveSnackBar {
         onDismiss: dismiss,
       ),
     );
-    _activeIOSEntry = entry;
+  }
+
+  /// Puts a message on [overlay] in place of the one there, and gives what
+  /// takes it away.
+  static VoidCallback _insert(
+    OverlayState overlay,
+    Widget Function(VoidCallback dismiss) build,
+  ) {
+    _removeActiveEntry();
+    late final OverlayEntry entry;
+    // The active one is the only one there: removed once, before its first
+    // frame too.
+    void dismiss() {
+      if (identical(_activeEntry, entry)) _removeActiveEntry();
+    }
+
+    entry = OverlayEntry(builder: (_) => build(dismiss));
+    _activeEntry = entry;
     overlay.insert(entry);
     return dismiss;
+  }
+
+  static void _removeActiveEntry() {
+    final entry = _activeEntry;
+    _activeEntry = null;
+    entry?.remove();
+  }
+
+  /// Where a message shows above the sheet, dialog or menu that lies over the
+  /// page, null when none does. Material draws it in the page's own scaffold,
+  /// under all of them.
+  static OverlayState? _overPopup(BuildContext context) {
+    final root = Navigator.maybeOf(context, rootNavigator: true);
+    for (final navigator in {Navigator.maybeOf(context), root}) {
+      Route<dynamic>? top;
+      navigator?.popUntil((route) {
+        top = route;
+        return true;
+      });
+      if (top is PopupRoute) return root?.overlay;
+    }
+    return null;
   }
 
   /// Takes away the message on screen and those waiting behind it. Not iOS's
   /// own toast.
   static void clear(BuildContext context) {
     ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
-    _activeIOSEntry?.remove();
-    _activeIOSEntry = null;
+    _removeActiveEntry();
   }
 
   static void _nothing() {}
@@ -168,6 +209,64 @@ class AdaptiveSnackBar {
     if (value == const Duration(seconds: 5)) return CNToastDuration.long;
     return null;
   }
+}
+
+/// Material's own [bar], shown without a scaffold.
+class _SnackBarOverPopup extends StatefulWidget {
+  const _SnackBarOverPopup({required this.bar, required this.onDismiss});
+
+  final SnackBar bar;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_SnackBarOverPopup> createState() => _SnackBarOverPopupState();
+}
+
+class _SnackBarOverPopupState extends State<_SnackBarOverPopup>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation =
+      SnackBar.createAnimationController(vsync: this);
+  late final SnackBar _bar = widget.bar.withAnimation(_animation);
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _animation.forward();
+    if (!widget.bar.persist) {
+      _timer = Timer(widget.bar.duration, () async {
+        await _animation.reverse();
+        if (mounted) widget.onDismiss();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: Align(
+      alignment: Alignment.bottomCenter,
+      child: SafeArea(
+        top: false,
+        child: Dismissible(
+          key: ObjectKey(_bar),
+          direction: DismissDirection.down,
+          resizeDuration: null,
+          onDismissed: (_) => widget.onDismiss(),
+          // The bar closes itself with the messenger above it, which is not to
+          // be the page's.
+          child: ScaffoldMessenger(child: _bar),
+        ),
+      ),
+    ),
+  );
 }
 
 class _IOSBanner extends StatefulWidget {

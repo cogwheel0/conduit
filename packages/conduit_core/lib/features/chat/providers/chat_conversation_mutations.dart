@@ -421,9 +421,15 @@ Future<ChatShareLink> shareConversationLink(
     );
   }
   if (unconfirmedShareId != null) {
-    final now = await lookUpOpenWebUiShareLink(ref, conversationId);
+    Object? unanswered;
+    final now = await lookUpOpenWebUiShareLink(
+      ref,
+      conversationId,
+      onUnanswered: (error) => unanswered = error,
+    );
     if (!now.confirmed) {
-      throw StateError('The server could not say whether the chat has a link');
+      throw unanswered ??
+          StateError('The server could not say whether the chat has a link');
     }
     if (now.shareId.isNotEmpty && now.shareId != unconfirmedShareId) {
       final api = _readProvider(ref, apiServiceProvider);
@@ -528,11 +534,13 @@ typedef OpenWebUiShareLinkLookup = ({String shareId, bool confirmed});
 /// Open WebUI answers only with the whole chat.
 ///
 /// With [timeout], it gives up on a server that has not answered by then.
-/// Throws when another account is in use by the time it has an answer.
+/// [onUnanswered] is told why the server could not say. Throws when another
+/// account is in use by the time it has an answer.
 Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
   dynamic ref,
   String conversationId, {
   Duration? timeout,
+  void Function(Object error)? onUnanswered,
 }) async {
   final owner = captureOpenWebUiConversationRead(ref);
   if (owner == null) return (shareId: '', confirmed: false);
@@ -540,6 +548,9 @@ Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
   final api = owner.api;
   String? shareId;
   var confirmed = false;
+  if (api == null && !openWebUiAccountGone(ref)) {
+    onUnanswered?.call(const OpenWebUiNotConnectedException());
+  }
   if (api != null) {
     try {
       final request = api.getChatRaw(
@@ -553,6 +564,7 @@ Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
         confirmed = true;
       }
     } catch (error) {
+      onUnanswered?.call(error);
       DebugLogger.log(
         'share-lookup-unanswered',
         scope: 'chat/share',
