@@ -529,65 +529,33 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       return;
     }
 
-    switch (action) {
-      case 'file':
-        final attachments = List<LocalAttachment>.from(
-          await fileService.pickFiles(),
-        );
-        if (!_ownsChannelOperation(
-          api,
-          authSessionEpoch,
-          channelId,
-          operationGeneration,
-        )) {
-          return;
-        }
-        await _sendAttachmentMessage(
-          attachments,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-          parentMessageId: parentMessageId,
-        );
-      case 'photo':
-        final attachments = List<LocalAttachment>.from(
-          await fileService.pickImages(),
-        );
-        if (!_ownsChannelOperation(
-          api,
-          authSessionEpoch,
-          channelId,
-          operationGeneration,
-        )) {
-          return;
-        }
-        await _sendAttachmentMessage(
-          attachments,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-          parentMessageId: parentMessageId,
-        );
-      case 'camera':
-        final attachment = await fileService.takePhoto() as LocalAttachment?;
-        if (attachment != null &&
-            _ownsChannelOperation(
-              api,
-              authSessionEpoch,
-              channelId,
-              operationGeneration,
-            )) {
-          await _sendAttachmentMessage(
-            [attachment],
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-            channelId: channelId,
-            operationGeneration: operationGeneration,
-            parentMessageId: parentMessageId,
-          );
-        }
+    final attachments = switch (action) {
+      'file' => List<LocalAttachment>.from(await fileService.pickFiles()),
+      'photo' => List<LocalAttachment>.from(await fileService.pickImages()),
+      'camera' => [?await fileService.takePhoto() as LocalAttachment?],
+      _ => const <LocalAttachment>[],
+    };
+    // The app's own copies of what was picked go with their message: posted,
+    // refused or failed, nothing here shows them again.
+    try {
+      if (!_ownsChannelOperation(
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      )) {
+        return;
+      }
+      await _sendAttachmentMessage(
+        attachments,
+        api: api,
+        authSessionEpoch: authSessionEpoch,
+        channelId: channelId,
+        operationGeneration: operationGeneration,
+        parentMessageId: parentMessageId,
+      );
+    } finally {
+      await discardPicks(attachments);
     }
   }
 

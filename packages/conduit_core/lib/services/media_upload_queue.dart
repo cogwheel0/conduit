@@ -656,35 +656,9 @@ extension _UploadExecution on MediaUploadCoordinator {
           }
         }
 
-        // A photo compressed as it was picked is the tray's own copy, which
-        // its preview, and a send that took it, read until the attachment is
-        // sent or removed and that send is done; those delete it. The row
-        // stays to clean it up after a restart.
-        if (pickedConversion &&
-            entry?.status == QueuedAttachmentStatus.completed &&
-            (_currentAttachment(filePath) != null || _sentHolds(filePath))) {
-          _trayHeldRows[filePath] = (queue: uploader, id: id);
-          return;
-        }
-
         // Keep the durable terminal row until every app-owned source/temp path
         // is confirmed absent. A failed cleanup is retried when this server's
         // queue is restored on a later launch.
-        final sourceCleaned = await _cleanupAttachmentForGeneration(
-          targetPath: filePath,
-          ownershipPath: filePath,
-          inflight: inflight,
-          fencePathIdentity: true,
-        );
-        if (!sourceCleaned) {
-          DebugLogger.warning(
-            'terminal-upload-cleanup-deferred',
-            scope: 'media/upload',
-            data: {'id': id, 'fileName': displayFileName},
-          );
-          return;
-        }
-
         if (tempFilePath != null) {
           final tempCleaned = await _cleanupAttachmentForGeneration(
             targetPath: tempFilePath,
@@ -700,6 +674,30 @@ extension _UploadExecution on MediaUploadCoordinator {
             );
             return;
           }
+        }
+
+        // The file belongs to its attachment: the tray shows it, and a send that
+        // took it reads it, until that is sent or taken out, which deletes it.
+        // The row stays to clean it up after a restart.
+        if (entry?.status == QueuedAttachmentStatus.completed &&
+            (_currentAttachment(filePath) != null || _sentHolds(filePath))) {
+          _trayHeldRows[filePath] = (queue: uploader, id: id);
+          return;
+        }
+
+        final sourceCleaned = await _cleanupAttachmentForGeneration(
+          targetPath: filePath,
+          ownershipPath: filePath,
+          inflight: inflight,
+          fencePathIdentity: true,
+        );
+        if (!sourceCleaned) {
+          DebugLogger.warning(
+            'terminal-upload-cleanup-deferred',
+            scope: 'media/upload',
+            data: {'id': id, 'fileName': displayFileName},
+          );
+          return;
         }
 
         await uploader.acknowledgeTerminal(id);

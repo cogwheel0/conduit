@@ -398,11 +398,11 @@ void main() {
         anyOf(QueuedAttachmentStatus.pending, QueuedAttachmentStatus.uploading),
       );
 
-      final terminalProcessed = queue.queueStream.firstWhere(
-        (items) => items.isEmpty,
+      final uploaded = queue.queueStream.firstWhere(
+        (items) => items.single.status == QueuedAttachmentStatus.completed,
       );
       finishUpload.complete('server-file');
-      await terminalProcessed.timeout(const Duration(seconds: 1));
+      await uploaded.timeout(const Duration(seconds: 1));
     },
   );
 
@@ -482,11 +482,17 @@ void main() {
       expect(queue.queue, hasLength(1));
       expect(container.read(attachedFilesProvider), hasLength(1));
 
-      final terminalProcessed = queue.queueStream.firstWhere(
-        (items) => items.isEmpty,
+      final uploaded = queue.queueStream.firstWhere(
+        (items) => items.single.status == QueuedAttachmentStatus.completed,
       );
       finishUpload.complete('server-file');
-      await terminalProcessed.timeout(const Duration(seconds: 1));
+      await uploaded.timeout(const Duration(seconds: 1));
+      await controller.removeAttachment(document.path);
+      if (queue.queue.isNotEmpty) {
+        await queue.queueStream
+            .firstWhere((items) => items.isEmpty)
+            .timeout(const Duration(seconds: 1));
+      }
 
       expect(uploadCalls, 1);
       expect(cleanedPaths, [document.path]);
@@ -1040,18 +1046,26 @@ void main() {
   });
 
   // The picker compresses a large photo once, into a JPEG of its own. One
-  // that stays over 500 KiB was encoded again on its way up, and the upload
-  // deleted it while the tray still showed it.
-  test('a photo compressed when it was picked goes up as it is, and stays '
-      'for the tray until it is removed', () async {
+  // that stays over 500 KiB was encoded again on its way up. An upload deleted
+  // the file while the tray still showed it.
+  for (final name in ['photo.jpg', 'screenshot.png', 'tides.pdf']) {
+  test('$name goes up as it was picked, and stays for the tray until it is '
+      'removed', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
-    final picked = await Directory.systemTemp.createTemp('conduit_img_');
+    final picked = await Directory.systemTemp.createTemp(
+      name == 'photo.jpg' ? 'conduit_img_' : 'conduit_picked_',
+    );
     addTearDown(() async {
       if (await picked.exists()) await picked.delete(recursive: true);
     });
-    final photo = File('${picked.path}/converted.jpg');
-    await photo.writeAsBytes(List<int>.filled(600 * 1024, 7));
+    final original = File(
+      '${picked.path}/${name == 'photo.jpg' ? 'converted.jpg' : name}',
+    );
+    await original.writeAsBytes(List<int>.filled(600 * 1024, 7));
+    final photo = name == 'photo.jpg'
+        ? original
+        : await takePickedFile(original.path);
     final converted = <String>[];
     final uploaded = <String>[];
     final queue = AttachmentUploadQueue();
@@ -1074,7 +1088,9 @@ void main() {
         }),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([
-            _pendingImage(photo, reportedBytes: 600 * 1024),
+            name == 'tides.pdf'
+                ? _pendingDocument(photo, reportedBytes: 600 * 1024)
+                : _pendingImage(photo, reportedBytes: 600 * 1024),
           ]),
         ),
       ],
@@ -1084,13 +1100,12 @@ void main() {
 
     await controller.upload(
       filePath: photo.path,
-      fileName: 'photo.jpg',
+      fileName: name,
       fileSize: 600 * 1024,
-      mimeType: 'image/jpeg',
     );
 
     expect(converted, isEmpty);
-    expect(uploaded, ['photo.jpg']);
+    expect(uploaded, [name]);
     final attached = container.read(attachedFilesProvider).single;
     expect(attached.status, FileUploadStatus.completed);
     // Sent with an Open WebUI model as any of its files.
@@ -1113,6 +1128,7 @@ void main() {
     expect(queue.queue, isEmpty, reason: 'the photo is gone, its row stayed');
     expect(await database.attachmentQueueDao.getAll(), isEmpty);
   });
+  }
 
   // A queued draft can take a file from the tray while a send that took it is
   // still going; when the draft lets it go, the send still reads it.
@@ -2393,6 +2409,9 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: document.path, fileName: 'notes.txt', fileSize: 6)
           .timeout(const Duration(seconds: 1));
+      await container
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(document.path);
       await cleanupAttempted.future.timeout(const Duration(seconds: 1));
       await Future<void>.delayed(Duration.zero);
 
@@ -2686,6 +2705,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     releaseUpload.complete();
     await upload.timeout(const Duration(seconds: 1));
+    await container
+        .read(mediaUploadControllerProvider)
+        .removeAttachment(original.path);
     await cleanupAttempted.future.timeout(const Duration(seconds: 1));
     await Future<void>.delayed(Duration.zero);
 
@@ -2974,9 +2996,10 @@ void main() {
         fileSize: 3,
         mimeType: 'image/bmp',
       );
-      await sourceCleanupEntered.future.timeout(const Duration(seconds: 1));
+      await oldUpload.timeout(const Duration(seconds: 1));
 
       final cancellation = controller.cancelUploadsForFile(original.path);
+      await sourceCleanupEntered.future.timeout(const Duration(seconds: 1));
       final replacementUpload = controller.upload(
         filePath: original.path,
         fileName: 'photo.bmp',
@@ -2987,13 +3010,6 @@ void main() {
 
       releaseSourceCleanup.complete();
       await cancellation.timeout(const Duration(seconds: 1));
-      try {
-        await oldUpload.timeout(const Duration(seconds: 1));
-      } on MediaUploadCancelledException {
-        // Both terminal completion and explicit cancellation are valid once
-        // the old durable row has been finalized.
-      }
-
       expect(await converted.exists(), isFalse);
       expect(await conversionDirectory.exists(), isFalse);
 

@@ -275,8 +275,8 @@ class MediaUploadCoordinator {
   final Map<String, int> _pathGenerations = <String, int>{};
   int _nextGeneration = 0;
 
-  /// The finished row of each photo the tray keeps (one compressed as it was
-  /// picked), by path. It goes once the photo leaves the tray and is deleted.
+  /// The finished row of each file the tray holds, by path. It goes once the
+  /// file leaves the tray and is deleted.
   final Map<String, ({AttachmentUploadQueue queue, String id})> _trayHeldRows =
       {};
 
@@ -422,6 +422,10 @@ class MediaUploadCoordinator {
       generation = active.generation;
     }
 
+    if (_trayHeldRows.containsKey(filePath) &&
+        _currentAttachment(filePath) == null) {
+      return cancelUploadsForFile(filePath);
+    }
     if (inflight != null &&
         identical(_inflight[filePath], inflight) &&
         _pathGenerations[filePath] == generation) {
@@ -799,7 +803,8 @@ class MediaUploadCoordinator {
   }) async {
     var inflight = _inflight.remove(filePath);
     if (givenUp) inflight?.givenUp = true;
-    if (inflight == null) {
+    // One whose file the tray held is done, though it may be about to end.
+    if (inflight == null || _trayHeldRows.containsKey(filePath)) {
       inflight = UploadAttempt(generation: ++_nextGeneration)
         ..markExecutionSettled();
       _pathGenerations[filePath] = inflight.generation;

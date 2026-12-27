@@ -301,8 +301,8 @@ const maxPickedImageBytes = 20 * 1024 * 1024;
 /// over 20 MB, or when [owns] says the chat, account or model the picker
 /// was opened for is no longer the one shown (the pick would go to another
 /// backend), otherwise each added to the tray ([addFiles]) and uploaded
-/// ([upload]) with its size. False when refused; [discardStaged] then
-/// removes copies made only for this pick (the native page's). [onNotReady]
+/// ([upload]) with its size. False when refused; the copies made only for this
+/// pick then go, by [discardStaged], unless that is null. [onNotReady]
 /// hears, once, that the chat's backend or model takes no file now; the files
 /// stay in the tray.
 Future<bool> acceptPickedAttachments(
@@ -313,7 +313,8 @@ Future<bool> acceptPickedAttachments(
   required Future<void> Function(LocalAttachment attachment, int size) upload,
   Future<LocalAttachment> Function(LocalAttachment picked) convert =
       compressPickedImage,
-  Future<void> Function(String path)? discardStaged,
+  Future<void> Function(String path)? discardStaged =
+      cleanupTerminalAttachmentFile,
   void Function(ChatBackendNotReady reason)? onNotReady,
 }) async {
   final attachments = [
@@ -363,6 +364,13 @@ Future<bool> acceptPickedAttachments(
     }
   }
   return true;
+}
+
+/// Deletes the app's own copies of [picks] that go into no message box.
+Future<void> discardPicks(Iterable<LocalAttachment> picks) async {
+  for (final pick in picks) {
+    await cleanupTerminalAttachmentFile(pick.file.path);
+  }
 }
 
 /// Opens a photo picker or the camera; nothing else in the app does. [from]

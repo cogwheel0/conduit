@@ -957,6 +957,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
               true,
         ),
       );
+      if (!mounted) return await discardPicks(attachments);
       if (attachments.isEmpty) {
         return;
       }
@@ -964,7 +965,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       for (final attachment in attachments) {
         final fileSize = await attachment.file.length();
         if (attachment.isImage && !chat.validateFileSize(fileSize, 20)) {
-          return;
+          return await discardPicks(attachments);
         }
       }
 
@@ -1085,6 +1086,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         );
       }
 
+      if (!mounted) return await discardPicks(attachments);
       if (attachments.isEmpty) {
         return;
       }
@@ -1094,7 +1096,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         final imageSize = await attachment.file.length();
         imageSizes[attachment] = imageSize;
         if (!chat.validateFileSize(imageSize, 20)) {
-          return;
+          return await discardPicks(attachments);
         }
       }
 
