@@ -31,8 +31,12 @@ enum Summary {
 }
 
 impl Summary {
-    /// A list once read says what it holds, whatever a later read came to.
+    /// A list once read says what it holds, whatever a later read came to:
+    /// but not once it isn't known whose it is, and that can't be read.
     fn of(admin: &HermesAdminStore) -> Self {
+        if !admin.in_use_known() && admin.connections_failed() {
+            return Self::Unavailable;
+        }
         let jobs = match &admin.jobs {
             None | Some(Loaded::Loading) => return Self::Loading,
             Some(Loaded::Failed(_)) => return Self::Unavailable,

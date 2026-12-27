@@ -9,19 +9,15 @@ impl HermesAdminStore {
     /// ended), and which connection is in use `now`, where it names one: what
     /// is shown, or being read, is read again.
     pub fn hermes_changed(&mut self, now: Option<&str>, cx: &mut Context<Self>) {
+        self.named = now.map(Into::into);
         self.refresh_connections(cx);
         // Shown, or still being read (a read from before the change could
         // answer last otherwise): read again, the newer read taken.
         if matches!(self.mcp, Some(Loaded::Ready(_) | Loaded::Loading)) {
             self.refresh_mcp(cx);
         }
-        let known = self.connection();
-        if known.is_some() && now.is_some() && known.as_deref() != now {
-            // Another connection's jobs from here on, which an answer doesn't
-            // say: none is taken until the connections, read above, name it.
-            self.jobs_order.forget();
-        } else if self.jobs.is_some() {
-            // The sidebar says how many are on, also while their page is closed.
+        // The sidebar says how many are on, also while their page is closed.
+        if self.jobs.is_some() {
             self.refresh_jobs(cx);
         }
         if self.agent.section.is_some() {
@@ -29,11 +25,23 @@ impl HermesAdminStore {
         }
     }
 
+    /// Whether the connections, as read, have the one Hermes last said is in
+    /// use. While they don't, jobs are neither read nor taken: an answer
+    /// doesn't say whose they are.
+    pub fn in_use_known(&self) -> bool {
+        let known = self.connection();
+        known.is_none() || self.named.is_none() || known == self.named
+    }
+
     /// Reads the jobs again if their last read failed and none is out. A list
-    /// read before that stays shown meanwhile.
+    /// read before that stays shown meanwhile. Not known whose they would be,
+    /// the connections are read instead, and the jobs follow from those.
     pub fn read_failed_jobs_again(&mut self, cx: &mut Context<Self>) {
-        let generation = self.generation;
-        if self.jobs_unread && self.reads_out.of(generation).jobs == 0 {
+        let (generation, known) = (self.generation, self.in_use_known());
+        let out = self.reads_out.of(generation);
+        if !known && out.connections == 0 {
+            self.refresh_connections(cx);
+        } else if self.jobs_unread && out.jobs == 0 {
             self.refresh_jobs(cx);
         }
     }
@@ -169,11 +177,24 @@ mod tests {
         let out = daemon.hold::<methods::HermesJobs>();
         store.update(cx, |s, cx| s.refresh_jobs(cx));
         changed("run:b", cx);
+        let read = daemon.calls::<methods::HermesJobs>().len();
+        cx.update(|cx| stores.look_at_hermes(cx));
+        store.update(cx, |s, cx| {
+            s.jobs_unread = true;
+            s.read_failed_again(cx);
+            s.refresh_jobs(cx);
+        });
         drop(out);
         cx.run_until_parked();
         assert_eq!(shown(&store, cx).as_deref(), Some("Watering, twice"));
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), read, "read");
         drop(list);
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert!(s.jobs.is_none(), "for the row to read"));
+        // A switch made here is known by its own answer.
+        store.update(cx, |s, cx| {
+            s.adopt_connections(connections("c"), cx);
+            assert!(s.in_use_known());
+        });
     }
 }

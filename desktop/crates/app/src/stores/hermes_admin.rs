@@ -130,6 +130,8 @@ pub struct HermesAdminStore {
     pub jobs: Option<Loaded<HermesJobs>>,
     /// The last read of the jobs failed: a list it had stays in `jobs`.
     jobs_unread: bool,
+    /// The connection the last `hermes.changed` named ([`Self::in_use_known`]).
+    named: Option<String>,
     /// Each job's run history, read when its disclosure opens.
     pub runs: HashMap<String, Loaded<Vec<HermesSessionDto>>>,
     /// The jobs whose run history is open.
@@ -347,7 +349,7 @@ impl HermesAdminStore {
 
     /// Forgets everything (another account, a reconnect): read again when asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
-        self.connections = None;
+        (self.connections, self.named) = (None, None);
         self.connections_failed = false;
         (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;
@@ -614,6 +616,10 @@ impl HermesAdminStore {
     }
 
     fn take_list(&mut self, list: HermesConnections, cx: &mut Context<Self>) {
+        // It names a switch asked for here before the daemon's word on it.
+        if self.connection().is_some() && self.in_use_known() {
+            self.named = None;
+        }
         // Another connection, Hermes turned off or on, or the one in use
         // changed under the same name (another address, other credentials:
         // the daemon names it anew).
@@ -1527,7 +1533,9 @@ impl HermesAdminStore {
     }
 
     pub fn refresh_jobs(&mut self, cx: &mut Context<Self>) {
-        let Some(rpc) = self.rpc() else { return };
+        let Some(rpc) = self.rpc().filter(|_| self.in_use_known()) else {
+            return;
+        };
         if self.jobs.is_none() {
             self.jobs = Some(Loaded::Loading);
             self.changed(cx);
@@ -1543,6 +1551,9 @@ impl HermesAdminStore {
                     return;
                 }
                 s.reads_out.of(ticket.generation).jobs -= 1;
+                if !s.in_use_known() {
+                    return;
+                }
                 match result {
                     // The next poll reads one that failed again.
                     Ok(jobs) => _ = s.take_answer(ticket, jobs, cx),
@@ -1595,7 +1606,7 @@ impl HermesAdminStore {
         mut jobs: HermesJobs,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_current(ticket.generation) {
+        if !self.is_current(ticket.generation) || !self.in_use_known() {
             return false;
         }
         self.pending_notices.append(&mut jobs.notices);

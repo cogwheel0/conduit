@@ -55,3 +55,51 @@ fn the_row_says_how_many_schedules_are_on(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(line(vcx), "0 active · 1 schedule");
 }
+
+/// Hermes goes on to another connection while the schedules are first read,
+/// and the connections can't be read: the row says so instead of loading for
+/// ever, and a look at Hermes's side reads them, then the schedules.
+#[gpui_kit::test]
+fn the_row_recovers_when_the_next_connection_could_not_be_read(cx: &mut TestAppContext) {
+    let connections = |active: &str| -> conduit_protocol::HermesConnections {
+        serde_json::from_value(serde_json::json!({
+            "enabled": true, "activeId": active, "connection": format!("run:{active}"),
+            "connections": [{"id": active, "name": "Shed", "active": true}],
+        }))
+        .unwrap()
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesJobs>(
+        serde_json::from_value(serde_json::json!({
+            "jobs": [{"id": "j1", "name": "Watering", "enabled": true}],
+        }))
+        .unwrap(),
+    );
+    let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+    let admin = stores.hermes_admin.clone();
+    admin.update(vcx, |a, cx| a.adopt_connections(connections("a"), cx));
+    let line = |vcx: &mut VisualTestContext| {
+        view.update(vcx, |s, cx| {
+            let l = cx.l10n().clone();
+            s.schedules_line(&l, cx).to_string()
+        })
+    };
+    let first = daemon.hold::<methods::HermesJobs>();
+    line(vcx);
+    vcx.run_until_parked();
+    daemon.once::<methods::HermesConnectionsList>(Err(conduit_daemon::protocol::error(
+        "rpc.timeout",
+        "slow",
+    )));
+    admin.update(vcx, |a, cx| a.hermes_changed(Some("run:b"), cx));
+    drop(first);
+    vcx.run_until_parked();
+    assert_eq!(line(vcx), "Schedules unavailable");
+
+    daemon.returns::<methods::HermesConnectionsList>(connections("b"));
+    vcx.update(|_, cx| stores.look_at_hermes(cx));
+    vcx.run_until_parked();
+    line(vcx);
+    vcx.run_until_parked();
+    assert_eq!(line(vcx), "1 active · 1 schedule");
+}
