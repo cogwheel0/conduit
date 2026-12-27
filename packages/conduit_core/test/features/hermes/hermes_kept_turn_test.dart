@@ -1,0 +1,458 @@
+import 'dart:convert';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show kHermesRowIdMeta;
+import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:test/test.dart';
+
+ChatStatusUpdate _tool(
+  String name, {
+  String? arguments,
+  String? result,
+  bool done = true,
+}) => ChatStatusUpdate(
+  action: 'hermes_tool_$name',
+  description: name,
+  done: done,
+  items: [
+    ?hermesToolArgumentsItem(arguments, sensitiveValues: const ['heron-9']),
+    if (result != null) ChatStatusItem(title: 'Result', snippet: result),
+  ],
+);
+
+ChatMessage _message(
+  String role,
+  String content, {
+  int? row,
+  List<ChatStatusUpdate> tools = const [],
+  List<Map<String, dynamic>>? files,
+}) => ChatMessage(
+  id: row == null ? 'kept' : 'row-$row',
+  role: role,
+  content: content,
+  timestamp: DateTime.utc(2026, 12, 27),
+  statusHistory: tools,
+  files: files,
+  metadata: {kHermesRowIdMeta: ?row},
+);
+
+void main() {
+  final asked = _message('user', 'Is the harbour open?', row: 1);
+  HermesKeptTurn turn(
+    String said, {
+    bool finished = false,
+    List<ChatStatusUpdate> tools = const [],
+    int askedSince = 0,
+  }) => HermesKeptTurn(
+    answer: _message('assistant', said, tools: tools),
+    finished: finished,
+    question: asked,
+    askedSince: askedSince,
+  );
+
+  /// What stays of [rows] beside a running answer that says [said].
+  List<String> beside(
+    List<ChatMessage> rows,
+    String said, {
+    List<ChatStatusUpdate> tools = const [],
+  }) {
+    final joined = joinHermesKeptTurns(
+      [asked, ...rows],
+      [turn(said, tools: tools)],
+    );
+    check(joined.messages.last.id).equals('kept');
+    return [
+      for (final message in joined.messages.skip(1))
+        if (message.id != 'kept') message.content,
+    ];
+  }
+
+  // Hiding a stored row needs proof that the answer says all of it.
+  for (final (what, rows, said, tools, stay) in [
+    (
+      'one passage stands for one row',
+      [
+        _message('assistant', 'It is.', row: 2),
+        _message('assistant', 'It  is.', row: 3),
+      ],
+      'It is.',
+      const <ChatStatusUpdate>[],
+      ['It  is.'],
+    ),
+    (
+      'words in another order',
+      [
+        _message('assistant', 'Until ten.', row: 2),
+        _message('assistant', 'It is.', row: 3),
+      ],
+      'It is. Until ten.',
+      const <ChatStatusUpdate>[],
+      ['It is.'],
+    ),
+    (
+      'a word within a longer one',
+      [_message('assistant', 'Yes', row: 2)],
+      'Yesterday it was.',
+      const <ChatStatusUpdate>[],
+      ['Yes'],
+    ),
+    (
+      'words parted elsewhere',
+      [_message('assistant', 'We are not able.', row: 2)],
+      'We are notable.',
+      const <ChatStatusUpdate>[],
+      ['We are not able.'],
+    ),
+    (
+      'one use of a tool stands for one',
+      [
+        _message('assistant', 'A', row: 2, tools: [_tool('look_up')]),
+        _message('assistant', 'B', row: 3, tools: [_tool('look_up')]),
+      ],
+      'A B',
+      [_tool('look_up')],
+      ['B'],
+    ),
+    (
+      'a tool used with other arguments',
+      [
+        _message(
+          'assistant',
+          '',
+          row: 2,
+          tools: [_tool('look_up', arguments: '{"place": "pier"}')],
+        ),
+      ],
+      '',
+      [_tool('look_up', arguments: '{"place":"harbour"}')],
+      [''],
+    ),
+    // One the app missed, before the one it saw.
+    for (final (stored, live) in [
+      ('{"command": "echo a b"}', '{"command":"echo ab"}'),
+      ('{"command": "echo a b"}', '{command: echo ab}'),
+      ('{"lines": 1}', '{"lines":"1"}'),
+      ('echo a b', 'echo ab'),
+    ])
+      (
+        'a tool used with $stored, where $live came',
+        [
+          _message(
+            'assistant',
+            '',
+            row: 2,
+            tools: [_tool('terminal', arguments: stored)],
+          ),
+        ],
+        '',
+        [_tool('terminal', arguments: live)],
+        [''],
+      ),
+    (
+      'a picture that did not come here',
+      [
+        _message(
+          'assistant',
+          'It is.',
+          row: 2,
+          files: [
+            {'type': 'image', 'url': 'https://hermes.example/a.png'},
+          ],
+        ),
+      ],
+      'It is.',
+      const <ChatStatusUpdate>[],
+      ['It is.'],
+    ),
+  ]) {
+    test('a row stays beside a running answer: $what', () {
+      check(beside(rows, said, tools: tools)).deepEquals(stay);
+    });
+  }
+
+  for (final written in [
+    '{"place":"pier 1","at":[1,2]}',
+    '{ "place": "pier  1", "at": [1, 2] }',
+  ]) {
+    test('a tool is the same with its arguments written as $written, and keeps '
+        'what its row says', () {
+      final joined = joinHermesKeptTurns(
+        [
+          asked,
+          _message(
+            'assistant',
+            '',
+            row: 2,
+            tools: [
+              _tool(
+                'look_up',
+                arguments: '{"place": "pier  1", "at": [1, 2]}',
+                result: 'open',
+              ),
+            ],
+          ),
+        ],
+        [
+          turn('', tools: [_tool('look_up', arguments: written)]),
+        ],
+      );
+      check(joined.messages).length.equals(2);
+      check(joined.messages.last.statusHistory.single.items.last.snippet)
+          .equals('open');
+    });
+  }
+
+  // The keys go from both, so what is left of them is compared.
+  for (final call in [
+    {'command': 'tide --password=heron-7 --at pier'},
+    {'place': 'pier', 'api_key': 'heron-7', 'days': 2},
+    {'command': "tide -H 'Authorization: Bearer heron-7' --at pier"},
+    // One of the connection's own, without a label.
+    {'command': 'tide heron-9 "pier"'},
+  ]) {
+    test('a tool called with $call is the same with the key taken out, and '
+        'another is not', () {
+      final others = {'first': 'moon', ...call};
+      for (final finished in [true, false]) {
+        for (final (stored, same) in [(call, true), (others, false)]) {
+          final kept = turn(
+            finished ? 'It is.' : '',
+            finished: finished,
+            tools: [_tool('terminal', arguments: jsonEncode(call))],
+          );
+          final joined = joinHermesKeptTurns(
+            [
+              asked,
+              _message(
+                'assistant',
+                '',
+                row: 2,
+                tools: [
+                  _tool(
+                    'terminal',
+                    // As Hermes writes it.
+                    arguments: jsonEncode(stored)
+                        .replaceAll('":', '": ')
+                        .replaceAll(',"', ', "'),
+                  ),
+                ],
+              ),
+              if (finished) _message('assistant', 'It is.', row: 3),
+            ],
+            [kept],
+          );
+          check(joined.found[kept]?.whole)
+              .equals(finished ? (same ? true : null) : false);
+          check(
+            joined.messages
+                .followedBy([if (!joined.found.containsKey(kept)) kept.answer])
+                .expand((message) => message.statusHistory),
+          ).length.equals(same ? 1 : 2);
+        }
+      }
+    });
+  }
+
+  test('long arguments are cut alike, and are the same as far as that', () {
+    String long(String path) => '{"path": "$path", "text": "${'a b ' * 900}"}';
+    for (final (stored, stay) in [
+      ('pier', <String>[]),
+      ('harbour', ['']),
+    ]) {
+      check(
+        beside(
+          [
+            _message(
+              'assistant',
+              '',
+              row: 2,
+              tools: [_tool('write', arguments: long(stored))],
+            ),
+          ],
+          '',
+          tools: [
+            _tool('write', arguments: jsonEncode(jsonDecode(long('pier')))),
+          ],
+        ),
+      ).deepEquals(stay);
+    }
+  });
+
+  test('a place without the words of a finished answer is another turn', () {
+    // Less than ours, but an answer to its end: another client's.
+    for (final other in ['Closed since noon.', 'It is.']) {
+      final joined = joinHermesKeptTurns(
+        [asked, _message('assistant', other, row: 2)],
+        [turn('It is. Until ten.', finished: true)],
+      );
+      check(joined.found).isEmpty();
+      check(joined.messages).length.equals(2);
+    }
+  });
+
+  // As with an older page of a long turn, put before what is on screen.
+  test('an answer already shown is there once beside stored rows of its turn, '
+      'with or without the last one', () {
+    final tools = [
+      _tool('look_up', arguments: '{"at":"pier"}'),
+      _tool('tide', arguments: '{"at":"pier"}'),
+    ];
+    final rows = [
+      for (final (index, tool) in tools.indexed)
+        _message('assistant', 'Step $index.', row: index + 2, tools: [tool]),
+      _message('assistant', 'It is.', row: 4),
+    ];
+    for (final named in [true, false]) {
+      for (final count in [1, 2, 3]) {
+        final answer = _message(
+          'assistant',
+          'Step 0. Step 1. It is.',
+          tools: tools,
+        );
+        final kept = HermesKeptTurn(
+          answer: answer,
+          finished: true,
+          rows: named ? const {1, 2, 3, 4} : const {},
+          question: named ? null : asked,
+          at: count + 2,
+        );
+        final note = _message('assistant', 'Allowed.');
+        final joined = joinHermesKeptTurns(
+          [asked, ...rows.take(count), note, answer],
+          [kept],
+        );
+        check(
+          because: '$count rows, ${named ? '' : 'not '}named',
+          joined.messages.map((message) => message.content),
+        ).deepEquals([
+          asked.content,
+          if (count == 3)
+            for (final row in rows) row.content,
+          note.content,
+          if (count < 3) answer.content,
+        ]);
+        check(joined.found[kept]!.whole).equals(count == 3);
+        check(joined.messages.map((message) => message.id).toSet())
+            .contains('kept');
+      }
+    }
+  });
+
+  test('a stored answer without a row id that says more than what came here is '
+      'shown', () {
+    final kept = HermesKeptTurn(
+      answer: _message('assistant', 'It is.'),
+      finished: true,
+      at: 1,
+    );
+    final joined = joinHermesKeptTurns(
+      [asked, _message('assistant', 'It is. Until ten.')],
+      [kept],
+    );
+    check(joined.messages.last.content).equals('It is. Until ten.');
+    check(joined.found[kept]!.whole).isTrue();
+  });
+
+  // As over SSE, which tells no arguments.
+  test('a row that is hidden gives what it has of a tool, whether or not its '
+      'arguments came here', () {
+    for (final finished in [true, false]) {
+      final stored = _tool('write', arguments: '{"at":"pier"}', result: 'ok');
+      final joined = joinHermesKeptTurns(
+        [
+          asked,
+          _message('assistant', '', row: 2, tools: [stored]),
+        ],
+        [
+          turn(
+            'It is.',
+            finished: finished,
+            tools: [_tool('write', done: finished)],
+          ),
+        ],
+      );
+      check(joined.messages).length.equals(2);
+      check(joined.messages.last.statusHistory.single.items)
+          .deepEquals(stored.items);
+    }
+  });
+
+  test('a row is one turn\'s only', () {
+    final turns = [for (var i = 0; i < 2; i++) turn('It is.', finished: true)];
+    final joined = joinHermesKeptTurns([
+      asked,
+      _message('assistant', 'It is.', row: 2),
+    ], turns);
+    check(joined.found.keys).deepEquals([turns.first]);
+  });
+
+  test('a tool of a finished turn has ended if its row or its stream says '
+      'so', () {
+    for (final (stored, live) in [(true, false), (false, true)]) {
+      final rows = [
+        asked,
+        _message(
+          'assistant',
+          'Let me look.',
+          row: 2,
+          tools: [_tool('look_up', done: stored)],
+        ),
+        _message('assistant', 'It is.', row: 3),
+      ];
+      final kept = turn(
+        'Let me look. It is.',
+        finished: true,
+        tools: [_tool('look_up', done: live)],
+      );
+      for (final count in [2, 3]) {
+        final joined = joinHermesKeptTurns(rows.take(count).toList(), [kept]);
+        check(joined.found[kept]!.whole).equals(count == 3);
+        check(
+          because: '$count rows, stored $stored, live $live',
+          joined.messages.expand((m) => m.statusHistory).map((s) => s.done),
+        ).deepEquals([true]);
+      }
+    }
+  });
+
+  test(
+    'a turn stored whole has the time its last row has, or else its own',
+    () {
+      for (final row in [DateTime.utc(2026, 12, 27, 9), DateTime.utc(1970)]) {
+        final joined = joinHermesKeptTurns(
+          [
+            asked,
+            _message('assistant', 'It is.', row: 2).copyWith(timestamp: row),
+          ],
+          [turn('It is.', finished: true)],
+        );
+        check(joined.messages.last.timestamp)
+            .equals(row.year > 1970 ? row : DateTime.utc(2026, 12, 27));
+      }
+    },
+  );
+
+  test('a finished turn stored in part keeps its answer until it is whole', () {
+    final tools = [_tool('look_up')];
+    final messages = [
+      asked,
+      _message('assistant', 'Let me look.', row: 2, tools: tools),
+    ];
+    final kept = turn('Let me look. It is.', finished: true, tools: tools);
+    final part = joinHermesKeptTurns(messages, [kept]);
+    check(part.found[kept]!.whole).isFalse();
+    check(part.messages.map((m) => m.content))
+        .deepEquals([asked.content, 'Let me look. It is.']);
+
+    final whole = joinHermesKeptTurns(
+      [...messages, _message('assistant', 'It is.', row: 3)],
+      [kept],
+    );
+    check(whole.found[kept]!.whole).isTrue();
+    check(whole.messages.map((m) => m.content))
+        .deepEquals([asked.content, 'Let me look.', 'It is.']);
+  });
+}

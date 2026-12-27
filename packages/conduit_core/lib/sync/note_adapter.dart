@@ -75,6 +75,9 @@ class NoteAdapter
     );
   }
 
+  /// [NotePullSync.listedIds].
+  Set<String> get listedIds => _pull.listedIds;
+
   @override
   Future<Map<String, dynamic>?> fetchRaw(String id) => _pull.fetchRaw(id);
 

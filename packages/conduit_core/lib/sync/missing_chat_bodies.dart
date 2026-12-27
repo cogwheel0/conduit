@@ -68,7 +68,8 @@ bool isFailureOfAll(Object error) {
 ///
 /// Each is asked for once, those stored meanwhile too, while [goOn]. Several
 /// failures in a row end it, unless they are the chats' own: then the server
-/// still answers for its list. So do [kMostUnreadable] of those. What is left
+/// still answers for its list. [kMostUnreadable] of any kind end it as well,
+/// chats the server does not have included, in a row or not. What is left
 /// has no body yet, so the next call goes on with it. [unread] is for a caller
 /// to pass again: only the deletion reconcile may remove a chat.
 Future<void> readMissingChatBodies({
@@ -108,7 +109,9 @@ Future<void> readMissingChatBodies({
   }
 
   Future<void> worker() async {
-    while (failedInARow < kPullFetchConcurrency && next < waiting.length) {
+    while (failedInARow < kPullFetchConcurrency &&
+        unreadable < kMostUnreadable &&
+        next < waiting.length) {
       await whenIdle?.call();
       if (!goOn() || next >= waiting.length) return;
       final id = waiting[next++];
@@ -117,6 +120,7 @@ Future<void> readMissingChatBodies({
         final response = await pull.fetchChatRaw(id);
         if (response == null) {
           unread.failed(id, answered: true);
+          unreadable++;
         } else {
           if (!goOn()) return;
           await pull.mergeChatResponseForAdapter(response);
@@ -127,17 +131,15 @@ Future<void> readMissingChatBodies({
       } catch (error, stackTrace) {
         if (await gone(id, error)) {
           unread.failed(id, answered: true);
+          unreadable++;
           answered();
           continue;
         }
         final ofAll = isFailureOfAll(error);
         unread.failed(id, answered: !ofAll);
         failedInARow++;
-        if (ofAll) {
-          allFailed = true;
-        } else {
-          unreadable++;
-        }
+        unreadable++;
+        if (ofAll) allFailed = true;
         DebugLogger.error(
           'missing-chat-unread',
           scope: 'sync/missing',
@@ -150,7 +152,7 @@ Future<void> readMissingChatBodies({
   }
 
   Future<bool> stillAnswers() async {
-    if (allFailed || unreadable >= kMostUnreadable) return false;
+    if (allFailed) return false;
     try {
       await client.getChatListPage(1);
       return true;
@@ -159,7 +161,7 @@ Future<void> readMissingChatBodies({
     }
   }
 
-  while (goOn()) {
+  while (goOn() && unreadable < kMostUnreadable) {
     if (failedInARow >= kPullFetchConcurrency) {
       if (!await stillAnswers()) break;
       answered();

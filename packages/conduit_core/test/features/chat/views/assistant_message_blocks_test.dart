@@ -127,6 +127,7 @@ void main() {
         AssistantStatusBlock() => 'status',
         AssistantMarkdownBlock(:final block) => block.kind.name,
         AssistantArtifactsBlock() => 'artifacts',
+        AssistantMadeItemsBlock() => 'items',
         AssistantErrorBlock() => 'error',
         AssistantCodeExecutionBlock() => 'codeExecution',
         AssistantChangedFilesBlock() => 'changedFiles',

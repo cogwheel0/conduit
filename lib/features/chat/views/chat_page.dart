@@ -27,6 +27,7 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 
 import 'dart:async';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
@@ -1324,7 +1325,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 merged.raw,
                 modelId: model.id,
                 trustedLocalDocumentKeys: trustedKeys,
-                sensitiveValues: service.config.sensitiveValues,
+                sensitiveValues: hermesSentSecrets(service),
               ),
               shownBefore,
             ),
@@ -1525,7 +1526,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
@@ -1538,7 +1539,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
@@ -1852,16 +1853,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (mounted) setState(() {});
     late final bool? dispatched;
     try {
-      dispatched = await _sendMessageAfterAdmission(
-        text,
-        owner: owner,
-        sentFiles: sentFiles,
-        contextAttachments: contextAttachments,
-        sendOwner: sendOwner,
-        compareModels: compareModels,
-        onSendPrepared: onSendPrepared,
-        onDraftCommitted: onDraftCommitted,
-      );
+      // Its model and its backend are waited for before the core's send counts
+      // it itself.
+      dispatched = await ref
+          .read(messagesOnTheirWayProvider)
+          .during(
+            () => _sendMessageAfterAdmission(
+              text,
+              owner: owner,
+              sentFiles: sentFiles,
+              contextAttachments: contextAttachments,
+              sendOwner: sendOwner,
+              compareModels: compareModels,
+              onSendPrepared: onSendPrepared,
+              onDraftCommitted: onDraftCommitted,
+            ),
+          );
     } finally {
       _releaseMessageSendAdmission(sendOwner);
     }

@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -1307,7 +1309,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // turns.*
   // ---------------------------------------------------------------------------
 
-  Future<SendTurnAccepted> send(SendTurn request) async {
+  /// Runs [turn] as a message on its way until it is told as sent, so that the
+  /// session does not end under it ([MessagesOnTheirWay]).
+  Future<SendTurnAccepted> _onItsWay(
+    Future<SendTurnAccepted> Function() turn,
+  ) => _container.read(messagesOnTheirWayProvider).during(turn);
+
+  Future<SendTurnAccepted> send(SendTurn request) =>
+      _onItsWay(() => _send(request));
+
+  Future<SendTurnAccepted> _send(SendTurn request) async {
     // The account the words are for: every wait below (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
@@ -1766,7 +1777,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final scope = session.scope.container;
     // The core's own rule, refused as the core refuses it.
-    if (!scope.read(comparisonRuntimeAvailableProvider)) {
+    if (!comparisonAvailableIn(
+      scope.read,
+      scope.read(activeConversationProvider),
+    )) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{
@@ -1775,9 +1789,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'comparing models needs a stored Open WebUI chat',
       );
     }
-    final models = <Model>[
-      for (final id in request.compareModels) await _resolveModel(id),
-    ];
+    final models = <Model>[];
+    final leftOut = <String>{};
+    for (final id in request.compareModels) {
+      try {
+        models.add(await _resolveModel(id));
+      } on RpcError catch (error) {
+        if (error.code != ConduitErrorCodes.notFound) rethrow;
+        leftOut.add(id);
+      }
+    }
+    leftOut.addAll(comparisonLeavesOut(scope.read, models));
+    if (leftOut.isNotEmpty) {
+      throw OpenChatSend.comparisonRefused(
+        ComparisonAdmissionException(
+          ComparisonAdmissionFailure.modelUnavailable,
+          modelIds: request.compareModels.where(leftOut.contains).toList(),
+        ),
+      );
+    }
     // The tools belong to the chat: the app's open chat compares with the
     // ones its composer has chosen, as the app's own comparison does.
     final tools = session.root
@@ -2096,6 +2126,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The new question is a sibling of the old one, so the old question keeps
   /// its answer and everything after it. [selectedNow] is as [regenerate]'s.
   Future<SendTurnAccepted> edit(
+    EditTurn request, {
+    Future<String?> Function()? selectedNow,
+  }) => _onItsWay(() => _edit(request, selectedNow: selectedNow));
+
+  Future<SendTurnAccepted> _edit(
     EditTurn request, {
     Future<String?> Function()? selectedNow,
   }) async {
@@ -4585,14 +4620,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     turn.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
-      TurnBlocks(
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        openWebUiLinks: _openWebUiLinks(session, turn),
-        blocks: parsed.blocks,
-        artifacts: parsed.artifacts,
-        tasks: _tasksOf(session),
-      ),
+      _lastBlocks(session, turn),
       scope: turn.chatId,
     );
     if (turn.blocksReschedule) {
@@ -4715,13 +4743,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     companion.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
-      TurnBlocks(
-        chatId: turn.chatId,
-        messageId: id,
-        openWebUiLinks: _openWebUiLinks(session, turn, id),
-        blocks: parsed.blocks,
-        artifacts: parsed.artifacts,
-      ),
+      _lastCompanionBlocks(session, turn, id),
       scope: turn.chatId,
     );
     if (companion.blocksReschedule) {

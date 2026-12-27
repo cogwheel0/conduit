@@ -258,8 +258,19 @@ void main() {
     bool Function()? replyArrives,
     bool Function()? stillWanted,
     Future<void> Function()? whileChecked,
+    String to = 'https://chat.example',
+    void Function(_Network network, Uri address)? whenAsked,
   }) async {
     var asked = 0;
+    final network =
+        await _Network.start({
+            'location': '$to/health',
+            'secure': secure,
+            'needsCookie': needsCookie,
+            'user': user,
+            'identity': identity,
+          })
+          ..whileChecked = whileChecked;
     final failure = await HttpOverrides.runWithHttpOverrides(
       () async => moveSavedAddressToHttps(
         container,
@@ -274,22 +285,17 @@ void main() {
               ),
           joining: joining,
         ),
-        to: 'https://chat.example',
+        to: to,
         confirmSendingSession: (address) async {
           asked++;
+          whenAsked?.call(network, address);
           return agrees;
         },
         confirmChangingInUse: stopReply ?? () async => true,
         replyArrives: replyArrives ?? () => false,
         stillWanted: stillWanted ?? () => true,
       ),
-      await _Network.start({
-        'location': 'https://chat.example/health',
-        'secure': secure,
-        'needsCookie': needsCookie,
-        'user': user,
-        'identity': identity,
-      })..whileChecked = whileChecked,
+      network,
     );
     final registry = await storage.getOpenWebUiRegistryStrict();
     return (
@@ -321,6 +327,103 @@ void main() {
     final (failure, urls, _) = await moved(container);
     check(failure).isNull();
     check(urls).deepEquals([https]);
+  });
+
+  for (final from in ['http://chat.example', 'http://chat.example:8080']) {
+    const other = 'https://chat.example:8443';
+    test('nothing of the address goes from $from to another port before a '
+        'yes', () async {
+      final plain = ServerConfig(id: 'a', name: 'Chat', url: from);
+      for (final (what, saved, sends) in [
+        (
+          'headers',
+          plain.copyWith(
+            customHeaders: const {'X-Gate': 'synthetic', 'Cookie': 'proxy=1'},
+          ),
+          (gates: true, certificates: false),
+        ),
+        (
+          'a certificate',
+          plain.copyWith(
+            mtlsCertificateChainPem: certificate,
+            mtlsPrivateKeyPem: privateKey,
+          ),
+          (gates: false, certificates: true),
+        ),
+      ]) {
+        final (container, _) = await signedIn(saved);
+        late _Network network;
+        void askedFirst(_Network at, Uri address) {
+          network = at;
+          check(because: what, '$address').equals(other);
+          check(because: what, at.asked).isEmpty();
+          check(because: what, at.certificates).equals(0);
+        }
+
+        await check(
+          moved(
+            container,
+            to: other,
+            chosen: saved,
+            user: 'user-a',
+            agrees: false,
+            whenAsked: askedFirst,
+          ),
+        ).throws<HttpsMoveDeclined>();
+        check(because: what, network.asked).isEmpty();
+        check(because: what, network.certificates).equals(0);
+
+        // A yes to what is no Open WebUI is told as that.
+        final (refused, kept, _) = await moved(
+          container,
+          to: other,
+          chosen: saved,
+          secure: 'anotherApp',
+          whenAsked: askedFirst,
+        );
+        check(because: what, refused).equals(
+          const ServerAddressProblemFailure(ServerAddressProblem.notOpenWebUi),
+        );
+        check(because: what, kept).deepEquals([from]);
+
+        final (failure, urls, asked) = await moved(
+          container,
+          to: other,
+          chosen: saved,
+          user: 'user-a',
+          whenAsked: askedFirst,
+        );
+        check(because: what, failure).isNull();
+        check(because: what, urls).deepEquals([other]);
+        check(because: what, asked).equals(1);
+        check(
+          because: what,
+          network.asked.any((request) => request.gate),
+        ).equals(sends.gates);
+        check(
+          because: what,
+          network.asked.any((request) => request.cookie),
+        ).isFalse();
+        check(
+          because: what,
+          network.certificates > 0,
+        ).equals(sends.certificates);
+      }
+    });
+  }
+
+  test('an address with nothing to send is looked at before the question '
+      'about its session', () async {
+    final (container, _) = await signedIn(http);
+    final (failure, _, asked) = await moved(
+      container,
+      to: 'https://chat.example:8443',
+      secure: 'anotherApp',
+    );
+    check(failure).equals(
+      const ServerAddressProblemFailure(ServerAddressProblem.notOpenWebUi),
+    );
+    check(asked).equals(0);
   });
 
   test('a server that gave no answer about its account is not taken for one '

@@ -85,6 +85,7 @@ mixin _HealthApi on _ApiServiceBase {
             cancelToken: initialRequestCancelToken,
           )
           .timeout(deadline.remaining());
+      HttpsOnlyOrigins.note(response);
       if (response.statusCode == HttpStatus.ok) return true;
       if (!publicHealthRedirectStatusCodes.contains(response.statusCode)) {
         return false;
@@ -163,7 +164,9 @@ mixin _HealthApi on _ApiServiceBase {
         '/health',
         options: Options(responseType: ResponseType.stream),
       );
-      if (redirectsToHttps(response)) {
+      HttpsOnlyOrigins.note(response);
+      // The headers of the server go along.
+      if (redirectsToDefaultHttps(response)) {
         final secure = response.requestOptions.uri.replace(
           scheme: 'https',
           port: 443,

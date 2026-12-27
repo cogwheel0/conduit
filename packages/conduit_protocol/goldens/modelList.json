@@ -5,7 +5,8 @@
       "name": "GPT-4o",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -18,7 +19,8 @@
         "profileId": "home",
         "remoteModelId": "llama3"
       },
-      "logo": "meta"
+      "logo": "meta",
+      "comparable": false
     },
     {
       "id": "qwen3:8b",
@@ -26,7 +28,8 @@
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
-      "device": "Studio Mac · Garage lab"
+      "device": "Studio Mac · Garage lab",
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,

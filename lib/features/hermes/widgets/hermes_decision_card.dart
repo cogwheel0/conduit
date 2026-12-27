@@ -62,6 +62,18 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   Future<void> _submit([String? override]) async {
     final value = override ?? _controller.text;
     if (value.trim().isEmpty || _submitting) return;
+    await _send(value);
+  }
+
+  /// Hermes goes on without a password or secret: an empty value. What was
+  /// typed goes at once, whatever becomes of the answer.
+  Future<void> _skip() async {
+    if (_submitting) return;
+    _controller.clear();
+    await _send('');
+  }
+
+  Future<void> _send(String value) async {
     setState(() => _submitting = true);
     final resolved = await widget.onSubmit(value);
     if (!mounted) return;
@@ -181,19 +193,32 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                 onSubmitted: (_) => _submit(),
               ),
               const SizedBox(height: Spacing.sm),
-              ConduitButton(
-                text: l10n.hermesSendResponse,
-                isCompact: true,
-                isLoading: _submitting,
-                onPressed: _submitting
-                    ? null
-                    : () => _submit(
-                        _selectedChoices.isEmpty
-                            ? null
-                            : widget.multiSelect
-                            ? jsonEncode(_selectedChoices.toList())
-                            : _selectedChoices.single,
-                      ),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  if (_sensitive)
+                    ConduitButton(
+                      text: l10n.hermesClarifySkip,
+                      isCompact: true,
+                      isSecondary: true,
+                      onPressed: _submitting ? null : _skip,
+                    ),
+                  ConduitButton(
+                    text: l10n.hermesSendResponse,
+                    isCompact: true,
+                    isLoading: _submitting,
+                    onPressed: _submitting
+                        ? null
+                        : () => _submit(
+                            _selectedChoices.isEmpty
+                                ? null
+                                : widget.multiSelect
+                                ? jsonEncode(_selectedChoices.toList())
+                                : _selectedChoices.single,
+                          ),
+                  ),
+                ],
               ),
             ],
           ],

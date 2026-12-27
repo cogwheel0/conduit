@@ -20,6 +20,8 @@
 //! Secrets never come back from the daemon: a saved header value, client
 //! key or key password shows as configured, and is kept unless replaced.
 
+mod https;
+
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -33,8 +35,8 @@ use conduit_protocol::{
     Event, ExternalAuthCompletion, ServerAddressChangeOutcome, ServerAddressCheckOutcome,
     ServerAddressCheckRequest, ServerAddressConfirmation, ServerAddressDto,
     ServerAddressEditResult, ServerAddressForm, ServerAddressHeader, ServerAddressRemoveRequest,
-    ServerAddressReorderRequest, ServerAddressSaveRequest, ServerAddresses, ServerDraft, ServerRef,
-    events, methods,
+    ServerAddressReorderRequest, ServerAddressSaveRequest, ServerAddresses, ServerDraft,
+    ServerHttpsOfferRequest, ServerRef, events, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -55,6 +57,7 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
 use crate::views::accounts::{account_row, change_account, remove_account};
 use crate::views::forms::{self, PemFile};
+use crate::views::https_address::{Chosen, choose_https, confirmation_spec, reply_spec};
 use crate::views::server_form::{AdvancedFields, HasAdvanced, advanced_section};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::{privacy, words};
@@ -134,6 +137,7 @@ pub struct ServerSheet {
     stores: Stores,
     pub server_id: String,
     pub addresses: Option<ServerAddresses>,
+    offers: Vec<https::Offer>,
     /// Why the addresses could not be read or changed.
     pub notice: Option<String>,
     /// The server's name, saved with Done when changed.
@@ -209,6 +213,7 @@ impl ServerSheet {
             stores,
             server_id,
             addresses: None,
+            offers: vec![],
             notice: None,
             name,
             name_saved: String::new(),
@@ -248,6 +253,7 @@ impl ServerSheet {
                             s.name.update(cx, |i, cx| i.set_value(name, window, cx));
                             s.name_read = true;
                             s.addresses = Some(addresses);
+                            s.ask_https(cx);
                         }
                         Err(e) => s.notice = Some(words::connect_error(&e, cx.l10n())),
                     }
@@ -268,6 +274,7 @@ impl ServerSheet {
             if let Ok(addresses) = call.await {
                 let _ = this.update(cx, |s, cx| {
                     s.addresses = Some(addresses);
+                    s.ask_https(cx);
                     cx.notify();
                 });
             }
@@ -330,6 +337,7 @@ impl ServerSheet {
             }
         }
         self.editor = None;
+        self.ask_https(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -832,10 +840,10 @@ impl ServerSheet {
         form_section(
             l10n.accounts_server_addresses(),
             Some(l10n.accounts_server_addresses_help().into()),
-            vec![
-                conduit_components::views::kit::grouped(rows, cx).into_any_element(),
-                div().pt(px(8.)).child(add).into_any_element(),
-            ],
+            std::iter::once(conduit_components::views::kit::grouped(rows, cx).into_any_element())
+                .chain(self.https_offers(cx))
+                .chain([div().pt(px(8.)).child(add).into_any_element()])
+                .collect(),
             cx,
         )
         .into_any_element()
@@ -898,18 +906,6 @@ fn ask_and_remove<V: 'static>(
         },
     )
     .detach();
-}
-
-/// The sheet asking before the address in use changes while a reply
-/// arrives through it.
-fn reply_spec(l10n: &L10n) -> SheetSpec {
-    SheetSpec::new(
-        l10n.accounts_reply_in_progress_title(),
-        l10n.accounts_address_change_stops_reply(),
-        l10n.accounts_address_change_anyway(),
-        l10n.cancel(),
-    )
-    .destructive()
 }
 
 impl Focusable for ServerSheet {
@@ -1284,7 +1280,7 @@ impl AddressEditor {
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
         let l10n = cx.l10n().clone();
-        let request = ServerAddressCheckRequest {
+        let mut request = ServerAddressCheckRequest {
             server_id: self.server_id.clone(),
             endpoint_id: self.saved.as_ref().map(|a| a.id.clone()),
             form: self.form(cx),
@@ -1308,6 +1304,24 @@ impl AddressEditor {
                         cx.notify();
                     });
                 };
+                // Before the check, which takes the redirect for a sign-in proxy.
+                let offer = ServerHttpsOfferRequest {
+                    url: request.form.url.clone(),
+                    allow_self_signed_certificates: request.form.allow_self_signed_certificates,
+                    tailscale_routing: request.form.tailscale_routing.clone(),
+                    server_id: Some(request.server_id.clone()),
+                    endpoint_id: request.endpoint_id.clone(),
+                };
+                match choose_https(&rpc, offer, cx).await {
+                    Chosen::AsTyped => {}
+                    Chosen::Https(address) => {
+                        request.form.url = address.clone();
+                        let _ = this.update_in(cx, |s, window, cx| {
+                            s.url.update(cx, |i, cx| i.set_value(address, window, cx))
+                        });
+                    }
+                    Chosen::Left => return,
+                }
                 let found = match rpc.call::<methods::ServersAddressesCheck>(&request).await {
                     Ok(f) => f,
                     Err(e) => return fail(cx, words::connect_error(&e, &l10n), false),
@@ -1380,23 +1394,13 @@ impl AddressEditor {
                             return;
                         }
                         ServerAddressChangeOutcome::NeedsConfirmation => {
-                            let spec = match result.confirmation {
+                            let spec = confirmation_spec(&result, &l10n);
+                            match result.confirmation {
                                 Some(ServerAddressConfirmation::ReplyInProgress) => {
-                                    save.stop_replies = true;
-                                    reply_spec(&l10n)
+                                    save.stop_replies = true
                                 }
-                                _ => {
-                                    save.send_session_confirmed = true;
-                                    SheetSpec::new(
-                                        l10n.accounts_address_confirm_title(),
-                                        l10n.accounts_address_confirm_message(
-                                            &result.host.clone().unwrap_or_default(),
-                                        ),
-                                        l10n.accounts_address_confirm_action(),
-                                        l10n.cancel(),
-                                    )
-                                }
-                            };
+                                _ => save.send_session_confirmed = true,
+                            }
                             let Ok(ask) = cx.update(|window, cx| present_sheet(window, spec, cx))
                             else {
                                 return;
@@ -1692,384 +1696,4 @@ impl Render for AddressEditor {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-
-    use gpui_kit::VisualTestContext;
-    use serde_json::json;
-
-    use crate::views::sheet::bench::bench;
-
-    /// Seed lab's two addresses, the first in use.
-    fn seed_lab() -> ServerAddresses {
-        serde_json::from_value(json!({
-            "serverId": "srv",
-            "name": "Seed lab",
-            "addresses": [
-                {"id": "e1", "url": "http://127.0.0.1:20531", "inUse": true},
-                {"id": "e2", "url": "http://127.0.0.1:20532"},
-            ],
-            "removable": true,
-        }))
-        .unwrap()
-    }
-
-    fn on_sheet<V: SheetBody>(
-        vcx: &mut VisualTestContext,
-        f: impl FnOnce(&mut V, &mut Window, &mut Context<V>),
-    ) {
-        vcx.update(|_, cx| {
-            let body = sheet::current::<V>(cx).expect("the sheet is down");
-            let window = sheet::current_window(cx).expect("the sheet's window");
-            let _ = window.update(cx, |_, window, cx| {
-                body.update(cx, |s, cx| f(s, window, cx))
-            });
-        });
-    }
-
-    fn open_seed_lab(stores: &Stores, vcx: &mut VisualTestContext) {
-        let s = stores.clone();
-        vcx.update(|window, cx| open(&s, "srv", window, cx));
-        vcx.run_until_parked();
-        assert!(
-            vcx.update(|_, cx| sheet::current::<ServerSheet>(cx))
-                .is_some()
-        );
-    }
-
-    fn rename(vcx: &mut VisualTestContext, name: &str) {
-        let name = name.to_string();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| {
-            s.name.update(cx, |i, cx| i.set_value(name, w, cx))
-        });
-    }
-
-    fn quit_counted(vcx: &mut VisualTestContext) -> Rc<Cell<u32>> {
-        let quits = Rc::new(Cell::new(0));
-        let counted = quits.clone();
-        vcx.update(|_, cx| sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1))));
-        for _ in 0..2 {
-            vcx.run_until_parked();
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_secs(5));
-        }
-        vcx.run_until_parked();
-        quits
-    }
-
-    fn beeps(vcx: &mut VisualTestContext) -> u32 {
-        vcx.update(|_, cx| cx.global::<crate::shell::sheet::Beeps>().0)
-    }
-
-    fn sheet_up(vcx: &mut VisualTestContext) -> bool {
-        vcx.update(|_, cx| sheet::current::<ServerSheet>(cx))
-            .is_some()
-    }
-
-    /// A new name typed and not saved: Quit asks first, and so does Add
-    /// Account on This Server. "Keep editing" (the bench's answer) keeps
-    /// the sheet and its name, and adds nothing; Discard adds the account.
-    #[gpui_kit::test]
-    fn quit_and_add_account_ask_before_dropping_a_typed_name(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        open_seed_lab(&stores, vcx);
-        rename(vcx, "Seed lab annex");
-        let quits = quit_counted(vcx);
-        assert_eq!(quits.get(), 0, "Quit dropped the typed name");
-        assert!(sheet_up(vcx));
-        assert_eq!(beeps(vcx), 0);
-
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.add_account(w, cx));
-        vcx.run_until_parked();
-        assert!(sheet_up(vcx), "Add Account dropped the typed name");
-        assert!(daemon.calls::<methods::AccountsAdd>().is_empty());
-        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.add_account(w, cx));
-        vcx.run_until_parked();
-        assert!(!sheet_up(vcx));
-        assert_eq!(daemon.calls::<methods::AccountsAdd>().len(), 1);
-    }
-
-    /// Add Account on This Server while a reply is being written: the
-    /// sheet is gone by the time the daemon says so, and the question comes
-    /// up on the window it hung on.
-    #[gpui_kit::test]
-    fn add_account_asks_about_a_running_reply_once_the_sheet_is_gone(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        use crate::stores::accounts::tests::{account, list};
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        daemon.returns::<methods::AccountsAdd>(conduit_protocol::AccountChangeResult {
-            outcome: conduit_protocol::AccountChangeOutcome::BlockedByActiveReply,
-            accounts: list(vec![account("a", "Avery", true, true)]),
-        });
-        open_seed_lab(&stores, vcx);
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.add_account(w, cx));
-        vcx.run_until_parked();
-        assert!(!sheet_up(vcx));
-        let asked = vcx.update(|_, cx| {
-            cx.try_global::<crate::shell::sheet::AutoAnswered>()
-                .map(|a| a.0.clone())
-                .unwrap_or_default()
-        });
-        assert_eq!(
-            asked,
-            [crate::l10n::L10n::new("en").desktop_reply_in_progress()],
-            "the running reply was never asked about"
-        );
-    }
-
-    /// Quit while Done's rename is out queues nothing: a beep, no quit,
-    /// and the sheet stays until the rename lands.
-    #[gpui_kit::test]
-    fn quit_during_a_rename_beeps_and_stays(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        open_seed_lab(&stores, vcx);
-        rename(vcx, "Seed lab annex");
-        let held = daemon.hold::<methods::ServersUpdate>();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.done(w, cx));
-        vcx.run_until_parked();
-        let quits = quit_counted(vcx);
-        assert_eq!(beeps(vcx), 1, "Quit during the rename did not beep");
-        assert_eq!(quits.get(), 0);
-        assert!(sheet_up(vcx));
-        drop(held);
-        vcx.run_until_parked();
-    }
-
-    /// The name takes no typing until it is read, nor while Done saves it:
-    /// what Done saves is what the field shows, and the read never writes
-    /// over what was typed.
-    #[gpui_kit::test]
-    fn the_name_takes_no_typing_until_read_or_while_saved(cx: &mut gpui_kit::TestAppContext) {
-        let app = cx.clone();
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        // The first read (the name's) is held; a refresh of the addresses,
-        // asked as another window changes the server, lands first.
-        let reading = daemon.hold_one::<methods::ServersAddressesList>(0);
-        let s = stores.clone();
-        vcx.update(|window, cx| open(&s, "srv", window, cx));
-        vcx.run_until_parked();
-        on_sheet::<ServerSheet>(vcx, |s, _, cx| s.refresh(cx));
-        vcx.run_until_parked();
-        let type_into_name = |text: &str, vcx: &mut VisualTestContext| {
-            on_sheet::<ServerSheet>(vcx, |s, w, cx| s.name.update(cx, |i, cx| i.focus(w, cx)));
-            vcx.update(|_, cx| {
-                if let Some(handle) = sheet::current_window(cx) {
-                    let _ = handle.update(cx, |_, window, cx| window.draw(cx).clear(cx));
-                }
-            });
-            vcx.run_until_parked();
-            let window = vcx
-                .update(|_, cx| sheet::current_window(cx))
-                .expect("the sheet's window");
-            let mut sheet_cx = VisualTestContext::from_window(window, &app);
-            sheet_cx.simulate_input(text);
-            vcx.run_until_parked();
-        };
-        let name = |vcx: &mut VisualTestContext| {
-            vcx.update(|_, cx| {
-                let body = sheet::current::<ServerSheet>(cx).expect("the sheet is down");
-                forms::text(&body.read(cx).name, cx)
-            })
-        };
-        type_into_name("Kiln", vcx);
-        assert_eq!(name(vcx), "", "typing went in before the name was read");
-        drop(reading);
-        vcx.run_until_parked();
-        assert_eq!(name(vcx), "Seed lab");
-        rename(vcx, "Seed lab annex");
-        let held = daemon.hold::<methods::ServersUpdate>();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.done(w, cx));
-        vcx.run_until_parked();
-        type_into_name(" East", vcx);
-        assert_eq!(
-            name(vcx),
-            "Seed lab annex",
-            "typing went in while Done saved"
-        );
-        drop(held);
-        vcx.run_until_parked();
-    }
-
-    /// A removal the user confirmed is on its way: Quit beeps and waits
-    /// for nothing.
-    #[gpui_kit::test]
-    fn quit_during_a_removal_beeps_and_stays(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        open_seed_lab(&stores, vcx);
-        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
-        let held = daemon.hold::<methods::ServersAddressesRemove>();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.remove("e2", w, cx));
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ServersAddressesRemove>().len(), 1);
-        let quits = quit_counted(vcx);
-        assert_eq!(beeps(vcx), 1, "Quit during the removal did not beep");
-        assert_eq!(quits.get(), 0);
-        assert!(sheet_up(vcx));
-        drop(held);
-        vcx.run_until_parked();
-    }
-
-    /// An address's Save is on its way in the editor: Quit beeps.
-    #[gpui_kit::test]
-    fn quit_during_an_address_save_beeps_and_stays(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        open_seed_lab(&stores, vcx);
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(None, w, cx));
-        vcx.run_until_parked();
-        let held = daemon.hold::<methods::ServersAddressesCheck>();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| {
-            let editor = s.editor.clone().expect("the editor is open");
-            editor.update(cx, |e, cx| {
-                e.url
-                    .update(cx, |i, cx| i.set_value("http://127.0.0.1:20533", w, cx));
-                e.save(w, cx);
-            });
-        });
-        vcx.run_until_parked();
-        let quits = quit_counted(vcx);
-        assert_eq!(beeps(vcx), 1, "Quit during the address save did not beep");
-        assert_eq!(quits.get(), 0);
-        assert!(sheet_up(vcx));
-        drop(held);
-        vcx.run_until_parked();
-    }
-
-    /// While an address's Save is out the editor takes no typing: Save
-    /// saves the form as it found it, and closes, so nothing typed after
-    /// may be closed over.
-    #[gpui_kit::test]
-    fn an_address_save_out_takes_no_typing(cx: &mut gpui_kit::TestAppContext) {
-        let app = cx.clone();
-        let (daemon, stores, vcx) = bench(cx);
-        daemon.returns::<methods::ServersAddressesList>(seed_lab());
-        open_seed_lab(&stores, vcx);
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(None, w, cx));
-        vcx.run_until_parked();
-        let editor = Rc::new(std::cell::RefCell::new(None));
-        let kept = editor.clone();
-        // The name field has the caret, as when the user is typing in it.
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| {
-            let e = s.editor.clone().expect("the editor is open");
-            e.update(cx, |e, cx| {
-                e.url
-                    .update(cx, |i, cx| i.set_value("http://127.0.0.1:20533", w, cx));
-                e.label.update(cx, |i, cx| {
-                    i.set_value("Office", w, cx);
-                    i.focus(w, cx);
-                });
-            });
-            *kept.borrow_mut() = Some(e);
-        });
-        let editor = editor.borrow().clone().expect("the editor");
-        let draw = |vcx: &mut VisualTestContext| {
-            vcx.update(|_, cx| {
-                if let Some(handle) = sheet::current_window(cx) {
-                    let _ = handle.update(cx, |_, window, cx| window.draw(cx).clear(cx));
-                }
-            });
-            vcx.run_until_parked();
-        };
-        draw(vcx);
-        let held = daemon.hold::<methods::ServersAddressesCheck>();
-        on_sheet::<ServerSheet>(vcx, |_, w, cx| editor.update(cx, |e, cx| e.save(w, cx)));
-        vcx.run_until_parked();
-        draw(vcx);
-        let window = vcx
-            .update(|_, cx| sheet::current_window(cx))
-            .expect("the sheet's window");
-        let mut sheet_cx = VisualTestContext::from_window(window, &app);
-        sheet_cx.simulate_input(" East");
-        vcx.run_until_parked();
-        let label = vcx.update(|_, cx| forms::text(&editor.read(cx).label, cx));
-        drop(held);
-        vcx.run_until_parked();
-        assert_eq!(label, "Office", "typing went in while Save was out");
-    }
-
-    #[gpui_kit::test]
-    fn an_address_keeps_and_sends_its_tailscale_routing(cx: &mut gpui_kit::TestAppContext) {
-        let (daemon, stores, vcx) = bench(cx);
-        // Another window's setting won the check, behind a proxy; its window
-        // asks for the Tailscale rule first, and gets no further here.
-        daemon.returns::<methods::ServersAddressesCheck>(
-            serde_json::from_value(json!({"outcome": "behindProxy", "checkId": "c1",
-                "url": "http://127.0.0.1:20532", "tailscaleRouting": "auto"}))
-            .unwrap(),
-        );
-        let _held = daemon.hold::<methods::TailscaleWebviewProxy>();
-        vcx.update(|_, cx| {
-            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
-            crate::install_state_for_test(stores.clone(), cx);
-        });
-        let mut addresses = seed_lab();
-        addresses.addresses[1].tailscale_routing = "always".into();
-        daemon.returns::<methods::ServersAddressesList>(addresses);
-        open_seed_lab(&stores, vcx);
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(Some("e2"), w, cx));
-        vcx.run_until_parked();
-        on_sheet::<ServerSheet>(vcx, |s, w, cx| {
-            let editor = s.editor.clone().expect("the editor is open");
-            editor.update(cx, |e, cx| {
-                assert!(!e.is_dirty(cx), "opening changed nothing");
-                assert_eq!(e.form(cx).tailscale_routing, "always");
-                e.adv.tailscale_routing = "never".into();
-                assert!(e.is_dirty(cx), "a routing change is a change");
-                assert_eq!(e.form(cx).tailscale_routing, "never");
-                e.save(w, cx);
-            });
-        });
-        vcx.run_until_parked();
-        // With the form as it opened, to tell what was changed here.
-        let sent = &daemon.calls::<methods::ServersAddressesCheck>()[0];
-        assert_eq!(sent["form"]["tailscaleRouting"], "never");
-        assert_eq!(sent["filledWith"]["tailscaleRouting"], "always");
-        // Only the Mac has a sign-in window, and so a rule for one.
-        #[cfg(target_os = "macos")]
-        {
-            let rule = &daemon.calls::<methods::TailscaleWebviewProxy>()[0];
-            assert_eq!(rule["routing"], "auto", "not the one the check used");
-        }
-    }
-
-    fn ids(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn a_dragged_address_lands_where_it_was_dropped() {
-        let all = ids(&["a", "b", "c"]);
-        assert_eq!(moved(&all, 0, 2), ids(&["b", "c", "a"]));
-        assert_eq!(moved(&all, 2, 0), ids(&["c", "a", "b"]));
-        assert_eq!(moved(&all, 1, 1), all);
-        assert_eq!(moved(&all, 5, 0), all, "a row no longer there");
-    }
-
-    #[test]
-    fn an_address_is_called_by_its_name_else_its_host() {
-        let mut a = ServerAddressDto {
-            id: "e".into(),
-            url: "http://lab.example.net:8080".into(),
-            label: Some("  ".into()),
-            in_use: false,
-            allow_self_signed_certificates: false,
-            tailscale_routing: "auto".into(),
-            custom_header_names: vec![],
-            has_mutual_tls_credentials: false,
-            mtls_certificate_label: None,
-            mtls_private_key_label: None,
-            has_private_key_password: false,
-        };
-        assert_eq!(address_title(&a), "lab.example.net");
-        a.label = Some("Home network".into());
-        assert_eq!(address_title(&a), "Home network");
-    }
-}
+mod tests;

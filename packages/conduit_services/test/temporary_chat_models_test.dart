@@ -962,6 +962,37 @@ void main() {
     await chats.delete(saved);
     check(held()).length.equals(before);
   });
+
+  test('a comparison is offered the server\'s own models, and refused by the '
+      'name of any other', () async {
+    final listed = (await ModelsService(runtime.container).list()).models;
+    check([
+      for (final model in listed)
+        if (model.comparable) model.id,
+    ]).deepEquals([models[_By.openWebUi]!]);
+
+    final own = models[_By.openWebUi]!;
+    for (final others in [
+      [models[_By.direct]!],
+      [models[_By.apple]!, 'hermes:agent:gone'],
+      ['sloe-model'],
+    ]) {
+      final before = asked();
+      for (final compared in [
+        [own, ...others],
+        [...others, own],
+      ]) {
+        await check(
+          turns.send(SendTurn(text: 'Which rope?', compareModels: compared)),
+        ).throws<RpcError>(
+          (it) => it.has((e) => e.args, 'args')
+            ..['reason'].equals('modelUnavailable')
+            ..['models'].equals(jsonEncode(others)),
+        );
+      }
+      check(asked()).deepEquals(before);
+    }
+  });
 }
 
 /// What [by] answers to [question] here.
