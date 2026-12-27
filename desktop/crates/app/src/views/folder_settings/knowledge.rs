@@ -13,8 +13,8 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, ElementId, Entity, EventEmitter, FontWeight, Role, ScrollHandle,
-    SharedString, Subscription, Task, WeakEntity, Window, div, px,
+    AnyElement, AsyncApp, Context, ElementId, Entity, EventEmitter, FontWeight, MouseButton, Role,
+    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::ActiveL10n as _;
@@ -82,15 +82,19 @@ impl KnowledgePicker {
             InputEvent::PressEnter { .. } => this.pick(this.highlighted, cx),
             _ => {}
         });
-        // Ahead of the sheet, whose Esc would cancel it.
+        // Ahead of the sheet, whose Esc would cancel it. Esc closes the list
+        // wherever the focus is: a button pressed may have gone with it.
         let weak = cx.entity().downgrade();
+        let shown_in = window.window_handle();
         let keys = crate::shell::app_prompt::intercept_behind(cx, move |event, window, cx| {
             let k = &event.keystroke;
             let Some(this) = weak.upgrade().filter(|_| !k.modifiers.modified()) else {
                 return;
             };
             let field = this.read(cx).search.read(cx).focus_handle(cx);
-            if field.is_focused(window) && this.update(cx, |p, cx| p.key(&k.key, cx)) {
+            let ours = field.is_focused(window)
+                || (k.key == "escape" && window.window_handle() == shown_in);
+            if ours && this.update(cx, |p, cx| p.key(&k.key, cx)) {
                 cx.stop_propagation();
             }
         });
@@ -401,6 +405,16 @@ impl Render for KnowledgePicker {
             rows.push(note(l10n.folder_project_nothing_to_add(), &t, false));
         }
         div()
+            // A click anywhere here leaves the keyboard with the field: the
+            // sheet would take it.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    window.prevent_default();
+                    let field = this.search.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
+                }),
+            )
             .w_full()
             .flex()
             .flex_col()
@@ -466,6 +480,16 @@ mod tests {
                 .collect();
             Ok(serde_json::to_value(ServerFileList { items }).unwrap())
         });
+    }
+
+    /// A folder that may take knowledge, so that its sheet shows the list.
+    fn allotment(daemon: &FakeDaemon) {
+        daemon.returns::<methods::FoldersGet>(
+            serde_json::from_value(serde_json::json!({
+                "id": "f1", "name": "Allotment", "canRename": true, "canWrite": true,
+            }))
+            .unwrap(),
+        );
     }
 
     fn open(
@@ -585,6 +609,130 @@ mod tests {
             vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
                 .is_some()
         );
+    }
+
+    /// Clicks the list's child `ix`, scrolled to first.
+    fn click(list: &Entity<KnowledgePicker>, ix: usize, vcx: &mut VisualTestContext) {
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        let mut sheet = VisualTestContext::from_window(window, vcx);
+        let draw = |sheet: &mut VisualTestContext| {
+            sheet.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        // Laid out, the sheet brought to it, and it to `ix`.
+        draw(&mut sheet);
+        list.read_with(&sheet, |p, _| p.scroll.scroll_to_item(ix));
+        for _ in 0..3 {
+            draw(&mut sheet);
+        }
+        let at = list.read_with(&sheet, |p, _| {
+            let row = p.scroll.bounds_for_item(ix).expect("a child to click");
+            row.center() + p.scroll.offset()
+        });
+        sheet.simulate_click(gpui_kit::point(at.x.min(px(60.)), at.y), Default::default());
+        sheet.run_until_parked();
+    }
+
+    /// A click on a row, Load More or Try Again leaves the keyboard with the
+    /// field: the arrows and Return go on, and Esc closes the list alone.
+    #[gpui_kit::test]
+    fn a_click_leaves_the_keyboard_with_the_field(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        allotment(&daemon);
+        library(&daemon);
+        let sheet = open(vcx, stores);
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        VisualTestContext::from_window(window, vcx)
+            .simulate_resize(gpui_kit::size(px(WIDTH), px(900.)));
+        let list = picker(&sheet, vcx);
+        let shown = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+                .is_some()
+        };
+        let state = |vcx: &mut VisualTestContext| {
+            let field = list.read_with(vcx, |p, cx| p.search.read(cx).focus_handle(cx));
+            let focused = vcx
+                .update_window(window, |_, window, _| field.is_focused(window))
+                .unwrap();
+            (focused, list.read_with(vcx, |p, _| p.offered().count()))
+        };
+        assert_eq!(state(vcx), (true, 33));
+        // The heading, then the rows.
+        click(&list, 1, vcx);
+        assert_eq!(state(vcx), (true, 32), "a row");
+        // After the 29 knowledge bases left.
+        click(&list, 30, vcx);
+        assert_eq!(state(vcx), (true, 62), "Load More");
+        daemon.once::<methods::ComposerKnowledge>(Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Timeout,
+        )));
+        list.update(vcx, |p, cx| p.load_bases(cx));
+        vcx.run_until_parked();
+        // Two headings, 62 rows and what went wrong stand before Try Again.
+        click(&list, 65, vcx);
+        assert_eq!(state(vcx), (true, 67), "Try Again");
+
+        press("down", vcx);
+        assert_eq!(list.read_with(vcx, |p, _| p.highlighted), 1);
+        press("enter", vcx);
+        assert_eq!(state(vcx), (true, 66));
+        press("escape", vcx);
+        assert!(sheet.read_with(vcx, |s, _| s.picker.is_none()));
+        assert!(shown(vcx));
+    }
+
+    /// Esc closes the list and not the sheet, wherever the focus is: in the
+    /// field, or nowhere, as after a button that went as it was pressed. The
+    /// next one is the sheet's.
+    #[gpui_kit::test]
+    fn esc_closes_the_list_then_the_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        allotment(&daemon);
+        library(&daemon);
+        for nowhere in [false, true] {
+            let sheet = open(vcx, stores.clone());
+            let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+            if nowhere {
+                vcx.update_window(window, |_, window, cx| window.blur(cx))
+                    .unwrap();
+            }
+            let shown = |vcx: &mut VisualTestContext| {
+                vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+                    .is_some()
+            };
+            press("escape", vcx);
+            assert!(sheet.read_with(vcx, |s, _| s.picker.is_none()));
+            assert!(shown(vcx), "nowhere: {nowhere}");
+            press("escape", vcx);
+            assert!(!shown(vcx), "nowhere: {nowhere}");
+        }
+    }
+
+    /// Another search is read from its first row, however far down the last
+    /// one was.
+    #[gpui_kit::test]
+    fn another_search_starts_at_the_top(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        allotment(&daemon);
+        library(&daemon);
+        let sheet = open(vcx, stores);
+        let list = picker(&sheet, vcx);
+        for _ in 0..20 {
+            press("down", vcx);
+        }
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        let top = |vcx: &mut VisualTestContext| {
+            vcx.update_window(window, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            f32::from(list.read_with(vcx, |p, _| p.scroll.offset().y))
+        };
+        assert!(top(vcx) < 0., "the premise");
+        gpui_kit::TestAppContext::simulate_input(vcx, window, "Garden");
+        vcx.executor().advance_clock(SEARCH_DELAY);
+        vcx.run_until_parked();
+        assert_eq!(top(vcx), 0.);
     }
 
     /// The list opens at the sheet's end, under its fold: the sheet shows it to
