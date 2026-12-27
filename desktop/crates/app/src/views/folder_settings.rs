@@ -17,8 +17,8 @@ use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::{Button, IconButton, grouped_section};
 use conduit_protocol::{
-    ComposerSearch, FolderKnowledgeItem, FolderOverview, FolderRef, FolderSettings, FolderUpdate,
-    KnowledgeQuery, NoticeLevel, methods,
+    FolderKnowledgeItem, FolderOverview, FolderRef, FolderSettings, FolderUpdate, NoticeLevel,
+    methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -36,11 +36,12 @@ use crate::stores::rpc::Rpc;
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
+mod knowledge;
+
+use knowledge::{KnowledgePicker, KnowledgePickerEvent};
+
 /// The sheet's width.
 pub const WIDTH: f32 = 560.;
-
-/// How many knowledge bases and files the Add Knowledge menu lists.
-const MENU_ITEMS: usize = 30;
 
 /// Opens the sheet for `folder_id` on the main window.
 pub fn open(stores: Stores, folder_id: &str, window: &mut Window, cx: &mut App) {
@@ -81,9 +82,8 @@ pub struct FolderSettingsSheet {
     initial: FolderEdit,
     name: Entity<InputState>,
     prompt: Entity<TextareaState>,
-    /// What Add Knowledge offers: knowledge bases, then files.
-    bases: Vec<FolderKnowledgeItem>,
-    files: Vec<FolderKnowledgeItem>,
+    /// Add Knowledge's list, while it is open.
+    picker: Option<(Entity<KnowledgePicker>, Subscription)>,
     saving: bool,
     pub failure: Option<String>,
     /// What Open WebUI's folder page shows beside the settings: the
@@ -144,8 +144,7 @@ impl FolderSettingsSheet {
             initial: FolderEdit::default(),
             name,
             prompt,
-            bases: vec![],
-            files: vec![],
+            picker: None,
             saving: false,
             failure: None,
             overview: None,
@@ -317,55 +316,17 @@ impl FolderSettingsSheet {
         let call = self.rpc.call::<methods::FoldersGet>(&FolderRef {
             folder_id: self.folder_id.clone(),
         });
-        let bases = self
-            .rpc
-            .call::<methods::ComposerKnowledge>(&KnowledgeQuery::default());
-        let files = self
-            .rpc
-            .call::<methods::FilesList>(&ComposerSearch::default());
         let handle = window.window_handle();
         self._load = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let bases = bases.await;
-                let files = files.await;
                 let _ = handle.update(cx, |_, window, cx| {
-                    let _ = this.update(cx, |s, cx| {
-                        s.bases = bases
-                            .map(|l| {
-                                l.items
-                                    .into_iter()
-                                    .take(MENU_ITEMS)
-                                    .map(|k| FolderKnowledgeItem {
-                                        r#type: "collection".into(),
-                                        id: k.id,
-                                        name: k.name,
-                                        missing: false,
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        s.files = files
-                            .map(|l| {
-                                l.items
-                                    .into_iter()
-                                    .take(MENU_ITEMS)
-                                    .map(|f| FolderKnowledgeItem {
-                                        r#type: "file".into(),
-                                        id: f.id,
-                                        name: f.name,
-                                        missing: false,
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        match result {
-                            Ok(settings) => s.adopt(settings, window, cx),
-                            Err(e) => {
-                                log::warn!("folders.get: {e}");
-                                s.failure = Some(failure_text(&e, &cx.l10n().clone()));
-                                cx.notify();
-                            }
+                    let _ = this.update(cx, |s, cx| match result {
+                        Ok(settings) => s.adopt(settings, window, cx),
+                        Err(e) => {
+                            log::warn!("folders.get: {e}");
+                            s.failure = Some(failure_text(&e, &cx.l10n().clone()));
+                            cx.notify();
                         }
                     });
                 });
@@ -382,7 +343,7 @@ impl FolderSettingsSheet {
         self.initial = edit.clone();
         self.edit = edit;
         self.settings = Some(settings);
-        cx.notify();
+        self.knowledge_changed(cx);
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -486,8 +447,41 @@ impl FolderSettingsSheet {
     fn remove_knowledge(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.edit.knowledge.len() {
             self.edit.knowledge.remove(index);
-            cx.notify();
+            self.knowledge_changed(cx);
         }
+    }
+
+    /// Adds `item` to the folder's knowledge, unless it is there.
+    pub fn add_knowledge(&mut self, item: FolderKnowledgeItem, cx: &mut Context<Self>) {
+        let has = |k: &FolderKnowledgeItem| k.r#type == item.r#type && k.id == item.id;
+        if !self.edit.knowledge.iter().any(has) {
+            self.edit.knowledge.push(item);
+            self.knowledge_changed(cx);
+        }
+    }
+
+    fn knowledge_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some((picker, _)) = &self.picker {
+            picker.update(cx, |p, cx| p.set_taken(&self.edit.knowledge, cx));
+        }
+        cx.notify();
+    }
+
+    /// Add Knowledge: its list opens under the folder's knowledge, or closes.
+    pub fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.take().is_none() {
+            let rpc = self.rpc.clone();
+            let picker = cx.new(|cx| KnowledgePicker::new(rpc, &self.edit.knowledge, window, cx));
+            let picked = cx.subscribe(&picker, |this, _, e: &KnowledgePickerEvent, cx| match e {
+                KnowledgePickerEvent::Picked(item) => this.add_knowledge(item.clone(), cx),
+                KnowledgePickerEvent::Dismissed => {
+                    this.picker = None;
+                    cx.notify();
+                }
+            });
+            self.picker = Some((picker, picked));
+        }
+        cx.notify();
     }
 
     pub fn on_choice(&mut self, action: &SettingsChoice, cx: &mut Context<Self>) {
@@ -495,26 +489,6 @@ impl FolderSettingsSheet {
             "folder-add-model" => {
                 if !self.edit.model_ids.contains(&action.value) {
                     self.edit.model_ids.push(action.value.clone());
-                }
-            }
-            "folder-add-knowledge" => {
-                let Some((kind, id)) = action.value.split_once(':') else {
-                    return;
-                };
-                let found = self
-                    .bases
-                    .iter()
-                    .chain(self.files.iter())
-                    .find(|k| k.r#type == kind && k.id == id)
-                    .cloned();
-                if let Some(item) = found
-                    && !self
-                        .edit
-                        .knowledge
-                        .iter()
-                        .any(|k| k.r#type == item.r#type && k.id == item.id)
-                {
-                    self.edit.knowledge.push(item);
                 }
             }
             _ => return,
@@ -809,12 +783,7 @@ impl FolderSettingsSheet {
         .into_any_element()
     }
 
-    fn knowledge_section(
-        &self,
-        l10n: &L10n,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn knowledge_section(&self, l10n: &L10n, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.conduit().clone();
         let view = cx.entity().downgrade();
         let mut rows: Vec<AnyElement> = self
@@ -882,58 +851,48 @@ impl FolderSettingsSheet {
         if rows.is_empty() {
             rows.push(note(l10n.folder_project_no_knowledge(), cx));
         }
-        let taken = |k: &FolderKnowledgeItem| {
-            self.edit
-                .knowledge
-                .iter()
-                .any(|e| e.r#type == k.r#type && e.id == k.id)
-        };
-        let bases: Vec<_> = self.bases.iter().filter(|k| !taken(k)).cloned().collect();
-        let files: Vec<_> = self.files.iter().filter(|k| !taken(k)).cloned().collect();
-        let empty = bases.is_empty() && files.is_empty();
-        let (bases_heading, files_heading) = (
-            l10n.desktop_knowledge_bases_heading(),
-            l10n.desktop_context_files(),
-        );
-        let add = add_menu_button(
+        let open = self.picker.as_ref().map(|(picker, _)| picker.clone());
+        let add = Button::new(
             "folder-add-knowledge",
-            l10n.folder_project_add_knowledge(),
-            empty,
-            move |mut menu| {
-                for (heading, items) in [(&bases_heading, &bases), (&files_heading, &files)] {
-                    if items.is_empty() {
-                        continue;
-                    }
-                    // A heading, as the + menu's (a disabled item).
-                    menu = menu.menu_with_disabled(
-                        heading.clone(),
-                        true,
-                        Box::new(SettingsChoice {
-                            menu: "folder-heading".into(),
-                            value: String::new(),
-                        }),
-                    );
-                    for k in items {
-                        menu = menu.menu(
-                            k.name.clone(),
-                            Box::new(SettingsChoice {
-                                menu: "folder-add-knowledge".into(),
-                                value: format!("{}:{}", k.r#type, k.id),
-                            }),
-                        );
-                    }
-                }
-                menu
+            if open.is_some() {
+                l10n.done()
+            } else {
+                l10n.folder_project_add_knowledge()
             },
-            window,
-            cx,
-        );
+        )
+        .on_click(Rc::new(move |_, window, cx| {
+            let _ = view.update(cx, |v, cx| v.toggle_picker(window, cx));
+        }));
+        let add = if open.is_some() {
+            add
+        } else {
+            add.icon(IconName::Plus)
+        };
         rows.push(
             div()
                 .px(px(12.))
                 .py(px(8.))
                 .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(8.))
+                .relative()
+                .children(open.clone())
                 .child(add)
+                .children(open.map(|picker| {
+                    // The list opens at the sheet's end, under its fold.
+                    gpui_kit::canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            if picker.update(cx, |p, _| p.take_unseen()) {
+                                sheet::reveal(bounds, window, cx);
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                }))
                 .into_any_element(),
         );
         grouped_section(Some(l10n.desktop_knowledge().into()), rows, None, cx).into_any_element()
@@ -1184,7 +1143,7 @@ impl Render for FolderSettingsSheet {
         }
         if settings.can_write {
             body.push(self.models_section(&settings, &l10n, window, cx));
-            body.push(self.knowledge_section(&l10n, window, cx));
+            body.push(self.knowledge_section(&l10n, cx));
         } else {
             body.push(note(l10n.folder_project_read_only(), cx));
         }
