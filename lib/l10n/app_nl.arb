@@ -6000,6 +6000,7 @@
   "commandLost": "Opdracht kwijt",
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "queuedNeedsHttps": "Deze server neemt berichten alleen aan op zijn https-adres.",
   "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",

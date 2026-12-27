@@ -7835,6 +7835,7 @@
   "commandLost": "コマンドとの接続切れ",
   "commandNoOutput": "出力なし",
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
+  "queuedNeedsHttps": "このサーバーは https のアドレスでのみメッセージを受け付けます。",
   "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",

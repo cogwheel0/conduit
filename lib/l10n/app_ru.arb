@@ -6038,6 +6038,7 @@
   "commandLost": "Связь с командой потеряна",
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "queuedNeedsHttps": "Этот сервер принимает сообщения только по своему адресу https.",
   "serverTakesHttpsOnly": "Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",

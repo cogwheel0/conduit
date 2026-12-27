@@ -57,7 +57,7 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
 use crate::views::accounts::{account_row, change_account, remove_account};
 use crate::views::forms::{self, PemFile};
-use crate::views::https_address::{Chosen, choose_https, confirmation_spec, reply_spec};
+use crate::views::https_address::{self, Chosen, choose_https, confirmation_spec, reply_spec};
 use crate::views::server_form::{AdvancedFields, HasAdvanced, advanced_section};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::{privacy, words};
@@ -185,7 +185,7 @@ impl ServerSheet {
                         this.refresh(cx);
                     }
                 }
-                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => this.refresh(cx),
+                event if https_address::may_answer_now(event) => this.refresh(cx),
                 _ => {}
             }),
             // An account signed out of, added or switched to: its rows; and
