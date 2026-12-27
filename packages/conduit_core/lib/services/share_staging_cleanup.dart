@@ -11,8 +11,12 @@ const shareStagingDirectoryName = 'conduit-shared-intents';
 /// Where the native chat page copies what its pickers picked
 /// (`StagedPicks.directoryName` in `ios/ConduitScreens`).
 const nativePickStagingDirectoryName = 'conduit-native-picks';
+
+/// Where [takePickedFile] puts what the system's pickers picked.
+const _pickedFilesDirectoryName = 'conduit-picked-files';
 const _ownedTemporaryStagingDirectories = {
   shareStagingDirectoryName,
+  _pickedFilesDirectoryName,
   'conduit-native-paste',
   'conduit-app-intents',
   nativePickStagingDirectoryName,
@@ -192,6 +196,84 @@ Future<IncomingSharedFileStageResult> stageIncomingSharedFileWithResult(
     await _deletePluginCacheRootFileIfSafe(normalized);
   }
   return (file: destination, copied: true);
+}
+
+/// How long a picked file that nothing deleted is kept, as after a crash. An
+/// upload that waits for its account or its server may still need it.
+const _pickedFileAge = Duration(days: 7);
+bool _sweptPickedFiles = false;
+
+/// Gives a file from one of the system's pickers a path of its own, deleted
+/// with its attachment. A picker may hand out one path twice, and an upload is
+/// known by its path. The picker's copy in one of the app's own temporary
+/// directories is moved, which costs nothing for a large video; any other file
+/// is copied by the system, and stays.
+Future<File> takePickedFile(String filePath) async {
+  final directory = await _ensureOwnedTemporaryStagingDirectory(
+    _pickedFilesDirectoryName,
+  );
+  if (!_sweptPickedFiles) {
+    _sweptPickedFiles = true;
+    await sweepPickedFiles();
+  }
+  final source = File(path.normalize(path.absolute(filePath)));
+  final target = path.join(
+    directory.path,
+    '${_uuid.v4()}-${_safeStagingFileName(path.basename(source.path))}',
+  );
+  final hostCache = await ShareStagingPort.hostDefault.cacheRoot();
+  final cache = await hostCache?.resolveSymbolicLinks();
+  final resolved = await source.resolveSymbolicLinks();
+  final inCache = cache != null && path.isWithin(cache, resolved);
+  if (inCache || path.isWithin(path.dirname(directory.path), resolved)) {
+    try {
+      final moved = await source.rename(target);
+      if (inCache) await _deletePickersFolder(resolved, cache);
+      return moved;
+    } on FileSystemException {
+      // Copied below.
+    }
+  }
+  try {
+    return await source.copy(target);
+  } on FileSystemException {
+    final partial = File(target);
+    if (await partial.exists()) await partial.delete();
+    rethrow;
+  }
+}
+
+/// Deletes the folder in [cache] that a picker made for the one file at
+/// [picked], unless something else is in it.
+Future<void> _deletePickersFolder(String picked, String cache) async {
+  final folder = path.dirname(picked);
+  if (path.equals(folder, cache)) return;
+  try {
+    await Directory(folder).delete();
+  } on FileSystemException {
+    // Not empty.
+  }
+}
+
+/// Deletes picked files that an earlier run left behind.
+Future<void> sweepPickedFiles({DateTime? now}) async {
+  final before = (now ?? DateTime.now()).subtract(_pickedFileAge);
+  try {
+    final directory = await _ensureOwnedTemporaryStagingDirectory(
+      _pickedFilesDirectoryName,
+    );
+    await for (final entry in directory.list(followLinks: false)) {
+      if (entry is File && (await entry.stat()).changed.isBefore(before)) {
+        await entry.delete();
+      }
+    }
+  } on FileSystemException catch (error) {
+    DebugLogger.warning(
+      'picked-files-not-swept',
+      scope: 'attachments/cleanup',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
 }
 
 /// Issues a one-use deletion lease after resolving a regular direct child of a

@@ -210,7 +210,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let empty = step(json!({ "intent": "sendText", "text": " \n " })).await;
     pass &= ok(
         "Send to Conduit with no text says so",
-        error_is(&empty, &l10n.desktop_intent_send_text_empty()),
+        error_is(&empty, &l10n.app_intent_no_text()),
     );
 
     // Send Link to Conduit: the seeded page.
@@ -218,7 +218,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         Some(page) => {
             fresh_chat(cx).await;
             let linked = step(json!({ "intent": "sendLink", "url": page })).await;
-            let request = l10n.desktop_intent_link_prompt_page();
+            let request = l10n.app_intent_link_prompt_page();
             let attached = wait_until(cx, Duration::from_secs(20), {
                 let request = request.clone();
                 move |cx| {
@@ -237,7 +237,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     "Send Link attaches the page the server read, with the phone's request ({})",
                     brief(&linked)
                 ),
-                value_is(&linked, &l10n.desktop_intent_sent_page()) && attached,
+                value_is(&linked, &l10n.app_intent_sent_page()) && attached,
             );
             settle(cx, 700).await;
             shoot_main(dir, "x4-send-link", cx).await;
@@ -257,7 +257,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                     "Send Link with a page that can't be read opens the chat with the link ({})",
                     brief(&unread)
                 ),
-                value_is(&unread, &l10n.desktop_intent_sent_link_unread()) && opened,
+                value_is(&unread, &l10n.app_intent_sent_link_unread()) && opened,
             );
         }
         None => pass &= ok("FAKE_PAGE_URL in the env file", false),
@@ -283,7 +283,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             "Send Image attaches the image to a new chat ({})",
             brief(&image)
         ),
-        value_is(&image, &l10n.desktop_intent_sent_image()) && attached,
+        value_is(&image, &l10n.app_intent_image_attached()) && attached,
     );
     settle(cx, 900).await;
     shoot_main(dir, "x4-send-image", cx).await;
@@ -298,7 +298,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok(
         &format!("…and an image given as data, not a file ({})", brief(&data)),
-        value_is(&data, &l10n.desktop_intent_sent_image())
+        value_is(&data, &l10n.app_intent_image_attached())
             && wait_until(cx, Duration::from_secs(15), |cx| {
                 attachment_names(cx) == ["harbour.png"]
             })
@@ -319,7 +319,7 @@ async fn shortcuts(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             "…and a typed image named without an extension is staged as one ({})",
             brief(&unnamed)
         ),
-        value_is(&unnamed, &l10n.desktop_intent_sent_image())
+        value_is(&unnamed, &l10n.app_intent_image_attached())
             && wait_until(cx, Duration::from_secs(15), |cx| {
                 attachment_names(cx) == ["Chart.png"]
             })

@@ -19,6 +19,15 @@ pub(super) struct Offer {
     /// None also when that couldn't be told: it is asked for again.
     address: Option<String>,
     asking: bool,
+    /// Asked for again meanwhile: once more when this one gives none.
+    again: bool,
+}
+
+fn same(a: &ServerAddressDto, b: &ServerAddressDto) -> bool {
+    a.id == b.id
+        && a.url == b.url
+        && a.allow_self_signed_certificates == b.allow_self_signed_certificates
+        && a.tailscale_routing == b.tailscale_routing
 }
 
 impl ServerSheet {
@@ -28,51 +37,52 @@ impl ServerSheet {
         let Some(addresses) = &self.addresses else {
             return;
         };
-        let same = |a: &ServerAddressDto, b: &ServerAddressDto| {
-            a.id == b.id
-                && a.url == b.url
-                && a.allow_self_signed_certificates == b.allow_self_signed_certificates
-                && a.tailscale_routing == b.tailscale_routing
-        };
         let saved = &addresses.addresses;
         self.offers
             .retain(|o| saved.iter().any(|a| same(a, &o.saved)));
-        let new: Vec<ServerAddressDto> = saved
-            .iter()
-            .filter(|a| {
-                let known = |o: &Offer| same(a, &o.saved) && (o.asking || o.address.is_some());
-                is_http(&a.url) && !self.offers.iter().any(known)
-            })
-            .cloned()
-            .collect();
+        let new: Vec<ServerAddressDto> =
+            saved.iter().filter(|a| is_http(&a.url)).cloned().collect();
         for saved in new {
-            let call = self
-                .rpc(cx)
-                .call::<methods::ServersHttpsOffer>(&ServerHttpsOfferRequest {
-                    url: saved.url.clone(),
-                    allow_self_signed_certificates: saved.allow_self_signed_certificates,
-                    tailscale_routing: saved.tailscale_routing.clone(),
-                    server_id: Some(self.server_id.clone()),
-                    endpoint_id: Some(saved.id.clone()),
-                });
-            self.offers.retain(|o| !same(&saved, &o.saved));
-            self.offers.push(Offer {
-                saved: saved.clone(),
-                address: None,
-                asking: true,
-            });
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let address = call.await.ok().and_then(|offer| offer.address);
-                let _ = this.update(cx, |s, cx| {
-                    if let Some(o) = s.offers.iter_mut().find(|o| same(&saved, &o.saved)) {
-                        o.address = address;
-                        o.asking = false;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+            match self.offers.iter_mut().find(|o| same(&saved, &o.saved)) {
+                Some(o) if o.asking => o.again = true,
+                Some(o) if o.address.is_some() => {}
+                _ => self.ask_https_for(saved, cx),
+            }
         }
+    }
+
+    fn ask_https_for(&mut self, saved: ServerAddressDto, cx: &mut Context<Self>) {
+        let call = self
+            .rpc(cx)
+            .call::<methods::ServersHttpsOffer>(&ServerHttpsOfferRequest {
+                url: saved.url.clone(),
+                allow_self_signed_certificates: saved.allow_self_signed_certificates,
+                tailscale_routing: saved.tailscale_routing.clone(),
+                server_id: Some(self.server_id.clone()),
+                endpoint_id: Some(saved.id.clone()),
+            });
+        self.offers.retain(|o| !same(&saved, &o.saved));
+        self.offers.push(Offer {
+            saved: saved.clone(),
+            address: None,
+            asking: true,
+            again: false,
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let address = call.await.ok().and_then(|offer| offer.address);
+            let _ = this.update(cx, |s, cx| {
+                let Some(o) = s.offers.iter_mut().find(|o| same(&saved, &o.saved)) else {
+                    return;
+                };
+                o.address = address;
+                o.asking = false;
+                if o.again && o.address.is_none() {
+                    s.ask_https_for(saved, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Use https for the address `id`: in its editor, whose Save checks it and

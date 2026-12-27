@@ -292,12 +292,13 @@ Future<void> runQueuedCompletion(
         queueIfRunning: queue,
         authSnapshot: owner.authSnapshot,
       );
-    } on ChatCompletionStopped {
+    } on ChatCompletionStopped catch (stop) {
       await settleStoppedOpenWebUiCompletion(
         ref,
         api: api,
         owner: owner,
         assistantMessageIds: [assistantMessageId],
+        held: stop.held,
       );
       return;
     } on ChatCompletionHeld {
@@ -660,12 +661,13 @@ Future<void> runHeadlessCompletion(
       queueIfRunning: queue,
       authSnapshot: owner.authSnapshot,
     );
-  } on ChatCompletionStopped {
+  } on ChatCompletionStopped catch (stop) {
     await settleStoppedOpenWebUiCompletion(
       ref,
       api: api,
       owner: owner,
       assistantMessageIds: [assistantMessageId],
+      held: stop.held,
     );
     return;
   } on ChatCompletionHeld {
@@ -947,11 +949,15 @@ Future<void> settleHeldOpenWebUiCompletion(
 /// done, as the Stop left them on screen. The Stop is let go only once that
 /// is written: a write that fails throws, the operation is not counted done,
 /// and its retry still finds the Stop and still does not send.
+///
+/// With [held] the request had gone out, and the server writes the answer
+/// inside it: it says so, as the Stop says it on screen.
 Future<void> settleStoppedOpenWebUiCompletion(
   dynamic ref, {
   required Object? api,
   required OpenWebUiCompletionOwner owner,
   required Iterable<String> assistantMessageIds,
+  bool held = false,
 }) async {
   DebugLogger.log(
     'queued-completion-stopped',
@@ -969,6 +975,9 @@ Future<void> settleStoppedOpenWebUiCompletion(
       await owner.database?.messagesDao.markAssistantStopped(
         chatId: owner.chatId,
         messageId: id,
+        unlessEnded: held
+            ? const ChatMessageError(content: kHeldReplyUnresolvedMessage)
+            : null,
       );
     }
   });
@@ -986,7 +995,9 @@ Future<void> _deferUnlessServerRefused(
   if (!mayBeProxyAnswer(refusal.statusCode) || refusal.relay != null) return;
   final proxy =
       ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
-  if (!await proxy.serverAnswers()) throw const RefusalUnconfirmed();
+  if (!await proxy.serverAnswers(sentOn: refusal.httpsOnly)) {
+    throw const RefusalUnconfirmed();
+  }
 }
 
 /// Without this a refusal went back to the outbox as a transient failure:

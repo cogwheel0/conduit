@@ -1265,11 +1265,10 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     String conversationId,
     String folderId,
   ) {
-    const fallbackTitle = 'Chat';
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     return Conversation(
       id: conversationId,
-      title: fallbackTitle,
+      title: '',
       createdAt: epoch,
       updatedAt: epoch,
       folderId: folderId,
@@ -1638,7 +1637,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         (active) => isSameStoredConversation(active, conversation),
       ),
     );
-    final title = conversation.title.isEmpty ? 'Chat' : conversation.title;
+    final title = conversation.title.isEmpty
+        ? AppLocalizations.of(context)!.untitled
+        : conversation.title;
     final isLoadingSelected = ref.watch(
       conversationSelectionProvider.select(
         (selection) =>
@@ -1802,7 +1803,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           borderRadius: BorderRadius.circular(AppBorderRadius.small),
           border: Border.all(
             color: show
-                ? theme.navigationSelected
+                ? theme.accentGraphic
                 : theme.surfaceContainerHighest.withValues(alpha: 0.40),
             width: BorderWidth.thin,
           ),

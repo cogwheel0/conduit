@@ -71,7 +71,9 @@ Future<void> continueOpenWebUiAnswer(
     throw StateError('Only the last finished answer can be continued.');
   }
   final modelId = continuedAnswerModelId(original);
-  final model = modelId == null ? null : _listedModel(ref, modelId);
+  final model = modelId == null
+      ? null
+      : _listedModel(ref, modelId, TurnModel.chosenNow(ref, conversation));
   if (model == null ||
       (hasReservedDirectIdentity(model) &&
           ref.read(directModelRegistryProvider).resolve(model) == null)) {
@@ -168,7 +170,9 @@ Future<void> continueOpenWebUiAnswer(
   final socketSessionId = await _ensureConnectedSocketSessionId(socketService);
   requireOwner();
   if (socketSessionId == null) {
-    throw const ContinueAnswerNeedsConnection();
+    final httpsOnly = await api.leadsToHttps();
+    requireOwner();
+    throw ContinueAnswerNeedsConnection(httpsOnly: httpsOnly);
   }
 
   final admittedToolServers = <PersonalToolAdmission>[];

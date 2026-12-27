@@ -373,6 +373,7 @@ result
       'A [link](https://example.com)  \n\nNext paragraph.',
       'Stable.\n\n[label]: https://example.com (a title\n\ncontinued)\n\nEnd.',
       'Stable.\n\n[label]: https://example.com "a title"\n\nEnd.',
+      'Log:\n[10:30]: started\n[10:31]: failed\n\nEnd **here**.',
       'Stable.\r\n\r\n[label]: <https://example.com>\r\n\r\nEnd.',
       'Stable.\n\n```text\n[label]: https://example.com\n```\n\nEnd.',
       'Intro.\n\n~~~dart\nfinal a = 1;\n\nfinal b = a ** c;\n~~~\n\nAfter **bold** text.',

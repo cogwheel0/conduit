@@ -146,7 +146,7 @@ class AdaptiveSelectionTile extends StatelessWidget {
           (selected
               ? Icon(
                   Icons.check,
-                  color: theme.buttonPrimary,
+                  color: theme.accentText,
                   size: IconSize.medium,
                 )
               : null),

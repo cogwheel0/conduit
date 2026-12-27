@@ -300,7 +300,7 @@ class _SubagentRow extends StatelessWidget {
                     ? Icons.account_tree_outlined
                     : Icons.check_circle_rounded,
                 size: 20,
-                color: subagent.running ? theme.buttonPrimary : theme.success,
+                color: subagent.running ? theme.accentText : theme.success,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(
@@ -362,7 +362,7 @@ class _ProcessRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
       child: Row(
         children: [
-          Icon(Icons.terminal_rounded, size: 20, color: theme.buttonPrimary),
+          Icon(Icons.terminal_rounded, size: 20, color: theme.accentText),
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: Column(

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     AccessPrincipals, ErrorCode, NoticeLevel, ServerAddressCheckResult, ServerAddressProblemCode,
-    ServerReachability, ServerStatus,
+    ServerAddressSaveResult, ServerReachability, ServerStatus,
 };
 
 use crate::l10n::L10n;
@@ -409,12 +409,25 @@ pub fn server_address_problem(
         P::ServerUnavailable => l10n.server_error_unavailable(),
         P::ServerError => l10n.server_error_generic(),
         P::CertificateRejected => l10n.security_certificate_error(),
-        P::DifferentServer => l10n.accounts_address_different_server(),
+        P::DifferentServer | P::SavedOnAnotherServer => l10n.accounts_address_different_server(),
         P::NeedsSignIn => l10n.accounts_address_needs_sign_in(),
         P::ProxySessionRevoked => l10n.proxy_auth_failed(),
         P::ProxyVerificationFailed => l10n.proxy_server_verification_failed(),
         P::ServerMissing => l10n.personal_connections_not_found(),
         P::Unknown => l10n.error_message(),
+    }
+}
+
+/// What the window says where an address was not saved: its problem's words, a
+/// server it is saved on named as in Accounts, else the error's own. None when
+/// the user chose not to go on.
+pub fn server_address_not_saved(result: &ServerAddressSaveResult, l10n: &L10n) -> Option<String> {
+    match (result.problem, &result.saved_as) {
+        (Some(ServerAddressProblemCode::SavedOnAnotherServer), Some(server)) => {
+            Some(l10n.accounts_address_saved_as(server))
+        }
+        (Some(problem), _) => Some(server_address_problem(problem, None, l10n)),
+        (None, _) => result.error_text.clone(),
     }
 }
 
@@ -644,6 +657,7 @@ mod tests {
             P::CertificateRejected,
             P::ServerMissing,
             P::DifferentServer,
+            P::SavedOnAnotherServer,
             P::NeedsSignIn,
             P::ProxySessionRevoked,
             P::ProxyVerificationFailed,
@@ -659,6 +673,14 @@ mod tests {
         assert_eq!(
             server_address_problem(P::DifferentServer, None, &l10n),
             "This address reaches a different server, or a different account on it."
+        );
+        let not_saved: ServerAddressSaveResult = serde_json::from_value(serde_json::json!({
+            "outcome": "notSaved", "problem": "savedOnAnotherServer", "savedAs": "Reef"
+        }))
+        .unwrap();
+        assert_eq!(
+            server_address_not_saved(&not_saved, &l10n),
+            Some(l10n.accounts_address_saved_as("Reef"))
         );
         // An error the server put in words keeps them.
         let found = ServerAddressCheckResult {

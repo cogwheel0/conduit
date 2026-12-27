@@ -138,6 +138,9 @@ Future<void> showChatShareSheet({
   );
 }
 
+String _shownTitle(AppLocalizations l10n, Conversation chat) =>
+    chat.title.isEmpty ? l10n.untitled : chat.title;
+
 Future<void> _showNativeChatShareSheet({
   required BuildContext context,
   required Conversation conversation,
@@ -314,7 +317,7 @@ Future<void> _showNativeChatShareSheet({
           await ResourceSharingSheet.showWith(
             context,
             audience,
-            resourceName: conversation.title,
+            resourceName: _shownTitle(l10n, conversation),
           );
         }
         break;
@@ -697,7 +700,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                     onTap: () => ResourceSharingSheet.showWith(
                       context,
                       _audience!,
-                      resourceName: widget.conversation.title,
+                      resourceName: _shownTitle(l10n, widget.conversation),
                     ),
                   ),
                 ],

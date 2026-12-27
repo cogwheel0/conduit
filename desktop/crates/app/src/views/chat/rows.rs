@@ -40,6 +40,7 @@ use gpui_kit::{
 };
 
 use super::actions::{MessageAction, RowCommand, RowContext, RunRowCommand};
+use super::answer_lines;
 use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
@@ -76,14 +77,15 @@ impl RowSink {
         }
     }
 
-    /// Sends `text` as the next message (a follow-up question).
+    /// Sends `text`, a follow-up question, alone: what the composer holds stays
+    /// for the person's own next message.
     pub fn send(&self, text: String, window: &mut Window, cx: &mut App) {
         match self {
             Self::Pane(p) => {
-                let _ = p.update(cx, |p, cx| p.send_text(text, vec![], window, cx));
+                let _ = p.update(cx, |p, cx| p.send_suggestion(text, window, cx));
             }
             Self::QuickAsk(q) => {
-                let _ = q.update(cx, |q, cx| q.send_text(text, vec![], window, cx));
+                let _ = q.update(cx, |q, cx| q.send_suggestion(text, window, cx));
             }
             Self::None => {}
         }
@@ -117,17 +119,19 @@ impl RowHost {
             .unwrap_or_default()
     }
 
-    /// `model` (an id) as an answer's header names it
-    /// ([`crate::stores::composer::answer_model_name`]): as the picker does,
-    /// else by the name the answer kept (`fallback`), else as it is.
-    pub fn model_name(&self, model: &str, fallback: Option<&str>, cx: &App) -> String {
+    /// The name an answer's header shows: the core's (`named`). Until its
+    /// turn has started there is none, and it is the one the picker gives the
+    /// `model` asked.
+    pub fn model_name(&self, named: Option<&str>, model: Option<&str>, cx: &App) -> String {
+        if let Some(name) = named {
+            return name.to_string();
+        }
+        let model = model.unwrap_or_default();
         let composer = self.composer.as_ref().and_then(WeakEntity::upgrade);
-        let composer = composer.as_ref().map(|c| c.read(cx));
-        crate::stores::composer::answer_model_name(
-            composer.and_then(|c| c.models.as_ref()),
-            model,
-            fallback,
-        )
+        let picked = composer
+            .as_ref()
+            .and_then(|c| crate::stores::composer::find_model(c.read(cx).models.as_ref()?, model));
+        picked.map_or(model, |m| &m.name).to_string()
     }
 
     /// The account has notes (the composer's `ComposerOptions.notes`).
@@ -1432,6 +1436,7 @@ impl AssistantRow {
                 blocks: col.blocks.clone(),
                 open_web_ui_links: col.open_web_ui_links,
                 model: col.model.clone(),
+                model_name: col.model_name.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
                 runs_again: col.runs_again(item),
@@ -1516,8 +1521,8 @@ impl AssistantRow {
                 .gap(px(4.))
                 .children(item.columns.iter().enumerate().map(|(i, c)| {
                     let on = i == chosen;
-                    let model = c.model.as_deref().unwrap_or_default();
-                    let name = SharedString::from(self.host.model_name(model, None, cx));
+                    let (named, model) = (c.model_name.as_deref(), c.model.as_deref());
+                    let name = SharedString::from(self.host.model_name(named, model, cx));
                     let pick = choose.clone();
                     div()
                         .id(radio_option_id(&group_id, i, on))
@@ -1949,7 +1954,7 @@ impl AssistantRow {
             && item.columns.len() < 2
             && !self.draws_anything(&item)
         {
-            body.push(waiting_line(&mk, &t, &l10n, window, cx));
+            body.push(answer_lines::waiting(&mk, &t, &l10n, window, cx));
         }
         // Suggestions open under the last answer once it is done (150 ms,
         // height and fade) and leave the moment the next message is sent
@@ -2247,7 +2252,7 @@ impl AssistantRow {
                 .flex()
                 .items_center()
                 .opacity(shown)
-                .child(waiting_line(&mk, &t, &l10n, window, cx))
+                .child(answer_lines::waiting(&mk, &t, &l10n, window, cx))
         });
 
         let merged = (!leaving && (item.merged.is_some() || item.merging))
@@ -2258,6 +2263,8 @@ impl AssistantRow {
             .then(|| item.queued.clone())
             .flatten()
             .map(|q| self.queued_banner(&key, &q, &t, cx));
+        let ran_out =
+            (item.question_ran_out && !stale).then(|| answer_lines::ran_out(&key, &t, &l10n));
         let mut actions = if queued.is_some() { None } else { actions };
         if let Some(layout) = compare_layout {
             let in_column = if layout.0 {
@@ -2283,6 +2290,7 @@ impl AssistantRow {
             .children(body)
             .children(merged)
             .children(queued)
+            .children(ran_out)
             .children(actions)
             .children(column_actions)
             .children(waiting_slot)
@@ -2531,11 +2539,9 @@ impl Render for AssistantRow {
         // Its code blocks find this chat's store by the row's key (Run).
         super::code_runs::host(&self.host.store, cx);
         let mk = self.motion_key.clone();
-        let model = item
-            .model
-            .as_deref()
-            .map(|m| self.host.model_name(m, item.model_name.as_deref(), cx))
-            .unwrap_or_default();
+        let model = self
+            .host
+            .model_name(item.model_name.as_deref(), item.model.as_deref(), cx);
 
         let handover = self.handover(now);
         let column = self.column(false, now, window, cx);
@@ -2747,119 +2753,8 @@ impl Render for AssistantRow {
 /// The key of an answer's open compaction summary among its disclosures.
 const COMPACTION_SUMMARY: &str = "compaction-summary";
 
-/// "Waiting for the answer…": a soft band of highlight gliding along it, or
-/// under Reduce Motion a still line beside a spinner (an activity
-/// indicator, which macOS keeps turning under Reduce Motion).
-fn waiting_line(
-    mk: &str,
-    t: &ConduitTheme,
-    l10n: &crate::l10n::L10n,
-    window: &mut Window,
-    cx: &App,
-) -> AnyElement {
-    let (r, m) = (t.roles, t.metrics);
-    let text = SharedString::from(l10n.desktop_waiting_for_answer());
-    let line = div()
-        .id(ElementId::Name(format!("waiting-{mk}").into()))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(22.))
-        .text_size(px(m.control))
-        .text_color(r.text_subtle);
-    if cx.reduce_motion() {
-        line.child(spinner(
-            ElementId::Name(format!("waiting-spinner-{mk}").into()),
-            13.,
-            r.text_faint,
-        ))
-        .child(text)
-        .into_any_element()
-    } else {
-        line.child(motion::shimmer_text(
-            text,
-            m.control,
-            r.text_subtle,
-            r.text,
-            window,
-            cx,
-        ))
-        .into_any_element()
-    }
-}
-
-fn follow_up_list(
-    key: &str,
-    items: &[String],
-    host: &RowHost,
-    t: &ConduitTheme,
-    cx: &App,
-) -> AnyElement {
-    let r = t.roles;
-    let m = t.metrics;
-    let l10n = cx.l10n().clone();
-    // SPEC's Follow-up Row: plain rows led by "↳", glyph and text at body
-    // size in the text colour, no heading, chip or card. The hover fill
-    // reaches 8 past the text on each side (the row is drawn 8 wider than
-    // the column's edge), so nothing moves under the pointer as it shows.
-    div()
-        .id(ElementId::Name(format!("follow-ups-{key}").into()))
-        .role(Role::List)
-        .aria_label(SharedString::from(l10n.desktop_suggestions_heading()))
-        .flex()
-        .flex_col()
-        .children(items.iter().enumerate().map(|(i, text)| {
-            let pane = host.pane.clone();
-            let send = text.clone();
-            div()
-                .id(ElementId::Name(format!("follow-up-{key}-{i}").into()))
-                .debug_selector({
-                    let key = key.to_string();
-                    move || format!("follow-up-{key}-{i}")
-                })
-                .role(Role::Button)
-                .aria_label(SharedString::from(text.clone()))
-                .mx(px(-FOLLOW_UP_INSET))
-                .px(px(FOLLOW_UP_INSET))
-                .py(px(5.))
-                .flex()
-                .items_start()
-                .gap(px(10.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .hover(|s| s.bg(r.hover))
-                .keyboard_border(cx)
-                .text_size(px(m.body))
-                .line_height(relative(FOLLOW_UP_LEADING))
-                .text_color(r.text)
-                // On the first line's centre, as the phone sets it.
-                .child(
-                    div()
-                        .flex_none()
-                        .h(px(m.body * FOLLOW_UP_LEADING))
-                        .flex()
-                        .items_center()
-                        .child(icon(IconName::CornerDownRight, m.body, r.text)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(SharedString::from(text.clone())),
-                )
-                .on_click(move |_, window, cx| {
-                    let text = send.clone();
-                    pane.send(text, window, cx);
-                })
-        }))
-        .into_any_element()
-}
-
-/// How far a follow-up's hover fill reaches past its text (SPEC: the row's
-/// padding `[5,8]` on hover).
-const FOLLOW_UP_INSET: f32 = 8.;
-/// A follow-up's line height: rows 28 apart at 15 pt (`v3-chat-light`).
-const FOLLOW_UP_LEADING: f32 = 1.2;
+mod follow_ups;
+use follow_ups::follow_up_list;
 
 // ── Questions ──────────────────────────────────────────────────────────────
 

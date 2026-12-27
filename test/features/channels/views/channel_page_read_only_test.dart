@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
+import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -26,7 +27,10 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show takePickedFile;
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +80,16 @@ class _Api extends ApiService {
   /// Answers a post; refused when null.
   Future<Map<String, dynamic>> Function()? onPost;
   final posted = <({String content, String? replyToId})>[];
+
+  @override
+  Future<String> uploadFile(
+    String filePath,
+    String fileName, {
+    String? contentType,
+    Map<String, dynamic>? metadata,
+    CancelToken? cancelToken,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => 'file-1';
 
   @override
   Future<Map<String, dynamic>> getChannel(
@@ -144,6 +158,7 @@ Future<_Api> _pump(
   required Future<Map<String, dynamic>> channel,
   List<Channel> listed = const [],
   Widget home = const ChannelPage(channelId: 'dm-1'),
+  Object? files,
 }) async {
   final api = _Api(channel);
   final container = ProviderContainer(
@@ -156,6 +171,7 @@ Future<_Api> _pump(
         (ref) async => const <String, dynamic>{},
       ),
       channelsListProvider.overrideWith(() => _Listed(listed)),
+      if (files != null) fileAttachmentServiceProvider.overrideWithValue(files),
       openChatAnswersProvider.overrideWithValue(const {}),
       chatMessagesProvider.overrideWith(_ChatBehind.new),
     ],
@@ -174,6 +190,16 @@ Future<_Api> _pump(
   );
   await tester.pump(const Duration(milliseconds: 1));
   return api;
+}
+
+/// A camera that has just taken [photo].
+class _Camera {
+  _Camera(this.photo);
+
+  final File photo;
+
+  Future<LocalAttachment?> takePhoto() async =>
+      LocalAttachment(file: photo, displayName: 'shore.png');
 }
 
 Finder get _notice =>
@@ -674,6 +700,44 @@ void main() {
             .map((input) => input.enabled),
         archived ? isEmpty : [true],
       );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('the app\'s copy of a photo goes with its message, posted or '
+      'refused', (tester) async {
+    for (final posted in [true, false]) {
+      final photo = (await tester.runAsync(() async {
+        final folder = await Directory.systemTemp.createTemp('camera-');
+        addTearDown(() => folder.delete(recursive: true));
+        final taken = File('${folder.path}/shore.png')..writeAsStringSync('x');
+        return takePickedFile(taken.path);
+      }))!;
+      final api = await _pump(
+        tester,
+        channel: Future.value(_dm(birchArchived: false)),
+        files: _Camera(photo),
+      );
+      await tester.pumpAndSettle();
+      if (posted) {
+        api.onPost = () async => {
+          'id': 'm-2',
+          'user_id': 'ash',
+          'content': '',
+          'created_at': 2,
+        };
+      }
+      await tester.tap(find.bySemanticsLabel('Attach'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Camera'));
+      for (var tries = 0; tries < 200 && photo.existsSync(); tries++) {
+        // Files are read and deleted outside the test's own time.
+        await tester.runAsync(() => pumpEventQueue(times: 5));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(api.posted, hasLength(1));
+      expect(photo.existsSync(), isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     }
   });

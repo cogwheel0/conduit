@@ -307,7 +307,7 @@ final class _NativeCustomHeadersGroup extends StatelessWidget {
           key: const ValueKey<String>('add-direct-custom-header-button'),
           title: l10n.addHeader,
           titleFontWeight: FontWeight.w400,
-          foregroundColor: context.conduitTheme.buttonPrimary,
+          foregroundColor: context.conduitTheme.accentText,
           enabled: form.canAddCustomHeader,
           onTap: form.canAddCustomHeader ? form.addCustomHeader : null,
         ),
@@ -430,7 +430,7 @@ final class _AdvancedSettingsContent extends StatelessWidget {
                     Text(
                       entry.key,
                       style: theme.bodySmall?.copyWith(
-                        color: theme.buttonPrimary,
+                        color: theme.accentText,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -570,7 +570,7 @@ final class _ProviderIcon extends StatelessWidget {
     return SizedBox(
       width: IconSize.xl,
       height: IconSize.xl,
-      child: Icon(icon, size: IconSize.medium, color: theme.buttonPrimary),
+      child: Icon(icon, size: IconSize.medium, color: theme.accentText),
     );
   }
 }

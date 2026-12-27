@@ -72,6 +72,80 @@ void main() {
     }
   });
 
+  test('a phrase has the place of the app\'s name iOS looks for', () {
+    final files = generateIosShortcutPhrases({
+      'en': _en(
+        'Ask {applicationName}',
+        placeholders: {'applicationName': 'String'},
+      ),
+      'de': {'note': '{applicationName} fragen'},
+    }, {r'Ask with ${applicationName}': 'note'});
+    check(files['de.lproj/AppShortcuts.strings']!).contains(
+      r'"Ask with ${applicationName}" = "${applicationName} fragen";',
+    );
+    for (final wrong in ['Fragen', '{applicationName}, {applicationName}']) {
+      check(
+        () => generateIosShortcutPhrases({
+          'en': _en(
+            'Ask {applicationName}',
+            placeholders: {'applicationName': 'String'},
+          ),
+          'de': {'note': wrong},
+        }, {'Ask': 'note'}),
+      ).throws<StringsException>();
+    }
+  });
+
+  // One missing is said and shown in English in every language.
+  test('every word of the shortcuts is in the lists', () {
+    final source = File('ios/Runner/ConduitAppIntents.swift')
+        .readAsStringSync();
+    final phrases = {
+      for (final m in RegExp(r'"([^"]*\\\(\.applicationName\)[^"]*)"')
+          .allMatches(source))
+        m[1]!.replaceAll(r'\(.applicationName)', r'${applicationName}'),
+    };
+    check(phrases).deepEquals(iosShortcutPhrases.keys.toSet());
+    final words = {
+      for (final m in RegExp(
+        r'(?:LocalizedStringResource = |IntentDescription\(\s*|title: '
+        r'|IntentDialog\()"([^"]+)"',
+      ).allMatches(source))
+        m[1]!,
+    };
+    check(words.length).equals(18);
+    check(words.difference(iosAppStrings.keys.toSet())).isEmpty();
+  });
+
+  // Shortcuts shows it as it is: a text of its own would be English in every
+  // language, and an error's own text can quote what was sent.
+  test('a failed shortcut says a sentence of the lists', () {
+    final said = <String>{};
+    final thrown = <String>{};
+    for (final name in [
+      'AppIntentBridge',
+      'AppIntentInvocationStore',
+      'ConduitAppIntents',
+    ]) {
+      final source = File('ios/Runner/$name.swift').readAsStringSync();
+      for (final m in RegExp(
+        r'("error"\s*:|\["error"\]\s*=|throw AppIntentError\.\w+\()'
+        r'\s*([\w.]+\(?|\S)',
+      ).allMatches(source)) {
+        (m[1]!.startsWith('throw') ? thrown : said).add(m[2]!);
+      }
+      for (final m in RegExp(
+        r'let message = ([^\n]*)\n(\s*\?\?[^\n]*)?',
+      ).allMatches(source)) {
+        check('${m[1]}${m[2] ?? ''}'.replaceAll(RegExp(r'\s+'), ' '))
+            .startsWith('result["error"] as? String ?? appLocalized(');
+      }
+    }
+    // `response.error` is Dart's sentence, `message` the one read above.
+    check(said).deepEquals({'appLocalized(', 'response.error'});
+    check(thrown).deepEquals({'appLocalized(', 'message'});
+  });
+
   // A key looked up by its English and gone from the list, or reworded,
   // shows English in every language without a word.
   test('every text Swift asks for is in the list', () {

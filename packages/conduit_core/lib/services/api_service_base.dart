@@ -63,10 +63,8 @@ abstract class _ApiServiceBase {
   final Dio _dio;
   final ServerConfig serverConfig;
 
-  late final _gone = _GoneCheck(this);
-
-  /// Runs [send]; a proxy's 404 is told from the server's ([isOpenWebUiError]).
-  Future<T> sureOf404<T>(Future<T> Function() send) => _gone.sure(send);
+  late final _gone = _GoneCheck.by404(this);
+  late final _chatGone = _GoneCheck.ofChat(this);
 
   /// What routes a client checking an address about to be saved.
   final TailscaleRouter Function()? routerFor;
@@ -2351,6 +2349,7 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    bool unconnected = false,
   }) {
     // A multi-model request returns one task per answer, in request order.
     // Open WebUI 0.14.0 names them runs, and an answer that does is from
@@ -2388,6 +2387,7 @@ abstract class _ApiServiceBase {
         taskId: taskId,
         taskIds: taskIds,
         abort: abort,
+        unconnected: unconnected,
       );
     }
 

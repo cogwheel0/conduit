@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/bold_text.dart';
+import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 
@@ -91,7 +92,8 @@ class FollowUpSuggestionRow extends StatefulWidget {
   /// How much of its colour the text and arrow keep while pressed.
   static const double pressedOpacity = 0.35;
 
-  /// The button colour's share in the text, and in the arrow, at rest.
+  /// The accent's share in the text, and in the arrow, at rest, where that
+  /// can be read.
   static const double textTone = 0.75;
   static const double glyphTone = 0.7;
 
@@ -168,24 +170,22 @@ class _FollowUpSuggestionRowState extends State<FollowUpSuggestionRow> {
           builder: (context, pressed, _) {
             final keep =
                 1 - pressed * (1 - FollowUpSuggestionRow.pressedOpacity);
-            // A lighter tone of the button colour, so the row reads as an
-            // offer beside the reply's own text. Busy (a reply is running),
-            // both fade further.
+            // A lighter tone of the accent, so the row reads as an offer
+            // beside the reply's own text. Busy (a reply is running), both
+            // fade further.
+            Color tone(double share, double contrast) => withMinContrast(
+              Color.alphaBlend(
+                theme.accentText.withValues(alpha: share),
+                theme.surfaceBackground,
+              ),
+              theme.surfaceBackground,
+              contrast,
+            ).withValues(alpha: keep);
             final foreground = _enabled
-                ? theme.buttonPrimary.withValues(
-                    alpha:
-                        theme.buttonPrimary.a *
-                        FollowUpSuggestionRow.textTone *
-                        keep,
-                  )
+                ? tone(FollowUpSuggestionRow.textTone, 4.5)
                 : theme.textSecondary.withValues(alpha: 0.45);
             final glyphColor = _enabled
-                ? theme.buttonPrimary.withValues(
-                    alpha:
-                        theme.buttonPrimary.a *
-                        FollowUpSuggestionRow.glyphTone *
-                        keep,
-                  )
+                ? tone(FollowUpSuggestionRow.glyphTone, 3)
                 : theme.textSecondary.withValues(alpha: 0.4);
             final textStyle = baseStyle.copyWith(color: foreground);
             final glyph = NativeSymbolGlyph.isAvailable

@@ -146,11 +146,12 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
         ..empty_block(MessageBlockKind::Embeds)
     });
     let (_, transcript, cx, _) = open_with(vec![message("u1", "user", "The board?"), last], cx);
+    // A test's window takes no web view.
     let open = |cx: &mut VisualTestContext| {
         let page = transcript
             .read_with(cx, |t, cx| t.embed_views(cx))
             .remove(0);
-        cx.update(|window, cx| page.update(cx, |p, cx| p.open(window, cx)));
+        page.update(cx, |p, cx| p.opened(None, cx));
         cx.run_until_parked();
     };
     settle(&transcript, cx);
@@ -175,5 +176,127 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
     assert!(
         transcript.read_with(cx, |t, _| t.follows_end()),
         "back at the end, it follows again"
+    );
+}
+
+/// A page or an app that could not be opened takes no room: the chat goes on
+/// following its end.
+#[gpui_kit::test]
+fn a_page_that_could_not_be_opened_leaves_the_following(cx: &mut TestAppContext) {
+    let embeds = [
+        serde_json::json!({"kind": "html", "source": "<h1>Tide board</h1>"}),
+        serde_json::json!({
+            "kind": "mcpApp",
+            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+        }),
+    ];
+    let mut last = answer("a1", 40, &[]);
+    last.blocks.push(MessageBlockDto {
+        embeds: Some(embeds.map(|e| serde_json::from_value(e).unwrap()).into()),
+        ..empty_block(MessageBlockKind::Embeds)
+    });
+    let messages = vec![message("u1", "user", "The board?"), last];
+    let (_, transcript, cx, daemon) = open_with(messages, cx);
+    daemon.once::<conduit_protocol::methods::McpAppsOpen>(Err(conduit_daemon::protocol::error(
+        conduit_daemon::protocol::codes::DISCONNECTED,
+        "lost",
+    )));
+    settle(&transcript, cx);
+    for page in transcript.read_with(cx, |t, cx| t.embed_views(cx)) {
+        cx.update(|window, cx| page.update(cx, |p, cx| p.open(window, cx)));
+        cx.run_until_parked();
+        assert!(
+            page.read_with(cx, |p, _| p.failure().is_some()),
+            "the premise"
+        );
+        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+    }
+}
+
+/// A page held to rules takes its room, and the chat stops following, together
+/// and only once they are set: else the page would push its own top out of view.
+/// Where they can't be set, it never takes any, and the chat goes on.
+#[gpui_kit::test]
+fn a_page_held_to_rules_opens_only_once_they_are_set(cx: &mut TestAppContext) {
+    let mut last = answer("a1", 40, &[]);
+    last.blocks.push(MessageBlockDto {
+        embeds: Some(vec![
+            serde_json::from_value(serde_json::json!({
+                "kind": "html", "source": "<h1>Tide board</h1>",
+            }))
+            .unwrap(),
+        ]),
+        ..empty_block(MessageBlockKind::Embeds)
+    });
+    let (_, transcript, cx, _) = open_with(vec![message("u1", "user", "The board?"), last], cx);
+    settle(&transcript, cx);
+    let page = transcript
+        .read_with(cx, |t, cx| t.embed_views(cx))
+        .remove(0);
+    let end =
+        |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.reachable_end().unwrap());
+    for refused in [true, false] {
+        let (answer, rules) = futures::channel::oneshot::channel();
+        page.update(cx, |p, cx| p.opened(Some(rules), cx));
+        settle(&transcript, cx);
+        let (before, was) = (transcript.read_with(cx, |t, _| t.scroll_offset()), end(cx));
+        assert!((before - was).abs() < 1., "at the end: {before} of {was}");
+        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+        if refused {
+            answer.send(()).unwrap();
+        } else {
+            drop(answer);
+        }
+        settle(&transcript, cx);
+        let grown = end(cx) - was;
+        assert_eq!(page.read_with(cx, |p, _| p.failure().is_some()), refused);
+        assert_eq!(transcript.read_with(cx, |t, _| t.follows_end()), refused);
+        if refused {
+            assert!(grown < 100., "a card: {grown}");
+        } else {
+            assert!(grown > 200., "its room: {grown}");
+            let now = transcript.read_with(cx, |t, _| t.scroll_offset());
+            assert_eq!(now, before, "where the chat was");
+        }
+    }
+}
+
+/// A clicked link in a page of an answer leads to a part of it: that comes right
+/// under the header, up or down, or as near as the chat's end allows, and the
+/// chat no longer follows its end.
+#[gpui_kit::test]
+fn a_part_of_a_page_comes_under_the_header(cx: &mut TestAppContext) {
+    let messages = vec![message("u1", "user", "The board?"), answer("a1", 200, &[])];
+    let (store, transcript, cx, _) = open_with(messages, cx);
+    transcript.update(cx, |t, cx| t.set_top_inset(48., cx));
+    settle(&transcript, cx);
+    let row = |cx: &mut VisualTestContext| {
+        transcript.read_with(cx, |t, _| {
+            let view = t.list.viewport_bounds().top();
+            f32::from(t.list.bounds_for_item(1).unwrap().top() - view)
+        })
+    };
+    // `down` in the answer, wherever that is now.
+    let lead_to = |down: f32, cx: &mut VisualTestContext| {
+        let y = transcript.read_with(cx, |t, _| t.list.viewport_bounds().top());
+        let y = y + px(row(cx) + down);
+        store.update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
+        settle(&transcript, cx);
+    };
+    assert!(
+        transcript.read_with(cx, |t, _| t.follows_end()),
+        "the premise"
+    );
+    for down in [300., 900.] {
+        lead_to(down, cx);
+        let at = row(cx) + down;
+        assert!((at - 48.).abs() < 1., "{down} down is at {at}");
+        assert!(!transcript.read_with(cx, |t, _| t.follows_end()));
+    }
+    lead_to(1e6, cx);
+    let (at, end) = transcript.read_with(cx, |t, _| (t.scroll_offset(), t.reachable_end()));
+    assert!(
+        (at - end.unwrap()).abs() < 1.,
+        "at {at}, the end is {end:?}"
     );
 }

@@ -66,6 +66,13 @@ const String kStoppedHereMetadataKey = 'stoppedHere';
 /// Kept on this device only.
 const String kSettledHereMetadataKey = 'settledHere';
 
+/// Where an answer's metadata says this device shows it as ended without
+/// knowing that it has: the server may still write it, as it does inside the
+/// request when there is no live connection, with no task to be seen. Its end
+/// and its error stay on this device; a push of the chat carries the answer as
+/// the server holds it.
+const String kEndUnknownMetadataKey = 'endUnknown';
+
 /// Where an answer's metadata says a push of this device took its text from
 /// the server's copy (a fuller answer, or one finished elsewhere), and no
 /// push of it has landed since: that text was never shown here, so the push

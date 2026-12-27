@@ -12,6 +12,8 @@ import 'package:conduit_core/features/librechat/services/librechat_api_service.d
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show takePickedFile;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -89,7 +91,6 @@ void main() {
     Future<bool> accept(
       List<LocalAttachment> picks, {
       bool convertImages = false,
-      bool staged = true,
       bool Function()? owns,
     }) => acceptPickedAttachments(
       picks,
@@ -103,7 +104,7 @@ void main() {
           added.addAll(attachments.map((a) => a.displayName)),
       upload: (attachment, size) async =>
           uploaded.add('${attachment.displayName} $size'),
-      discardStaged: staged ? (path) async => discarded.add(path) : null,
+      discardStaged: (path) async => discarded.add(path),
     );
 
     test('files and photos are added and each uploads with its size', () async {
@@ -210,13 +211,25 @@ void main() {
       check(discarded).deepEquals([heic.file.path]);
     });
 
-    test(
-      "the composer's own picks are left where its picker put them",
-      () async {
-        final huge = await picked('cliff.png', 20 * 1024 * 1024 + 1);
-        check(await accept([huge], staged: false)).isFalse();
-        check(await huge.file.exists()).isTrue();
-      },
-    );
+    test("of a refused pick only the app's own copies go", () async {
+      final huge = await picked('cliff.png', 20 * 1024 * 1024 + 1);
+      final own = LocalAttachment(
+        file: await takePickedFile(huge.file.path),
+        displayName: 'cliff.png',
+      );
+      check(
+        await acceptPickedAttachments(
+          [own],
+          convertImages: false,
+          owns: () => true,
+          addFiles: (_) {},
+          upload: (_, _) async {},
+        ),
+      ).isFalse();
+      check(await own.file.exists()).isFalse();
+      final elsewhere = await picked('shore.png', 1);
+      await discardPicks([elsewhere]);
+      check(await elsewhere.file.exists()).isTrue();
+    });
   });
 }

@@ -8771,11 +8771,21 @@
   "accountsAddressName": "Nazwa (opcjonalnie)",
   "accountsAddressNameHint": "Sieć domowa, Tailscale…",
   "accountsAddressDifferentServer": "Ten adres prowadzi do innego serwera lub do innego konta na nim.",
+  "accountsAddressSavedAs": "Ten adres jest już zapisany jako {server}. Aby go używać, przełącz się na swoje konto na tym serwerze w Ustawienia › Konta.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Najpierw zaloguj się na konto na tym serwerze, aby można było sprawdzić adres.",
   "accountsRemoveAddress": "Usuń adres",
   "accountsRemoveAddressMessage": "Conduit przestanie próbować tego adresu. Twoje konta będą nadal zalogowane.",
   "accountsAddressConfirmTitle": "Sprawdzić ten adres?",
-  "accountsAddressConfirmMessage": "Aby upewnić się, że {host} to ten serwer, Conduit wyśle tam sesję konta zapisanego na tym urządzeniu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
+  "accountsAddressConfirmMessage": "Aby sprawdzić, czy {host} to ten serwer, Conduit wyśle tam to z poniższych, co jest tu zapisane dla serwera: sesję konta oraz własne nagłówki i certyfikat klienta jego adresu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
   "@accountsAddressConfirmMessage": {
     "placeholders": {
       "host": {
@@ -10069,6 +10079,138 @@
   "appIntentUnableSendText": "Nie można wysłać tekstu",
   "appIntentUnableSendLink": "Nie można wysłać linku",
   "appIntentUnableSendImage": "Nie można wysłać obrazu",
+  "appIntentSentPage": "Strona internetowa dołączona w Conduit",
+  "appIntentSentVideo": "Film z YouTube dołączony w Conduit",
+  "appIntentSentLinkUnread": "Otwieranie Conduit z linkiem (nie udało się odczytać jego zawartości)",
+  "appIntentImageAttached": "Obraz dołączony w Conduit",
+  "appIntentNoText": "Nie podano tekstu.",
+  "appIntentNoLink": "Nie podano linku.",
+  "appIntentLinkPromptPage": "Podsumuj lub przeanalizuj tę stronę:",
+  "appIntentLinkPromptVideo": "Podsumuj lub przeanalizuj ten film:",
+  "appIntentFailed": "Conduit nie mógł tego zrobić. Spróbuj ponownie.",
+  "appIntentBusy": "Conduit wciąż pracuje nad wcześniejszymi prośbami. Spróbuj ponownie.",
+  "appIntentAlreadyDone": "Conduit już to zrobił.",
+  "appIntentEarlierUnsure": "Conduit mógł tego nie dokończyć. Sprawdź w Conduit i spróbuj ponownie.",
+  "appIntentPhraseAsk": "Zapytaj {applicationName}",
+  "@appIntentPhraseAsk": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartChat": "Rozpocznij nowy czat w aplikacji {applicationName}",
+  "@appIntentPhraseStartChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseOpenComposer": "Otwórz pole wiadomości w aplikacji {applicationName}",
+  "@appIntentPhraseOpenComposer": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartVoiceCall": "Rozpocznij połączenie głosowe w aplikacji {applicationName}",
+  "@appIntentPhraseStartVoiceCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseCall": "Zadzwoń do aplikacji {applicationName}",
+  "@appIntentPhraseCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseVoiceChat": "Rozpocznij czat głosowy w aplikacji {applicationName}",
+  "@appIntentPhraseVoiceChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendText": "Wyślij tekst do aplikacji {applicationName}",
+  "@appIntentPhraseSendText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseShareText": "Udostępnij tekst w aplikacji {applicationName}",
+  "@appIntentPhraseShareText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeText": "Podsumuj to w aplikacji {applicationName}",
+  "@appIntentPhraseSummarizeText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeLink": "Podsumuj link w aplikacji {applicationName}",
+  "@appIntentPhraseSummarizeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeLink": "Przeanalizuj link w aplikacji {applicationName}",
+  "@appIntentPhraseAnalyzeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendLink": "Wyślij link do aplikacji {applicationName}",
+  "@appIntentPhraseSendLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendImage": "Wyślij obraz do aplikacji {applicationName}",
+  "@appIntentPhraseSendImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeImage": "Przeanalizuj obraz w aplikacji {applicationName}",
+  "@appIntentPhraseAnalyzeImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSharePhoto": "Udostępnij zdjęcie w aplikacji {applicationName}",
+  "@appIntentPhraseSharePhoto": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
   "iosProfileAvatar": "Awatar",
   "iosChooseModel": "Wybierz model",
   "iosClear": "Wyczyść",
@@ -11178,6 +11320,7 @@
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
   },
+  "fileMayHaveArrived": "Przesyłanie zostało przerwane. Plik może już być na serwerze.",
   "mermaidPreviewTitle": "Podgląd Mermaid",
   "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
   "mermaidPreviewClose": "Zamknij podgląd Mermaid",

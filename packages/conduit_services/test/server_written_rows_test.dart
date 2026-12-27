@@ -386,7 +386,14 @@ void main() {
             unpaired,
             meta: {'internal': true, 'type': 'subagent'},
           ),
-          msg('b3', 'bx', 'assistant', 'Four buoys.'),
+          msg(
+            'b3',
+            'bx',
+            'assistant',
+            'Four<details type="reasoning" done="true">\n'
+                '<summary>Thought</summary>\nTwo and two.\n</details>\n'
+                'buoys.',
+          ),
         ])
           m['id'] as String: m,
       },
@@ -421,6 +428,9 @@ void main() {
       'bp': ServerWrittenKind.process,
       'bx': ServerWrittenKind.subagent,
     });
+    // Its lines are the words alone, without what the model thought.
+    check(tree.nodes.singleWhere((n) => n.id == 'b3').preview)
+        .equals('Four buoys.');
     // One answer, its row on the last reply.
     check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
       'bq': null,

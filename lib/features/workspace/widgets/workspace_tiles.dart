@@ -79,7 +79,7 @@ class WorkspaceResourceTile extends StatelessWidget {
     final theme = context.conduitTheme;
     final usesCupertinoChrome = context.usesCupertinoChrome;
     final usesLargeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final badgeColor = iconColor ?? theme.buttonPrimary;
+    final badgeColor = iconColor ?? theme.accentText;
     final resolvedLeading =
         leading ??
         (icon == null

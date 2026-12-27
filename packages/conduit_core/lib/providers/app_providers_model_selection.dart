@@ -136,6 +136,14 @@ class IsManualModelSelection extends _$IsManualModelSelection {
         : chat != null && chatMutationTokenStillActive(ref, madeIn);
     return state && here ? _model : null;
   }
+
+  /// The new chat has become [chat], by a message sent before the pick was
+  /// made: the pick is for the next one there.
+  void goOnIn(Conversation chat) {
+    if (state && _chat == null && _model != null && _model!.id != chat.model) {
+      _chat = captureChatMutationOwner(ref, chat);
+    }
+  }
 }
 
 // Auto-apply model-specific tools when model changes or tools load

@@ -98,6 +98,9 @@ class InlineRenderer {
   /// The style configuration for rendering.
   final ConduitMarkdownStyle style;
 
+  /// A link's colour; a table's header row has one of its own.
+  late Color linkColor = style.linkColor;
+
   /// Preprocessor for restoring LaTeX placeholders.
   final LatexPreprocessor latexPreprocessor;
 
@@ -419,7 +422,7 @@ class InlineRenderer {
     return _renderFadableText(
       element.textContent,
       currentStyle.copyWith(
-        color: style.linkColor,
+        color: linkColor,
         fontWeight: style.weight(FontWeight.w600),
       ),
     );
@@ -468,9 +471,9 @@ class InlineRenderer {
     }
 
     final linkStyle = currentStyle.copyWith(
-      color: style.linkColor,
+      color: linkColor,
       decoration: TextDecoration.underline,
-      decorationColor: style.linkColor,
+      decorationColor: linkColor,
     );
 
     TapGestureRecognizer? recognizer;

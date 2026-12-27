@@ -461,7 +461,7 @@ class _HermesBotActivityDotState extends State<_HermesBotActivityDot>
       child: DecoratedBox(
         key: const ValueKey('hermes-bot-activity-dot'),
         decoration: BoxDecoration(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
           shape: BoxShape.circle,
         ),
         child: const SizedBox.square(dimension: 6),
@@ -1930,6 +1930,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               temporary: owner.temporary,
               agreed: yes,
               question: owner.question,
+              model: owner.model,
             );
             if (preparing != null) await preparing;
           },
@@ -1938,7 +1939,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return null;
         }
-        selectedModel = turnModelNow(ref, agreed);
+        selectedModel = turnModelNow(ref, agreed, owner.model);
       }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
@@ -2353,7 +2354,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final attachments = await fileService.pickFiles(
         allowedExtensions: _localFilePickerExtensions(),
       );
-      if (attachments.isEmpty || !mounted) return;
+      if (!mounted) return await discardPicks(attachments);
+      if (attachments.isEmpty) return;
       await _acceptPicked(attachments, convertImages: false, owner: owner);
     } catch (e) {
       if (!mounted) return;
@@ -2482,7 +2484,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
 
-      if (!mounted) return;
+      if (!mounted) return await discardPicks(attachments);
       // The picker converted as it picked.
       await _acceptPicked(attachments, convertImages: false, owner: owner);
     } catch (e) {

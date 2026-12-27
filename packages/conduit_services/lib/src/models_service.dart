@@ -81,6 +81,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'answer_names.dart';
 import 'chat_settings_service.dart'
     show TemporaryChatAccess, chatSettingsAccess, chatSettingsFailure;
 import 'event_bus.dart';
@@ -172,6 +173,10 @@ final class ModelsService {
   /// The picks of [account].
   Map<String?, _Pick> _picksOf(AccountScope account) =>
       _picks.putIfAbsent(account.identity, () => <String?, _Pick>{});
+
+  /// The model picked by hand in the chat [chatId], if one is.
+  core.Model? pickedIn(String chatId) =>
+      _picksOf(AccountScope.capture(_container))[_now(chatId)]?.model;
 
   /// [model] as [chatId]'s pick for [account], at a new revision.
   void _pick(AccountScope account, String? chatId, core.Model model) {
@@ -410,6 +415,11 @@ final class ModelsService {
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
+    _watches.addAll(
+      watchAnswerNames(_container, () {
+        if (!_disposed) events.emit(ConduitEventSpecs.modelsRenamed, null);
+      }),
+    );
     List<core.Model>? last;
     var none = false;
     _watches.add(

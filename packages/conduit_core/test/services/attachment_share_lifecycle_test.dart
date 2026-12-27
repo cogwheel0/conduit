@@ -129,7 +129,7 @@ void main() {
         }
         attempt = UploadAttempt(generation: 1)..bindQueueItem(queue, 'row');
       }
-      expect(canRetryQueuedUpload(file, attempt), row['retry'], reason: '$row');
+      expect(canRetryUpload(file, attempt), row['retry'], reason: '$row');
     }
   });
 

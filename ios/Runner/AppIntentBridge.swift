@@ -423,10 +423,9 @@ final class AppIntentBridge: AppIntentHostApi, @unchecked Sendable {
         case "app.cogwheel.conduit.send_image":
             guard let filePath = parameters["filePath"] as? String,
                   !filePath.isEmpty else {
-                result = [
-                    "success": false,
-                    "error": "No staged image provided."
-                ]
+                // Without an error the shortcut says its own "Unable to…".
+                AppIntentInvocationCompletion.log.error("No staged image")
+                result = ["success": false]
                 break
             }
             let payload = PlatformAppIntentImagePayload(
@@ -441,10 +440,10 @@ final class AppIntentBridge: AppIntentHostApi, @unchecked Sendable {
                 )
             }
         default:
-            result = [
-                "success": false,
-                "error": "Unknown intent: \(identifier)"
-            ]
+            AppIntentInvocationCompletion.log.error(
+                "Unknown intent \(identifier, privacy: .public)"
+            )
+            result = ["success": false]
         }
         AppIntentInvocationStore.shared.resolve(
             invocationLease,
@@ -468,9 +467,7 @@ final class AppIntentBridge: AppIntentHostApi, @unchecked Sendable {
                 DispatchQueue.global(qos: .userInitiated).asyncAfter(
                     deadline: .now() + Self.invocationTimeout
                 ) {
-                    completion.resolveInterrupted(
-                        "App Intent timed out waiting for Conduit."
-                    )
+                    completion.resolveInterrupted("timed out")
                 }
 
                 DispatchQueue.main.async {
@@ -479,9 +476,7 @@ final class AppIntentBridge: AppIntentHostApi, @unchecked Sendable {
                     // before this block reaches the main queue; the current
                     // ready bridge receives the same durable invocation.
                     guard let targetBridge = Self.readySharedBridge() else {
-                        completion.resolveNotDispatched(
-                            "App Intent bridge was replaced."
-                        )
+                        completion.resolveNotDispatched("bridge replaced")
                         return
                     }
                     guard completion.beginDispatch() else { return }
@@ -501,14 +496,15 @@ final class AppIntentBridge: AppIntentHostApi, @unchecked Sendable {
                             // transport failure cannot prove whether Dart took
                             // ownership before its response was lost.
                             completion.resolveTransportFailure(
-                                error.message ?? error.localizedDescription
+                                code: error.code,
+                                message: error.message
                             )
                         }
                     }
                 }
             }
         } onCancel: {
-            completion.resolveInterrupted("App Intent was cancelled.")
+            completion.resolveInterrupted("cancelled")
         }
     }
 }

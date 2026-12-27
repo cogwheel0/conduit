@@ -10,7 +10,6 @@ import 'package:conduit_core/error/error_recovery_policy.dart';
 import '../../core/utils/current_localizations.dart';
 import '../utils/api_error_messages.dart';
 import '../theme/theme_extensions.dart';
-import '../widgets/themed_dialogs.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
@@ -93,93 +92,6 @@ class EnhancedErrorService {
       duration: duration ?? _policy.snackbarDuration(error),
       action: actionLabel,
       onActionPressed: onRetry,
-    );
-  }
-
-  /// Show error dialog with detailed information and recovery options
-  Future<void> showErrorDialog(
-    BuildContext context,
-    dynamic error, {
-    String? title,
-    VoidCallback? onRetry,
-    VoidCallback? onDismiss,
-    bool showTechnicalDetails = false,
-  }) async {
-    final message = getUserMessage(error);
-    final technicalDetails = getTechnicalDetails(error);
-    final isRetryableError = isRetryable(error);
-
-    return ThemedDialogs.showCustom<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (BuildContext context) {
-        final theme = context.conduitTheme;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(_getErrorIcon(error), color: _getErrorColor(context, error)),
-              const SizedBox(width: Spacing.sm),
-              Expanded(child: Text(title ?? _policy.title(error))),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                message,
-                style: AppTypography.bodyMediumStyle.copyWith(
-                  color: theme.textPrimary,
-                ),
-              ),
-              if (showTechnicalDetails) ...[
-                const SizedBox(height: Spacing.md),
-                Text(
-                  'Technical Details:',
-                  style: AppTypography.labelStyle.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: Spacing.xs),
-                Container(
-                  padding: const EdgeInsets.all(Spacing.sm),
-                  decoration: BoxDecoration(
-                    color: theme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(AppBorderRadius.xs),
-                  ),
-                  child: Text(
-                    technicalDetails,
-                    style: AppTypography.labelMediumStyle.copyWith(
-                      fontFamily: AppTypography.monospaceFontFamily,
-                      color: theme.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            if (isRetryableError && onRetry != null)
-              AdaptiveButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  onRetry();
-                },
-                label: AppLocalizations.of(context)!.retry,
-                style: AdaptiveButtonStyle.plain,
-              ),
-            AdaptiveButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                onDismiss?.call();
-              },
-              label: AppLocalizations.of(context)!.ok,
-              style: AdaptiveButtonStyle.plain,
-            ),
-          ],
-        );
-      },
     );
   }
 

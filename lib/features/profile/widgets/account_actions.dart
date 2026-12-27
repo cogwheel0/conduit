@@ -59,7 +59,7 @@ class ActiveCheckmark extends StatelessWidget {
           ios: CupertinoIcons.checkmark_alt,
           android: Icons.check,
         ),
-        color: context.conduitTheme.buttonPrimary,
+        color: context.conduitTheme.accentText,
         size: IconSize.medium,
       ),
     );

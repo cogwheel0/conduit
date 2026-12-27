@@ -3,11 +3,13 @@ import 'package:conduit_core/auth/openwebui_server_address.dart';
 
 /// What the app tells the user for [problem]. [headerName] is the header
 /// [ServerAddressProblem.headerNameReserved] and
-/// [ServerAddressProblem.headerAlreadyAdded] name.
+/// [ServerAddressProblem.headerAlreadyAdded] name, [savedAs] the server
+/// [ServerAddressProblem.savedOnAnotherServer] does.
 String serverAddressProblemText(
   ServerAddressProblem problem,
   AppLocalizations l10n, {
   String headerName = '',
+  String? savedAs,
 }) => switch (problem) {
   ServerAddressProblem.addressEmpty => l10n.serverUrlEmpty,
   ServerAddressProblem.invalidAddress => l10n.invalidUrlFormat,
@@ -52,7 +54,11 @@ String serverAddressProblemText(
   ServerAddressProblem.serverError => l10n.serverErrorGeneric,
   ServerAddressProblem.certificateRejected => l10n.securityCertificateError,
   ServerAddressProblem.serverMissing => l10n.errorMessage,
-  ServerAddressProblem.differentServer => l10n.accountsAddressDifferentServer,
+  ServerAddressProblem.savedOnAnotherServer when savedAs != null =>
+    l10n.accountsAddressSavedAs(savedAs),
+  ServerAddressProblem.differentServer ||
+  ServerAddressProblem.savedOnAnotherServer =>
+    l10n.accountsAddressDifferentServer,
   ServerAddressProblem.needsSignIn => l10n.accountsAddressNeedsSignIn,
   ServerAddressProblem.proxySessionRevoked => l10n.proxyAuthFailed,
 };
@@ -63,10 +69,8 @@ String serverAddressFailureText(
   ServerAddressFailure failure,
   AppLocalizations l10n,
 ) => switch (failure) {
-  ServerAddressProblemFailure(:final problem) => serverAddressProblemText(
-    problem,
-    l10n,
-  ),
+  ServerAddressProblemFailure(:final problem, :final savedAs) =>
+    serverAddressProblemText(problem, l10n, savedAs: savedAs),
   ServerAddressErrorText(:final text) => text,
 };
 

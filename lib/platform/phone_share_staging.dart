@@ -3,15 +3,16 @@ import 'dart:io';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
-/// The iOS [ShareStagingPort].
+/// The phone's [ShareStagingPort].
 ///
-/// Asks the share-receiver channel where the extension's container is. The
+/// On iOS it asks the share-receiver channel where the extension's container is. The
 /// validation is deliberately kept here with the channel: a path that comes
 /// from outside the app is checked for shape and existence before anything
 /// treats it as a directory to adopt files from.
-class IosShareStaging implements ShareStagingPort {
-  IosShareStaging({required this.stagingDirectoryName});
+class PhoneShareStaging implements ShareStagingPort {
+  PhoneShareStaging({required this.stagingDirectoryName});
 
   static const MethodChannel _channel = MethodChannel(
     'conduit/share_receiver_text',
@@ -21,6 +22,9 @@ class IosShareStaging implements ShareStagingPort {
   final String stagingDirectoryName;
 
   Directory? _cached;
+
+  @override
+  Future<Directory?> cacheRoot() => getTemporaryDirectory();
 
   @override
   Future<Directory?> nativeStagingRoot() async {

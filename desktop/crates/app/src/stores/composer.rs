@@ -1381,6 +1381,31 @@ impl ComposerStore {
         (self.channel.is_some() || self.options_answered()).then_some(&self.options)
     }
 
+    /// The model's name for the empty message box, or a Hermes bot's title, with
+    /// Settings › Chats › Show Model Name in Message Box on: the core's, once
+    /// it is for the chat and model on screen.
+    pub fn placeholder_name(&self) -> Option<&str> {
+        let named = self.prefs.show_model_name && self.channel.is_none();
+        self.answered_options()
+            .filter(|_| named)?
+            .placeholder_name
+            .as_deref()
+    }
+
+    /// Chat `id` changed (none: any may have). A Hermes bot's title comes with
+    /// the options, and only with them.
+    pub fn chats_changed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let open = self.chat_id();
+        let bot = self.selected_model().is_some_and(is_hermes_agent);
+        if self.prefs.show_model_name
+            && bot
+            && open.is_some()
+            && (id.is_none() || id == open.as_deref())
+        {
+            self.refresh_options(cx);
+        }
+    }
+
     /// Whether a voice call can start with the model shown: its options
     /// answered and offer one.
     pub fn call_ready(&self) -> bool {
@@ -4479,6 +4504,20 @@ impl ComposerStore {
         }
     }
 
+    /// The options of a message that is not the composer's own, as a suggested
+    /// follow-up is: the chat's model, tools and switches, with nothing of what
+    /// the composer holds for its next message.
+    pub fn words_alone(&self) -> TurnOptions {
+        TurnOptions {
+            model: self.selected_model().map(|m| m.id.clone()),
+            knowledge: vec![],
+            context: vec![],
+            file_ids: vec![],
+            compare_models: vec![],
+            ..self.turn_options(vec![])
+        }
+    }
+
     /// Compare Models: the models the next message goes to, the one it goes
     /// to first, each once; none unless at least two answer. Never beside a
     /// coding agent, which answers alone.
@@ -5549,28 +5588,6 @@ pub fn mentions_in(
         .collect()
 }
 
-/// The most of a model's name the empty message box shows, in characters
-/// as a reader counts them (mobile's `kChatComposerPlaceholderMaxNameLength`).
-pub const PLACEHOLDER_NAME_MAX: usize = 24;
-
-/// `name` as the empty message box names the model (mobile's
-/// `chatComposerPlaceholder`): its runs of white space as one space, and a
-/// name past [`PLACEHOLDER_NAME_MAX`] characters cut to one less and an
-/// ellipsis. None for a name with nothing to show.
-pub fn placeholder_model_name(name: &str) -> Option<String> {
-    use unicode_segmentation::UnicodeSegmentation as _;
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() {
-        return None;
-    }
-    let graphemes: Vec<&str> = name.graphemes(true).collect();
-    if graphemes.len() <= PLACEHOLDER_NAME_MAX {
-        return Some(name);
-    }
-    let kept = graphemes[..PLACEHOLDER_NAME_MAX - 1].concat();
-    Some(format!("{}\u{2026}", kept.trim_end()))
-}
-
 /// What Regenerate With offers under an answer, by id and name: the models
 /// of `list`, less the Hermes agents. An answer that offers it is not a
 /// Hermes chat's, and a regenerate runs on its chat's own server, which knows
@@ -5593,27 +5610,6 @@ pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary>
 /// LibreChat's, which have rules of their own.
 pub fn beyond_account_rights(model: &ModelSummary) -> bool {
     model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
-}
-
-/// An answer's model, `id`, as its header names it: as the picker names it
-/// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
-/// offers it); else by the name the answer kept when it was written
-/// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is. A Hermes agent's
-/// id is the same on every connection: there the kept name comes first, unless
-/// it is only the id.
-pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
-    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
-    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
-        return kept.to_string();
-    }
-    list.and_then(|list| {
-        find_model(list, id)
-            .map(|m| m.name.clone())
-            .or_else(|| list.agent_names.get(id).cloned())
-    })
-    .or_else(|| kept.map(str::to_string))
-    .unwrap_or_else(|| id.to_string())
 }
 
 /// How a model is named on screen: with its direct connection, when it
@@ -6092,58 +6088,6 @@ mod tests {
                 .any(|r| matches!(r, PickerRow::Model(m) if m.id == "hidden")),
             "{rows:?}"
         );
-    }
-
-    #[test]
-    fn an_answer_falls_back_to_the_name_it_kept_for_a_model_not_on_offer() {
-        let mut list = laid_out();
-        list.models[1].name = "Basil 7B".into();
-        // On offer: as the picker names it, whatever the answer kept.
-        assert_eq!(
-            answer_model_name(Some(&list), "b", Some("Older Name")),
-            "Basil 7B"
-        );
-        // Not on offer (a Hermes agent id after a confirmed switch): the
-        // name the answer kept.
-        let agent_id = "hermes:agent:desktop:7f3a9c";
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some(" Demo Model Large ")),
-            "Demo Model Large"
-        );
-        assert_eq!(
-            answer_model_name(None, agent_id, Some("Demo Model Large")),
-            "Demo Model Large"
-        );
-        // Nothing kept: the id as it is.
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some("  ")),
-            agent_id
-        );
-        assert_eq!(answer_model_name(Some(&list), agent_id, None), agent_id);
-    }
-
-    #[test]
-    fn the_message_box_names_a_model_in_at_most_24_characters() {
-        assert_eq!(placeholder_model_name("  "), None);
-        assert_eq!(
-            placeholder_model_name(" Kestrel\n  8B ").as_deref(),
-            Some("Kestrel 8B")
-        );
-        let exact = "a".repeat(24);
-        assert_eq!(
-            placeholder_model_name(&exact).as_deref(),
-            Some(exact.as_str())
-        );
-        // Cut to 23 and an ellipsis, with no space before it.
-        assert_eq!(
-            placeholder_model_name("Harbour Pilot Assistant Long Edition").as_deref(),
-            Some("Harbour Pilot Assistant\u{2026}")
-        );
-        // A flag is one character, as a reader counts it.
-        let flags = "\u{1F1F3}\u{1F1F4}".repeat(30);
-        let shown = placeholder_model_name(&flags).unwrap();
-        assert_eq!(shown.chars().filter(|c| *c == '\u{2026}').count(), 1);
-        assert_eq!(shown.chars().count(), 23 * 2 + 1);
     }
 
     #[test]

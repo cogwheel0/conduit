@@ -648,6 +648,10 @@ const _directRouteChanged = DirectChatInputException(
   'The selected Direct connection changed before sending.',
 );
 
+const _directRouteChangedWhileAnswering = DirectChatInputException(
+  'The Direct connection changed while it was answering.',
+);
+
 String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {
   final wireModelId = route.binding.openWebUiModelId;
   if (wireModelId == null || wireModelId.isEmpty) {

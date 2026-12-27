@@ -173,7 +173,7 @@ void main() {
       'ARB descriptions',
       'ARB locales',
       'iOS strings',
-      'iPhone Localizable.strings',
+      'iPhone app strings',
       'Android strings',
       'Core strings',
       'Analyze app',
@@ -190,7 +190,7 @@ void main() {
     // One edited by hand is checked against the ARBs.
     check(
       _names(_plan(['ios/Runner/de.lproj/Localizable.strings'])),
-    ).contains('iPhone Localizable.strings');
+    ).contains('iPhone app strings');
     // A resource changed by hand is checked against the ARBs.
     check(
       _names(_plan(['android/app/src/main/res/values-de/strings.xml'])),

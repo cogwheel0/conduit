@@ -246,11 +246,20 @@ void main() {
   ]) {
     test('goes at once with a chat $how', () async {
       await store(db, 'local:c1', ['a1']);
-      await note(app(), 'chat-1', 'a1');
-      await note(app(), 'local:c1', 'a1');
+      final running = app();
+      await note(running, 'chat-1', 'a1');
+      await note(running, 'local:c1', 'a1');
       await act();
       check(await kept()).deepEquals({of('local:c1', 'a1')});
-      check(await shown(app())).deepEquals({of('local:c1', 'a1')});
+      // In the run that noted it, and in the next.
+      for (final container in [running, app()]) {
+        check(await shown(container)).deepEquals({of('local:c1', 'a1')});
+        check(
+          await container
+              .read(openWebUiRanOutQuestionsProvider.notifier)
+              .known('chat-1'),
+        ).isEmpty();
+      }
     });
   }
 

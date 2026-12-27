@@ -261,8 +261,8 @@ impl Failure {
             Self::AnswerFailed { detail: None } => l.desktop_intent_ask_failed_plain(),
             Self::ChatMissing => l.desktop_intent_chat_missing(),
             Self::CallFailed { reason } => reason.clone(),
-            Self::NoText => l.desktop_intent_send_text_empty(),
-            Self::NoLink => l.desktop_intent_send_link_empty(),
+            Self::NoText => l.app_intent_no_text(),
+            Self::NoLink => l.app_intent_no_link(),
             Self::NotAnImage => l.desktop_intent_send_image_not_image(),
             Self::ImageTooLarge => l.desktop_intent_send_image_too_large(),
             Self::ImageUnavailable => l.desktop_intent_send_image_failed(),
@@ -573,7 +573,7 @@ async fn run(request: Request, cx: &mut AsyncApp) -> Result<Response, Failure> {
                 cx,
             );
             Ok(Response::value(
-                cx.update(|cx| cx.l10n().desktop_intent_sent_image()),
+                cx.update(|cx| cx.l10n().app_intent_image_attached()),
             ))
         }
     }
@@ -656,9 +656,9 @@ pub fn link_read(
 /// What Send Link's new chat starts with, and what the shortcut is told.
 pub fn link_compose(result: &IntentLinkResult, l: &L10n) -> (Compose, String) {
     let request = if result.youtube {
-        l.desktop_intent_link_prompt_video()
+        l.app_intent_link_prompt_video()
     } else {
-        l.desktop_intent_link_prompt_page()
+        l.app_intent_link_prompt_page()
     };
     match &result.attachment {
         Some(attachment) => (
@@ -668,9 +668,9 @@ pub fn link_compose(result: &IntentLinkResult, l: &L10n) -> (Compose, String) {
                 ..Compose::default()
             },
             if result.youtube {
-                l.desktop_intent_sent_video()
+                l.app_intent_sent_video()
             } else {
-                l.desktop_intent_sent_page()
+                l.app_intent_sent_page()
             },
         ),
         None => (
@@ -678,7 +678,7 @@ pub fn link_compose(result: &IntentLinkResult, l: &L10n) -> (Compose, String) {
                 text: Some(format!("{request} {}", result.url)),
                 ..Compose::default()
             },
-            l.desktop_intent_sent_link_unread(),
+            l.app_intent_sent_link_unread(),
         ),
     }
 }
@@ -1232,7 +1232,7 @@ mod tests {
             Some("Please summarize or analyze this page: https://example.com/tides")
         );
         assert!(unread.context.is_empty());
-        assert_eq!(said, en.desktop_intent_sent_link_unread());
+        assert_eq!(said, en.app_intent_sent_link_unread());
     }
 
     #[test]
