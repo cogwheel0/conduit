@@ -5577,19 +5577,36 @@ pub fn is_apple_on_device(model: &ModelSummary) -> bool {
     model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_on_device")
 }
 
-/// `model`'s description, in the app's language where the core wrote it: the
-/// Hermes agent the core offers itself (`kHermesDefaultModelId`) and Apple's
-/// models.
-pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
+/// What the core says of `model`, in the app's language: of the Hermes agent it
+/// offers itself (`kHermesDefaultModelId`) and of Apple's models.
+fn core_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> Option<String> {
     if model.id == "hermes:agent:default" {
-        l10n.model_picker_hermes_subtitle()
+        Some(l10n.model_picker_hermes_subtitle())
     } else if is_apple_on_device(model) {
-        l10n.model_picker_apple_on_device_subtitle()
+        Some(l10n.model_picker_apple_on_device_subtitle())
     } else if model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_pcc") {
-        l10n.model_picker_apple_pcc_subtitle()
+        Some(l10n.model_picker_apple_pcc_subtitle())
     } else {
-        model.description.clone().unwrap_or_default()
+        None
     }
+}
+
+/// `model`'s description, as the `@` menu shows it ([`core_description`]).
+pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
+    core_description(model, l10n)
+        .or_else(|| model.description.clone())
+        .unwrap_or_default()
+}
+
+/// The line under `model`'s name in the picker: where it runs, as on the phone
+/// (Apple's model, a coding agent, a device's model), else its connection.
+pub fn picker_row_line(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
+    if is_apple_on_device(model) {
+        return l10n.desktop_apple_on_this_mac();
+    }
+    model_place(model)
+        .or_else(|| model.connection.clone())
+        .unwrap_or_default()
 }
 
 /// The list an open picker keeps, and whose it is.
@@ -5634,6 +5651,7 @@ pub fn picker_rows(
     query: &str,
     more: bool,
     agents_heading: &str,
+    l10n: &crate::l10n::L10n,
 ) -> Vec<PickerRow> {
     let by_id = |id: &str| find_model(list, id).cloned();
     let agents_section = |rows: &mut Vec<PickerRow>, agents: Vec<ModelSummary>| {
@@ -5644,7 +5662,7 @@ pub fn picker_rows(
     };
     if !query.trim().is_empty() {
         let matched = |models: &[ModelSummary]| -> Vec<ModelSummary> {
-            let mut found: Vec<ModelSummary> = match_models(query.trim(), models, usize::MAX)
+            let mut found: Vec<ModelSummary> = match_models(query.trim(), models, usize::MAX, l10n)
                 .into_iter()
                 .cloned()
                 .collect();
@@ -5687,13 +5705,14 @@ pub fn picker_rows(
     rows
 }
 
-/// Models whose name, id, connection or place ([`model_place`]) matches
-/// `query`: those that start with it first, and last those only their
-/// connection or place names.
+/// Models whose name, id, or a line the picker or the `@` menu shows with them
+/// matches `query` (a server's own description of one doesn't count): those
+/// that start with it first, and last those only a line names.
 pub fn match_models<'a>(
     query: &str,
     models: &'a [ModelSummary],
     limit: usize,
+    l10n: &crate::l10n::L10n,
 ) -> Vec<&'a ModelSummary> {
     let query = query.to_lowercase();
     let (mut starts, mut contains, mut beside) = (vec![], vec![], vec![]);
@@ -5707,7 +5726,8 @@ pub fn match_models<'a>(
             .connection
             .iter()
             .cloned()
-            .chain(model_place(m))
+            .chain([picker_row_line(m, l10n)])
+            .chain(core_description(m, l10n))
             .any(|at| at.to_lowercase().contains(&query))
         {
             beside.push(m);
@@ -6222,6 +6242,20 @@ mod tests {
 
     use super::*;
 
+    /// [`super::match_models`] in English.
+    fn match_models<'a>(
+        q: &str,
+        models: &'a [ModelSummary],
+        limit: usize,
+    ) -> Vec<&'a ModelSummary> {
+        super::match_models(q, models, limit, &crate::l10n::L10n::new("en"))
+    }
+
+    /// [`super::picker_rows`] in English.
+    fn picker_rows(list: &ModelList, query: &str, more: bool, agents: &str) -> Vec<PickerRow> {
+        super::picker_rows(list, query, more, agents, &crate::l10n::L10n::new("en"))
+    }
+
     #[test]
     fn a_long_paste_becomes_a_file_only_with_the_switch_and_past_the_limit() {
         let on = conduit_protocol::InterfaceSettingsDto {
@@ -6382,6 +6416,15 @@ mod tests {
         );
         apple.connection = Some("Apple On-Device".into());
         apple.capabilities = vec!["apple_on_device".into(), "structured_outputs".into()];
+        // The lines a row shows are in the app's language.
+        for (language, query) in [("en", "works offline"), ("de", "auf diesem mac")] {
+            let l10n = crate::l10n::L10n::new(language);
+            let rows = [direct.clone(), apple.clone()];
+            let found = super::match_models(query, &rows, 8, &l10n);
+            assert_eq!(found, [&apple], "{language}");
+            let other = crate::l10n::L10n::new("fr");
+            assert!(super::match_models(query, &rows, 8, &other).is_empty());
+        }
         assert_eq!(model_label(&apple), "Apple On-Device");
         assert!(is_apple_on_device(&apple));
         // The daemon names a connection only for a model the app made.

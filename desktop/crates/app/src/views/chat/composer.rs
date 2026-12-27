@@ -1556,7 +1556,7 @@ impl ChatComposer {
                 let models = c
                     .models
                     .as_ref()
-                    .map(|m| match_models(query, &m.models, MENU_LIMIT))
+                    .map(|m| match_models(query, &m.models, MENU_LIMIT, l10n))
                     .unwrap_or_default();
                 let grouped = c.options.mentions
                     && (!c.mention_results.users.is_empty()
@@ -2179,6 +2179,7 @@ impl ChatComposer {
             &query,
             picker.more,
             &cx.l10n().model_picker_coding_agents(),
+            cx.l10n(),
         )
     }
 
@@ -4082,17 +4083,7 @@ impl ChatComposer {
         let on = selected == Some(model.id.as_str());
         let hot = i == picker.highlighted;
         let id = model.id.clone();
-        // Apple's model says where it runs, as on the phone.
-        let apple = crate::stores::composer::is_apple_on_device(model);
-        // A coding agent or a device's model says where it runs, as on the
-        // phone.
-        let provider = if apple {
-            l10n.desktop_apple_on_this_mac()
-        } else if let Some(place) = crate::stores::composer::model_place(model) {
-            place
-        } else {
-            model.connection.clone().unwrap_or_default()
-        };
+        let provider = crate::stores::composer::picker_row_line(model, l10n);
         let spoken = crate::stores::composer::picker_row_name(model);
         let group = SharedString::from(format!("model-row-{}", model.id));
         let pinned = model.pinned;
@@ -4143,7 +4134,7 @@ impl ChatComposer {
                             IconName::Pin
                         } else if model.agent.is_some() {
                             IconName::SquareTerminal
-                        } else if apple {
+                        } else if crate::stores::composer::is_apple_on_device(model) {
                             IconName::Cpu
                         } else {
                             IconName::Sparkles
