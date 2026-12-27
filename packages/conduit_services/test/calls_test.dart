@@ -927,6 +927,20 @@ void main() {
     });
   }
 
+  test('a call ended while it stops a reading does not start', () async {
+    window.holdSpeech = true;
+    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    late final Future<CallState> ending;
+    window.onSpeechStop = () => ending = calls.end();
+    final started = await calls.start(CallStart(model: model));
+    expect(started.phase, CallPhase.ended);
+    expect((await ending).phase, CallPhase.ended);
+    await pumpEventQueue();
+    expect(window.commands, isEmpty);
+    expect(calls.get().phase, CallPhase.ended);
+  });
+
   test('a second call is refused while one is on', () async {
     await calls.start(CallStart(model: model));
     await window.until(() => window.listens.isNotEmpty);

@@ -58,14 +58,6 @@ String? hermesSessionOf(String chatId) =>
     ? chatId.substring('local:hermes_'.length)
     : null;
 
-/// A chat of another connection than the one in use, as it was last here.
-typedef HermesChatElsewhere = ({
-  String connection,
-  List<ChatMessage> messages,
-  String title,
-  Map<String, Object> metadata,
-});
-
 /// Implements `hermes.*` over the core's Hermes providers.
 ///
 /// The connection, its secrets and every session action go through the
@@ -1331,6 +1323,9 @@ final class HermesService {
     if (messages == null) throw HermesConnectionKey.otherGateway();
     return (
       connection: other.connection,
+      connectionName:
+          connection.nameOf(other.connection) ??
+          other.transcript.connectionName,
       messages: List<ChatMessage>.of(messages),
       title: transcript.title,
       metadata: transcript.metadata,

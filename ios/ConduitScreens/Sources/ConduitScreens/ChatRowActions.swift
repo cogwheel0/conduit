@@ -126,6 +126,8 @@ public enum ChatActionFailure: Equatable, Sendable {
   case refresh
   /// The model wrote no title.
   case generateTitleNone
+  /// The server was not reached.
+  case unreachable
   /// The server is set to Always use Tailscale, which isn't on.
   case refused(AlwaysRefusal)
 }
@@ -136,7 +138,7 @@ extension ChatActionFailure {
   /// sent (`responseWaiting`), or not made.
   public static func duplicate(_ error: Error) -> ChatActionFailure {
     if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
-    guard let refusal = error as? RpcError, refusal.code == .conflict else { return .duplicate }
+    guard let refusal = error as? RpcError, refusal.code == .conflict else { return failed(.duplicate, error) }
     switch refusal.args["reason"] {
     case "responseRunning": return .duplicateWhileAnswering
     case "responseWaiting": return .duplicateWhileWaiting
@@ -144,9 +146,11 @@ extension ChatActionFailure {
     }
   }
 
-  /// `base`, unless `error` is an Always refusal, which says so instead.
+  /// `base`, unless `error` is an Always refusal or a server not reached,
+  /// which say so instead.
   public static func failed(_ base: ChatActionFailure, _ error: Error) -> ChatActionFailure {
-    AlwaysRefusal(error).map { .refused($0) } ?? base
+    if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
+    return (error as? RpcError)?.code == .connectionFailed ? .unreachable : base
   }
 }
 
