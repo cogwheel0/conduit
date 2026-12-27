@@ -557,7 +557,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The rows' stops, and any that takes a tap without a name.
-      Set<(String, String)> stops() => {
+      List<(String, String)> stops() => [
         for (final node
             in find.semantics.byAction(SemanticsAction.tap).evaluate())
           if (node.getSemanticsData() case final data
@@ -565,19 +565,20 @@ void main() {
             if (data.label.split('\n').first case final name
                 when const {'', 'Harbour', 'Sketch Chat'}.contains(name))
               (name, data.value),
-      };
+      ];
 
-      expect(stops(), {
+      Matcher are(String state) => unorderedEquals([
         ('Sketch Chat', ''),
         ('Harbour', ''),
-        ('Harbour', 'Collapsed'),
-      });
+        ('Harbour', state),
+      ]);
+      expect(stops(), are('Collapsed'));
 
       await tester.tap(
         find.byKey(const ValueKey<String>('folder-expand-parent-folder')),
       );
       await tester.pumpAndSettle();
-      expect(stops(), contains(('Harbour', 'Expanded')));
+      expect(stops(), are('Expanded'));
       semantics.dispose();
     });
   }
