@@ -3994,6 +3994,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Jiné emoji",
+  "folderIconOtherHint": "Napište nebo vložte jedno emoji",
+  "folderIconOtherDescription": "Použije se místo ikony výše.",
   "folderIconDescription": "Vyberte ikonu složky.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

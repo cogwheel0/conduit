@@ -1718,6 +1718,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Andere emoji",
+  "folderIconOtherHint": "Typ of plak één emoji",
+  "folderIconOtherDescription": "Wordt gebruikt in plaats van het pictogram hierboven.",
   "folderIconDescription": "Kies het mappictogram.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

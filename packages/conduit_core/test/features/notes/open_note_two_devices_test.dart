@@ -942,8 +942,13 @@ void main() {
         final again = await here.open('n1');
         await again.write('${again.text}Written here');
         await here.send();
-        check(await here.notes()).deepEquals(['Swans: ${again.text}']);
-        check(onServer('n1')).equals('Swans: ${again.text}');
+        final whole = 'Swans: $md and one more\n\nWritten here';
+        check(await here.notes()).deepEquals([whole]);
+        check(onServer('n1')).equals(whole);
+        // Nor does the next.
+        await again.write('${again.text}, twice');
+        await here.send();
+        check(await here.notes()).deepEquals(['$whole, twice']);
       });
     }
   }

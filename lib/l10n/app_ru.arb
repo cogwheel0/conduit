@@ -1732,6 +1732,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Другой эмодзи",
+  "folderIconOtherHint": "Введите или вставьте один эмодзи",
+  "folderIconOtherDescription": "Используется вместо значка выше.",
   "folderIconDescription": "Выберите значок папки.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

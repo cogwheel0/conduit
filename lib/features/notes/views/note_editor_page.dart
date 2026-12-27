@@ -49,6 +49,7 @@ import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart'
     show WorkspacePrincipalType;
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 
 import '../utils/note_context_actions.dart';
 import '../utils/note_file_link_insertion.dart';
@@ -248,7 +249,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   final FocusNode _contentFocusNode = FocusNode(debugLabel: 'note_content');
   final ScrollController _scrollController = ScrollController();
 
-  final _persistence = NoteEditorPersistence();
+  late final _persistence = NoteEditorPersistence(
+    worker: () => ref.read(workerManagerProvider),
+  );
   bool _isLoading = true;
   bool get _isSaving => _persistence.isSaving || _removingFile;
   bool _isGeneratingTitle = false;
@@ -408,6 +411,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       attachments: _attachments,
       currentNote: () => _note,
       readDraft: _draftSnapshot,
+      kept: _persistence.kept,
       untitledTitle: () => AppLocalizations.of(context)!.untitled,
       isOpen: () => mounted,
       hasUnsavedChanges: () => _persistence.dirty,

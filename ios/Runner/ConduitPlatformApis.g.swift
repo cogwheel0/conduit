@@ -1695,8 +1695,8 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
   var confirmMessage: String? = nil
   /// Shown dimmed, and does nothing when tapped.
   var disabled: Bool? = nil
-  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
-  /// default when null.
+  /// The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+  /// the default when null.
   var keyboard: String? = nil
   /// For a secure row holding the account's own password: `current`, or
   /// `newPassword` for one being set. Null marks any other secret (an API

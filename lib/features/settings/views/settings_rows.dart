@@ -760,7 +760,7 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
                         signed: true,
                         decimal: true,
                       ),
-                    null => null,
+                    NativeSheetKeyboard.emoji || null => null,
                   },
             textInputAction: multiline
                 ? TextInputAction.newline

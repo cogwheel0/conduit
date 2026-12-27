@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "無法變更「{setting}」。",
   "desktopHermesSettingOutcomeUnknown": "Hermes 沒有確認此變更，因此不知道是否已變更。這裡顯示的是 Hermes 目前的設定。",
   "desktopHermesSettingOutcomeUnverified": "Hermes 沒有確認此變更，因此不知道是否已變更，且無法再次詢問 Hermes。",
+  "desktopHermesApprovalModeKept": "核准模式未變更。目前設定為「{mode}」。",
   "desktopHermesSettingChangedElsewhere": "「{setting}」已在 Hermes 上被變更。這裡顯示的是 Hermes 目前的設定。",
   "desktopHermesSettingsNotStored": "Hermes 沒有保留此變更。其設定可能由安裝它的系統管理。",
   "desktopHermesTimeZoneUnknown": "「{zone}」不是 Hermes 能辨識的時區。",

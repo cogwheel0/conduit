@@ -1719,6 +1719,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Autre emoji",
+  "folderIconOtherHint": "Saisissez ou collez un emoji",
+  "folderIconOtherDescription": "Utilisé à la place de l'icône ci-dessus.",
   "folderIconDescription": "Choisissez l’icône du dossier.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
