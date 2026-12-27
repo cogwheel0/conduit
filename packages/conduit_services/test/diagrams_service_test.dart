@@ -46,6 +46,41 @@ void main() {
     expect(fills(dark), isNot(fills(light)));
   });
 
+  test('the words of a table stay in their place, with room around them', () {
+    final scene = DiagramsService.layOut('''
+erDiagram
+  HARBOURMASTER ||--o{ FERRY_TIMETABLE : keeps
+  FERRY_TIMETABLE {
+    string hour
+    int berth
+  }''', dark: false);
+    DiagramOpDto text(String word) => scene.ops.singleWhere(
+      (op) => op.kind == DiagramOpKind.text && op.text == word,
+    );
+    final boxes = scene.ops.where((op) => op.kind == DiagramOpKind.rect);
+    double middle(DiagramOpDto op) => op.y! + op.height! / 2;
+    // One without rows: in the middle.
+    final alone = text('HARBOURMASTER');
+    final box = boxes.singleWhere(
+      (op) => op.height! > 60 && op.y! < alone.y! && middle(op) < 100,
+    );
+    expect(middle(alone), closeTo(middle(box), 0.01));
+
+    // Rows under a name of their own.
+    final type = text('string'), column = text('hour');
+    final row = boxes.singleWhere(
+      (op) => op.height! < 60 && (middle(op) - middle(type)).abs() < 0.01,
+    );
+    final name = text('FERRY_TIMETABLE');
+    expect(name.y! + name.height!, lessThan(row.y!));
+    final left = type.x! - row.x!;
+    expect(left, greaterThan(3));
+    // The next column begins as far after the word as the word is in from its
+    // own line.
+    final line = column.x! - left;
+    expect(line - (type.x! + type.width!), closeTo(left, 0.01));
+  });
+
   test('a scene larger than any host draws is refused as too large', () async {
     final diagrams = DiagramsService();
     final chain = [
