@@ -214,6 +214,24 @@ extension OpenChatSend on TurnsService {
     return const OkResult(ok: true);
   }
 
+  /// The context shown beside the files, as [_takeShownTray] found it in
+  /// [tray]; null for a send without one, which names its context itself.
+  Set<String>? _contextShown(SendTurn request, ComposerTraySend? tray) =>
+      tray == null
+      ? null
+      : request.shownTray!.toSet().difference(<String>{
+          for (final file in tray.files) composerTrayFileKey(file),
+        });
+
+  /// Whether [model], which a message in [chat] is handed to, takes context.
+  bool _takesContext(
+    ProviderContainer scope,
+    Conversation? chat,
+    Model? model,
+  ) => chatSendTakesContext(
+    chatSendRouteFactsFor(scope, chat: chat, model: model),
+  );
+
   /// Takes the app composer's tray for a send in its open chat that names
   /// what its page showed ([SendTurn.shownTray]), as the app's own send
   /// takes it: the files that finished uploading, and the context. Refused,
