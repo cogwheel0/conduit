@@ -46,7 +46,8 @@ abstract class SendTurn with _$SendTurn {
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
 
     /// `@` users and channels and `$` skills in [text], which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent [text] as it is.
     @Default(<ComposerMentionDto>[]) List<ComposerMentionDto> mentions,
 
     /// Open WebUI toggle filters chosen in the + menu.

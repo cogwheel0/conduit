@@ -512,7 +512,10 @@ void main() {
     final first = turns.queueAdd(
       QueueAdd(
         chatId: chatId,
-        text: 'First',
+        text: 'First @Kiln',
+        mentions: const [
+          ComposerMentionDto(start: 6, end: 11, id: 'k', label: 'Kiln'),
+        ],
         openChat: true,
         shownTray: const <String>[],
       ),
@@ -526,6 +529,7 @@ void main() {
       ),
     );
 
+    check(first.drafts.single.text).equals('First <@M:k|Kiln>');
     check(first.firstInSession).isTrue();
     check(second.firstInSession).isFalse();
     emptyQueue(chatId);

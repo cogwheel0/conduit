@@ -59,6 +59,41 @@ void main() {
     expect(_composerText(tester), '\$Code Review ');
   });
 
+  testWidgets('a skill picked before switching to a Direct model goes out as '
+      'the text shown', (tester) async {
+    final sent = <String>[];
+    await _pumpComposer(
+      tester,
+      api: _SkillApi((_) async => _skills(_codeReview)),
+      onSend: sent.add,
+    );
+    await tester.enterText(find.byType(TextField), '\$code');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('skill-suggestion-code-review')),
+    );
+    await tester.pump();
+    ProviderScope.containerOf(
+      tester.element(find.byType(ModernChatInput)),
+    ).read(selectedModelProvider.notifier).set(
+      DirectModelRegistry().replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'direct-profile',
+          name: 'Local',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://127.0.0.1:11434',
+        ),
+        [DirectRemoteModel(id: 'llama')],
+      ).single,
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await tester.pump();
+    expect(sent, ['\$Code Review']);
+  });
+
   testWidgets('newer skill searches win when responses finish out of order', (
     tester,
   ) async {

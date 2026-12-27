@@ -1,12 +1,21 @@
+import 'package:conduit_core/features/chat/composer/composer_availability.dart'
+    show mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/composer/composer_mentions.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// [text] in Open WebUI's wire format: each of [mentions] (UTF-16 offsets,
 /// as a Dart string counts them) replaced by its token, `<@U:id|Name>` or
-/// `<$id|Name>`, by the core's tracker -- what mobile's composer sends.
-String composerWireText(String text, List<ComposerMentionDto> mentions) {
-  if (mentions.isEmpty) return text;
+/// `<$id|Name>`, by the core's tracker -- what mobile's composer sends. [text]
+/// itself for a [model] whose backend does not read them. A channel has no
+/// model: null.
+String composerWireText(
+  String text,
+  List<ComposerMentionDto> mentions, {
+  required Model? model,
+}) {
+  if (mentions.isEmpty || !mentionsGoAsMarkup(model)) return text;
   final tracker = ComposerMentionTracker();
   for (final mention in mentions) {
     if (mention.start < 0 ||
