@@ -1363,6 +1363,11 @@ abstract base class CoreStrings {
   ///
   /// Button that keeps the current Hermes connection instead of switching.
   String get hermesKeepCurrentConnection;
+
+  /// This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.
+  ///
+  /// On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.
+  String signInHttpsNeeded(Object address);
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2168,6 +2173,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Keep Current';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'This server sends the app on to $address. A password can only be used there, where it is encrypted on the way.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2973,6 +2981,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Ponechat současné';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Tento server přesměruje aplikaci na $address. Heslo lze použít jen tam, kde se přenáší šifrovaně.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3778,6 +3789,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Aktuelle behalten';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Dieser Server leitet die App an $address weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4583,6 +4597,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Conservar la actual';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Este servidor redirige la app a $address. Solo ahí se puede usar una contraseña, que viaja cifrada.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5388,6 +5405,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Garder l\'actuelle';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Ce serveur redirige l\'application vers $address. Un mot de passe ne peut être utilisé que là, où il est chiffré pendant le transfert.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -6193,6 +6213,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Mantieni quella attuale';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Questo server reindirizza l\'app a $address. Una password si può usare solo lì, dove viaggia crittografata.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6998,6 +7021,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => '現在の接続のまま';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'このサーバーはアプリを $address に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7803,6 +7829,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => '현재 연결 유지';
+
+  @override
+  String signInHttpsNeeded(Object address) => '이 서버는 앱을 $address 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -8608,6 +8637,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Huidige houden';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Deze server stuurt de app door naar $address. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -9413,6 +9445,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Zostań przy obecnym';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Ten serwer przekierowuje aplikację na adres $address. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -10218,6 +10253,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Оставить текущее';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Этот сервер перенаправляет приложение на адрес $address. Пароль можно использовать только там, где он передаётся в зашифрованном виде.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -11023,6 +11061,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => 'Ponechať aktuálne';
+
+  @override
+  String signInHttpsNeeded(Object address) => 'Tento server presmeruje aplikáciu na $address. Heslo možno použiť len tam, kde sa prenáša šifrovane.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11828,6 +11869,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => '保留当前连接';
+
+  @override
+  String signInHttpsNeeded(Object address) => '此服务器会将应用转到 $address。密码只能在该地址使用，并会加密传输。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -12633,4 +12677,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get hermesKeepCurrentConnection => '保留目前連線';
+
+  @override
+  String signInHttpsNeeded(Object address) => '此伺服器會將應用程式轉到 $address。密碼只能在該位址使用，並會加密傳輸。';
 }

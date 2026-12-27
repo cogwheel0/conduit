@@ -329,10 +329,14 @@ void main() {
             ),
           ];
         }, TailscaleHttpOverrides(previous: dials));
+  // Each but the first after the question whether it may go to http.
   const allSteps = [
     '/api/config',
     '/api/auth/login',
+    '/api/auth/login',
     '/api/auth/2fa/verify-temp',
+    '/api/auth/2fa/verify-temp',
+    '/api/auth/refresh',
     '/api/auth/refresh',
   ];
 

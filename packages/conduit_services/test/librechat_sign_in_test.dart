@@ -17,6 +17,8 @@ import 'package:conduit_core/features/librechat/services/librechat_auth_service.
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -106,6 +108,38 @@ void main() {
       expect(bench.preferred(), PreferredBackend.libreChat);
     },
   );
+
+  test('a password held back from an http address says where it can be used, '
+      'in the language of the app', () async {
+    bench.fake.on(
+      'GET',
+      '/api/auth/login',
+      (request, match) => FakeLibreChatResponse(
+        301,
+        headers: const {
+          'location': 'https://chat.example.com:3443/api/auth/login',
+        },
+      ),
+    );
+    bench.fake.requests.clear();
+    final refused = await bench.service.signIn(
+      const LibreChatSignIn(
+        url: 'http://chat.example.com:3080',
+        email: _avery,
+        password: 'pw-avery',
+      ),
+    );
+    expect(refused.outcome, LibreChatSignInOutcome.rejected);
+    expect(
+      refused.serverMessage,
+      bench.container
+          .read(coreStringsProvider)
+          .signInHttpsNeeded('https://chat.example.com:3443'),
+    );
+    expect(bench.fake.requests.map((request) => request.method).toSet(), {
+      'GET',
+    });
+  });
 
   test('signing in again keeps how the saved server is reached', () async {
     final avery = await bench.saveLibreChatAccount(
@@ -1289,7 +1323,8 @@ final class _Bench {
   }
 }
 
-/// Sends each http request on to https, where [_server] is.
+/// Sends each http request on to https, where [_server] is, but for port 3080,
+/// where it is, too.
 final class _SendsOnToHttps implements HttpClientAdapter {
   _SendsOnToHttps(this._server);
 
@@ -1300,7 +1335,7 @@ final class _SendsOnToHttps implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => options.uri.isScheme('https')
+  ) async => options.uri.isScheme('https') || options.uri.port == 3080
       ? _server.fetch(options, requestStream, cancelFuture)
       : ResponseBody.fromString(
           '',

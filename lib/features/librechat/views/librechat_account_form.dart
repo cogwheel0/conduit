@@ -880,6 +880,9 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         LibreChatSignInIssue.tailscaleAlwaysNoRoute =>
           l10n.tailscaleAlwaysNoRoute,
         LibreChatSignInIssue.savedServersUnread => l10n.savedServersUnread,
+        LibreChatSignInIssue.needsHttps => l10n.signInHttpsNeeded(
+          _controller.httpsAddress!,
+        ),
         LibreChatSignInIssue.rejected =>
           _controller.serverMessage ?? l10n.errorMessage,
       };
