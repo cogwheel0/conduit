@@ -10,6 +10,8 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show shownHermesSessionsProvider;
+import 'package:conduit_core/services/settings_service.dart'
+    show AppSettings, appSettingsProvider;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -27,6 +29,14 @@ final class _Gateway extends HermesApiService {
 
   final Map<String, bool?> unread;
   final Set<String> archived;
+
+  /// Runs of scheduled jobs, which this gateway lists whatever is asked.
+  final scheduled = <String>{};
+
+  /// Sessions that no list has any more.
+  final unlisted = <String>{};
+
+  bool listsFail = false;
   final refuses = <String>{};
 
   /// Each mark asked for.
@@ -37,23 +47,32 @@ final class _Gateway extends HermesApiService {
 
   List<Map<String, dynamic>> _rows(bool Function(String id) which) => [
     for (final MapEntry(key: id, value: news) in unread.entries)
-      if (which(id))
-        {
-          'id': id,
-          'title': 'Synthetic $id',
-          'archived': archived.contains(id),
-          'unread': ?news,
-        },
+      if (which(id) && !unlisted.contains(id)) _row(id, news),
   ];
+
+  Map<String, dynamic> _row(String id, bool? news) => {
+    'id': id,
+    'title': 'Synthetic $id',
+    'archived': archived.contains(id),
+    if (scheduled.contains(id)) 'source': 'cron',
+    'unread': ?news,
+  };
+
+  @override
+  Future<Map<String, dynamic>?> getSession(String id) async =>
+      unread.containsKey(id) ? _row(id, unread[id]) : null;
 
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => _rows((id) => !archived.contains(id));
+  }) async => listsFail
+      ? throw StateError('synthetic failure')
+      : _rows((id) => !archived.contains(id));
 
   @override
-  Future<List<Map<String, dynamic>>?> listArchivedSessions() async =>
-      _rows(archived.contains);
+  Future<List<Map<String, dynamic>>?> listArchivedSessions() async => listsFail
+      ? throw StateError('synthetic failure')
+      : _rows(archived.contains);
 
   @override
   Future<void> setSessionFlags(
@@ -86,11 +105,14 @@ void main() {
   tearDown(PreferencesStore.debugReset);
 
   late NotifierProvider<_InUse, _Gateway> inUse;
-  ProviderContainer start(_Gateway gateway) {
+  ProviderContainer start(_Gateway gateway, {bool showScheduled = true}) {
     inUse = NotifierProvider(() => _InUse(gateway));
     final container = ProviderContainer(
       overrides: [
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+        appSettingsProvider.overrideWithValue(
+          AppSettings(hermesShowScheduledSessions: showScheduled),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -108,7 +130,121 @@ void main() {
       session.id: session.unread,
   };
 
+  Future<void> setUnread(
+    ProviderContainer container,
+    String id,
+    bool unread,
+  ) async {
+    final session = [
+      ...await container.read(hermesSessionsProvider.future),
+      ...await container.read(hermesArchivedSessionsProvider.future),
+    ].singleWhere((session) => session.id == id);
+    await container
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(session, unread);
+  }
+
   group('Mark All as Read', () {
+    test('leaves a session as the person marked it meanwhile', () async {
+      final gateway = _Gateway({'first': true, 'second': true})
+        ..hold = Completer<void>();
+      final container = start(gateway);
+      await listed(container);
+      final running = container.read(hermesMarkAllReadProvider.notifier).run();
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('first', false)]);
+
+      final held = gateway.hold!;
+      gateway.hold = null;
+      await setUnread(container, 'second', false);
+      await setUnread(container, 'second', true);
+      held.complete();
+      check(await running).equals(0);
+      check(gateway.marks)
+          .deepEquals([('first', false), ('second', false), ('second', true)]);
+      check(await listed(container))
+          .deepEquals({'first': false, 'second': true});
+    });
+
+    test('reads a session whose mark of unread was still on its way', () async {
+      final gateway = _Gateway({'one': false})..hold = Completer<void>();
+      final container = start(gateway);
+      await listed(container);
+      final marking = setUnread(container, 'one', true);
+      await pumpEventQueue();
+      final running = container.read(hermesMarkAllReadProvider.notifier).run();
+      await pumpEventQueue();
+      gateway.hold!.complete();
+      await marking;
+      check(await running).equals(0);
+      check(gateway.marks).deepEquals([('one', true), ('one', false)]);
+    });
+
+    test('ends also when it may not go on', () async {
+      final gateway = _Gateway({'one': true, 'two': true})
+        ..hold = Completer<void>();
+      final container = start(gateway);
+      await listed(container);
+      final marking = container.read(hermesMarkAllReadProvider.notifier);
+      final running = marking.run();
+      await pumpEventQueue();
+      final config = container.read(hermesConfigProvider.notifier);
+      await config.blockMutationsForAppDataClear();
+      final stopped = check(running).throws<StateError>();
+      gateway.hold!.complete();
+      await stopped;
+      config.resumeMutationsAfterAppDataClearAbort();
+
+      check(container.read(hermesMarkAllReadProvider)).isFalse();
+      check(await marking.run()).equals(0);
+      check(gateway.unread).deepEquals({'one': false, 'two': false});
+    });
+
+    for (final showScheduled in [false, true]) {
+      test('${showScheduled ? 'reads' : 'leaves'} scheduled runs where the '
+          'lists ${showScheduled ? 'show' : 'hide'} them', () async {
+        final gateway = _Gateway(
+          {'chat': true, 'run': true, 'old-run': true},
+          archived: {'old-run'},
+        )..scheduled.addAll({'run', 'old-run'});
+        final container = start(gateway, showScheduled: showScheduled);
+        await listed(container);
+        check(await container.read(hermesMarkAllReadProvider.notifier).run())
+            .equals(0);
+        check(gateway.unread).deepEquals({
+          'chat': false,
+          'run': !showScheduled,
+          'old-run': !showScheduled,
+        });
+      });
+    }
+
+    test('what it marked stays marked where the lists cannot be read '
+        'again', () async {
+      final gateway = _Gateway({'one': true, 'old': true}, archived: {'old'})
+        ..hold = Completer<void>();
+      final container = start(gateway);
+      await listed(container);
+      final running = container.read(hermesMarkAllReadProvider.notifier).run();
+      await pumpEventQueue();
+      gateway
+        ..listsFail = true
+        ..hold!.complete();
+      check(await running).equals(0);
+      check({
+        for (final (provider, archived) in [
+          (hermesSessionsProvider, false),
+          (hermesArchivedSessionsProvider, true),
+        ])
+          for (final row in hermesSessionRowsOf(
+            gateway,
+            container.read(provider),
+            archived: archived,
+          ))
+            row.id: row.unread,
+      }).deepEquals({'one': false, 'old': false});
+    });
+
     test('reads every session with news, archived ones too, and says how '
         'many the gateway would not', () async {
       final gateway = _Gateway(
@@ -202,6 +338,81 @@ void main() {
         ..show('page', 'open');
       await pumpEventQueue();
       check(await listed(container)).deepEquals({'open': false});
+    });
+
+    test('marked unread while its reading is on its way, stays '
+        'unread', () async {
+      final gateway = _Gateway({'open': true})..hold = Completer<void>();
+      final container = start(gateway)
+        ..listen(hermesShownSessionsReadProvider, (_, _) {});
+      await listed(container);
+      container.read(shownHermesSessionsProvider.notifier).show('page', 'open');
+      await pumpEventQueue();
+      final marking = setUnread(container, 'open', true);
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('open', false)]);
+      gateway.hold!.complete();
+      await marking;
+      container.invalidate(hermesSessionsProvider);
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('open', false), ('open', true)]);
+      check(await listed(container)).deepEquals({'open': true});
+    });
+
+    test('is read again on a reply once the person marked it read, or could '
+        'not mark it unread', () async {
+      for (final refused in [false, true]) {
+        final gateway = _Gateway({'open': false});
+        final container = start(gateway)
+          ..listen(hermesShownSessionsReadProvider, (_, _) {});
+        await listed(container);
+        container
+            .read(shownHermesSessionsProvider.notifier)
+            .show('page', 'open');
+        if (refused) {
+          gateway.refuses.add('open');
+          await check(setUnread(container, 'open', true)).throws<StateError>();
+          gateway.refuses.clear();
+        } else {
+          await setUnread(container, 'open', true);
+          await setUnread(container, 'open', false);
+        }
+        gateway.unread['open'] = true;
+        container.invalidate(hermesSessionsProvider);
+        await pumpEventQueue();
+        check(
+          because: 'refused: $refused',
+          gateway.unread['open'],
+        ).equals(false);
+      }
+    });
+
+    test('is read as the archived list brings the reply', () async {
+      final gateway = _Gateway({'old': false}, archived: {'old'});
+      final container = start(gateway)
+        ..listen(hermesShownSessionsReadProvider, (_, _) {});
+      await listed(container);
+      container.read(shownHermesSessionsProvider.notifier).show('page', 'old');
+      await pumpEventQueue();
+      check(gateway.marks).isEmpty();
+      gateway.unread['old'] = true;
+      container.invalidate(hermesArchivedSessionsProvider);
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('old', false)]);
+    });
+
+    test('is read though no list has it', () async {
+      final gateway = _Gateway({'found': true, 'read': false})
+        ..unlisted.addAll({'found', 'read'});
+      final container = start(gateway)
+        ..listen(hermesShownSessionsReadProvider, (_, _) {});
+      await listed(container);
+      container.read(shownHermesSessionsProvider.notifier)
+        ..show('page', 'found')
+        ..show('other', 'read')
+        ..show('gone', 'gone');
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('found', false)]);
     });
 
     test('is not asked for ever where the gateway will not mark it', () async {

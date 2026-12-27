@@ -11,8 +11,6 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show isHermesScheduledSessionSource;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
-    show hermesUnreadHereProvider;
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
@@ -241,7 +239,6 @@ Future<void> markingHermesSessionUnread(
   String sessionId,
   Future<void> Function() save,
 ) {
-  ref.read(hermesUnreadHereProvider).add(sessionId);
   final connectionId = service.config.connectionId;
   if (connectionId == null) return save();
   return ref

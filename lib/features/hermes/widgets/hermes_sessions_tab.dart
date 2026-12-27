@@ -300,7 +300,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           if (!session.pinned) session,
       ];
       // Over the conversations, or over what there is of them.
-      final anyUnread = hermesMarkAllReadOffer([...listed, ...archivedListed]);
+      final anyUnread = hermesMarkAllReadOffer([...sessions, ...archived]);
       final menu = anyUnread == null
           ? null
           : _SessionsMenu(anyUnread: anyUnread);
@@ -670,11 +670,11 @@ class _SessionsMenu extends ConsumerWidget {
 
   final bool anyUnread;
 
-  Future<void> _markAllRead(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context)!;
-    final marking = ref.read(hermesMarkAllReadProvider.notifier);
-    // The list is drawn anew while it runs, and the menu with it.
-    final page = Navigator.of(context, rootNavigator: true).context;
+  static Future<void> _markAllRead(
+    HermesMarkAllRead marking,
+    BuildContext page,
+    AppLocalizations l10n,
+  ) async {
     String? failure;
     try {
       final notMarked = await marking.run();
@@ -690,6 +690,10 @@ class _SessionsMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    // The open menu, and what it starts, can outlive this button: the list is
+    // drawn anew.
+    final marking = ref.read(hermesMarkAllReadProvider.notifier);
+    final page = Navigator.of(context, rootNavigator: true).context;
     return AdaptivePopupMenuButton.widget<String>(
       key: const ValueKey<String>('hermes-sessions-menu'),
       semanticLabel: l10n.more,
@@ -700,7 +704,7 @@ class _SessionsMenu extends ConsumerWidget {
           enabled: anyUnread && !ref.watch(hermesMarkAllReadProvider),
         ),
       ],
-      onSelected: (_, _) => unawaited(_markAllRead(context, ref)),
+      onSelected: (_, _) => unawaited(_markAllRead(marking, page, l10n)),
       // As New Folder beside the Chats list's Folders.
       child: SizedBox.square(
         dimension: TouchTarget.minimum,

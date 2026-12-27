@@ -1,23 +1,143 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openChatIsOnAnotherHermesConnection;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearHermesSessionThread, notificationsDeliveredNow;
+    show
+        clearHermesSessionThread,
+        markingHermesSessionUnread,
+        notificationsDeliveredNow;
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show shownHermesSessionsProvider;
+    show activeConversationProvider, shownHermesSessionsProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Sessions of the connection in use marked unread here: they stay so while
-/// on screen, until they are shown again.
-final hermesUnreadHereProvider = Provider<Set<String>>((ref) {
+/// The read marks of the connection in use.
+final hermesReadMarksProvider = Provider<HermesReadMarks>((ref) {
   ref.watch(hermesApiServiceProvider);
-  return <String>{};
+  return HermesReadMarks();
 });
+
+/// Every write of a session's read state goes through here, one at a time for
+/// each session: Mark as Read, Mark as Unread, Mark All as Read, and the
+/// reading of what is on screen. What the person said last stands.
+final class HermesReadMarks {
+  final _last = <String, Future<void>>{};
+
+  /// When the person last marked each session by itself, in [now]'s count.
+  final _marked = <String, int>{};
+  int _count = 0;
+
+  /// Sessions marked unread here: they stay so while on screen, until they
+  /// are shown again.
+  final _heldUnread = <String>{};
+
+  /// For a write that is as old as this moment, whenever its turn comes.
+  int get now => _count;
+
+  void shownAgain(Iterable<String> ids) => _heldUnread.removeAll(ids);
+
+  bool holdsUnread(String id) => _heldUnread.contains(id);
+
+  /// Once no write asked for by now is out.
+  Future<void> settled() => Future.wait([..._last.values]);
+
+  /// Runs [save], which marks session [id] on the gateway, once the writes
+  /// before it are done. It is the person's word on this session, or part of
+  /// one on all of them given at [asOf], or [automatic]. Answers false, with
+  /// nothing saved, when the person has marked the session since.
+  Future<bool> mark(
+    String id,
+    bool unread,
+    Future<void> Function() save, {
+    int? asOf,
+    bool automatic = false,
+  }) async {
+    if (asOf == null && !automatic) _marked[id] = ++_count;
+    final since = asOf ?? _count;
+    final before = _last[id];
+    final done = Completer<void>();
+    _last[id] = done.future;
+    try {
+      if (before != null) await before;
+      if ((_marked[id] ?? 0) > since && (asOf != null || automatic) ||
+          automatic && holdsUnread(id)) {
+        return false;
+      }
+      await save();
+      if (unread) {
+        _heldUnread.add(id);
+      } else {
+        _heldUnread.remove(id);
+      }
+      return true;
+    } finally {
+      if (identical(_last[id], done.future)) _last.remove(id);
+      done.complete();
+    }
+  }
+}
+
+/// Writes [session]'s read state to the gateway in use
+/// ([HermesReadMarks.mark]). Answers whether it was written, and the
+/// connection's client while its lists are still the ones to follow.
+Future<({bool written, HermesBackendService? listing})> writeHermesReadState(
+  Ref ref,
+  HermesSessionSummary session,
+  bool unread, {
+  Future<List<DeliveredNotification>>? shown,
+  int? asOf,
+  bool automatic = false,
+}) async {
+  if (session.unread == null) {
+    throw StateError('This Hermes server does not keep read state.');
+  }
+  final config = ref.read(hermesConfigProvider.notifier);
+  final admission = config.captureSessionActionAdmission();
+  if (admission == null) {
+    throw StateError('Hermes connection is changing. Try again.');
+  }
+  final service = ref.read(hermesApiServiceProvider);
+  if (service == null) return (written: false, listing: null);
+  bool inUse() =>
+      ref.mounted &&
+      config.sessionActionAdmissionIsCurrent(admission) &&
+      identical(ref.read(hermesApiServiceProvider), service);
+
+  final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
+  final marks = ref.read(hermesReadMarksProvider);
+  var written = false;
+  Future<void> write() async {
+    written = await marks.mark(
+      session.id,
+      unread,
+      () {
+        // Its turn may have come after a switch: nothing is sent to the
+        // connection left behind.
+        if (!inUse()) {
+          throw StateError('Another Hermes connection came into use.');
+        }
+        return service.setSessionFlags(session.id, unread: unread);
+      },
+      asOf: asOf,
+      automatic: automatic,
+    );
+  }
+
+  await (unread
+      ? markingHermesSessionUnread(ref, service, session.id, write)
+      : write());
+  if (written && before != null) {
+    clearHermesSessionThread(ref, service, session.id, before);
+  }
+  return (written: written, listing: written && inUse() ? service : null);
+}
 
 /// Reads the Hermes sessions on screen on their gateway, as Hermes Desktop
 /// reads one it opens, and again when a reply lands in one. For a host whose
@@ -27,49 +147,105 @@ final hermesShownSessionsReadProvider = Provider<void>((ref) {
   // gateway that keeps saying so is not asked for ever.
   final asked = <(HermesBackendService, String)>{};
 
+  // Those no list held, asked for by themselves since they were shown.
+  final lookedUp = <(HermesBackendService, String)>{};
+
+  void read(HermesSessionSummary session) => unawaited(
+    ref
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(session, false, automatic: true)
+        .then<void>(
+          (_) {},
+          onError: (Object error) {
+            // Read again when it is next shown.
+            DebugLogger.warning(
+              'shown-session-read-failed',
+              scope: 'hermes/sessions',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          },
+        ),
+  );
+
+  Future<void> readUnlisted(HermesBackendService service, String id) async {
+    try {
+      final row = await service.getSession(id);
+      if (!ref.mounted ||
+          row == null ||
+          !identical(ref.read(hermesApiServiceProvider), service) ||
+          !ref.read(shownHermesSessionsProvider).containsValue(id)) {
+        return;
+      }
+      final session = HermesSessionSummary.fromJson(row);
+      if (session?.id == id && session?.unread == true) read(session!);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'shown-session-row-failed',
+        scope: 'hermes/sessions',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   void readShown() {
     final service = ref.read(hermesApiServiceProvider);
-    if (service == null || !ref.read(hermesSessionsProvider.exists)) return;
-    final unreadHere = ref.read(hermesUnreadHereProvider);
+    if (service == null) return;
+    // Without starting the first read of either list.
+    final sessions = ref.read(hermesSessionsProvider.exists)
+        ? ref.read(hermesSessionsProvider)
+        : null;
+    final archived = ref.read(hermesArchivedSessionsProvider.exists)
+        ? ref.read(hermesArchivedSessionsProvider)
+        : null;
     for (final id in {...ref.read(shownHermesSessionsProvider).values}) {
       final session = hermesListedSession(
         id,
         service,
-        sessions: ref.read(hermesSessionsProvider),
-        archived: ref.read(hermesArchivedSessionsProvider.exists)
-            ? ref.read(hermesArchivedSessionsProvider)
-            : const AsyncLoading(),
+        sessions: sessions ?? const AsyncLoading(),
+        archived: archived ?? const AsyncLoading(),
       );
-      if (session?.unread != true) {
+      if (session == null) {
+        // Opened from a search or an alert: no list may ever hold it.
+        final mayBeListed =
+            (sessions?.isLoading ?? false) || (archived?.isLoading ?? false);
+        if (!mayBeListed &&
+            !_openOnAnotherConnection(ref, id) &&
+            lookedUp.add((service, id))) {
+          unawaited(readUnlisted(service, id));
+        }
+        continue;
+      }
+      if (session.unread != true) {
         asked.remove((service, id));
         continue;
       }
-      if (unreadHere.contains(id) || !asked.add((service, id))) continue;
-      unawaited(
-        ref
-            .read(hermesSessionsProvider.notifier)
-            .setUnread(session!, false)
-            .catchError((Object error) {
-              // Read again when it is next shown.
-              DebugLogger.warning(
-                'shown-session-read-failed',
-                scope: 'hermes/sessions',
-                data: {'errorType': error.runtimeType.toString()},
-              );
-            }),
-      );
+      if (ref.read(hermesReadMarksProvider).holdsUnread(id) ||
+          !asked.add((service, id))) {
+        continue;
+      }
+      read(session);
     }
   }
 
   ref
     ..listen(shownHermesSessionsProvider, (before, now) {
       final came = {...now.values}.difference({...?before?.values});
-      ref.read(hermesUnreadHereProvider).removeAll(came);
-      asked.removeWhere((read) => came.contains(read.$2));
+      ref.read(hermesReadMarksProvider).shownAgain(came);
+      bool cameBack((HermesBackendService, String) read) =>
+          came.contains(read.$2);
+      asked.removeWhere(cameBack);
+      lookedUp.removeWhere(cameBack);
       readShown();
     })
-    ..listen(hermesSessionsProvider, weak: true, (_, _) => readShown());
+    ..listen(hermesSessionsProvider, weak: true, (_, _) => readShown())
+    ..listen(hermesArchivedSessionsProvider, weak: true, (_, _) => readShown());
 });
+
+/// Whether session [id] is the open chat's, on another connection than the one
+/// in use, which is told nothing of it.
+bool _openOnAnotherConnection(Ref ref, String id) =>
+    ref.read(activeConversationProvider)?.metadata['hermesSessionId'] == id &&
+    openChatIsOnAnotherHermesConnection(ref);
 
 /// Whether [session]'s row draws the unread dot. One on screen is read.
 bool hermesSessionShowsUnread(
@@ -80,7 +256,7 @@ bool hermesSessionShowsUnread(
 }) => session.unread == true && !selected && !generating && !markingAll;
 
 /// Whether Mark All as Read is offered over [sessions], every session the
-/// list holds: null where the gateway keeps no read state, false with
+/// lists show: null where the gateway keeps no read state, false with
 /// nothing to read.
 bool? hermesMarkAllReadOffer(Iterable<HermesSessionSummary> sessions) {
   final kept = sessions.where((session) => session.unread != null);
@@ -94,17 +270,22 @@ final hermesMarkAllReadProvider = NotifierProvider<HermesMarkAllRead, bool>(
 );
 
 class HermesMarkAllRead extends Notifier<bool> {
+  /// The run that is under way for the connection in use.
+  Object? _run;
+
   @override
   bool build() {
     ref.watch(hermesApiServiceProvider);
+    _run = null;
     return false;
   }
 
-  /// Marks each session with news read on the gateway, archived ones too,
-  /// one after the other, and answers how many it would not mark: they keep
-  /// their dot. It belongs to the connection in use when it is asked;
-  /// another coming into use stops it before its next request. A
-  /// notification that arrives while it runs stays.
+  /// Marks each session with news read on the gateway, of those the lists
+  /// show ([hermesListedSessions]), archived ones too, one after the other,
+  /// and answers how many it would not mark: they keep their dot. One the
+  /// person marks by itself meanwhile is left as they said. It belongs to the
+  /// connection in use when it is asked; another coming into use stops it
+  /// before its next request. A notification that arrives while it runs stays.
   Future<int> run() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null || state) return 0;
@@ -124,23 +305,30 @@ class HermesMarkAllRead extends Notifier<bool> {
     }
 
     final shown = notificationsDeliveredNow(ref);
+    final marks = ref.read(hermesReadMarksProvider);
+    final asOf = marks.now;
+    final run = _run = Object();
     state = true;
     var notMarked = 0;
     try {
-      final listed = [
-        ...await hermesSessionsListedBy(
-          service,
-          showScheduled: ref
-              .read(appSettingsProvider)
-              .hermesShowScheduledSessions,
-        ),
+      // A mark still on its way is older than this, and the lists may not
+      // have it yet.
+      await marks.settled();
+      requireInUse();
+      final showScheduled = ref
+          .read(appSettingsProvider)
+          .hermesShowScheduledSessions;
+      final listed = hermesListedSessions([
+        ...await hermesSessionsListedBy(service, showScheduled: showScheduled),
         ...await hermesArchivedSessionsListedBy(service),
-      ];
+      ], showScheduled: showScheduled);
       for (final session in listed) {
         if (session.unread != true) continue;
         requireInUse();
         try {
-          await service.setSessionFlags(session.id, unread: false);
+          await ref
+              .read(hermesSessionsProvider.notifier)
+              .setUnread(session, false, shown: shown, asOf: asOf);
         } on Object catch (error) {
           requireInUse();
           notMarked++;
@@ -149,18 +337,14 @@ class HermesMarkAllRead extends Notifier<bool> {
             scope: 'hermes/sessions',
             data: {'errorType': error.runtimeType.toString()},
           );
-          continue;
         }
-        requireInUse();
-        ref.read(hermesUnreadHereProvider).remove(session.id);
-        clearHermesSessionThread(ref, service, session.id, shown);
       }
+      requireInUse();
       return notMarked;
     } finally {
-      if (stillInUse()) {
-        await _listAgain();
-        if (stillInUse()) state = false;
-      }
+      if (stillInUse()) await _listAgain();
+      // Also when it may not go on: only a newer run keeps it.
+      if (ref.mounted && identical(_run, run)) state = false;
     }
   }
 
