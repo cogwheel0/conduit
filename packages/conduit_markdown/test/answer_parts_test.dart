@@ -230,6 +230,19 @@ void main() {
     },
   );
 
+  test('line ends of Windows change nothing', () {
+    for (final text in [
+      'Log\n===\n[a]: https://a.example\n\nEnd.',
+      '<think>Hm.</think>\n[a]: https://a.example\n\nEnd.',
+      'Log:\n[10:30]: started\n\n![map][m]\n\n[m]: https://a.example/1.png',
+    ]) {
+      expect(
+        picturesByName(text.replaceAll('\n', '\r\n'), hidesUnused: true),
+        picturesByName(text, hidesUnused: true),
+      );
+    }
+  });
+
   for (final (name, content, named) in [
     ('its description', '![a map](https://files.example/1.png)', '*a map*'),
     (
