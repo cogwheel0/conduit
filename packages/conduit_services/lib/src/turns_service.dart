@@ -110,7 +110,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show leaveWaitingMessages, replyStopLimitProvider;
+    show leaveWaitingMessages, replyStopLimitProvider, replyStopsProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -3720,10 +3720,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         leaveWaitingMessages(session.scope.container);
       }
     }
-    return _stopRunning(
-      inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
-      atOnce: true,
-    ).timeout(_container.read(replyStopLimitProvider), onTimeout: () {});
+    final stops = _container.read(replyStopsProvider)
+      ..add(
+        _stopRunning(
+          inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
+          atOnce: true,
+        ),
+      );
+    return stops.answered();
   }
 
   Future<void> dispose() async {

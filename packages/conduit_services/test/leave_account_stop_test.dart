@@ -113,7 +113,7 @@ void main() {
 
   /// The server takes no stop any more.
   void silence() {
-    limit = const Duration(milliseconds: 1);
+    limit = const Duration(microseconds: 1234);
     runtime.container.invalidate(replyStopLimitProvider);
     final hold = owui.chats.holdStop = Completer<void>();
     addTearDown(hold.complete);
@@ -155,9 +155,25 @@ void main() {
     }
   }
 
-  for (final silent in [false, true]) {
+  for (final (what, leave, silent) in [
+    for (final silent in [false, true]) ...[
+      (
+        'switching',
+        (String ada, String bo) => accounts.switchTo(
+          AccountRef(accountId: bo, force: true, askedOver: ada),
+        ),
+        silent,
+      ),
+      (
+        'signing out',
+        (String ada, String bo) =>
+            accounts.remove(AccountRef(accountId: ada, force: true)),
+        silent,
+      ),
+    ],
+  ]) {
     test(
-      "in a window's chat, switching ${silent ? 'does not wait for a server '
+      "in a window's chat, $what ${silent ? 'does not wait for a server '
                 'that does not answer' : 'stops it on the server'}",
       () async {
         final bo = await signIn('bo');
@@ -172,9 +188,18 @@ void main() {
         );
         await owui.chats.taskStarted.future;
         if (silent) silence();
-        final switched = await accounts.switchTo(
-          AccountRef(accountId: bo, force: true, askedOver: ada),
+        final waits = <Duration>[];
+        final switched = await runZoned(
+          () => leave(ada, bo),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, after, run) {
+              if (after == limit) waits.add(after);
+              return parent.createTimer(zone, after, run);
+            },
+          ),
         );
+        // The whole limit, once.
+        check(waits).length.equals(1);
         check(switched.outcome).equals(AccountChangeOutcome.done);
         if (!silent) check(owui.chats.stopped).isNotEmpty();
       },

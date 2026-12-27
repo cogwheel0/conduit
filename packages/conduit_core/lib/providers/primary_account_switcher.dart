@@ -140,7 +140,7 @@ final class PrimaryAccountSwitcher {
     final next = _lastSwitch.then(
       (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(() async {
         try {
-          return await run();
+          return await _ref.read(replyStopsProvider).inOneLeave(run);
         } finally {
           // The next one, and whoever asks who is in charge once this is
           // done, reads the account it ended on. Storage that does not answer
@@ -443,9 +443,9 @@ final class PrimaryAccountSwitcher {
   ///
   /// [stillFrom] is asked at the switch's turn, once the switches before it
   /// are done and before anything changes: whether the account it was asked
-  /// over is still the one in charge. A sign-in step also passes
-  /// [stillCurrent], asked then and after every wait of the switch: the
-  /// intent, the park, putting the account in charge, and last after the
+  /// over is still the one in charge; and again once the replies are
+  /// stopped. A sign-in step also passes [stillCurrent], asked then and
+  /// after every wait of the switch: the intent, the park, putting the account in charge, and last after the
   /// backend preference is written. Answering false at any of them undoes
   /// what the switch changed so far (the preference, the active LibreChat
   /// account, Open WebUI's park) and the switch throws
@@ -627,7 +627,9 @@ final class PrimaryAccountSwitcher {
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await _ref.read(replyStopsProvider).answered();
-    if (!current()) await superseded();
+    // Parking [leaving] was this switch's own change, not another's.
+    final overtaken = !left && !(stillFrom?.call() ?? true);
+    if (overtaken || !current()) await superseded();
     if (from.kind == PrimaryAccountKind.openWebUi) {
       parkedId = await _parkOpenWebUi();
       if (!current()) await superseded();
@@ -670,7 +672,7 @@ final class PrimaryAccountSwitcher {
   ///
   /// [stillFrom] and [mayLeave], as for [useLibreChat]: asked at the
   /// switch's turn, after the saved accounts are read and before anything
-  /// changes.
+  /// changes; [stillFrom] again once the replies are stopped.
   Future<PrimarySwitchResult> useOpenWebUi(
     String accountId, {
     bool force = false,
@@ -769,6 +771,12 @@ final class PrimaryAccountSwitcher {
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await _ref.read(replyStopsProvider).answered();
+    try {
+      requireFrom();
+    } on AccountChangeSuperseded {
+      await PrimarySwitchIntent.clear();
+      rethrow;
+    }
     // Open WebUI owns the tab before its account switch runs, so that
     // switch's own fallbacks see Open WebUI in charge.
     await _preferBackend(PreferredBackend.owui);

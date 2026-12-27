@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart';
@@ -174,13 +175,48 @@ class ReplyStops {
     unawaited(asked.whenComplete(() => _asked.remove(asked)));
   }
 
+  /// Runs [leave], an account's or address's leaving, whose steps may each stop
+  /// replies and wait: [answered] waits the limit once in all of it. Part of a
+  /// leave already under way, it shares that one's.
+  Future<T> inOneLeave<T>(Future<T> Function() leave) async {
+    if (_leave != null) return leave();
+    final begun = _Leave();
+    try {
+      return await runZoned(leave, zoneValues: {this: begun});
+    } finally {
+      // What the leave started, such as a timer, keeps its zone.
+      begun.over = true;
+    }
+  }
+
+  _Leave? get _leave {
+    final leave = Zone.current[this] as _Leave?;
+    return leave == null || leave.over ? null : leave;
+  }
+
   /// Waited for before the account's connection closes, with which a stop on its
-  /// way is lost, and the server writes on.
-  Future<void> answered() => _asked.isEmpty
-      ? Future.value()
-      : Future.wait(_asked)
-            .then<void>((_) {})
-            .timeout(_ref.read(replyStopLimitProvider), onTimeout: () {});
+  /// way is lost, and the server writes on. One not answered within the limit is
+  /// not waited for again.
+  Future<void> answered() async {
+    if (_asked.isEmpty) return;
+    final asked = {..._asked};
+    final waited = (_leave ?? _Leave()).waited;
+    final left = _ref.read(replyStopLimitProvider) - waited.elapsed;
+    if (left > Duration.zero) {
+      waited.start();
+      await Future.wait(asked)
+          .then<void>((_) {})
+          .timeout(left, onTimeout: () {});
+      waited.stop();
+    }
+    _asked.removeAll(asked);
+  }
+}
+
+class _Leave {
+  /// How long it has waited for its stops so far.
+  final waited = clock.stopwatch();
+  bool over = false;
 }
 
 /// Stops the replies [accountChangeReplyGuardProvider] reported, once the
