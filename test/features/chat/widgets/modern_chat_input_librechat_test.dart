@@ -223,14 +223,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  for (final (backend, model) in [
-    ('LibreChat', _libreChatModel),
-    ('a Direct model', _directModel),
+  for (final (backend, model, channel) in [
+    ('LibreChat', _libreChatModel, false),
+    ('a Direct model', _directModel, false),
+    ('LibreChat', _libreChatModel, true),
+    ('a Direct model', _directModel, true),
   ]) {
     testWidgets('a model mentioned before switching to $backend goes out as '
-        'the text shown', (tester) async {
+        '${channel ? 'a mention in a channel' : 'the text shown'}', (
+      tester,
+    ) async {
       _sent.clear();
-      final container = await _pumpComposer(tester, _otherModel);
+      final container = await _pumpComposer(
+        tester,
+        _otherModel,
+        channel: channel,
+      );
 
       await tester.enterText(find.byType(TextField), 'Ask @oth');
       await tester.pump(const Duration(milliseconds: 300));
@@ -244,7 +252,11 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
       await tester.pump();
-      expect(_sent, ['Ask @${_otherModel.name}']);
+      expect(_sent, [
+        channel
+            ? 'Ask <@M:${_otherModel.id}|${_otherModel.name}>'
+            : 'Ask @${_otherModel.name}',
+      ]);
     });
   }
 
@@ -325,6 +337,7 @@ Future<ProviderContainer> _pumpComposer(
   WidgetTester tester,
   Model model, {
   Conversation? active,
+  bool channel = false,
   List<Override> overrides = const [],
 }) async {
   await tester.pumpWidget(
@@ -340,7 +353,17 @@ Future<ProviderContainer> _pumpComposer(
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: ModernChatInput(onSendMessage: _sent.add)),
+        home: Scaffold(
+          body: ModernChatInput(
+            onSendMessage: _sent.add,
+            onPostDraft: channel
+                ? (text) async {
+                    _sent.add(text);
+                    return true;
+                  }
+                : null,
+          ),
+        ),
       ),
     ),
   );

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
@@ -240,7 +241,8 @@ void main() {
         ],
       ),
     );
-    expect(gateway.paramsOf('session.steer').single['text'], 'Ask @Tide first');
+    check(gateway.paramsOf('session.steer').single['text'])
+        .equals('Ask @Tide first');
   });
 
   // A call's turn is a typed turn with speech around it: the session's agent

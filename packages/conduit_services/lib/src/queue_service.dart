@@ -38,11 +38,15 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
-  /// `queue.add`: [queueAdd], its context judged for the model the message
-  /// will go to ([_shownModel]), whichever wrote the running answer. Only
-  /// judged: the scope keeps the running answer's model until the batch goes.
+  /// `queue.add`: [queueAdd], its context judged and its names written for the
+  /// model the message will go to ([_shownModel]), whichever wrote the running
+  /// answer. No more than that: the scope keeps the running answer's model until
+  /// the batch goes.
   Future<QueueState> queueAddToShown(QueueAdd request) async {
-    if (request.openChat || request.context.isEmpty) return queueAdd(request);
+    if (request.openChat ||
+        (request.context.isEmpty && request.mentions.isEmpty)) {
+      return queueAdd(request);
+    }
     final account = AccountScope.capture(_container);
     Model? shown;
     try {

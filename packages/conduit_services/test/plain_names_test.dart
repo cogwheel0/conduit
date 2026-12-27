@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -64,8 +65,10 @@ void main() {
     );
     await ended;
 
-    expect(provider.requests.first.last['content'], text);
+    check(provider.requests.first.last['content']).equals(text);
     final chat = await readStoredConversation(runtime.container, sent.chatId);
-    expect(chat!.messages.firstWhere((m) => m.role == 'user').content, text);
+    check(
+      chat!.messages.firstWhere((m) => m.role == 'user').content,
+    ).equals(text);
   });
 }

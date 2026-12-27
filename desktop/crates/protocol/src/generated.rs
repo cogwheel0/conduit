@@ -8124,9 +8124,9 @@ pub enum MentionKind {
     Unknown,
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerMentionDto {
@@ -16072,7 +16072,8 @@ fn default_draft_stored() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     pub text: String,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
@@ -19713,7 +19714,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent `text` as it is.
     #[serde(default)]
     pub mentions: Vec<ComposerMentionDto>,
     /// Open WebUI toggle filters chosen in the + menu.

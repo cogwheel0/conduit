@@ -1324,15 +1324,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
 
-    final wireText = _outgoingText();
-
     final post = widget.onPostDraft;
     if (post != null) {
-      unawaited(_postDraft(wireText, post));
+      // A channel is Open WebUI's, whichever model is selected.
+      unawaited(_postDraft(_controller.toWireFormat().trim(), post));
       return;
     }
 
-    widget.onSendMessage(wireText);
+    widget.onSendMessage(_outgoingText());
     _controller.clearMentions();
     _controller.clear();
     _focusNode.unfocus();

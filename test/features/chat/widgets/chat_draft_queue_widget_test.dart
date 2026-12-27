@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io' show Directory, File;
 
 import 'package:conduit/core/services/media_upload_controller.dart';
-import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/expanded_text_editor.dart';
 import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';

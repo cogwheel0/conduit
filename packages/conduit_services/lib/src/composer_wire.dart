@@ -7,8 +7,9 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// [text] in Open WebUI's wire format: each of [mentions] (UTF-16 offsets,
 /// as a Dart string counts them) replaced by its token, `<@U:id|Name>` or
-/// `<$id|Name>`, by the core's tracker -- what mobile's composer sends. [text] itself for a
-/// [model] whose backend does not read them. A channel has no model: null.
+/// `<$id|Name>`, by the core's tracker -- what mobile's composer sends. [text]
+/// itself for a [model] whose backend does not read them. A channel has no
+/// model: null.
 String composerWireText(
   String text,
   List<ComposerMentionDto> mentions, {

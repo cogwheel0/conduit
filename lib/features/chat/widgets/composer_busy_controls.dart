@@ -210,6 +210,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
     // Hermes reads no Open WebUI markup.
     final text = _controller.text.trim();
     if (text.isEmpty) return;
+    final draft = _controller.snapshotDraft();
     _setDesktopQueueActionBusy(true);
     try {
       final accepted = await ref
@@ -220,7 +221,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
             localStreaming: ref.read(isChatStreamingProvider),
           );
       if (!mounted || !accepted) return;
-      if (_controller.text.trim() != text) return;
+      // Its names count too: another can stand there under the same words.
+      if (_controller.snapshotDraft() != draft) return;
       _controller.clearMentions();
       _controller.clear();
       _focusNode.requestFocus();
