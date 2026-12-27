@@ -252,8 +252,7 @@ class _ModelAvatar extends StatelessWidget {
   }
 }
 
-/// Placeholder shown when the model list is loading, empty,
-/// or errored.
+/// Placeholder shown when the model list is loading or empty.
 class _OverlayPlaceholder extends StatelessWidget {
   const _OverlayPlaceholder({required this.leading, this.message});
 

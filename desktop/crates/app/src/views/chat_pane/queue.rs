@@ -7,7 +7,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, Window};
 
 use super::ChatPane;
+use super::earlier::Asker;
+use super::send_refusal::queue_refusal_text;
 use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::EarlierMessages;
 use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
 
 impl ChatPane {
@@ -99,33 +102,40 @@ impl ChatPane {
     }
 
     /// Stop & Send: the answer stops and this message goes now.
-    pub fn send_queued_now(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+    pub fn send_queued_now(&mut self, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
-        let task = chat
-            .store
-            .update(cx, |s, cx| s.queue_send_now(draft_id, cx));
-        cx.spawn(async move |this, cx| {
+        let store = chat.store.clone();
+        let asker = Asker::new(&self.stores, cx);
+        let task = store.update(cx, |s, cx| s.queue_send_now(draft_id, cx));
+        let draft_id = draft_id.to_string();
+        cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let message = match outcome.as_deref() {
                     Some("admitted") | None => return,
                     Some("stopFailed") => l10n.queued_draft_stop_failed(),
                     Some("blockedByUpload") => l10n.queued_draft_uploading(),
+                    Some("admissionFailed") => {
+                        let queue = &store.read(cx).queue;
+                        let refusal = queue.refusal_args.as_ref();
+                        // It waits for a yes: asked as Try Again asks.
+                        if refusal.and_then(EarlierMessages::of).is_some() {
+                            if asker.in_use(cx) {
+                                Self::retry_queue_of(asker, store, Some(draft_id), window, cx);
+                            }
+                            return;
+                        }
+                        queue_refusal_text(queue, &l10n)
+                    }
                     _ => l10n.queued_drafts_send_failed(),
                 };
                 this.toast(NoticeLevel::Warning, message, cx);
             });
         })
         .detach();
-    }
-
-    pub fn retry_queue(&mut self, cx: &mut Context<Self>) {
-        if let Some(chat) = &self.chat {
-            chat.store.update(cx, |s, cx| s.queue_retry(cx)).detach();
-        }
     }
 
     // ── A Hermes chat's queue (the gateway's) ───────────────────────────

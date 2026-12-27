@@ -447,6 +447,33 @@ void main() {
       check(tester.takeException()).isNull();
     });
 
+  testWidgets('a page the Tailscale rule kept shut opens once the rule is '
+      'set', (tester) async {
+    final previous = InAppWebViewPlatform.instance;
+    InAppWebViewPlatform.instance = _PagesOfHeight();
+    addTearDown(() {
+      if (previous != null) InAppWebViewPlatform.instance = previous;
+    });
+    var fails = true;
+    holdEmbedsAsAtStart(fails: () => fails)();
+    await tester.pumpWidget(
+      _buildHarness(source: 'https://ai.internal.lan/app', open: true),
+    );
+    await tester.pump();
+    await tester.pump();
+    final failure = find.text('Unable to load embedded content.');
+    check(failure.evaluate()).isNotEmpty();
+    check(find.byType(InAppWebView).evaluate()).isEmpty();
+
+    fails = false;
+    askForEmbedRule();
+    await tester.pump();
+    await tester.pump();
+    check(failure.evaluate()).isEmpty();
+    check(find.byType(InAppWebView).evaluate()).isNotEmpty();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final late in [false, true])
     testWidgets('a new page gets its height when the page before it spoke '
         '${late ? 'after' : 'before'} the change', (tester) async {

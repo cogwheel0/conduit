@@ -218,6 +218,7 @@ void main() {
           onAssistantPlaceholderCreated,
           onCommitted,
           agreed,
+          askedBy,
         }) async {
           sent.add(text);
         }),

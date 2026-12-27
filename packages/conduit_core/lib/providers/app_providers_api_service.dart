@@ -97,6 +97,10 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         }
       });
       keepOpenWebUiUserSettings(ref.container, apiService);
+      apiService.onAnswersRequested = (answerIds) {
+        if (!ref.mounted) return;
+        ref.read(answerRequestedAtProvider.notifier).note(answerIds);
+      };
       ref.onDispose(apiService.dispose);
       return apiService;
     },

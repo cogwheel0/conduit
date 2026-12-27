@@ -245,29 +245,36 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
         : chatModelId;
     final l10n = AppLocalizations.of(context)!;
     final codingAgents = l10n.modelPickerCodingAgents;
+    // A terminal's coding agents come last, under their own heading.
+    ModelSelectorSectionKey? sectionOf(Model model) =>
+        libreChatModelSection(model) ??
+        (isTerminalAgentModel(model)
+            ? (label: codingAgents, order: 1 << 20)
+            : null);
     final layout = buildModelSelectorLayout(
       models: widget.models,
       pinnedModelIds: pinnedModelIds,
       defaultModelId: defaultModelId,
       selectedModelId: markedModelId,
-      // A terminal's coding agents come last, under their own heading.
-      sectionOf: (model) =>
-          libreChatModelSection(model) ??
-          (isTerminalAgentModel(model)
-              ? (label: codingAgents, order: 1 << 20)
-              : null),
+      sectionOf: sectionOf,
       // An agent leads the list only when pinned or selected, so a short
       // account list does not lift the agents out from under their heading.
       fillsFallback: (model) => !isTerminalAgentModel(model),
     );
     final normalizedQuery = _searchQuery.trim().toLowerCase();
-    final moreModels = layout.more
+    final searched = normalizedQuery.isEmpty
+        ? layout
+        : modelSelectorSearchLayout(
+            models: widget.models,
+            sectionOf: sectionOf,
+          );
+    final moreModels = searched.more
         .where(
           (model) => modelSelectorQueryMatches(l10n, model, normalizedQuery),
         )
         .toList(growable: false);
     final moreSections = [
-      for (final section in layout.sections)
+      for (final section in searched.sections)
         ?modelSelectorSectionForQuery(l10n, section, normalizedQuery),
     ];
     final effortPolicy = ref.watch(reasoningEffortPolicyProvider);
@@ -333,7 +340,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                 const SizedBox(height: Spacing.md),
               ],
               Expanded(
-                child: _showMore && layout.sections.isNotEmpty
+                child: _showMore && searched.sections.isNotEmpty
                     ? ListView(
                         controller: scrollController,
                         children: [

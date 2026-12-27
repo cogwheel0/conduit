@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:conduit/features/terminal/widgets/html_file_preview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -237,6 +238,23 @@ void main() {
         );
       }
 
+      // Android's web view asks the app for the page alone, and is answered
+      // with a header that lets it connect to nothing.
+      check(view.page.headers).isNotNull()['Connection-Allowlist'].equals('()');
+      for (final (url, isForMainFrame) in [
+        (kWebEmbedBaseUrl, false),
+        ('${kWebEmbedBaseUrl}tides.png', true),
+        ('https://harbour.example/', true),
+      ]) {
+        check(
+          because: url,
+          await view.page.answerTo(
+            WebUri(url),
+            isForMainFrame: isForMainFrame,
+          ),
+        ).isNull();
+      }
+
       // A window Android names no address for.
       await view.widget.params.onCreateWindow!(
         InAppWebViewController.fromPlatform(platform: view.page),
@@ -249,25 +267,6 @@ void main() {
       final window = webViews.windows.removeLast();
       expect(window.params.initialSettings!.blockNetworkLoads, isTrue);
       await tester.pump(const Duration(seconds: 5));
-    }
-  });
-
-  testWidgets('on Android the page is answered at its own address, with a '
-      'header that lets it connect to nothing', (tester) async {
-    await show(tester, preview('<h1>Tides</h1>'));
-    final page = webViews.shown.single.page;
-    expect(page.document, htmlFilePage('<h1>Tides</h1>').document);
-    expect(page.headers, containsPair('Connection-Allowlist', '()'));
-    for (final (url, isForMainFrame) in [
-      (kWebEmbedBaseUrl, false),
-      ('${kWebEmbedBaseUrl}tides.png', true),
-      ('https://harbour.example/', true),
-    ]) {
-      expect(
-        await page.answerTo(WebUri(url), isForMainFrame: isForMainFrame),
-        isNull,
-        reason: url,
-      );
     }
   });
 
@@ -365,7 +364,7 @@ void main() {
 
   testWidgets('a page is drawn whatever becomes of the Tailscale rule, which an '
       'embed waits for', (tester) async {
-    final read = holdEmbedsAsAtStart(fails: true);
+    final read = holdEmbedsAsAtStart(fails: () => true);
     await show(tester, preview('<h1>Tides</h1>'));
     expect(webViews.shown.single.page.document, contains('Tides'));
 
