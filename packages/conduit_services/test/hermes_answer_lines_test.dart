@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -79,29 +80,32 @@ void main() {
       const read = 'Echo:\n\n**Which tide?**\n\n- High\n- Low';
       final sent = await turns.send(SendTurn(text: line, model: model));
       subscribeWindow(events, turns, 'window', <String>[sent.chatId]);
-      expect((await ended.future).text, read);
-      expect(texts, isNotEmpty);
-      expect(texts.where((text) => text.contains('::')), isEmpty);
+      check((await ended.future).text).equals(read);
+      check(texts).isNotEmpty();
+      check(texts.where((text) => text.contains('::'))).isEmpty();
 
       await turns.settled(sent.chatId);
       final messages = (await chats.get(sent.chatId))!.messages;
       final answer = messages.last;
-      expect(answer.content, read);
-      expect(answer.blocks.map((block) => block.markdown), [read]);
+      check(answer.content).equals(read);
+      check([
+        for (final block in answer.blocks) block.markdown,
+      ]).deepEquals([read]);
       // The question is the person's own words.
-      expect(messages.first.content, line);
+      check(messages.first.content).equals(line);
       final copied = await chats.copyText(
         MessageCopyRef(chatId: sent.chatId, messageIds: [answer.id]),
       );
-      expect(copied.text, read);
-      expect((await chats.answerFor(sent.chatId, answer.id)).content, read);
+      check(copied.text).equals(read);
+      check((await chats.answerFor(sent.chatId, answer.id)).content)
+          .equals(read);
 
       ended = Completer<TurnCompleted>();
       await turns.send(
         SendTurn(text: 'High', model: model, chatId: sent.chatId),
       );
       await ended.future;
-      expect('${server.runRequests.last}', contains('Echo: $line'));
+      check('${server.runRequests.last}').contains('Echo: $line');
     },
   );
 }

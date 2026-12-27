@@ -19,18 +19,17 @@ class _Silent extends TextToSpeechController {
 
 void main() {
   const line = '::choice{title="Which tide?" options="High|Low"}';
-  for (final (model, content, streaming, shown, hidden) in [
-    (
-      'hermes:agent:default',
-      'Tell me: $line',
-      false,
-      'Which tide?',
-      '::choice',
-    ),
-    ('hermes:agent:default', 'Tell me: ::choice{tit', true, 'Tell me:', '::'),
-    ('demo-large', 'Tell me: $line', false, '::choice', '• '),
+  const hermes = 'hermes:agent:default';
+  for (final (model, older, content, streaming, shown, hidden) in [
+    (hermes, null, 'Tell me: $line', false, 'Which tide?', '::choice'),
+    (hermes, null, 'Tell me: ::choice{tit', true, 'Tell me:', '::'),
+    ('demo-large', null, 'Tell me: $line', false, '::choice', '• '),
+    // An earlier version is read by its own model.
+    ('demo-large', hermes, 'Tell me: $line', false, 'Which tide?', '::choice'),
+    (hermes, 'demo-large', 'Tell me: $line', false, '::choice', '• '),
   ]) {
-    testWidgets('$model, ${streaming ? 'written' : 'done'}: shows "$shown"', (
+    testWidgets('$model, $older before it, '
+        '${streaming ? 'written' : 'done'}: shows "$shown"', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -52,11 +51,21 @@ void main() {
                   timestamp: DateTime.utc(2026),
                   model: model,
                   isStreaming: streaming,
+                  versions: [
+                    if (older != null)
+                      ChatMessageVersion(
+                        id: 'tide',
+                        content: content,
+                        timestamp: DateTime.utc(2026),
+                        model: older,
+                      ),
+                  ],
                 ),
                 isStreaming: streaming,
                 showFollowUps: false,
                 animateOnMount: false,
                 onCopy: () {},
+                onRegenerate: () {},
               ),
             ),
           ),
@@ -64,6 +73,11 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
+      if (older != null) {
+        await tester.tap(find.bySemanticsLabel('Prev'));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
       check(find.textContaining(shown, findRichText: true).evaluate())
           .isNotEmpty();
       check(find.textContaining(hidden, findRichText: true).evaluate())

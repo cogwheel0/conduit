@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'answer_parts.dart' show AnswerPartKind, answerParts;
 import 'markdown_code_regions.dart' show offsetsInCode;
@@ -16,6 +16,14 @@ final _attribute = RegExp(
   r'''\s*([a-z][\w-]{0,63})=(?:"([^"]*)"|'([^']*)')(?=\s|$)''',
   caseSensitive: false,
 );
+
+/// Where a line begins, and its braces: none in its quoted words count, but
+/// where quotes and braces don't pair up.
+final _opens = RegExp(r'(?<=^|[\s}])::[a-z][a-z0-9-]{0,63}(?=\{)');
+final _quoted = RegExp(
+  """\\{(?:[^{}"']|"[^"]{0,$_longest}"|'[^']{0,$_longest}')*\\}""",
+);
+final _bare = RegExp(r'\{[^{}]*\}');
 
 /// A line that has begun at the end of a text and is not closed.
 final _begun = RegExp(
@@ -54,10 +62,10 @@ String readableHermesLines(String text, {bool streaming = false}) {
 }
 
 String _readable(String text, {required bool open}) {
-  final lines = [
+  final lines = _outermost(text, [
     for (final match in _line.allMatches(text))
       if (_words(match[1]!, match[2]!) case final words?) (match, words),
-  ];
+  ]);
   final begun = open ? _beginsLine(text) : null;
   if (lines.isEmpty && begun == null) return text;
   final inCode = offsetsInCode(text, [
@@ -66,27 +74,33 @@ String _readable(String text, {required bool open}) {
   ]);
   final out = <String>[];
   var from = 0;
+  // What stands before [from] on its line, when that is written already.
+  var written = '';
+  var (seen, inTable) = (-1, false);
   for (final (match, words) in lines) {
     if (inCode.contains(match.start)) continue;
-    final lineStart = max(
-      from,
-      match.start == 0 ? 0 : text.lastIndexOf('\n', match.start - 1) + 1,
-    );
+    final row = match.start == 0
+        ? 0
+        : text.lastIndexOf('\n', match.start - 1) + 1;
+    if (row != seen) {
+      final next = text.indexOf('\n', match.end);
+      final line = text.substring(row, next < 0 ? text.length : next);
+      (seen, inTable) = (row, line.replaceAll(_line, '').contains('|'));
+    }
+    // In a table's row it would end the table, or its bars be more cells.
+    if (inTable) continue;
+    final lineStart = max(from, row);
     final before = text.substring(lineStart, match.start);
-    // The bars of its options would be a table's cells.
-    if (before.contains('|')) continue;
-    final lead = lineStart == from && from > 0
-        ? ''
-        : _lead.stringMatch(before)!;
+    final lead = from > row ? '' : _lead.stringMatch(before)!;
     final own = before.substring(lead.length);
     final mark = _listMark.hasMatch(own) ? own : '';
-    final inner = '$lead${' ' * mark.length}';
+    final inner = '${from > row ? written : lead}${' ' * mark.length}';
     out.add(text.substring(from, lineStart));
     if (own.trim().isEmpty || mark.isNotEmpty) {
-      if (mark.isEmpty && _inParagraph(out)) out.add('${lead.trimRight()}\n');
+      if (mark.isEmpty && _inParagraph(out)) out.add('${inner.trimRight()}\n');
       out.add('$lead$mark');
     } else {
-      out.add('${before.trimRight()}\n${lead.trimRight()}\n$lead');
+      out.add('${before.trimRight()}\n${inner.trimRight()}\n$inner');
     }
     out.add(
       [
@@ -99,15 +113,59 @@ String _readable(String text, {required bool open}) {
     final gap = _gap.matchAsPrefix(text, from)![0]!;
     if (from + gap.length >= (begun ?? text.length)) continue;
     if (_blankLine.hasMatch(gap)) continue;
-    final indent = gap.contains('\n')
+    written = gap.contains('\n')
         ? gap.substring(gap.lastIndexOf('\n') + 1)
-        : lead;
-    out.add('\n${lead.trimRight()}\n$indent');
+        : inner;
+    out.add('\n${inner.trimRight()}\n$written');
     from += gap.length;
   }
   final end = begun == null || inCode.contains(begun) ? text.length : begun;
   if (end > from) out.add(text.substring(from, end));
   return out.join();
+}
+
+/// The [lines] of [text] that stand in no other: what does is a part of that
+/// one, which reaches to where its paragraph ends if it isn't closed.
+List<(RegExpMatch, List<String>)> _outermost(
+  String text,
+  List<(RegExpMatch, List<String>)> lines,
+) {
+  if (lines.isEmpty) return lines;
+  final opens = _opens.allMatches(text).iterator;
+  var more = opens.moveNext();
+  var end = 0;
+  return [
+    for (final line in lines)
+      if (() {
+        while (more && opens.current.start < line.$1.start) {
+          end = max(end, _endOf(text, opens.current.end));
+          more = opens.moveNext();
+        }
+        return end <= line.$1.start;
+      }())
+        line,
+  ];
+}
+
+/// Where the line of [text] whose braces open at [at] ends.
+int _endOf(String text, int at) {
+  final whole = _quoted.matchAsPrefix(text, at);
+  if (whole != null && !_blankLine.hasMatch(whole[0]!)) return whole.end;
+  var rest = text.substring(at, min(text.length, at + _longest + 2));
+  final blank = rest.indexOf(_blankLine);
+  if (blank >= 0) rest = rest.substring(0, blank);
+  return at +
+      (_bare.matchAsPrefix(rest)?.end ?? _balanced(rest) ?? rest.length);
+}
+
+/// Where the braces [text] begins with are closed, or null.
+int? _balanced(String text) {
+  var depth = 0;
+  for (final brace in RegExp('[{}]').allMatches(text)) {
+    depth += brace[0] == '{' ? 1 : -1;
+    if (depth == 0) return brace.end;
+  }
+  return null;
 }
 
 /// Whether the line before the one [out] has come to holds words.
@@ -161,7 +219,8 @@ List<String>? _words(String name, String body) {
     ..remove(name == 'preview' ? 'height' : 'danger');
   if (name == 'preview') {
     final file = attributes.remove('file')?.split(RegExp(r'[/\\]')).last ?? '';
-    return file.isEmpty || attributes.isNotEmpty ? null : [_code(file)];
+    if (file.isEmpty || attributes.isNotEmpty) return null;
+    return [file.contains('`') ? _plain(file) : '`$file`'];
   }
   final title = attributes.remove('title') ?? '';
   final description = attributes.remove('description') ?? '';
@@ -200,13 +259,3 @@ String _plain(String value) => value
       final mark = match[0]!;
       return '${mark.substring(0, mark.length - 1)}\\${mark[mark.length - 1]}';
     });
-
-String _code(String value) {
-  var longest = 0;
-  for (final run in RegExp('`+').allMatches(value)) {
-    longest = max(longest, run[0]!.length);
-  }
-  final fence = '`' * (longest + 1);
-  final pad = longest > 0 ? ' ' : '';
-  return '$fence$pad$value$pad$fence';
-}

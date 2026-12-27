@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
@@ -24,6 +25,14 @@ const _cases = {
       '> Asked:\n>\n> **Go?**\n>\n> - Yes\n> - No\n>\n> Now.',
   '1. ::choice{title="Go?" options="Yes|No"}\n2. Next':
       '1. **Go?**\n\n   - Yes\n   - No\n\n2. Next',
+  '> ::confirm{title="Go?"}\n> ::choice{title="When?" options="Now|Later"}':
+      '> **Go?**\n>\n> **When?**\n>\n> - Now\n> - Later',
+  '> ::confirm{title="Go?"} ::choice{title="When?" options="Now|Later"}':
+      '> **Go?**\n>\n> **When?**\n>\n> - Now\n> - Later',
+  '1. ::confirm{title="Go?"} ::choice{title="When?" options="Now|Later"}':
+      '1. **Go?**\n\n   **When?**\n\n   - Now\n   - Later',
+  '::form{title="a { b"}\n::confirm{title="Go?"}':
+      '::form{title="a { b"}\n\n**Go?**',
   // Its words are words, and no markup of their own.
   '::choice{title="Use a_b, *or* _c_?" options="# one|2. two|`x`|a = b=v"}':
       r'**Use a_b, \*or\* \_c\_?**'
@@ -34,7 +43,7 @@ const _cases = {
       '\n'
       r'- \`x\`'
       '\n- a = b',
-  '::preview{file="a`b.html"}': '`` a`b.html ``',
+  '::preview{file="a``b.html"}': r'a\`\`b.html',
   // What stays as it was written.
   '::choice{options="Yes|No"}': null,
   '::choice{title="Go?" options="Yes|No" min="2"}': null,
@@ -48,6 +57,10 @@ const _cases = {
   '::preview{url="https://example.com"}': null,
   'std::choice{title="Go?"} and a::b': null,
   '| a | ::choice{title="Go?"} |\n|---|---|': null,
+  '::confirm{title="Go?"} | yes\n---|---': null,
+  '''::form{description="Read ::confirm{title='Go?'}"}''': null,
+  '''::form{description="Read ::confirm{title='Go?'}''': null,
+  '''::choice{title="Say ::confirm{title='Go?'}" options="Yes|No"}''': null,
   '`::confirm{title="Go?"}`': null,
   '```\n::confirm{title="Go?"}\n```': null,
   '- item\n\n      ::confirm{title="Go?"}': null,
@@ -57,13 +70,11 @@ const _cases = {
 void main() {
   for (final MapEntry(key: text, value: read) in _cases.entries) {
     test(read == null ? 'stays: $text' : 'reads: $text', () {
-      expect(readableHermesLines(text), read ?? text);
+      check(readableHermesLines(text)).equals(read ?? text);
       // With more after it, it reads the same while the answer is written.
       final more = '$text\n\nSo.';
-      expect(
-        readableHermesLines(more, streaming: true),
-        readableHermesLines(more),
-      );
+      check(readableHermesLines(more, streaming: true))
+          .equals(readableHermesLines(more));
     });
   }
 
@@ -73,27 +84,24 @@ void main() {
     var shown = '';
     for (var end = 0; end <= text.length; end++) {
       final now = readableHermesLines(text.substring(0, end), streaming: true);
-      expect(now.replaceAll('`::', ''), isNot(contains(' ::')), reason: now);
-      expect(now, isNot(contains('::c{')));
-      expect(now, isNot(contains('options=')), reason: now);
+      check(now.replaceAll('`::', '').contains(' ::'), because: now).isFalse();
+      check(now.contains('::c{')).isFalse();
+      check(now.contains('options='), because: now).isFalse();
       // What was there stays: the answer only grows, but for the space at its
       // end.
-      expect(now, startsWith(shown.trimRight()), reason: now);
+      check(now).startsWith(shown.trimRight());
       shown = now;
     }
-    expect(
-      shown,
+    check(shown).equals(
       'Two things: a::b first.\n\n$_read\n\nThen `::confirm{` too.',
     );
   });
 
   test('a line that never closes shows as written once it is too long', () {
     final text = '::choice{title="${'a ' * 1200}';
-    expect(readableHermesLines(text.substring(0, 1000), streaming: true), '');
-    expect(readableHermesLines(text, streaming: true), text);
-    expect(
-      readableHermesLines(text.substring(0, 1000)),
-      text.substring(0, 1000),
-    );
+    final half = text.substring(0, 1000);
+    check(readableHermesLines(half, streaming: true)).isEmpty();
+    check(readableHermesLines(text, streaming: true)).equals(text);
+    check(readableHermesLines(half)).equals(half);
   });
 }

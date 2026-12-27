@@ -116,7 +116,7 @@ extension _TurnColumns on TurnsService {
   void _endOwnColumn(_ChatSession session, _Turn turn, ChatMessage answer) {
     if (turn.finished || turn.expiring) return;
     final before = turn.told;
-    final told = _ownEnd(session, turn, answer);
+    final told = _ownEnd(session, turn, answer, over: false);
     turn.told = told;
     if (!identical(told, before)) _tellOwnEnd(session, turn, told.end);
   }
@@ -128,6 +128,7 @@ extension _TurnColumns on TurnsService {
     _Turn turn,
     ChatMessage? answer, {
     String? failure,
+    bool over = true,
   }) {
     final told = turn.told;
     // Over by itself before the turn was: a stop or a loss is the others'.
@@ -139,7 +140,7 @@ extension _TurnColumns on TurnsService {
     if (told != null && told.from == from) return told;
     turn.blocksEpoch++;
     _blockParser.releaseStream(turn.streamId);
-    if (answer != null) turn.text = _wordsOf(answer, turn.chatId);
+    if (answer != null) turn.text = _wordsOf(answer, turn.chatId, over: over);
     if (answer != null && !answer.isStreaming) turn.settled.add(answer.id);
     // The whole answer, parsed reusing the worker's closed prefix.
     final blocks = _blocksSync(session, turn, finished: true);
@@ -287,20 +288,27 @@ extension _TurnColumns on TurnsService {
   }
 }
 
-/// [answer]'s words as the windows of chat [chatId] get them.
-String _wordsOf(ChatMessage answer, String chatId) => shownAnswerText(
-  answer.content,
-  chatId: chatId,
-  model: answer.model,
-  streaming: answer.isStreaming,
-);
+/// [answer]'s words as the windows of chat [chatId] get them. Once its turn is
+/// [over] no more come, also where it was not stored as finished.
+String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
+    shownAnswerText(
+      answer.content,
+      chatId: chatId,
+      model: answer.model,
+      streaming: answer.isStreaming && !over,
+    );
 
-/// The same of what [turn]'s answer has [written] so far.
-String? _liveWords(String? written, _Turn turn) => written == null
-    ? null
-    : shownAnswerText(
-        written,
-        chatId: turn.chatId,
-        model: turn.model,
-        streaming: true,
-      );
+/// The same of what [turn]'s answer has [written] so far, made anew only once
+/// more is.
+String? _liveWords(String? written, _Turn turn) {
+  if (written == turn.written) return turn.live;
+  turn.written = written;
+  return turn.live = written == null
+      ? null
+      : shownAnswerText(
+          written,
+          chatId: turn.chatId,
+          model: turn.model,
+          streaming: true,
+        );
+}

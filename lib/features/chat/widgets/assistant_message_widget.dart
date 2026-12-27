@@ -567,16 +567,18 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               .read(chatMessagesProvider.notifier)
               .contentForStreamingMessage(widget.message.id)
         : null;
-    final raw0 = selectedVersionIndex >= 0
-        ? (widget.message.versions[selectedVersionIndex].content as String?) ??
-              ''
+    final version = selectedVersionIndex >= 0
+        ? widget.message.versions[selectedVersionIndex]
+        : null;
+    final raw0 = version != null
+        ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
     return shownAnswerText(
       stripAssistantContentPlaceholders(raw0),
       chatId: ref.read(activeConversationProvider)?.id,
-      model: widget.message.model,
-      streaming: selectedVersionIndex < 0 && widget.isStreaming,
+      model: version?.model ?? widget.message.model,
+      streaming: version == null && widget.isStreaming,
     );
   }
 
