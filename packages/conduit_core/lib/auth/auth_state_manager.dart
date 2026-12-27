@@ -62,6 +62,7 @@ export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
     show BrowserSessionRevocation;
 
 part 'auth_state_manager.g.dart';
+part 'auth_state_manager_client_token.dart';
 part 'auth_state_manager_refused_session.dart';
 part 'auth_state_manager_sessions.dart';
 part 'auth_state_manager_sign_out.dart';
@@ -638,18 +639,6 @@ class AuthStateManager extends _$AuthStateManager {
     _set(const AuthState(status: AuthStatus.unauthenticated, isLoading: false));
     _updateApiServiceToken(null);
     ref.invalidate(apiServiceProvider);
-  }
-
-  /// `_validateIssuedToken` installs the candidate token on the shared
-  /// `ApiService` interceptor before a login is checked for staleness. When a
-  /// login is superseded after validation, restore the interceptor token to the
-  /// authoritative current auth state so in-flight/subsequent requests don't
-  /// keep using the rejected attempt's token until the next update.
-  void _restoreApiServiceTokenToCurrent() {
-    _updateApiServiceToken(
-      _current.hasValidToken ? _current.token : null,
-      account: _current.account,
-    );
   }
 
   bool _claimAuthCommit({
@@ -1271,17 +1260,6 @@ class AuthStateManager extends _$AuthStateManager {
           isLoading: false,
         ),
       );
-    }
-  }
-
-  /// The account in use when none was chosen, as a single one never is. Null
-  /// when that can't be told: no client takes its token then.
-  Future<String?> _onlyAccount(OptimizedStorageService storage) async {
-    try {
-      return await storage.getEffectiveActiveServerId();
-    } catch (error) {
-      _logAuthenticationFailure('account-in-use-unread', error);
-      return null;
     }
   }
 
@@ -5577,15 +5555,6 @@ class AuthStateManager extends _$AuthStateManager {
 
   void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
       ref.read(savedSessionHeadersProvider).saved(server, headers);
-
-  /// Preload the default model as soon as authentication succeeds.
-  /// Update API service with current token
-  void _updateApiServiceToken(String? token, {String? account}) {
-    final session = ref.read(apiAuthTokenMirrorProvider.notifier);
-    session.set(token, account: account);
-    final api = ref.read(apiServiceProvider);
-    api?.updateAuthToken(session.tokenFor(api.serverConfig.id));
-  }
 
   void _setIncompleteLogoutFenceInMemory(bool suppressed) {
     final api = ref.read(apiServiceProvider);
