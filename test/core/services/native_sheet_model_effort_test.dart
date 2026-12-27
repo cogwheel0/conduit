@@ -245,8 +245,6 @@ void main() {
     hydratedValues.clear();
     final reopened = open();
     await container.read(serverModelReasoningEffortProvider(model).future);
-    // The bridge's update queue awaits a future created outside the fake clock.
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     await tester.pump();
     check(requests).length.equals(2);

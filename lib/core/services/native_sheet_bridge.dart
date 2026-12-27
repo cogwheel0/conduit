@@ -163,7 +163,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   Future<void> Function(String value)? _reasoningEffortChangedHandler;
   Future<void> Function(String key, String value)? _modelControlChangedHandler;
   Object? _reasoningEffortUpdateOwner;
-  Future<void> _reasoningEffortUpdateQueue = Future<void>.value();
+  Future<void>? _reasoningEffortUpdateQueue;
   NativeSheetThemeConfig? _lastTheme;
 
   @visibleForTesting
@@ -457,6 +457,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
         );
       }
     } finally {
+      if (identical(_reasoningEffortUpdateQueue, updateComplete.future)) {
+        _reasoningEffortUpdateQueue = null;
+      }
       updateComplete.complete();
     }
   }
