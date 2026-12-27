@@ -4,6 +4,7 @@ import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show ReadAloudAnswer;
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -73,6 +74,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
         transcriptRowIsSkipped,
         chatModelLookup,
         assistantContentLooksLikeError;
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -738,6 +740,17 @@ final class ChatsService {
               messages,
               _answerPlaces(window, botTitle: hermes.bot?.title),
             );
+      // So do those whose line with the time the page changes.
+      final again = {
+        ...across,
+        if (window != null)
+          ...transcriptTimeLinesChanged(
+            window,
+            older: {for (final m in messages) m.id},
+            now: DateTime.now(),
+            followsUnloadedRows: page.hasOlder,
+          ),
+      };
       Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(
         of,
         chatId: id,
@@ -745,13 +758,14 @@ final class ChatsService {
         abilities: _hermes.abilities(sessionId),
         includesLatest: page.reset || of == window,
         within: of == window ? null : window,
+        olderUnloaded: page.hasOlder,
       );
       return ChatOlderResult(
         messages: [
           ...await read(messages),
-          if (across.isNotEmpty)
+          if (again.isNotEmpty)
             for (final m in await read(window!))
-              if (across.contains(m.id)) m,
+              if (again.contains(m.id)) m,
         ],
         hasOlder: page.hasOlder,
         reset: page.reset,
@@ -887,6 +901,7 @@ final class ChatsService {
           hermes: state,
           answeredBy: other?.connectionName,
           abilities: abilities,
+          olderUnloaded: hermes.hasOlder(sessionId),
         );
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
@@ -3261,6 +3276,7 @@ final class ChatsService {
         const <String, QueuedCompletionDto>{},
     Map<String, AnswerState> states = const <String, AnswerState>{},
     List<core.ChatMessage>? within,
+    bool olderUnloaded = false,
   }) async {
     messages = shownAnswers(messages, _container.read(apiServiceProvider));
     final byId = <String, core.ChatMessage>{
@@ -3355,6 +3371,11 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    final times = transcriptTimeLines(
+      within ?? messages,
+      now: DateTime.now(),
+      followsUnloadedRows: olderUnloaded,
+    );
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
@@ -3369,6 +3390,7 @@ final class ChatsService {
           written: written,
           answerParts: places.parts[messages[i].id],
           regenerateFrom: places.from[messages[i].id],
+          timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
           parsedMessage: messageEntryIndex[i] >= 0

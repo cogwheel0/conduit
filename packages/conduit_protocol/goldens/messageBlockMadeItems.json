@@ -1,0 +1,11 @@
+{
+  "kind": "madeItems",
+  "madeItems": [
+    {
+      "kind": "note",
+      "id": "note-1",
+      "title": "Tide times",
+      "opens": true
+    }
+  ]
+}
