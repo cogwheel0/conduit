@@ -10,8 +10,12 @@ part 'dictation.g.dart';
 @freezed
 abstract class DictationTarget with _$DictationTarget {
   const factory DictationTarget({
-    /// The chat's model, or null for the account's default.
+    /// The chat's model, or null for the one stored chat [chatId] was saved
+    /// with, else the account's default.
     String? modelId,
+
+    /// The stored chat, for a window that shows no model in it.
+    String? chatId,
   }) = _DictationTarget;
 
   factory DictationTarget.fromJson(Map<String, dynamic> json) =>

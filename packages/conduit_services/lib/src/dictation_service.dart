@@ -5,10 +5,12 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
     show currentPreferenceAccountId;
@@ -20,8 +22,10 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'hermes_service.dart' show hermesSessionOf;
 import 'models_service.dart';
 import 'settled.dart';
+import 'stored_chat.dart';
 import 'voice_service.dart';
 
 /// `dictation.status` and `POST /transcribe`: what dictation can use, and
@@ -47,7 +51,7 @@ final class DictationService {
   /// do for [target]'s model.
   Future<DictationStatus> status(DictationTarget target) async {
     final stored = _container.read(appSettingsProvider);
-    final speech = await _serverSpeech(target.modelId);
+    final speech = await _speechOf(target.modelId, target.chatId);
     final language = SettingsService.normalizeSttLanguageCode(
       stored.sttLanguageCode,
     );
@@ -89,12 +93,16 @@ final class DictationService {
   /// [engine] is `server` or `local`; without one the saved engine, falling
   /// back to the server while whisper has no model (a download under way is
   /// no reason to go deaf). Asked for by name, whisper must be ready.
+  /// Without [modelId], stored chat [chatId]'s own model says which backend.
+  /// [forNote]: a note's audio, which goes to its Open WebUI server alone.
   /// [session]: the [session] its request began under, if not now.
   Future<VoiceTranscript> transcribe(
     Uint8List bytes, {
     String? contentType,
     String? engine,
     String? modelId,
+    String? chatId,
+    bool forNote = false,
     Object? session,
   }) async {
     if (bytes.isEmpty) {
@@ -114,7 +122,9 @@ final class DictationService {
     if (chosen == 'local' && (engine != null || _voice.localReady)) {
       return _voice.transcribeHere(bytes, type);
     }
-    final speech = await _serverSpeech(modelId);
+    final speech = forNote
+        ? serverSpeechProviderFor(_container.read, null)
+        : await _speechOf(modelId, chatId);
     if (speech == null || !await _transcribes(speech)) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -231,6 +241,41 @@ final class DictationService {
       // The list or the server could not be read: as not loaded yet.
     }
     return Model(id: wanted, name: wanted);
+  }
+
+  /// The speech of model [modelId]'s backend, or with none named, of the one
+  /// stored chat [chatId] was saved with: audio never goes to the backend of
+  /// the model selected elsewhere. None once that model is no longer offered.
+  Future<ServerSpeechProvider?> _speechOf(
+    String? modelId,
+    String? chatId,
+  ) async {
+    if (chatId == null || (modelId?.trim() ?? '').isNotEmpty) {
+      return _serverSpeech(modelId);
+    }
+    if (hermesSessionOf(chatId) != null) {
+      return serverSpeechProviderFor(
+        _container.read,
+        hermesChatModelNow(_container.read),
+      );
+    }
+    final Conversation chat;
+    try {
+      chat = await readStoredChat(_container, chatId);
+    } on Object {
+      return null;
+    }
+    final id = chat.model?.trim() ?? '';
+    if (id.isEmpty) {
+      return ModelService.saved(id, chat).isOpenWebUi
+          ? serverSpeechProviderFor(_container.read, null)
+          : null;
+    }
+    final model = await _model(id);
+    return model != null &&
+            ModelService.of(model) == ModelService.saved(id, chat)
+        ? _serverSpeech(id)
+        : null;
   }
 
   static String _extensionFor(String type) => switch (type) {
