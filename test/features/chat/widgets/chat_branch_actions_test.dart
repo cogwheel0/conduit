@@ -770,6 +770,21 @@ void main() {
       expect(c.read(activeConversationProvider)!.id, 'c1');
     });
 
+    testWidgets('a server that was not reached is named as the reason', (
+      tester,
+    ) async {
+      api.forkError = DioException.connectionError(
+        requestOptions: RequestOptions(path: '/x'),
+        reason: 'away',
+      );
+      await open(tester);
+
+      await tapFork(tester);
+
+      expect(find.text(_en.unableToConnectServer), findsOneWidget);
+      expect(find.text(_en.chatForkFailed), findsNothing);
+    });
+
     testWidgets('is not offered to an account that may not import chats', (
       tester,
     ) async {

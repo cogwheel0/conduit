@@ -253,6 +253,14 @@ impl AccessSheet {
                     })
                     .await;
                 let _ = this.update(cx, |s, cx| {
+                    // Not reached is not "nobody": said, unless something
+                    // else is.
+                    if let Err(e) = &result
+                        && e.code == conduit_protocol::ErrorCode::ConnectionFailed
+                        && s.failure.is_none()
+                    {
+                        s.failure = Some(failure_text(e, &cx.l10n().clone()));
+                    }
                     s.results = result.map(|r| r.items).unwrap_or_default();
                     cx.notify();
                 });
@@ -717,7 +725,7 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
         Some("notEditable") | Some("denied") => l10n.library_access_account_cant_share(),
         Some("sessionChanged") => l10n.chat_settings_owner_changed(),
         Some("missing") => l10n.folder_project_gone(),
-        _ => l10n.error_message(),
+        _ => crate::views::words::failed_or_not_reached(e, l10n.error_message(), l10n),
     }
 }
 
@@ -1090,6 +1098,41 @@ mod tests {
         assert!(!sheet_up(vcx), "Discard left the sheet open");
         assert_eq!(quits.get(), 1, "Discard after the failed save did not quit");
         assert_eq!(kept.get(), 0, "the Quit answered No came back");
+    }
+
+    /// A server that isn't reached is named, also by a search for people.
+    #[gpui_kit::test]
+    fn a_server_not_reached_is_named(cx: &mut gpui_kit::TestAppContext) {
+        let l10n = crate::l10n::L10n::new("en");
+        let error = |code: &str| conduit_daemon::protocol::error(code, "x");
+        assert_eq!(
+            failure_text(&error("net.connectionFailed"), &l10n),
+            l10n.desktop_couldnt_reach_server()
+        );
+        assert_eq!(
+            failure_text(&error("net.serverError"), &l10n),
+            l10n.error_message()
+        );
+        let (daemon, sheet, held, vcx) = saving_robin(cx, true);
+        drop(held);
+        settle(vcx);
+        for (code, said) in [
+            ("net.serverError", None),
+            (
+                "net.connectionFailed",
+                Some(l10n.desktop_couldnt_reach_server()),
+            ),
+        ] {
+            sheet.update(vcx, |s, _| s.failure = None);
+            daemon.once::<methods::AccessPrincipals>(Err(error(code)));
+            sheet.update(vcx, |s, cx| s.find("robin".into(), cx));
+            settle(vcx);
+            assert_eq!(
+                sheet.read_with(vcx, |s, _| s.failure.clone()),
+                said,
+                "{code}"
+            );
+        }
     }
 
     /// The discard question is up when another account signs in and closes

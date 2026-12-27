@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -46,10 +47,14 @@ void main() {
   });
   tearDown(() => api.dispose());
 
-  ProviderContainer containerWith({WorkspacePrincipalLookup? lookup}) {
+  /// [client] in place of the server answered from memory.
+  ProviderContainer containerWith({
+    WorkspacePrincipalLookup? lookup,
+    ApiService? client,
+  }) {
     final container = ProviderContainer(
       overrides: [
-        apiServiceProvider.overrideWith((ref) => api),
+        apiServiceProvider.overrideWith((ref) => client ?? api),
         currentUserProvider2.overrideWith((ref) => _ava),
         isAuthenticatedProvider2.overrideWithValue(true),
         activeServerProvider.overrideWith((ref) async => _server),
@@ -166,6 +171,35 @@ void main() {
       ),
     );
     await expectLater(reading, refused(ConduitErrorCodes.sessionExpired));
+  });
+
+  test('a server that is not there is told as not reached', () async {
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final url = 'http://127.0.0.1:${socket.port}';
+    await socket.close();
+    final workers = WorkerManager();
+    addTearDown(workers.dispose);
+    final container = containerWith(
+      client: ApiService(
+        serverConfig: _server.copyWith(url: url),
+        workerManager: workers,
+        authToken: 'token',
+      ),
+    );
+    await container.read(activeServerProvider.future);
+    final access = AccessService(container);
+    for (final asked in <Future<Object?> Function()>[
+      () => access.get(
+        const AccessRef(kind: AccessResourceKind.folder, id: 'seeds'),
+      ),
+      () => access.set(
+        const AccessEdit(kind: AccessResourceKind.folder, id: 'seeds'),
+      ),
+      () => access.principals(const AccessPrincipalQuery(query: '')),
+      () => access.principals(const AccessPrincipalQuery(query: 'robin')),
+    ]) {
+      await expectLater(asked(), refused(ConduitErrorCodes.connectionFailed));
+    }
   });
 
   test('people found for one account are never shown to the next', () async {

@@ -5705,6 +5705,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
             l10n.chat_branch_message_missing()
         }
         (ChatAction::Fork, Some("offline")) => l10n.chat_fork_offline(),
+        (ChatAction::Fork, Some("notReached")) => l10n.desktop_couldnt_reach_server(),
         (ChatAction::Fork, Some("forkForbidden")) => l10n.chat_fork_forbidden(),
         (ChatAction::Fork, Some("forkSourceMissing")) => l10n.chat_fork_source_missing(),
         (ChatAction::Fork, Some("forkUnsupported")) => l10n.chat_fork_unsupported(),

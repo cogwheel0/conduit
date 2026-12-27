@@ -2086,13 +2086,17 @@ final class ChatsService {
     if (_isLibreChat(request.chatId)) {
       // LibreChat's fork: the chat up to that message, copied on its
       // server, as the phone's Branch in New Chat does.
-      final copy = await copyLibreChatConversation(
-        _container,
-        request.chatId,
-        upToMessageId: request.messageId,
-      );
-      _announceChange(const ChatsChanged());
-      return ChatForked(chatId: copy.id);
+      try {
+        final copy = await copyLibreChatConversation(
+          _container,
+          request.chatId,
+          upToMessageId: request.messageId,
+        );
+        _announceChange(const ChatsChanged());
+        return ChatForked(chatId: copy.id);
+      } on LibreChatApiException catch (error) {
+        throw libreChatCopyError(error);
+      }
     }
     final conversation = await _load(request.chatId);
     final ({String chatId, bool opened}) outcome;
@@ -3002,7 +3006,7 @@ final class ChatsService {
         confirmed = true;
       } on Object catch (error) {
         throw RpcError(
-          code: ConduitErrorCodes.serverError,
+          code: failedOrNotReachedCode(error),
           debugMessage: 'the link could not be made: $error',
         );
       }
@@ -3037,7 +3041,7 @@ final class ChatsService {
       } on Object catch (error) {
         if (request.audience != null) {
           throw RpcError(
-            code: ConduitErrorCodes.serverError,
+            code: failedOrNotReachedCode(error),
             debugMessage: 'who may open the chat could not be changed: $error',
           );
         }
@@ -3165,7 +3169,7 @@ final class ChatsService {
       await deleteConversationShareLink(_container, id);
     } on Object catch (error) {
       throw RpcError(
-        code: ConduitErrorCodes.serverError,
+        code: failedOrNotReachedCode(error),
         debugMessage: 'the link could not be deleted: $error',
       );
     }

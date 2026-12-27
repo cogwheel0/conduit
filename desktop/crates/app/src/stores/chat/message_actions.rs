@@ -65,7 +65,13 @@ impl ChatStore {
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
                 Ok(forked) => Some(forked),
-                Err(e) => {
+                Err(mut e) => {
+                    // A change still on its way there is told by its reason.
+                    if e.code == conduit_protocol::ErrorCode::ConnectionFailed
+                        && e.args.get("reason").is_none_or(|r| r != "offline")
+                    {
+                        e.args.insert("reason".into(), "notReached".into());
+                    }
                     let _ = this.update(cx, |s, cx| s.failed(ChatAction::Fork, &e, cx));
                     None
                 }

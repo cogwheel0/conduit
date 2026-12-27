@@ -173,23 +173,31 @@ void main() {
               (
                 ConduitErrorCodes.serverError,
                 'No entry for [REDACTED].',
-                'the chat could not be duplicated: No entry for [REDACTED].',
+                'the chat could not be copied: No entry for [REDACTED].',
               ),
             ),
           ),
         );
-        // One that never got there is told as that.
+        // One that never got there is told as that, and so is a branch.
         adapter.away = true;
-        await expectLater(
-          service.duplicate(const ChatRef(id: 'conv-ridge')),
-          throwsA(
-            isA<RpcError>().having(
-              (e) => e.code,
-              'code',
-              ConduitErrorCodes.connectionFailed,
-            ),
+        final chats = ChatsService(runtime.container, events: events);
+        for (final copy in [
+          () => service.duplicate(const ChatRef(id: 'conv-ridge')),
+          () => chats.fork(
+            const ForkChat(chatId: 'conv-ridge', messageId: 'ridge-1'),
           ),
-        );
+        ]) {
+          await expectLater(
+            copy(),
+            throwsA(
+              isA<RpcError>().having(
+                (e) => e.code,
+                'code',
+                ConduitErrorCodes.connectionFailed,
+              ),
+            ),
+          );
+        }
       },
     );
   }

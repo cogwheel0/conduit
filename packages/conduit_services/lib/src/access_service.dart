@@ -10,11 +10,13 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_grant_editor.dart';
 import 'package:conduit_core/features/workspace/models/workspace_grants.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'openwebui_answers.dart';
 import 'settled.dart';
 import 'workspace_service.dart';
 
@@ -261,23 +263,30 @@ final class AccessService {
       row.permission == WorkspaceGrantPermission.write;
 
   /// Users matching [query] (a user who may not search users still gets the
-  /// groups), and the account's groups.
+  /// groups), and the account's groups. A server that is not reached is told,
+  /// not taken for one that finds nobody.
   ///
   /// Asked and answered under one account: an answer that arrives after a
   /// switch is refused, never shown to the next account.
-  Future<AccessPrincipals> principals(AccessPrincipalQuery query) async {
+  Future<AccessPrincipals> principals(AccessPrincipalQuery query) =>
+      asOpenWebUiSession('people were found', () => _principals(query));
+
+  static List<WorkspacePrincipalPreview> _noneUnlessAway(Object error) =>
+      gotNoAnswer(error)
+      ? throw error
+      : const <WorkspacePrincipalPreview>[];
+
+  Future<AccessPrincipals> _principals(AccessPrincipalQuery query) async {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _api();
     final text = query.query.trim().toLowerCase();
-    final groups = await api.getWorkspaceGroups().catchError(
-      (Object _) => <WorkspacePrincipalPreview>[],
-    );
+    final groups = await api.getWorkspaceGroups().catchError(_noneUnlessAway);
     final users = text.isEmpty
         ? const <WorkspacePrincipalPreview>[]
         : await api
               .searchWorkspaceUsers(text)
               .then((page) => page.items)
-              .catchError((Object _) => <WorkspacePrincipalPreview>[]);
+              .catchError(_noneUnlessAway);
     if (!identical(
           session,
           _container.read(openWebUiAuthSessionEpochProvider),
@@ -471,7 +480,7 @@ final class AccessService {
 
   static Future<T> _guard<T>(Future<T> Function() action) async {
     try {
-      return await action();
+      return await asOpenWebUiSession('who has access was read', action);
     } on ResourceAccessException catch (error) {
       throw RpcError(
         code: switch (error.failure) {
