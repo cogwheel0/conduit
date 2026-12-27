@@ -181,6 +181,8 @@ import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show chatSessionScopedComposerBusyOverrides;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatSessionScopedDraftQueueOverrides;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
+    show heldAnswersProvider;
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 

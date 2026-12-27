@@ -1517,7 +1517,7 @@ Future<void> _sendMessageInternal(
     if (isTemporary &&
         socketSessionId == null &&
         ref.read(temporaryChatNeedsSocketProvider)) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     requireOpenWebUiPreflightOwner();
     if (isTemporary && socketSessionId != null && submittedOwner != null) {

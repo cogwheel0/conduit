@@ -488,7 +488,7 @@ class _DayHeader extends StatelessWidget {
         child: Text(
           label,
           style: base.copyWith(
-            color: isToday ? theme.buttonPrimary : theme.textSecondary,
+            color: isToday ? theme.accentText : theme.textSecondary,
             fontWeight: isToday || !native ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
@@ -526,7 +526,7 @@ class _NoticeRow extends StatelessWidget {
       status: Text(
         action,
         style: theme.bodyMedium?.copyWith(
-          color: theme.buttonPrimary,
+          color: theme.accentText,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -569,7 +569,7 @@ class _RangeBar extends StatelessWidget {
             android: Icons.chevron_left,
           ),
           tooltip: l10n.calendarPreviousDays(range.dayCount),
-          iconColor: theme.buttonPrimary,
+          iconColor: theme.accentText,
           isCompact: true,
           onPressed: onEarlier,
         ),
@@ -612,7 +612,7 @@ class _RangeBar extends StatelessWidget {
             android: Icons.chevron_right,
           ),
           tooltip: l10n.calendarNextDays(range.dayCount),
-          iconColor: theme.buttonPrimary,
+          iconColor: theme.accentText,
           isCompact: true,
           onPressed: onLater,
         ),

@@ -57,7 +57,7 @@ class ModelCapabilityChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: theme.buttonPrimary),
+          Icon(icon, size: 12, color: theme.accentText),
           const SizedBox(width: 4),
           Text(
             label,
@@ -325,7 +325,7 @@ class ModelListTile extends StatelessWidget {
                   selected: true,
                   child: Icon(
                     Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                     size: IconSize.medium,
                   ),
                 ),

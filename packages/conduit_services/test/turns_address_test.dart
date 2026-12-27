@@ -16,6 +16,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -27,6 +28,7 @@ import 'support/fake_librechat_chat.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/core.dart';
 import 'support/step_clock.dart';
+import 'support/window.dart';
 
 /// The answers an address change waits for or stops: the Open WebUI ones,
 /// which arrive through the active account's address.
@@ -127,13 +129,19 @@ void main() {
 
   /// A fake Open WebUI reporting [version], signed in to with its user
   /// bound, and the turns service on a clock of the test's own.
-  Future<void> signIn({String version = '0.13.1'}) async {
+  Future<void> signIn({
+    String version = '0.13.1',
+    bool socket = true,
+  }) async {
     final temporary = Directory.systemTemp.createTempSync('turns-address');
     addTearDown(() => temporary.deleteSync(recursive: true));
     clock = StepClock();
     runtime = await startTestCore(
       temporary,
-      overrides: [settingsOnClock(clock)],
+      overrides: [
+        settingsOnClock(clock),
+        if (!socket) socketServiceProvider.overrideWithValue(null),
+      ],
     );
     addTearDown(runtime.dispose);
     owui =
@@ -218,6 +226,121 @@ void main() {
     expect(turns.addressAnswering, isTrue);
     return held;
   }
+
+  group('a reply the server answers for only once it is written', () {
+    setUp(() => signIn(socket: false));
+    final awaited = <String, Completer<EventEnvelope>>{};
+
+    /// Sent into a chat already there, and held by the server.
+    Future<({Future<SendTurnAccepted> send, List<EventEnvelope> told})>
+    sent() async {
+      final told = <EventEnvelope>[];
+      events.attach('window', (envelope) {
+        told.add(envelope);
+        awaited.remove(envelope.event)?.complete(envelope);
+      });
+      owui.chats
+        ..seed('chat-kitchen', userId: 'user-ada')
+        ..holdAdmission = Completer<void>();
+      final send = turns.send(
+        const SendTurn(
+          chatId: 'chat-kitchen',
+          model: 'kettle-model',
+          text: 'Milk?',
+        ),
+      )..ignore();
+      await clock.during(owui.chats.admissionAsked.future);
+      return (send: send, told: told);
+    }
+
+    /// The next [event] the window is told.
+    Future<EventEnvelope> ended(String event) =>
+        (awaited[event] = Completer<EventEnvelope>()).future;
+
+    void window(Duration length) {
+      final before = ApiService.heldRefusalWindow;
+      ApiService.heldRefusalWindow = length;
+      addTearDown(() => ApiService.heldRefusalWindow = before);
+    }
+
+    Map<String, dynamic> answerThere() =>
+        (((owui.chats.stored['chat-kitchen']!['chat'] as Map)['history']
+                        as Map)['messages']
+                    as Map)
+                .values
+                .lastWhere((m) => (m as Map)['role'] == 'assistant')
+            as Map<String, dynamic>;
+
+    test('counts as sent only once refused, in the time it has for that', () async {
+      window(const Duration(hours: 1));
+      final (:send, told: _) = await sent();
+      var counted = false;
+      send.then((_) => counted = true).ignore();
+      await clock.during(pumpEventQueue());
+      expect(counted, isFalse);
+      owui.chats
+        ..refusal = {'detail': 'The kettle is off.'}
+        ..holdAdmission!.complete();
+      final accepted = await clock.during(send);
+      expect(turns.isRunning(accepted.chatId), isFalse);
+    });
+
+    test('counts as sent after that, and a later refusal ends the answer '
+        'with its reason', () async {
+      window(Duration.zero);
+      final (:send, told: _) = await sent();
+      final accepted = await clock.during(send);
+      expect(owui.chats.holdAdmission!.isCompleted, isFalse);
+      expect(turns.isRunning(accepted.chatId), isTrue);
+
+      subscribeWindow(events, turns, 'window', [accepted.chatId]);
+      final failed = ended(ConduitEvents.turnFailed);
+      owui.chats
+        ..refusal = {'detail': 'The kettle is off.'}
+        ..holdAdmission!.complete();
+      expect(
+        '${(await clock.during(failed)).payload}',
+        contains('The kettle is off.'),
+      );
+      expect(turns.isRunning(accepted.chatId), isFalse);
+    });
+
+    test('asked to go on later, counts by that request, not by its first', () async {
+      window(Duration.zero);
+      final (:send, told: _) = await sent();
+      final accepted = await clock.during(send);
+      subscribeWindow(events, turns, 'window', [accepted.chatId]);
+      final done = ended(ConduitEvents.turnCompleted);
+      owui.chats.holdAdmission!.complete();
+      final answer = '${(await clock.during(done)).payload['messageId']}';
+      await clock.during(turns.settled(accepted.chatId));
+
+      // Refused before it goes out: there is no live connection.
+      await expectLater(
+        clock.during(
+          turns.continueAnswer(
+            ContinueTurn(chatId: accepted.chatId, messageId: answer),
+          ),
+        ),
+        throwsA(isA<RpcError>()),
+      );
+    });
+
+    test('stopped, says that the server goes on, and tells it nothing', () async {
+      window(Duration.zero);
+      final (:send, :told) = await sent();
+      final accepted = await clock.during(send);
+      subscribeWindow(events, turns, 'window', [accepted.chatId]);
+
+      await clock.during(turns.stop(accepted.chatId));
+
+      expect(turns.isRunning(accepted.chatId), isFalse);
+      expect(owui.chats.stopped, isEmpty);
+      expect(answerThere()['done'], isNot(true));
+      final blocks = told.lastWhere((e) => e.event == ConduitEvents.turnBlocks);
+      expect('${blocks.payload}', contains('heldReplyStillRunning'));
+    });
+  });
 
   group('against a fake Open WebUI', () {
     setUp(signIn);

@@ -539,7 +539,7 @@ class _ChoiceRow extends StatelessWidget {
               Icon(
                 icon,
                 size: 20,
-                color: selected ? theme.buttonPrimary : theme.iconSecondary,
+                color: selected ? theme.accentText : theme.iconSecondary,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(

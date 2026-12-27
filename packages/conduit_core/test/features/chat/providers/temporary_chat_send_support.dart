@@ -41,6 +41,12 @@ final class _Server implements HttpClientAdapter {
   final completions = <Map<String, dynamic>>[];
   bool refusesSettings = false;
 
+  /// Reached at http, which it only sends on to https.
+  bool httpsOnly = false;
+
+  /// Reached at http.
+  bool http = false;
+
   /// Run as the settings are read.
   void Function()? onSettings;
   final completed = Completer<void>();
@@ -71,6 +77,15 @@ final class _Server implements HttpClientAdapter {
   ) async {
     Object body = const <String, dynamic>{};
     var status = 200;
+    if (httpsOnly && options.path == '/api/v1/auths/') {
+      return ResponseBody.fromString(
+        '',
+        301,
+        headers: {
+          'location': ['${options.uri.replace(scheme: 'https')}'],
+        },
+      );
+    }
     switch (options.path) {
       case '/api/v1/users/user/settings':
         await hold(_Wait.settings);
@@ -227,7 +242,7 @@ final class _Client extends Notifier<ApiService> {
       serverConfig: ServerConfig(
         id: id,
         name: 'Server',
-        url: 'https://$id.example.test',
+        url: '${server.http ? 'http' : 'https'}://$id.example.test',
       ),
       workerManager: WorkerManager(),
     );
@@ -259,6 +274,158 @@ typedef _Opened = Future<ProviderContainer> Function(
   List<ChatMessage>? messages,
   List<Override> more,
 });
+
+/// What needs live updates, where there are none: the connection is named, or
+/// the http address that they don't follow to https.
+void _withoutLiveUpdatesCases(
+  ProviderContainer Function(_Server server, List<Override> more) signedInTo,
+) {
+  for (final (http, httpsOnly) in [(false, false), (true, false), (true, true)]) {
+    for (final MapEntry(key: what, value: (temporary, start))
+        in <String, (bool, Future<void> Function(ProviderContainer))>{
+      'temporary message': (
+        true,
+        (c) => durableSend(c, 'Any egrets?', null),
+      ),
+      'comparison': (
+        false,
+        _compareStored,
+      ),
+    }.entries) {
+      test('a $what without live updates names '
+          '${httpsOnly ? 'the address' : 'the connection'}'
+          '${http && !httpsOnly ? ' at http, too' : ''}', () async {
+        final server = _Server()
+          ..http = http
+          ..httpsOnly = httpsOnly;
+        final container = signedInTo(server, [
+          temporaryChatNeedsSocketProvider.overrideWithValue(true),
+        ]);
+        container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+        final told = Completer<List<ChatMessage>>();
+        container.listen(chatMessagesProvider, (_, messages) {
+          final answers = [
+            for (final message in messages)
+              if (message.role == 'assistant') message,
+          ];
+          if (!told.isCompleted &&
+              answers.isNotEmpty &&
+              answers.every((answer) => answer.error != null)) {
+            told.complete(answers);
+          }
+        }, fireImmediately: true);
+        try {
+          await start(container);
+        } on Exception {
+          // Told by the answer, too.
+        }
+        final answers = await told.future;
+        for (final ChatMessage(:error) in answers) {
+          check(error).isNotNull();
+          check(error!.failure?.known)
+              .equals(httpsOnly ? AnswerErrorCode.httpsOnly : null);
+          check(error.content ?? '').contains(
+            httpsOnly ? 'https address' : 'live connection to the server',
+          );
+        }
+        check(server.completions).isEmpty();
+      });
+    }
+
+    test('an answer is not continued without live updates, for '
+        '${httpsOnly ? 'the address' : 'the connection'}'
+        '${http && !httpsOnly ? ' at http, too' : ''}', () async {
+      final server = _Server()
+        ..http = http
+        ..httpsOnly = httpsOnly;
+      final container = signedInTo(server, const []);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: 'stored',
+                title: 'Birds',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                messages: [
+                  for (final (id, role) in [('q1', 'user'), ('a1', 'assistant')])
+                    ChatMessage(
+                      id: id,
+                      role: role,
+                      content: 'Herons.',
+                      model: 'model-1',
+                      timestamp: DateTime.utc(2026),
+                    ),
+                ],
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      await container.read(modelsProvider.future);
+      await check(
+        continueOpenWebUiAnswer(container, 'a1'),
+      ).throws<ContinueAnswerNeedsConnection>(
+        (it) => it.has((e) => e.httpsOnly, 'httpsOnly').equals(httpsOnly),
+      );
+      check(server.completions).isEmpty();
+    });
+  }
+}
+
+/// Asks two models at once in a stored chat, which is open.
+Future<void> _compareStored(ProviderContainer container) async {
+  final asked = DateTime.utc(2026);
+  final messages = [
+    ChatMessage(
+      id: 'q1',
+      role: 'user',
+      content: 'Any egrets?',
+      timestamp: asked,
+    ),
+    for (final id in ['a1', 'a2'])
+      ChatMessage(
+        id: id,
+        role: 'assistant',
+        content: '',
+        timestamp: asked,
+        isStreaming: true,
+      ),
+  ];
+  final stored = withChatStorageProvenance(
+    Conversation(
+      id: 'stored',
+      title: 'Birds',
+      createdAt: asked,
+      updatedAt: asked,
+      messages: messages,
+    ),
+    ChatStorageKind.openWebUi,
+  );
+  container.read(activeConversationProvider.notifier).set(stored);
+  await runComparisonCompletion(
+    container,
+    chatId: stored.id,
+    group: const ComparisonGroupSnapshot(
+      userMessageId: 'q1',
+      slots: [
+        ComparisonSlotSnapshot(
+          assistantMessageId: 'a1',
+          model: 'model-1',
+          modelIdx: 0,
+        ),
+        ComparisonSlotSnapshot(
+          assistantMessageId: 'a2',
+          model: 'model-2',
+          modelIdx: 1,
+        ),
+      ],
+    ),
+    messages: messages,
+    conversation: stored,
+    live: true,
+  );
+}
 
 /// What a turn agreed to goes by while the account is asked, and after.
 void _whatWasAgreedToCases(

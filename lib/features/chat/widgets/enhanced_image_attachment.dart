@@ -888,7 +888,7 @@ class _EnhancedImageAttachmentState
                       width: 20,
                       height: 20,
                       child: AdaptiveProgressIndicator(
-                        color: theme.buttonPrimary,
+                        color: theme.accentGraphic,
                         strokeWidth: 2,
                       ),
                     ),

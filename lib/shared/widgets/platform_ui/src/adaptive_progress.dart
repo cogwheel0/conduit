@@ -2,6 +2,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/theme_extensions.dart';
 import 'platform_ui_capabilities.dart';
 
 /// Progress remains a value in [0, 1]; null means work with no known total.
@@ -77,7 +78,8 @@ class AdaptiveProgressIndicator extends StatelessWidget {
       }
       return LinearProgressIndicator(
         value: value,
-        color: color,
+        // The theme's colour is the spinners'; its track needs a stronger one.
+        color: color ?? context.conduitTheme.accentText,
         backgroundColor: backgroundColor,
         minHeight: minHeight,
         semanticsLabel: semanticLabel,

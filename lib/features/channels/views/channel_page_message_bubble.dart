@@ -83,7 +83,7 @@ class _MessageBubble extends StatelessWidget {
                       decoration: BoxDecoration(
                         border: Border(
                           left: BorderSide(
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.conduitTheme.accentGraphic,
                             width: 2,
                           ),
                         ),
@@ -94,7 +94,7 @@ class _MessageBubble extends StatelessWidget {
                           Text(
                             message.replyToMessage!.userName,
                             style: AppTypography.labelMediumStyle.copyWith(
-                              color: Theme.of(context).colorScheme.primary,
+                              color: context.conduitTheme.accentText,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -118,7 +118,7 @@ class _MessageBubble extends StatelessWidget {
                       decoration: BoxDecoration(
                         border: Border(
                           left: BorderSide(
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.conduitTheme.accentGraphic,
                             width: 2,
                           ),
                         ),

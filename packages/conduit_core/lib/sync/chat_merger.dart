@@ -11,7 +11,8 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
-import '../models/chat_comparison.dart' show kStoppedHereMetadataKey;
+import '../models/chat_comparison.dart'
+    show kEndUnknownMetadataKey, kStoppedHereMetadataKey;
 import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
@@ -234,11 +235,7 @@ ChatMergeResult _threeWay({
       survivingDirtyIds.add(id);
     } else if (serverById[id] case final serverMsg?) {
       // Clean and present on server: server wins.
-      survivors.add(
-        _keepsAnswerFinishedHere(localMsg, serverMsg)
-            ? answerAt(localMsg, serverMsg)
-            : serverMsg,
-      );
+      survivors.add(_finishedHereOver(localMsg, serverMsg) ?? serverMsg);
     }
     // else: clean, local-only → remotely deleted → drop.
   }
@@ -373,8 +370,8 @@ ChatMergeResult _threeWay({
   );
 }
 
-/// [server] with each answer in [local] that [_keepsAnswerFinishedHere] keeps
-/// over the server's copy of it; [server] itself when there is none, so a
+/// [server] with each answer in [local] that is kept over the server's copy of
+/// it ([_finishedHereOver]); [server] itself when there is none, so a
 /// clean chat still takes the server's rows wholesale.
 ChatRows withAnswersFinishedHere(
   ChatRows server,
@@ -385,14 +382,36 @@ ChatRows withAnswersFinishedHere(
   final messages = <MessageRowData>[];
   for (final message in server.messages) {
     final mine = localById[message.id];
-    if (mine != null && _keepsAnswerFinishedHere(mine, message)) {
-      messages.add(answerAt(mine, message));
-      kept = true;
-    } else {
-      messages.add(message);
-    }
+    final own = mine == null ? null : _finishedHereOver(mine, message);
+    messages.add(own ?? message);
+    kept |= own != null;
   }
   return kept ? server.withMessages(messages) : server;
+}
+
+/// [local], an answer finished here, as it goes over [server], the server's copy
+/// of it, or null when that replaces it: [local] itself where it is kept
+/// ([_keepsAnswerFinishedHere]). Of one that may still be written
+/// ([kEndUnknownMetadataKey]) the server's longer text is taken, and what is
+/// said of it here stays.
+MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
+  if (_keepsAnswerFinishedHere(local, server)) return answerAt(local, server);
+  if (local.role != 'assistant' ||
+      !_isMarked(local, kEndUnknownMetadataKey) ||
+      server.payload['done'] == true) {
+    return null;
+  }
+  return answerAt(server, server)
+    ..payload.addAll({
+      'done': true,
+      'isStreaming': false,
+      'error': ?local.payload['error'],
+      'metadata': <String, dynamic>{
+        if (server.payload['metadata'] case final Map metadata)
+          for (final entry in metadata.entries) '${entry.key}': entry.value,
+        kEndUnknownMetadataKey: true,
+      },
+    });
 }
 
 /// Whether [local], an answer this device has finished with text, or refused to
@@ -410,7 +429,8 @@ ChatRows withAnswersFinishedHere(
 /// text, and may have died then.
 /// One marked as stopped here, by a Stop the server is not known to have taken,
 /// is kept over an unfinished copy with text as well, unless that holds more:
-/// only this device knows that it ended.
+/// only this device knows that it ended. So is one that may still be written
+/// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
@@ -420,7 +440,7 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
     (server.content.isEmpty &&
             (local.content.isNotEmpty ||
                 isRefusedHere(local) && !savedAnswerLanded(server.payload)) ||
-        _isStoppedHere(local) &&
+        _endedHereAlone(local) &&
             !storedAnswerHoldsMoreThan(
               server.content,
               _outputOf(server),
@@ -428,10 +448,15 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
               _outputOf(local),
             ));
 
-bool _isStoppedHere(MessageRowData row) => switch (row.payload['metadata']) {
-  final Map metadata => metadata[kStoppedHereMetadataKey] == true,
-  _ => false,
-};
+bool _endedHereAlone(MessageRowData row) =>
+    _isMarked(row, kStoppedHereMetadataKey) ||
+    _isMarked(row, kEndUnknownMetadataKey);
+
+bool _isMarked(MessageRowData row, String key) =>
+    switch (row.payload['metadata']) {
+      final Map metadata => metadata[key] == true,
+      _ => false,
+    };
 
 List<Map<String, dynamic>>? _outputOf(MessageRowData row) =>
     switch (row.payload['output']) {

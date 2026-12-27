@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 let appIntentNativeDispatchStateKey = "_nativeDispatchState"
 let appIntentNativeDispatchNotDispatched = "notDispatched"
@@ -187,7 +188,15 @@ final class AppIntentInvocationStore: @unchecked Sendable {
 /// Exactly-once bridge between callback-based Pigeon calls and async App
 /// Intents. Cancellation can race continuation installation, so the gate also
 /// retains an early terminal payload until the continuation is ready.
+///
+/// Shortcuts shows a failure's `error`, so it is a sentence in the phone's
+/// language, and what happened goes to the log.
 final class AppIntentInvocationCompletion: @unchecked Sendable {
+    static let log = Logger(
+        subsystem: "app.cogwheel.conduit",
+        category: "app-intents"
+    )
+
     private let lock = NSLock()
     private var continuation: CheckedContinuation<[String: Any], Never>?
     private var earlyPayload: [String: Any]?
@@ -207,7 +216,6 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
         lock.lock()
         if resolved {
             let payload = earlyPayload ?? Self.failurePayload(
-                "App Intent was cancelled.",
                 dispatchState: appIntentNativeDispatchNotDispatched
             )
             earlyPayload = nil
@@ -239,23 +247,29 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
     }
 
     @discardableResult
-    func resolveTransportFailure(_ message: String) -> Bool {
-        resolve(Self.failurePayload(
-            message,
+    func resolveTransportFailure(code: String, message: String?) -> Bool {
+        guard resolve(Self.failurePayload(
             dispatchState: appIntentNativeDispatchIndeterminate
-        ))
+        )) else { return false }
+        // The message can quote what the person sent.
+        Self.log.error(
+            "No answer: \(code, privacy: .public) \(message ?? "", privacy: .private)"
+        )
+        return true
     }
 
     @discardableResult
-    func resolveNotDispatched(_ message: String) -> Bool {
-        resolve(Self.failurePayload(
-            message,
-            dispatchState: appIntentNativeDispatchNotDispatched
-        ))
+    func resolveNotDispatched(_ reason: StaticString) -> Bool {
+        guard resolve(Self.failurePayload(
+            dispatchState: appIntentNativeDispatchNotDispatched,
+            reached: false
+        )) else { return false }
+        Self.log.error("Not sent: \(reason.description, privacy: .public)")
+        return true
     }
 
     @discardableResult
-    func resolveInterrupted(_ message: String) -> Bool {
+    func resolveInterrupted(_ reason: StaticString) -> Bool {
         lock.lock()
         let dispatchState = dispatched
             ? appIntentNativeDispatchIndeterminate
@@ -265,16 +279,14 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
             return false
         }
         resolved = true
-        let payload = Self.failurePayload(
-            message,
-            dispatchState: dispatchState
-        )
+        let payload = Self.failurePayload(dispatchState: dispatchState)
         let callback = continuation
         continuation = nil
         if callback == nil {
             earlyPayload = payload
         }
         lock.unlock()
+        Self.log.error("Interrupted: \(reason.description, privacy: .public)")
         callback?.resume(returning: payload)
         return true
     }
@@ -306,12 +318,17 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
     }
 
     private static func failurePayload(
-        _ message: String,
-        dispatchState: String
+        dispatchState: String,
+        reached: Bool = true
     ) -> [String: Any] {
-        payload(
-            ["success": false, "error": message],
-            dispatchState: dispatchState
+        var failure: [String: Any] = ["success": false]
+        failure["error"] = appLocalized(
+            "appIntent.failed",
+            "Conduit couldn't do that. Try again."
         )
+        if !reached {
+            failure["error"] = appLocalized("appIntent.appNotReady", "App not ready")
+        }
+        return payload(failure, dispatchState: dispatchState)
     }
 }

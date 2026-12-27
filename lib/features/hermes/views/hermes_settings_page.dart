@@ -573,7 +573,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               key: const ValueKey<String>('hermes-use-connection'),
               title: l10n.hermesUseConnection,
               titleFontWeight: PlatformInfo.isIOS ? FontWeight.w400 : null,
-              foregroundColor: context.conduitTheme.buttonPrimary,
+              foregroundColor: context.conduitTheme.accentText,
               enabled: !_switching && !controller.operation.isBusy,
               status: _switching
                   ? const AdaptiveProgressIndicator.activity(radius: 8)

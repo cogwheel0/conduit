@@ -12,8 +12,6 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/database/daos/outbox_https_only.dart'
-    show kHttpsOnlyError;
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -827,12 +825,10 @@ class MediaUploadCoordinator {
     if (refusedForGood(error)) {
       return uploadRefusedError(uploadServerReason(error));
     }
-    if (error is! LibreChatApiException) return error.toString();
-    return switch (classifyUploadFailure(error)) {
-      UploadFailureKind.indeterminate => kUploadOutcomeUnknownError,
-      UploadFailureKind.needsHttps => kHttpsOnlyError,
-      _ => error.toString(),
-    };
+    return error is LibreChatApiException &&
+            classifyUploadFailure(error) == UploadFailureKind.indeterminate
+        ? kUploadOutcomeUnknownError
+        : error.toString();
   }
 
   /// Cancels any in-flight upload for [filePath] and performs the share-staging

@@ -36,7 +36,7 @@ class NativeSheetThemeConfig {
     required this.iconArgb,
     required this.borderArgb,
     required this.accentArgb,
-    required this.onAccentArgb,
+    required this.accentFillArgb,
     required this.destructiveArgb,
   });
 
@@ -50,7 +50,9 @@ class NativeSheetThemeConfig {
   final int iconArgb;
   final int borderArgb;
   final int accentArgb;
-  final int onAccentArgb;
+
+  /// Behind a filled button.
+  final int accentFillArgb;
   final int destructiveArgb;
 
   PlatformNativeSheetTheme toPlatform() => PlatformNativeSheetTheme(
@@ -64,7 +66,7 @@ class NativeSheetThemeConfig {
     iconArgb: iconArgb,
     borderArgb: borderArgb,
     accentArgb: accentArgb,
-    onAccentArgb: onAccentArgb,
+    accentFillArgb: accentFillArgb,
     destructiveArgb: destructiveArgb,
   );
 
@@ -82,7 +84,7 @@ class NativeSheetThemeConfig {
           iconArgb == other.iconArgb &&
           borderArgb == other.borderArgb &&
           accentArgb == other.accentArgb &&
-          onAccentArgb == other.onAccentArgb &&
+          accentFillArgb == other.accentFillArgb &&
           destructiveArgb == other.destructiveArgb;
 
   @override
@@ -97,7 +99,7 @@ class NativeSheetThemeConfig {
     iconArgb,
     borderArgb,
     accentArgb,
-    onAccentArgb,
+    accentFillArgb,
     destructiveArgb,
   );
 }

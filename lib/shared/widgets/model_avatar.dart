@@ -149,7 +149,7 @@ class _SymbolAvatarState extends State<_SymbolAvatar> {
           // wherever the system has no such symbol.
           ? Icon(
               Icons.auto_awesome,
-              color: theme.buttonPrimary,
+              color: theme.accentTextOnTint,
               size: _pointSize,
             )
           : Image.memory(
@@ -157,12 +157,12 @@ class _SymbolAvatarState extends State<_SymbolAvatar> {
               width: _pointSize,
               height: _pointSize,
               fit: BoxFit.contain,
-              color: theme.buttonPrimary,
+              color: theme.accentTextOnTint,
               colorBlendMode: BlendMode.srcIn,
               gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) => Icon(
                 Icons.auto_awesome,
-                color: theme.buttonPrimary,
+                color: theme.accentTextOnTint,
                 size: _pointSize,
               ),
             ),
@@ -187,7 +187,7 @@ class _LogoAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = context.conduitTheme.buttonPrimary;
+    final color = context.conduitTheme.accentTextOnTint;
     final logoSize = size * _logoFraction;
     return _ModelAvatarPlaceholder(
       size: size,
@@ -243,13 +243,13 @@ class _ModelAvatarPlaceholder extends StatelessWidget {
               ? Text(
                   uppercase,
                   style: AppTypography.small.copyWith(
-                    color: theme.buttonPrimary,
+                    color: theme.accentTextOnTint,
                     fontWeight: FontWeight.w600,
                   ),
                 )
               : Icon(
                   Icons.psychology,
-                  color: theme.buttonPrimary,
+                  color: theme.accentTextOnTint,
                   size: size * 0.5,
                 )),
     );

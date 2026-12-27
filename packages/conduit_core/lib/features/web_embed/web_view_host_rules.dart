@@ -83,6 +83,13 @@ String? _hostPattern(String declared) {
   ].join();
 }
 
+/// Whether [address] is a document that a page wrote into a frame of its own.
+/// Any other `about:` address is an empty page, which would take the place of
+/// what the frame shows. `about:blank` is one as well: a frame begins empty, so
+/// one that isn't let go there is the same.
+bool isOwnFrameDocument(Uri address) =>
+    '${address.removeFragment()}' == 'about:srcdoc';
+
 /// Whether an MCP app that declared [hosts] may go to [address], by the same
 /// reading of them as [webViewHostRules]: for a web view that asks about each
 /// request, or has no such rules.

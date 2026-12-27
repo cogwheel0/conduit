@@ -202,7 +202,7 @@ class _WorkspaceValveFormState extends State<WorkspaceValveForm> {
           key: controlKey,
           child: AdaptivePopupMenuButton.text<String>(
             label: hasCurrent ? current! : title,
-            tint: theme.buttonPrimary,
+            tint: theme.accentTextOnTint,
             buttonStyle: PopupButtonStyle.tinted,
             items: [
               for (final option in enumValues)

@@ -195,6 +195,10 @@ class _ServerFileTile extends StatelessWidget {
     final extension = file.extension;
     final accentColor = FileTypeUtils.colorForExtension(
       extension,
+      fallback: theme.accentTextOnTint,
+    );
+    final tint = FileTypeUtils.colorForExtension(
+      extension,
       fallback: theme.buttonPrimary,
     );
 
@@ -209,10 +213,10 @@ class _ServerFileTile extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.10),
+                color: tint.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(AppBorderRadius.small),
                 border: Border.all(
-                  color: accentColor.withValues(alpha: 0.18),
+                  color: tint.withValues(alpha: 0.18),
                   width: BorderWidth.thin,
                 ),
               ),
@@ -253,7 +257,7 @@ class _ServerFileTile extends StatelessWidget {
               Platform.isIOS
                   ? CupertinoIcons.add_circled_solid
                   : Icons.add_circle_rounded,
-              color: theme.buttonPrimary,
+              color: theme.accentText,
               size: IconSize.md,
             ),
           ],
