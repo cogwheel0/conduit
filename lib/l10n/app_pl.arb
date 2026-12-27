@@ -8775,7 +8775,7 @@
   "accountsRemoveAddress": "Usuń adres",
   "accountsRemoveAddressMessage": "Conduit przestanie próbować tego adresu. Twoje konta będą nadal zalogowane.",
   "accountsAddressConfirmTitle": "Sprawdzić ten adres?",
-  "accountsAddressConfirmMessage": "Aby upewnić się, że {host} to ten serwer, Conduit wyśle tam sesję konta zapisanego na tym urządzeniu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
+  "accountsAddressConfirmMessage": "Aby sprawdzić, czy {host} to ten serwer, Conduit wyśle tam to, co jest tu zapisane dla serwera: sesję konta oraz własne nagłówki i certyfikat klienta jego adresu, jeśli są ustawione. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
   "@accountsAddressConfirmMessage": {
     "placeholders": {
       "host": {

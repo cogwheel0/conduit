@@ -28,14 +28,21 @@ final class _Engine extends SyncEngine {
   final List<String> drains;
 
   @override
-  Future<PullResult?> requestPull({required String reason}) async => null;
+  Future<PullResult?> requestPull({required String reason}) async {
+    drains.add('pull');
+    return null;
+  }
+
+  @override
+  Future<void> drainOutbox() async => drains.add('waiting');
 
   @override
   Future<void> drainNow() async => drains.add('now');
 }
 
 void main() {
-  test('a sign-in after the session ended sends what waited, once', () async {
+  test('another address sends what waited before it pulls, and so does a '
+      'sign-in after the session ended, once', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     SyncApiClient client() => FakeSyncApiClient(FakeOpenWebUiServer());
@@ -55,7 +62,13 @@ void main() {
     addTearDown(container.dispose);
     container.listen(syncTriggersProvider, (_, _) {});
     await pumpEventQueue();
-    check(drains).isEmpty();
+    check(drains).deepEquals(['pull']);
+
+    // Another address of the same account.
+    container.read(inUse.notifier).set(client());
+    await pumpEventQueue();
+    check(drains).deepEquals(['pull', 'waiting', 'pull']);
+    drains.clear();
 
     container.read(signedIn.notifier).set(false);
     container.read(inUse.notifier).set(null);
@@ -66,6 +79,6 @@ void main() {
 
     container.read(inUse.notifier).set(client());
     await pumpEventQueue();
-    check(drains).deepEquals(['now']);
+    check(drains).deepEquals(['now', 'pull']);
   });
 }

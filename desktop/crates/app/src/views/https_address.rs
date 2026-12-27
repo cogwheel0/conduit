@@ -28,6 +28,14 @@ pub fn is_http(url: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
 }
 
+/// Whether an address was typed with `https`. One without a scheme is tried
+/// with `http` first.
+fn names_https(url: &str) -> bool {
+    url.trim()
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
 /// What the user made of the offer.
 pub enum Chosen {
     /// Nothing to offer, or Keep http.
@@ -44,7 +52,7 @@ pub async fn choose_https(
     request: ServerHttpsOfferRequest,
     cx: &mut AsyncWindowContext,
 ) -> Chosen {
-    if !is_http(&request.url) {
+    if names_https(&request.url) {
         return Chosen::AsTyped;
     }
     let offered = match rpc.call::<methods::ServersHttpsOffer>(&request).await {

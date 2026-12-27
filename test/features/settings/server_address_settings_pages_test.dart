@@ -765,26 +765,28 @@ void main() {
       );
     }
 
-    testWidgets('chosen for another address typed there, still asks before a '
-        'session goes to it', (tester) async {
-      final rig = await shown(tester);
-      rig.surface.answer = 'https';
-      final key = serverAddressEditorKey('home', 'plain');
-      await rig.open(serverAddressPageId('home', 'plain'));
-      await rig.change(
-        serverAddressRowId('url', key),
-        'http://elsewhere.example',
-      );
+    for (final typed in ['http://elsewhere.example', 'elsewhere.example:8080'])
+      testWidgets('chosen for $typed typed there, still asks before a '
+          'session goes to it, and sends nothing there before it is '
+          'chosen', (tester) async {
+        final rig = await shown(tester);
+        rig.surface.answer = 'https';
+        final askedByThen = <int>{};
+        network.onSecure = () => askedByThen.add(rig.surface.asked.length);
+        final key = serverAddressEditorKey('home', 'plain');
+        await rig.open(serverAddressPageId('home', 'plain'));
+        await rig.change(serverAddressRowId('url', key), typed);
 
-      await rig.change(serverAddressRowId('save', key), true);
+        await rig.change(serverAddressRowId('save', key), true);
 
-      expect(rig.surface.asked, [
-        _l10n.serverHttpsOfferTitle,
-        _l10n.accountsAddressConfirmTitle,
-      ]);
-      expect(network.sessions, isEmpty);
-      expect(stored.single.url, 'http://chat.example');
-    });
+        expect(rig.surface.asked, [
+          _l10n.serverHttpsOfferTitle,
+          _l10n.accountsAddressConfirmTitle,
+        ]);
+        expect(askedByThen, {1});
+        expect(network.sessions, isEmpty);
+        expect(stored.single.url, 'http://chat.example');
+      });
   });
 
   testWidgets('a server that is gone closes its page', (tester) async {
@@ -876,7 +878,7 @@ void main() {
     testWidgets('an address that answers is saved with the Tailscale routing '
         'chosen for it, and its editor closes', (tester) async {
       final previousOverrides = HttpOverrides.current;
-      HttpOverrides.global = _RealHttpOverrides();
+      HttpOverrides.global = _ThisMachine();
       addTearDown(() => HttpOverrides.global = previousOverrides);
       // An Open WebUI server on this machine.
       final origin = (await tester.runAsync(() async {
@@ -1115,7 +1117,16 @@ void main() {
   });
 }
 
-class _RealHttpOverrides extends HttpOverrides {}
+/// The network of this machine alone: the other saved addresses are not
+/// reached.
+final class _ThisMachine extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (url, _, _) => url.host == '127.0.0.1'
+            ? Socket.startConnect(url.host, url.port)
+            : throw const SocketException('not this machine');
+}
 
 /// A controller whose queue a test sets: how many changes were queued, and
 /// which one is being handled.
