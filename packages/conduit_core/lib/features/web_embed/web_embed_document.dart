@@ -314,15 +314,20 @@ final String webEmbedLinksScriptForAndroid =
 })();
 ''';
 
-/// The script for every frame of a page that says what a tapped link does, or
-/// null where the web view asks the host. [held], for a page whose links it
-/// never gets to ask about ([WebEmbedNetwork.blocked]).
-String? webEmbedLinksScript({required bool held, required bool android}) =>
+/// For every frame of a [WebEmbedNetwork.allowed] page elsewhere: a tapped link
+/// to a part of the page is told of. For any other the web view asks the host.
+final String _partLinksScript =
+    '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);';
+
+/// The script for every frame of a page that says what a tapped link does.
+/// [held], for a page whose links the web view never gets to ask the host about
+/// ([WebEmbedNetwork.blocked]).
+String webEmbedLinksScript({required bool held, required bool android}) =>
     switch ((held, android)) {
       (true, true) => webEmbedBlockedLinksScriptForAndroid,
       (true, false) => webEmbedBlockedLinksScript,
       (false, true) => webEmbedLinksScriptForAndroid,
-      (false, false) => null,
+      (false, false) => _partLinksScript,
     };
 
 const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
@@ -479,22 +484,47 @@ const String kWebEmbedHeightHandler = 'conduitEmbedHeight';
 /// call it with any number: the host asks for a tap that it saw itself.
 const String kWebEmbedPartHandler = 'conduitEmbedPart';
 
-/// Tells the page around the frame where a part of it stands, once the frame has
-/// done its own scrolling, which may take a while.
+/// Tells the page around the frame where a part of it stands, once nothing moves
+/// any more: a page may scroll slowly, and pause on the way. Only the last tap
+/// counts. Nothing is told where that takes longer than the host still knows of
+/// the tap: a place on the way would be a wrong one.
 const String webEmbedTellPartScript = '''
-(part) => {
-      let last, looks = 0;
-      const look = () => {
-        const {top} = part.getBoundingClientRect();
-        if (top === last || looks++ > 20) {
-          parent.postMessage({type: 'conduit-embed-part', top}, '*');
-          return;
-        }
-        last = top;
-        setTimeout(look, 50);
+(() => {
+      const ends = 'onscrollend' in window;
+      // Without a word on the end, a rest that no pause lasts.
+      const rest = ends ? 6 : 15;
+      let turn = 0;
+      return (part) => {
+        const mine = ++turn;
+        const from = performance.now();
+        const moving = new Set();
+        const moves = ({target}) => { if (ends) moving.add(target); };
+        const stops = ({target}) => moving.delete(target);
+        // The host can't tell whose tap it saw: a later one is not for this.
+        const later = ({isTrusted}) => { if (isTrusted) turn++; };
+        const hears = Object.entries({scroll: moves, scrollend: stops,
+          pointerdown: later, keydown: later});
+        for (const [type, run] of hears) window.addEventListener(type, run, true);
+        let last, still = 0;
+        const look = () => {
+          const {top} = part.getBoundingClientRect();
+          still = top === last && !moving.size ? still + 1 : 0;
+          last = top;
+          const late = performance.now() - from > 1500;
+          if (mine === turn && !late && still < rest) {
+            requestAnimationFrame(look);
+            return;
+          }
+          for (const [type, run] of hears) {
+            window.removeEventListener(type, run, true);
+          }
+          if (mine === turn && !late) {
+            parent.postMessage({type: 'conduit-embed-part', top}, '*');
+          }
+        };
+        look();
       };
-      look();
-    }''';
+    })()''';
 
 /// The global function of an inline page's host that takes whether the app is
 /// dark, when that changes.
@@ -546,8 +576,7 @@ String _withFirstScript(String source, String script) {
 /// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
   final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  final script = '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);'
-      .replaceAll('</', r'<\/');
+  final script = _partLinksScript.replaceAll('</', r'<\/');
   return source.replaceRange(start, start, '<script>$script</script>');
 }
 
