@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use conduit_protocol::{NoticeLevel, TerminalHtmlFile};
-use gpui_kit::{App, Window};
+use gpui_kit::{App, Task, Window};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -95,6 +95,9 @@ pub fn open(
     let handle = window.window_handle();
     let until = Until::new(&stores, still_open(&stores, handle, cx), cx);
     if kind == Shown::Itself {
+        // A page still being read gives way to it.
+        let turn = Turn::new(handle, true, until.clone(), cx);
+        viewer::opens(turn, Task::ready(()), cx);
         let opened = open_attachment(file, name, how, cx);
         return cx
             .spawn(async move |cx| {
@@ -138,7 +141,10 @@ pub fn open(
 }
 
 fn held(file: FileRef, name: String, kind: Shown, bytes: Option<Vec<u8>>) -> Held {
-    let text = bytes.filter(|b| b.len() <= LONGEST).map(|bytes| {
+    // UTF-16 is not read as text: such a file is there to download.
+    let utf16 = |b: &[u8]| b.starts_with(&[0xff, 0xfe]) || b.starts_with(&[0xfe, 0xff]);
+    let bytes = bytes.filter(|b| b.len() <= LONGEST && !utf16(b));
+    let text = bytes.map(|bytes| {
         let text = String::from_utf8_lossy(&bytes);
         text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
     });
@@ -239,6 +245,10 @@ mod tests {
                 .unwrap()
                 .too_long
         );
+        for utf16 in [b"\xff\xfe<\0p\0>\0", b"\xfe\xff\0<\0p\0>"] {
+            let page = of(html, utf16.to_vec());
+            assert_eq!((page.text, page.html), (None, None));
+        }
         let svg = of(Shown::Source { html: false }, b"<svg/>".to_vec());
         assert_eq!((svg.text.as_deref(), svg.html), (Some("<svg/>"), None));
     }
@@ -272,6 +282,11 @@ mod tests {
             None,
             "over another chat"
         );
+
+        vcx.update(click("ferry.webarchive"));
+        vcx.update(click("tides.pdf"));
+        vcx.run_until_parked();
+        assert_eq!(vcx.update(|_, cx| sheet_text(cx)), None, "over a later one");
 
         // None can be read here. That is said, a page or not, but not over
         // another chat than the one it was clicked in.

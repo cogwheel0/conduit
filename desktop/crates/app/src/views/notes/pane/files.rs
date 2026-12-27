@@ -74,7 +74,13 @@ impl NotePane {
                 } else {
                     OpenWith::QuickLook
                 };
-                crate::views::held_file::open(&self.stores, file, &link.name, "", how, window, cx);
+                let files = self.detail.iter().flat_map(|d| &d.files);
+                let kind = files
+                    .filter(|f| f.id == link.id)
+                    .find_map(|f| f.content_type.clone());
+                let kind = kind.unwrap_or_default();
+                let stores = self.stores.clone();
+                crate::views::held_file::open(&stores, file, &link.name, &kind, how, window, cx);
             }
             FileAction::Download => self.download(file, link.name, cx),
             FileAction::Transcribe => self.transcribe(file, link, cx),

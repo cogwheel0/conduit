@@ -361,6 +361,39 @@ fn write_whole(
         })
 }
 
+/// A marked copy beside where it is to go, gone if it isn't put there.
+pub struct Beside {
+    part: PathBuf,
+    target: PathBuf,
+}
+
+impl Beside {
+    /// Copies `from`, something a server or a model sent.
+    pub fn copy(from: &Path, target: &Path) -> std::io::Result<Self> {
+        static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let part = format!(".conduit-{}-{n}.part", std::process::id());
+        let copy = Self {
+            part: target.with_file_name(part),
+            target: target.to_path_buf(),
+        };
+        std::fs::copy(from, &copy.part)?;
+        mark_saved(&copy.part);
+        Ok(copy)
+    }
+
+    pub fn put(self) -> std::io::Result<()> {
+        std::fs::rename(&self.part, &self.target)
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        // Nothing is there once it was put.
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
 /// Copies `from`, something a server or a model sent, to `target`, where the
 /// user saves it, and marks it.
 pub fn save_marked(from: &Path, target: &Path) -> std::io::Result<()> {

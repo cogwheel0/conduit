@@ -460,6 +460,9 @@ impl FileSheet {
             cx.notify();
         })
         .detach();
+        if matches!(of.at, At::Held(..)) {
+            sheet::close_with_account(&stores, cx).detach();
+        }
         window.focus(&focus, cx);
         let text = text.map(SharedString::from);
         let page = text.clone().zip(html).map(|(text, html)| {
@@ -1001,6 +1004,38 @@ mod tests {
                 assert!(s.text().is_some());
             });
         }
+    }
+
+    /// A file an account's server holds is that account's: the sheet, with its
+    /// source and Copy, closes for another one.
+    #[gpui_kit::test]
+    fn a_held_files_sheet_closes_with_its_account(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+        vcx.update(|window, cx| {
+            let held = Held {
+                file: FileRef {
+                    server_id: "a".into(),
+                    file_id: "f1".into(),
+                },
+                name: "tides.xml".into(),
+                text: Some("<tide/>".into()),
+                html: None,
+            };
+            let until = Until::new(&stores, |_| true, cx);
+            show_held(stores.clone(), held, until, window, cx);
+        });
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|_, cx| sheet::current::<FileSheet>(cx).is_some())
+        };
+        assert!(shown(vcx));
+        stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+        assert!(shown(vcx), "the list was only read again");
+        stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+        assert!(!shown(vcx));
     }
 
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {

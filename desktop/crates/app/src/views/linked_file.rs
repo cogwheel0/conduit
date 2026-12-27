@@ -14,7 +14,7 @@ use gpui_kit::{App, AsyncApp};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::files::{FileRef, mark_downloaded, save_marked, stage_file};
+use crate::stores::files::{Beside, FileRef, mark_downloaded, stage_file};
 use crate::stores::media::ServerOrigin;
 use crate::views::channels::link::Click;
 use crate::views::chat::markdown::open_web_link;
@@ -224,18 +224,24 @@ pub fn save(asked: Asked, file: FileRef, name: String, cx: &mut App) {
         if !cx.update(|cx| asked.account_in_charge(cx)) {
             return;
         }
-        let saved = match staged {
+        let copied = match staged {
             Ok(path) => {
                 cx.background_executor()
-                    .spawn(async move { save_marked(&path, &target).map_err(|e| e.to_string()) })
+                    .spawn(async move { Beside::copy(&path, &target).map_err(|e| e.to_string()) })
                     .await
             }
             Err(e) => Err(e),
         };
-        if let Err(e) = saved {
-            log::warn!("saving a linked file: {e}");
-            cx.update(|cx| asked.say(cx.l10n().desktop_file_download_failed(), cx));
-        }
+        cx.update(|cx| {
+            // A long copy may end under another account.
+            if !asked.account_in_charge(cx) {
+                return;
+            }
+            if let Err(e) = copied.and_then(|copy| copy.put().map_err(|e| e.to_string())) {
+                log::warn!("saving a linked file: {e}");
+                asked.say(cx.l10n().desktop_file_download_failed(), cx);
+            }
+        });
     })
     .detach();
 }
@@ -250,6 +256,7 @@ mod tests {
     use conduit_protocol::{ErrorCode, FileLinkTarget};
 
     use super::*;
+    use crate::stores::accounts::tests::{account, list};
     use crate::stores::files::{FileAccess, staged_path};
     use crate::views::sheet::bench::{bench, switch_account};
 
@@ -416,5 +423,61 @@ mod tests {
             assert_eq!(target.exists(), !switched);
         }
         assert!(stores.toasts.read_with(vcx, |t, _| t.toasts.is_empty()));
+    }
+    /// Copying takes a while. An account that takes over meanwhile, at any
+    /// point, gets neither the file nor the word that it failed.
+    #[gpui_kit::test]
+    fn a_save_under_way_ends_with_its_account(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        let temp = crate::temp_dir_for_test();
+        let (file, name) = linked("tides.html");
+        let staged = staged_path(temp.path(), &file, &name);
+        std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+        std::fs::write(&staged, "<p>tides</p>").unwrap();
+        vcx.update(|_, cx| {
+            cx.set_global(FileAccess {
+                http: Some(HttpClient::new(1, "token")),
+                port: None,
+                staging: Some(temp.path().to_path_buf()),
+            })
+        });
+        let saved = temp.path().join("saved");
+        std::fs::create_dir(&saved).unwrap();
+        for folder in ["saved", "gone"] {
+            let (mut before, mut after) = (0, 0);
+            for steps in 0..24 {
+                stores.accounts.update(vcx, |a, cx| {
+                    a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+                });
+                stores.toasts.update(vcx, |t, _| t.toasts.clear());
+                let target = temp.path().join(folder).join(format!("{steps}.html"));
+                let (file, name) = (file.clone(), name.clone());
+                vcx.update(|_, cx| {
+                    let asked = Asked::new(&stores, cx);
+                    save(asked, file, name, cx);
+                });
+                vcx.run_until_parked();
+                vcx.simulate_new_path_selection(|_| Some(target.clone()));
+                for _ in 0..steps {
+                    vcx.executor().tick();
+                }
+                let state = |vcx: &mut gpui_kit::VisualTestContext| {
+                    let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                    (target.exists(), said)
+                };
+                let at_the_switch = state(vcx);
+                switch_account(&stores, vcx);
+                assert_eq!(state(vcx), at_the_switch, "{folder}, {steps} steps in");
+                if at_the_switch == (false, 0) {
+                    before += 1;
+                } else {
+                    after += 1;
+                }
+            }
+            assert!(before > 1 && after > 0, "{before} before, {after} after");
+        }
+        let left = std::fs::read_dir(&saved).unwrap().flatten();
+        let parts = left.filter(|f| f.file_name().to_string_lossy().ends_with(".part"));
+        assert_eq!(parts.count(), 0);
     }
 }
