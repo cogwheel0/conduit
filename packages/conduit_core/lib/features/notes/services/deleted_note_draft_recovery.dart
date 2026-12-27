@@ -5,8 +5,6 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
-import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
@@ -87,6 +85,7 @@ class DeletedNoteDraftRecovery {
     required NoteAttachmentsController attachments,
     required Note? Function() currentNote,
     required NoteDraftSnapshot Function() readDraft,
+    String Function(String markdown)? kept,
     required String Function() untitledTitle,
     required bool Function() isOpen,
     required bool Function() hasUnsavedChanges,
@@ -106,6 +105,7 @@ class DeletedNoteDraftRecovery {
        _attachments = attachments,
        _currentNote = currentNote,
        _readDraft = readDraft,
+       _kept = kept ?? ((markdown) => markdown),
        _untitledTitle = untitledTitle,
        _isOpen = isOpen,
        _hasUnsavedChanges = hasUnsavedChanges,
@@ -120,6 +120,9 @@ class DeletedNoteDraftRecovery {
   final NoteAttachmentsController _attachments;
   final Note? Function() _currentNote;
   final NoteDraftSnapshot Function() _readDraft;
+
+  /// The draft's text as it is stored ([NoteEditorPersistence.kept]).
+  final String Function(String markdown) _kept;
   final String Function() _untitledTitle;
   final bool Function() _isOpen;
   final bool Function() _hasUnsavedChanges;
@@ -233,13 +236,7 @@ class DeletedNoteDraftRecovery {
         title: draft.title.trim().isEmpty
             ? _untitledTitle()
             : draft.title.trim(),
-        markdown: keepNoteText(
-          source: notePageMarkdown(
-            previous.data.toJson(),
-            pageId ?? kNoteMainPageId,
-          ),
-          mine: draft.markdown,
-        ),
+        markdown: _kept(draft.markdown),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(

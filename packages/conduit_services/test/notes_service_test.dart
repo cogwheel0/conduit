@@ -1166,6 +1166,38 @@ void main() {
     ]);
     await notes.delete(copy.id);
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
+
+    await syncPuts('Garden', '${table}Sown');
+    title = 'Garden';
+    ops = (await notes.get(row.id))!.ops;
+    // The form is kept also once a sync put other texts under the editor,
+    // which it was not shown.
+    for (final md in ['Leeks', 'Leeks, two rows']) {
+      await syncPuts('Garden', md);
+      await notes.get(row.id);
+    }
+    await save(line: 'Sown today, later', above: above);
+    expect(await stored(), [
+      'Garden: ${table}Sown today, later',
+      'Garden (conflict copy): Leeks, two rows',
+    ]);
+    // And in a note of its own: Save as My Own Note names no other, and one
+    // deleted meanwhile has nowhere else to go.
+    await notes.delete(row.id);
+    for (final id in [null, row.id]) {
+      final own = await notes.save(
+        NoteSave(
+          id: id,
+          title: 'Garden',
+          ops: [
+            ...above,
+            {'insert': 'Sown at last\n'},
+          ],
+          baseOps: ops,
+        ),
+      );
+      expect(own.markdown.trim(), '${table}Sown at last');
+    }
   });
 
   test('a recording kept while another account took charge is not this '

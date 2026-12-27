@@ -78,6 +78,12 @@ final class NotesService {
   /// recovered over.
   final Map<String, Note> _seen = <String, Note>{};
 
+  /// The texts handed to an editor, the last of them, by note and page. A read
+  /// whose answer the editor doesn't show leaves the one it does show here.
+  final Map<(String, String), List<String>> _given =
+      <(String, String), List<String>>{};
+  static const int _mostGiven = 8;
+
   /// The account (active server) each note in [_seen] was handed out
   /// under: a draft is recovered only under that account, never into the
   /// next one's notes.
@@ -265,6 +271,10 @@ final class NotesService {
     _seenUnder[note.id] = scope ?? currentPreferenceAccountId();
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
+    final given = _given.putIfAbsent((note.id, page), () => [])
+      ..remove(markdown)
+      ..add(markdown);
+    if (given.length > _mostGiven) given.removeAt(0);
     final files = <NoteFile>[
       for (final file in note.data.files ?? const <Map<String, dynamic>>[])
         if (file['id'] case final Object id)
@@ -503,10 +513,34 @@ final class NotesService {
       // editor, never in this account's notes.
       _requireOpenedHere(id);
     }
+    final base = request.baseOps == null
+        ? null
+        : markdownFromQuillOps(request.baseOps!);
+    // The text with what was not edited as it stands in the one of [sources]
+    // that the editor was given.
+    String kept(String markdown, Iterable<String> sources) {
+      final source = base == null
+          ? null
+          : sources
+                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+                .firstOrNull;
+      return source == null
+          ? markdown
+          : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
+    }
+
     if (id == null) {
+      // A draft kept as a note of its own does not say which note it was.
+      final given = [
+        for (final MapEntry(key: (note, _), value: texts) in _given.entries)
+          if (_seenUnder[note] == scope) ...texts,
+      ];
       final created = await _container
           .read(noteCreatorProvider.notifier)
-          .createNote(title: title, markdownContent: markdown ?? '');
+          .createNote(
+            title: title,
+            markdownContent: kept(markdown ?? '', given),
+          );
       if (created == null) throw _saveFailed(creating: true);
       return _detail(created, access, scope: scope);
     }
@@ -530,43 +564,27 @@ final class NotesService {
     final resolved = await db.notesDao.resolveNoteRemapTarget(id);
     final existing = await db.notesDao.getNote(resolved);
     account.require('note $id was saved');
+    final pageId = request.pageId ?? kNoteMainPageId;
+    final given = [
+      for (final note in {id, resolved}) ...?_given[(note, pageId)]?.reversed,
+    ];
     if (existing == null || existing.deleted) {
       return _recover(
         id,
         title: title,
-        markdown: markdown,
+        markdown: kept(markdown, given),
         access: access,
         previous: existing == null
             ? null
             : Note.fromJson(noteRowToServer(existing)),
       );
     }
-    final pageId = request.pageId ?? kNoteMainPageId;
-    final base = request.baseOps == null
-        ? null
-        : markdownFromQuillOps(request.baseOps!);
     // A rename: the text as the editor was given it is no edit, however its
     // Markdown is written.
     final untouched =
         base != null &&
         request.markdown == null &&
         (markdown == base || _rewritten(markdown) == _rewritten(base));
-    // What was not edited stays as it stands in the page the editor was
-    // given: the stored one, unless it was changed elsewhere since.
-    String kept(String? stored) {
-      final sources = [
-        ?stored,
-        if (_seen[id] case final seen?) _pageMarkdown(seen, pageId),
-      ];
-      final source = base == null
-          ? null
-          : sources
-                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
-                .firstOrNull;
-      return source == null
-          ? markdown
-          : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
-    }
 
     final Note? saved;
     ({String? id, int? fill, int newest})? copy;
@@ -578,7 +596,7 @@ final class NotesService {
         api: _container.read(apiServiceProvider),
         db: db,
         title: title,
-        data: untouched ? const {} : noteContentData(kept(null)),
+        data: untouched ? const {} : noteContentData(markdown),
         // Read inside the note lock: a file link the stored page gained
         // since the editor loaded it is kept, and one the user took out
         // stays out.
@@ -588,7 +606,10 @@ final class NotesService {
                 mergeNoteFileLinks(
                   base: base,
                   stored: notePageMarkdown(existing, pageId),
-                  mine: kept(notePageMarkdown(existing, pageId)),
+                  mine: kept(markdown, [
+                    notePageMarkdown(existing, pageId),
+                    ...given,
+                  ]),
                 ),
               ),
         pageId: pageId,
@@ -622,7 +643,12 @@ final class NotesService {
     // else is a failed save the editor retries.
     final row = await db.notesDao.getNote(resolved);
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
-    return _recover(id, title: title, markdown: kept(null), access: access);
+    return _recover(
+      id,
+      title: title,
+      markdown: kept(markdown, given),
+      access: access,
+    );
   }
 
   static RpcError _readOnly(String id) => RpcError(

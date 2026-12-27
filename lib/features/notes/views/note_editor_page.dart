@@ -411,6 +411,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       attachments: _attachments,
       currentNote: () => _note,
       readDraft: _draftSnapshot,
+      kept: _persistence.kept,
       untitledTitle: () => AppLocalizations.of(context)!.untitled,
       isOpen: () => mounted,
       hasUnsavedChanges: () => _persistence.dirty,

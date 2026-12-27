@@ -348,7 +348,8 @@ impl NotePane {
             ops: Some(ops),
             markdown: None,
             page_id: None,
-            base_ops: None,
+            // What was not edited is written as it stands in that text.
+            base_ops: Some(self.base_ops.clone()),
             base_title: None,
             account_id: self.opened_under.clone(),
         });

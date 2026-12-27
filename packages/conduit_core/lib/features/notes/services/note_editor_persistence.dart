@@ -249,6 +249,13 @@ final class NoteEditorPersistence {
     }
   }
 
+  /// [markdown], the editor's, with what was not edited as it stands in the
+  /// text the editor was given.
+  String kept(String markdown) => switch (_shownText) {
+    final shown? => keepNoteText(source: shown, mine: markdown),
+    null => markdown,
+  };
+
   /// The stored title may be one given to the note elsewhere since, which the
   /// editor doesn't show and has nothing to save against.
   bool changed(NoteDraftSnapshot draft, String storedTitle) =>
