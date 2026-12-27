@@ -819,7 +819,7 @@ void main() {
               'The model\nis unavailable',
         ),
       ).error,
-      'The model\nis unavailable',
+      'The model is unavailable',
     );
     // A refusal with no words leaves nothing to show.
     expect(
@@ -854,6 +854,22 @@ void main() {
     for (final (lastError, errorType) in [
       ('SyncTerminalException(403): createChat forbidden', 'notAllowed'),
       ('SyncTerminalException(403): Chat completion failed (403): ', 'notAllowed'),
+      for (final body in [
+        '<!DOCTYPE html><html><body><h1>403 Forbidden</h1></body></html>',
+        '{"type":"access_denied","request":"tide-1"}',
+        '\u202E\u0007 ',
+        // The app's own words for an answer it could not read.
+        'status 403',
+      ])
+        (
+          'SyncTerminalException(403): Chat completion failed (403): $body',
+          'notAllowed',
+        ),
+      (
+        'SyncTerminalException(400): Chat completion failed (400): '
+            '<html>\n<body>Bad Request</body>\n</html>',
+        null,
+      ),
       ('SyncTerminalException(401): createChat forbidden', null),
       ('SyncTerminalException(401): updateChat c1 forbidden', null),
       ('SyncTerminalException(500): settling it here failed: Bad state', null),

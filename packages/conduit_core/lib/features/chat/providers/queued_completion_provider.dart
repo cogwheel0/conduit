@@ -18,6 +18,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show answerServerWords;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isSettingsUnreadError;
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -112,16 +114,18 @@ extension QueuedCompletionReason on QueuedCompletionShown {
           false);
 
   /// What the server said when it refused the request, without the type and
-  /// status the outbox keeps before it. Null for every other failure: its text
-  /// is for developers, never for a screen.
-  String? get serverWords {
-    final words = _refusedByServer.firstMatch(lastError?.trim() ?? '')?[1];
-    return words == null || words.isEmpty ? null : words;
-  }
+  /// status the outbox keeps before it, filtered as an answer's error is
+  /// ([answerServerWords]). Null for every other failure: its text is for
+  /// developers, never for a screen.
+  String? get serverWords => answerServerWords(
+    _refusedByServer.firstMatch(lastError?.trim() ?? '')?[1],
+  );
 }
 
+/// `status 403` alone is the app's own, for an answer it could not read.
 final RegExp _refusedByServer = RegExp(
-  r'^(?:SyncTerminalException\(\w*\): )?Chat completion failed \(\d+\):\s*(.*)$',
+  r'^(?:SyncTerminalException\(\w*\): )?Chat completion failed \(\d+\):'
+  r'(?!\s*status \d+$)\s*(.*)$',
   dotAll: true,
 );
 
