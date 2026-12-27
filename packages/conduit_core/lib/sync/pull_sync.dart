@@ -302,24 +302,50 @@ class PullFetchMemo {
 
   ({int server, int local})? _unsettledArchivedCounts;
 
+  /// How many readings in a row left them so without knowing of each chat, and
+  /// when the next is due; null once one knew.
+  int _unsureArchivedReadings = 0;
+  int? _nextArchivedReadingMs;
+
   /// Whether a complete reading of the archived list left the server's
   /// archived count at [server] and this device's at [local], and every
   /// cycle since saw the same: reading it again would find what it did, such
   /// as a chat deleted while archived, which only the deletion reconcile
-  /// removes here. Counts seen to differ, or not seen ([server] null), forget
-  /// it, so each cycle asks.
+  /// removes here. One that did not know of each chat holds until the next is
+  /// due. Counts seen to differ, or not seen ([server] null), forget it, so
+  /// each cycle asks.
   bool archivedCountsUnsettled(int? server, int local) {
     final same =
         server != null &&
         _unsettledArchivedCounts == (server: server, local: local);
-    if (!same) _unsettledArchivedCounts = null;
-    return same;
+    if (!same) {
+      _unsettledArchivedCounts = null;
+      _unsureArchivedReadings = 0;
+      return false;
+    }
+    final next = _nextArchivedReadingMs;
+    return next == null || _elapsedMs() < next;
   }
 
   /// Records counts a complete reading of the archived list could not bring
-  /// together.
-  void noteArchivedCountsUnsettled(int server, int local) {
+  /// together. An [unsure] one, which met a chat that only seems gone, is made
+  /// again: in the next cycle, then after 5 minutes, and after twice as long
+  /// each time, up to an hour.
+  void noteArchivedCountsUnsettled(
+    int server,
+    int local, {
+    bool unsure = false,
+  }) {
     _unsettledArchivedCounts = (server: server, local: local);
+    if (!unsure) {
+      _unsureArchivedReadings = 0;
+      _nextArchivedReadingMs = null;
+      return;
+    }
+    const minute = 60 * 1000;
+    final before = _unsureArchivedReadings++;
+    final wait = before == 0 ? 0 : math.min(5 << math.min(before - 1, 4), 60);
+    _nextArchivedReadingMs = _elapsedMs() + wait * minute;
   }
 }
 

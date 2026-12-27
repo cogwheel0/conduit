@@ -148,6 +148,12 @@ void main() {
     check(shown()).isEmpty();
     attach('b.png');
 
+    // Asked of a chat by itself, shown or not.
+    final holds = container.read(draftBoxesProvider).holds;
+    check([
+      for (final id in ['a', 'b', 'c']) holds(conversationScopedId(_chat(id))),
+    ]).deepEquals([true, true, false]);
+
     newChat();
     check(shown()).deepEquals(['new.png']);
     open('a');
