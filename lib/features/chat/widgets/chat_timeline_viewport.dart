@@ -1313,7 +1313,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (best == null) return null;
     return ChatScrollAnchor(
       messageId: best.id,
-      offsetWithinMessage: best.rect.top - insetY,
+      offsetWithinMessage: best.rect.top + _leadOf(best.id) - insetY,
     );
   }
 
@@ -1733,11 +1733,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _settleInitialLatestPosition(ownerGeneration);
       return;
     }
+    final lead = _leadOf(saved.messageId);
     final desired =
         viewport.top +
         widget.topContentInset +
-        saved.offsetForRowHeight(rect.height);
-    final delta = rect.top - desired;
+        saved.offsetForContentHeight(rect.height - lead);
+    final delta = rect.top + lead - desired;
     if (delta.abs() <= _geometryEpsilon ||
         _initialPositionAttempts >= _maxInitialPositionAttempts) {
       _finishInitialPosition(ownerGeneration);
@@ -2698,6 +2699,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 ),
                 sliver: ChatTimelineSliverList(
                   holdsPlace: _scrollOwnsOffset,
+                  topInset: widget.topContentInset,
                   delegate: _TimelineRowDelegate(
                     (context, index) =>
                         _buildRow(context, centerIndex - 1 - index),
@@ -2726,6 +2728,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                     ),
                     sliver: ChatTimelineSliverList(
                       holdsPlace: _scrollOwnsOffset,
+                      topInset: widget.topContentInset,
                       delegate: _TimelineRowDelegate(
                         (context, index) =>
                             _buildRow(context, centerIndex + index),
@@ -2846,6 +2849,7 @@ double estimateChatRowExtent({
   int attachmentCount = 0,
   int imageCount = 0,
   int followUpCount = 0,
+  bool hasTimeLine = false,
 }) {
   // ponytail: flat per-kind terms plus body-text lines, as paseo does; code
   // blocks, tables, and markdown structure are not modelled. Refine only if
@@ -2866,7 +2870,8 @@ double estimateChatRowExtent({
       lines * lineHeight +
       attachmentCount * 72 +
       imageCount * 220 +
-      followUpCount * 44 * textScale;
+      followUpCount * 44 * textScale +
+      (hasTimeLine ? 24 + 16 * textScale : 0);
 }
 
 /// Process-wide memory of measured chat row heights, so a chat that was

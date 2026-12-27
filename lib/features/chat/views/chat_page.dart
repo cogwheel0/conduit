@@ -3845,6 +3845,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             attachmentCount: message.attachmentIds?.length ?? 0,
             imageCount: message.files?.length ?? 0,
             followUpCount: message.followUps.length,
+            hasTimeLine: layoutRow(message.id)?.timeLine != null,
           );
     }
 

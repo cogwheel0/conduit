@@ -15,33 +15,43 @@ class ChatTimelineSliverList extends SliverList {
   const ChatTimelineSliverList({
     required super.delegate,
     required this.holdsPlace,
+    this.topInset = 0,
     super.key,
   });
 
   /// Whether to do so in the layout under way.
   final ValueGetter<bool> holdsPlace;
 
+  /// How much of the screen's top is covered.
+  final double topInset;
+
   @override
   RenderSliverList createRenderObject(BuildContext context) =>
       _RenderChatTimelineSliverList(
         childManager: context as SliverMultiBoxAdaptorElement,
         holdsPlace: holdsPlace,
+        topInset: topInset,
       );
 
   @override
   void updateRenderObject(
     BuildContext context,
     covariant RenderSliverList renderObject,
-  ) => (renderObject as _RenderChatTimelineSliverList).holdsPlace = holdsPlace;
+  ) => (renderObject as _RenderChatTimelineSliverList)
+    ..holdsPlace = holdsPlace
+    ..topInset = topInset;
 }
 
 class _RenderChatTimelineSliverList extends RenderSliverList {
   _RenderChatTimelineSliverList({
     required super.childManager,
     required this.holdsPlace,
+    required this.topInset,
   });
 
   ValueGetter<bool> holdsPlace;
+
+  double topInset;
 
   @override
   void performLayout() {
@@ -63,10 +73,16 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
       if (offset == null || !row.hasSize) break;
       final extent = paintExtentOf(row);
       if (offset + extent > constraints.scrollOffset) {
-        // In a list that grows upwards a lead moves no content.
+        // In a list that grows upwards a lead moves no content. Under older
+        // rows that are on screen, the line pushes this one down: it is they
+        // who are first there.
         final timelineRow = _timelineRowOf(row);
+        final above =
+            constraints.viewportMainAxisExtent -
+            constraints.remainingPaintExtent;
         if (timelineRow == null ||
-            constraints.growthDirection == GrowthDirection.reverse) {
+            constraints.growthDirection == GrowthDirection.reverse ||
+            above > topInset) {
           break;
         }
         final lead = timelineRow.laidOutLeadExtent;
