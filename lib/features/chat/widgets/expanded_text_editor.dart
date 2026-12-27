@@ -1,4 +1,5 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
@@ -25,7 +26,7 @@ class ExpandedTextEditorSheet extends StatefulWidget {
     required this.controller,
     required this.onSend,
     required this.onClose,
-    this.direction = ChatTextDirection.auto,
+    required this.direction,
     this.hint,
   });
 
@@ -33,8 +34,9 @@ class ExpandedTextEditorSheet extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onClose;
 
-  /// Which way the message box it was opened from reads.
-  final ChatTextDirection direction;
+  /// Which way the message box it was opened from reads, also once that
+  /// changes.
+  final ValueListenable<ChatTextDirection> direction;
 
   /// Shown while the editor is empty: the composer's own placeholder (such
   /// as "Ask" and the chat's model), or "Ask Conduit".
@@ -138,8 +140,10 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
           ),
           // Text editor
           Expanded(
-            child: ReadingDirectionScope(
-              direction: widget.direction,
+            child: ValueListenableBuilder(
+              valueListenable: widget.direction,
+              builder: (_, direction, field) =>
+                  ReadingDirectionScope(direction: direction, child: field!),
               child: TypedTextDirection(
                 controller: widget.controller,
                 child: TextField(

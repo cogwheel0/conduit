@@ -275,9 +275,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     return Directionality(
       textDirection: ReadingDirectionScope.textDirectionOf(
         context,
-        _detailsData.bodyMarkdown,
+        wordsAtTheStartOf(_detailsData.bodyMarkdown),
       ),
-      child: Padding(
+      // As wide as the chat, so that a short thought is on its own side.
+      child: Container(
+        alignment: AlignmentDirectional.topStart,
         padding: const EdgeInsetsDirectional.only(
           top: Spacing.xs,
           start: Spacing.sm,
@@ -574,6 +576,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                           Expanded(
                             child: SelectableText(
                               entry.value,
+                              textDirection:
+                                  ReadingDirectionScope.textDirectionOf(
+                                    context,
+                                    entry.value,
+                                  ),
                               magnifierConfiguration:
                                   nativeIosTextMagnifierConfiguration,
                               style: markdownStyle.detailValue,
@@ -626,6 +633,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                 isTruncated
                     ? resultText.substring(0, _resultPreviewLimit)
                     : resultText,
+                textDirection: ReadingDirectionScope.textDirectionOf(
+                  context,
+                  resultText,
+                ),
                 magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                 style: markdownStyle.detailCode,
                 contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,

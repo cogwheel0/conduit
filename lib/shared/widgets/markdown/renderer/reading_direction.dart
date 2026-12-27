@@ -136,6 +136,14 @@ bool? nodesReadRightToLeft(Iterable<CompiledMarkdownNode> nodes) {
   return null;
 }
 
+/// The first words of [markdown] without its code, which its direction
+/// doesn't go by.
+String wordsAtTheStartOf(String markdown) =>
+    (markdown.length > 2000 ? markdown.substring(0, 2000) : markdown)
+        .replaceAll(_code, '');
+
+final _code = RegExp(r'(`{3,})[^]*?(?:\1|$)|(`+)[^`][^]*?\2');
+
 final _formula = RegExp(r'LATEX_(?:BLOCK|INLINE)_\d+');
 
 /// A text field whose lines begin where the text in [controller] says.

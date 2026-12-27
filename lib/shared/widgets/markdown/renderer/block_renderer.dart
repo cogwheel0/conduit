@@ -366,14 +366,6 @@ class BlockRenderer {
   // -- Paragraph --
 
   Widget _renderParagraph(CompiledMarkdownElement element) {
-    final singleImage = _extractSingleImage(element);
-    if (singleImage != null) {
-      return Padding(
-        padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-        child: _renderBlockImage(singleImage),
-      );
-    }
-
     final singlePdfLink = _extractSinglePdfLink(element);
     if (singlePdfLink != null &&
         heavyBlockPolicy == MarkdownHeavyBlockPolicy.eager) {
@@ -388,7 +380,14 @@ class BlockRenderer {
       return const SizedBox.shrink();
     }
 
-    final mixedImageParagraph = _renderParagraphWithStandaloneImages(element);
+    // A picture alone stands as one with words does: they can still come.
+    final singleImage = _extractSingleImage(element);
+    final mixedImageParagraph = singleImage == null
+        ? _renderParagraphWithStandaloneImages(element)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [?_renderBlockImage(singleImage)],
+          );
     if (mixedImageParagraph != null) {
       return Padding(
         padding: EdgeInsets.only(bottom: style.paragraphSpacing),
@@ -499,9 +498,6 @@ class BlockRenderer {
     flushInlineRun(trimTrailingSoftBreak: false);
     if (flowWidgets.isEmpty) {
       return null;
-    }
-    if (flowWidgets.length == 1) {
-      return flowWidgets.single;
     }
 
     return Column(
