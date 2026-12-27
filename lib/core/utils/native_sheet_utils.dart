@@ -1351,7 +1351,8 @@ const nativeVoiceProviderFieldIds = {
 
 /// [voiceProviderCandidates] are the connections that can be the Voice
 /// provider. [serverOffersVoiceChoice] hides the server voice picker for
-/// backends that speak with their own voice. [autoSend] is that switch's row.
+/// backends that speak with their own voice. [autoSend] and [readFinished] are
+/// those switches' rows.
 NativeAudioSheetParts buildNativeAudioSheetParts(
   AppLocalizations l10n,
   AppSettings appSettings, {
@@ -1360,6 +1361,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       const <DirectConnectionProfile>[],
   bool serverOffersVoiceChoice = true,
   NativeSheetItemConfig? autoSend,
+  NativeSheetItemConfig? readFinished,
   NativeVoiceEngineAvailability availability =
       const NativeVoiceEngineAvailability(),
 }) {
@@ -1537,6 +1539,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       voicePickerNav,
     speedSegment,
     previewNav,
+    ?readFinished,
   ];
 
   final voicePickerDetail = NativeSheetDetailConfig(

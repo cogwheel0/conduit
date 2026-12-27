@@ -210,6 +210,7 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
         textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
+import '../widgets/reads_finished_answers.dart';
 import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
@@ -5345,7 +5346,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    return ChatReadingDirection(child: page);
+    return ReadsFinishedAnswers(child: ChatReadingDirection(child: page));
   }
 
   /// What the native chat page shows, as this page's top bar works it out.

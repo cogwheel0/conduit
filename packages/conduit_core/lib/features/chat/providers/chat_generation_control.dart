@@ -533,6 +533,7 @@ Future<bool> _stopAnswers(
   Map<String, AnswerState> outbox, {
   ChatMessage? named,
 }) {
+  ref.read(finishedAnswerReadersProvider).answerStopped();
   final settled = <Future<bool>>[];
   // The writes of the stopped answers' ends.
   final stored = <Future<bool>>[];

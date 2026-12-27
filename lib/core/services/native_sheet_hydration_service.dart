@@ -20,6 +20,7 @@ import '../../features/chat/services/voice_input_service.dart'
         serverVoiceRecognitionAvailableProvider;
 
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -399,6 +400,9 @@ class NativeSheetHydrationService {
 
   /// The Auto-Send switch that counts, followed while Voice is on screen.
   ProviderSubscription<AutoSendSwitch>? _autoSend;
+
+  /// The one for reading finished answers, followed for as long.
+  ProviderSubscription<AccountOrDeviceSwitch>? _readFinished;
 
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;

@@ -14,6 +14,7 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatWakelockCoordinatorProvider;
@@ -138,6 +139,16 @@ class _ShownAutoSend extends Notifier<AutoSendSwitch> {
 final _shownAutoSend = NotifierProvider<_ShownAutoSend, AutoSendSwitch>(
   _ShownAutoSend.new,
 );
+
+class _ReadFinished extends ReadFinishedAnswers {
+  @override
+  bool build() => false;
+
+  @override
+  Future<void> set(bool on, {required bool account}) async {
+    if (!account) state = on;
+  }
+}
 
 class _AutoSend extends DictationAutoSend {
   bool refuses = false;
@@ -475,6 +486,41 @@ void main() {
     check(disabled()).isFalse();
     await tap();
     check(speech.asked).equals(1);
+  });
+
+  testWidgets('Auto-Playback Response on Voice is stored, and drawn as it is '
+      'then', (tester) async {
+    final patches = _recordPatches();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        readFinishedAnswersProvider.overrideWith(_ReadFinished.new),
+        readFinishedAnswersSwitchProvider.overrideWith(
+          (ref) => (on: ref.watch(readFinishedAnswersProvider), account: false),
+        ),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    bool? shown() =>
+        patches
+                .lastWhere((patch) => patch.detailId == 'voice')
+                .sections
+                .expand((section) => section.items)
+                .singleWhere((item) => item.id == nativeDeviceReadFinishedId)
+                .value
+            as bool?;
+
+    await openPage(tester, container, 'voice');
+    check(shown()).equals(false);
+    NativeSheetBridge.instance.onControlChanged(
+      PlatformNativeSheetControlChangedEvent(
+        id: nativeDeviceReadFinishedId,
+        value: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    check(shown()).equals(true);
+    check(container.read(readFinishedAnswersProvider)).isTrue();
   });
 
   testWidgets('Voice left while its voices load does not follow Auto-Send', (

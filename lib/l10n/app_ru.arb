@@ -172,6 +172,8 @@
   "voiceStatusRecording": "Идет запись…",
   "voiceHoldToTalk": "Удерживайте для разговора",
   "voiceAutoSend": "Автоотправка",
+  "readFinishedAnswers": "Автовоспроизведение ответа",
+  "readFinishedAnswersDescription": "Зачитывает каждый ответ, когда он готов.",
   "voiceTranscript": "Транскрипция",
   "voicePromptSpeakNow": "Говорите сейчас...",
   "voicePromptTapStart": "Нажмите «Начать» для запуска",

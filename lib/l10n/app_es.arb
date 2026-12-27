@@ -166,6 +166,8 @@
   "voiceStatusRecording": "Grabando...",
   "voiceHoldToTalk": "Mantén presionado para hablar",
   "voiceAutoSend": "Envío automático",
+  "readFinishedAnswers": "Reproducir la respuesta automáticamente",
+  "readFinishedAnswersDescription": "Lee en voz alta cada respuesta cuando termina.",
   "voiceTranscript": "Transcripción",
   "voicePromptSpeakNow": "Habla ahora...",
   "voicePromptTapStart": "Toca Iniciar para comenzar",
