@@ -7870,5 +7870,6 @@
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
   "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
   "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。",
+  "fileMayHaveArrived": "アップロードが途中で切れました。ファイルはすでにサーバーにある可能性があります。",
   "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。"
 }

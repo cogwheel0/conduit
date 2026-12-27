@@ -8176,5 +8176,6 @@
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
   "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
+  "fileMayHaveArrived": "Nahrávanie sa prerušilo. Súbor už možno je na serveri.",
   "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
 }

@@ -6036,5 +6036,6 @@
   "earlierMessagesStaysTemporary": "Der Chat bleibt temporär.",
   "earlierMessagesDocuments": "Der Text deiner Dokumente bleibt auf diesem Gerät.",
   "terminalFileTooLongToCopy": "Diese Datei ist zu lang zum Kopieren. Lade sie stattdessen herunter.",
+  "fileMayHaveArrived": "Das Hochladen wurde unterbrochen. Die Datei ist vielleicht schon auf dem Server.",
   "serverTakesFilesHttpsOnly": "Dieser Server nimmt Dateien nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen."
 }

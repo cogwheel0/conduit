@@ -6035,5 +6035,6 @@
   "earlierMessagesStaysTemporary": "De chat blijft tijdelijk.",
   "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat.",
   "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan.",
+  "fileMayHaveArrived": "Het uploaden is onderbroken. Het bestand staat misschien al op de server.",
   "serverTakesFilesHttpsOnly": "Deze server neemt bestanden alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen."
 }

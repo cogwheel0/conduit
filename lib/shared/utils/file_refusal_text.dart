@@ -6,6 +6,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_in
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show failedForHttps;
+import 'package:conduit_core/services/attachment_upload_retry.dart'
+    show uploadOutcomeUnknown;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage, kTemporaryChatNotAllowedMessage;
@@ -35,6 +37,7 @@ String? _knownFailure(AppLocalizations l10n, FileUploadState file) {
   if (file.refusal case FileRefusal(:final reason, :final limit)) {
     return fileRefusalText(l10n, FileRefusal(reason, limit: limit));
   }
+  if (uploadOutcomeUnknown(file.error)) return l10n.fileMayHaveArrived;
   return switch (file.error?.trim()) {
     // A share, a shortcut or a retry refused for Hermes here.
     kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,

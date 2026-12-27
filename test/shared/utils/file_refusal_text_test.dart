@@ -9,6 +9,7 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
@@ -109,6 +110,16 @@ void main() {
       said(kHermesFilesOnlyInHermesChatsMessage),
       l10n.hermesFilesOnlyInHermesChats,
     );
+    for (final unsure in [
+      kUploadOutcomeUnknownError,
+      // As an earlier version stored it.
+      'Upload outcome is indeterminate; automatic retry disabled: '
+          'DioException [connection error]: null',
+      'Upload was interrupted after it started; automatic retry is disabled '
+          'because the server outcome is unknown.',
+    ]) {
+      expect(said(unsure), l10n.fileMayHaveArrived);
+    }
     final sentence = l10n.workspaceKnowledgeUploadFailed;
     expect(said('StateError: tides'), sentence);
     expect(said(null), sentence);

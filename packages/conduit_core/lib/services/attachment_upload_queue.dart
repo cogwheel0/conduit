@@ -308,9 +308,6 @@ class AttachmentUploadQueue {
        assert(maxRetries > 0);
 
   static const int _defaultMaxRetries = kUploadMaxRetries;
-  static const String _interruptedUploadError =
-      'Upload was interrupted after it started; automatic retry is disabled '
-      'because the server outcome is unknown.';
 
   /// Resolves the active server's Drift database. Re-supplied on each
   /// [initialize] (the owning provider re-runs on server switch), so the queue
@@ -671,9 +668,7 @@ class AttachmentUploadQueue {
         final failed = item.copyWith(
           status: QueuedAttachmentStatus.failed,
           nextRetryAt: null,
-          lastError:
-              'Upload outcome is indeterminate; automatic retry '
-              'disabled: $e',
+          lastError: kUploadOutcomeUnknownError,
         );
         _update(item.id, failed);
         await _persistTransitionAndNotify(
@@ -684,6 +679,7 @@ class AttachmentUploadQueue {
           'Attachment ${item.id} may already exist on the server; automatic '
           'retry disabled',
           scope: 'attachments/queue',
+          data: {'error': '${e.runtimeType}'},
         );
         return;
       }
@@ -1093,7 +1089,7 @@ class AttachmentUploadQueue {
               ? item.copyWith(
                   status: QueuedAttachmentStatus.failed,
                   nextRetryAt: null,
-                  lastError: _interruptedUploadError,
+                  lastError: kUploadOutcomeUnknownError,
                 )
               : item,
         )

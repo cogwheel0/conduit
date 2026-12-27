@@ -6,18 +6,25 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart'
+    show kUploadOutcomeUnknownError;
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
@@ -229,6 +236,37 @@ void main() {
     },
   );
 
+  test('a file that failed in a chat left since is offered there again, and '
+      'its new try goes on once the chat is left', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    void open(String id) {
+      container.read(draftBoxesProvider).opening(_chat(id));
+      container.read(activeConversationProvider.notifier).set(_chat(id));
+      tray();
+    }
+
+    network.uploads = [DioExceptionType.receiveTimeout, 200];
+    open('a');
+    final failed = await attach('tides.txt');
+    check(failed.error).equals(kUploadOutcomeUnknownError);
+    open('b');
+    check(tray()).isEmpty();
+
+    open('a');
+    check(offered(tray().single)).isTrue();
+    final running = retry(tray().single);
+    open('b');
+    await running;
+    check(tray()).isEmpty();
+    check(network.files).length.equals(2);
+
+    open('a');
+    check(tray().single)
+      ..has((it) => it.status, 'status').equals(FileUploadStatus.completed)
+      ..has((it) => it.fileId, 'fileId').equals('file-1');
+  });
+
   for (final status in [403, 413, 415]) {
     test('a file the server refuses with $status is asked about once and has '
         'no Retry', () async {
@@ -271,3 +309,13 @@ void main() {
     check(network.files).length.equals(1);
   });
 }
+
+Conversation _chat(String id) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'Tides',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  ChatStorageKind.openWebUi,
+);

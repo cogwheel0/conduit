@@ -6036,5 +6036,6 @@
   "earlierMessagesStaysTemporary": "此聊天仍为临时聊天。",
   "earlierMessagesDocuments": "文档的文本会保留在此设备上。",
   "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。",
+  "fileMayHaveArrived": "上传中断。文件可能已在服务器上。",
   "serverTakesFilesHttpsOnly": "此服务器只在其 https 地址接收文件。请在“设置 › 账户 › 地址”中更改其地址。"
 }

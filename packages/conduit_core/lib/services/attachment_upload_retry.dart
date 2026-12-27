@@ -15,6 +15,17 @@ import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:dio/dio.dart';
 
+/// The last error of a file whose upload broke off once it may have arrived, or
+/// was under way as the app ended.
+const String kUploadOutcomeUnknownError = 'UploadOutcomeUnknown';
+
+/// Whether [error] is that. Rows stored by an earlier version say it in words.
+bool uploadOutcomeUnknown(String? error) =>
+    error != null &&
+    (error == kUploadOutcomeUnknownError ||
+        error.startsWith('Upload outcome is indeterminate;') ||
+        error.startsWith('Upload was interrupted after it started;'));
+
 /// What an upload failure says about trying again.
 enum UploadFailureKind {
   /// No connection was made, so no byte reached the server: wait for the

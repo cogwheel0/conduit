@@ -6036,5 +6036,6 @@
   "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
   "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
   "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。",
+  "fileMayHaveArrived": "上傳中斷。檔案可能已在伺服器上。",
   "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。"
 }
