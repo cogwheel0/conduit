@@ -62,6 +62,7 @@ pub fn desktop_defaults() -> AppSettingsDto {
         citation_background: true,
         advanced_features_enabled: false,
         default_model: None,
+        new_chat_folder: None,
         open_router_image_generation_model: None,
         socket_transport_mode: "ws".into(),
         hermes_show_scheduled_sessions: true,

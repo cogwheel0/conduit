@@ -79,7 +79,7 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
         .set(modelForNewConversation, allowHidden: true);
   } else {
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModel(ref);
+    unawaited(restoreNewChatModel(ref));
   }
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();
@@ -106,6 +106,33 @@ Future<void> startNewHermesChat(dynamic ref) async {
   ref
       .read(selectedModelProvider.notifier)
       .set(hermesSyntheticModel(name: ref.read(hermesConfigProvider).name));
+}
+
+/// Selects the model a new chat starts on: the saved default of the folder it
+/// goes in ([restoreFolderDraftModel]), else the user's own.
+Future<void> restoreNewChatModel(
+  dynamic ref, {
+  bool Function()? isCurrent,
+}) async {
+  final folderId = ref.read(activeConversationProvider) == null
+      ? ref.read(pendingFolderIdProvider) as String?
+      : null;
+  return folderId == null
+      ? restoreDefaultModel(ref, isCurrent: isCurrent)
+      : restoreFolderDraftModel(ref, folderId);
+}
+
+/// Has the empty new chat take its model again when the folder it goes in
+/// changes under it: once the folders are read at launch, or by the setting.
+void _followNewChatFolder(Ref ref) {
+  ref.listen<String?>(newChatFolderProvider, (_, _) {
+    if (ref.read(activeConversationProvider) != null ||
+        ref.read(isManualModelSelectionProvider) ||
+        !ref.read(pendingFolderIdProvider.notifier).followsChoice) {
+      return;
+    }
+    unawaited(restoreNewChatModel(ref));
+  });
 }
 
 /// The models a folder may save as its defaults, and a new draft may start on:
@@ -284,8 +311,13 @@ Future<void> restoreFolderDraftModel(
 
   final usable = folderUsableDefaultModels(saved, models);
   final chosen = usable.firstOrNull;
+  // Only the folder's own page names two models, and says that one is gone.
+  final onItsPage =
+      !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
+          .followsChoice;
   if (chosen != null) {
     ref.read(selectedModelProvider.notifier).set(chosen);
+    if (!onItsPage) return;
     _startFolderDraftComparison(
       ref,
       folderId: folderId,
@@ -297,7 +329,8 @@ Future<void> restoreFolderDraftModel(
   }
 
   await restoreDefault(untouched);
-  if (models.isNotEmpty &&
+  if (onItsPage &&
+      models.isNotEmpty &&
       sameDraft() &&
       !(ref.read(isManualModelSelectionProvider) as bool)) {
     ref.read(folderDraftModelNoticeProvider.notifier).set(folderId);

@@ -17619,6 +17619,12 @@ pub struct AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     /// The model OpenRouter generates images with; null is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
@@ -17684,6 +17690,7 @@ impl Default for AppSettingsDto {
             citation_background: default_app_settings_dto_citation_background(),
             advanced_features_enabled: Default::default(),
             default_model: None,
+            new_chat_folder: None,
             open_router_image_generation_model: None,
             socket_transport_mode: default_app_settings_dto_socket_transport_mode(),
             voice_call_mode: default_app_settings_dto_voice_call_mode(),
@@ -17776,6 +17783,8 @@ pub struct AppSettingsPatch {
     pub advanced_features_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34486,8 +34495,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0x1a65073bd89d, // dto AppSettingsDto
-    0xf730bcef2f24, // dto AppSettingsPatch
+    0x640ffb0a52dc, // dto AppSettingsDto
+    0x6b10af56e5bd, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration

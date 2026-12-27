@@ -60,7 +60,7 @@ final class PendingPhotoPick {
     }
     final storage = _storageOf(active);
     if (active == null
-        ? read(pendingFolderIdProvider) != null
+        ? read(pendingFolderIdProvider) != read(newChatFolderProvider)
         : storage == null) {
       return null;
     }

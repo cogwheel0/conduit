@@ -1,17 +1,59 @@
 part of 'app_providers.dart';
 
-/// Tracks a pending folder ID for the next new conversation.
+/// The folder the next new chat is made in.
 ///
-/// When a user starts a new chat from within a folder context menu,
-/// this provider holds the folder ID so that the conversation is
-/// automatically placed in that folder upon creation.
+/// It follows [newChatFolderProvider] until one is [set] for this new chat, as
+/// a folder's own page does; [clear] has it follow again.
 @Riverpod(keepAlive: true)
 class PendingFolderId extends _$PendingFolderId {
+  bool _chosen = false;
+  String? _account;
+
+  @override
+  String? build() {
+    final account = ref.watch(settledActiveAccountIdProvider);
+    final folder = ref.watch(newChatFolderProvider);
+    if (_account != null && account != _account) _chosen = false;
+    _account = account;
+    return _chosen ? stateOrNull : folder;
+  }
+
+  /// Whether nothing was chosen for this new chat alone.
+  bool get followsChoice => !_chosen;
+
+  /// Puts this new chat in [folderId], or in none for null.
+  void set(String? folderId) {
+    _chosen = true;
+    state = folderId;
+  }
+
+  void clear() {
+    _chosen = false;
+    state = ref.read(newChatFolderProvider);
+  }
+
+  /// The folder [from] has the id [to] now.
+  void renamed(String from, String to) {
+    if (state == from) state = to;
+  }
+
+  /// Another account is in charge: what was chosen named a folder of the last.
+  void reset() {
+    _chosen = false;
+    ref.invalidateSelf();
+  }
+}
+
+/// [PendingFolderId] of a chat session: a window names its new chat's folder
+/// with each request, so none is taken from [newChatFolderProvider].
+class _SessionPendingFolderId extends PendingFolderId {
   @override
   String? build() => null;
 
-  void set(String? folderId) => state = folderId;
+  @override
+  bool get followsChoice => false;
 
+  @override
   void clear() => state = null;
 }
 

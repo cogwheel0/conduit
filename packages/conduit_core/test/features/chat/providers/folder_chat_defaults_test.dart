@@ -16,6 +16,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -78,6 +79,13 @@ class _Epoch extends Notifier<Object> {
   Object build() => Object();
 
   void rotate() => state = Object();
+}
+
+class _Account extends SettledActiveAccountId {
+  @override
+  String? build() => null;
+
+  void use(String id) => state = id;
 }
 
 final _epochProvider = NotifierProvider<_Epoch, Object>(_Epoch.new);
@@ -256,6 +264,7 @@ void main() {
         optimizedStorageServiceProvider.overrideWithValue(storage),
         appSettingsProvider.overrideWithValue(const AppSettings()),
         isAuthLoadingProvider2.overrideWithValue(false),
+        settledActiveAccountIdProvider.overrideWith(_Account.new),
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
         if (defaultModel != null)
           defaultModelProvider.overrideWith((ref) => defaultModel),
@@ -925,6 +934,112 @@ void main() {
 
       check(c.read(selectedModelProvider)).identicalTo(_previous);
       check(c.read(folderDraftModelNoticeProvider)).isNull();
+    });
+  });
+
+  group('the folder chosen for new chats', () {
+    /// A new chat begun nowhere in particular, with `f-1` chosen.
+    Future<ProviderContainer> newChat({List<Object?>? saved}) async {
+      final c = await draftIn(saved: saved);
+      await c.read(newChatFolderChoiceProvider.notifier).choose('f-1');
+      await c.read(foldersProvider.future);
+      c.read(pendingFolderIdProvider.notifier).clear();
+      return c;
+    }
+
+    test('takes New Chat, on the first model the folder saved', () async {
+      final c = await newChat(saved: ['m-b', 'm-a']);
+      modelsGate.complete(_offered);
+      c.read(pendingFolderIdProvider.notifier).set('f-2');
+
+      startNewChat(c);
+      check(c.read(pendingFolderIdProvider)).equals('f-1');
+      await settle();
+
+      check(c.read(selectedModelProvider)).identicalTo(_modelB);
+      check(c.read(isManualModelSelectionProvider)).isFalse();
+      // Its page alone shows a comparison.
+      check(c.read(folderDraftComparisonModelsProvider)).isNull();
+    });
+
+    test('takes the chat shown at launch once the folders are read, on the '
+        "folder's model unless one was picked", () async {
+      await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+      for (final picked in [false, true]) {
+        modelsGate = Completer()..complete(_offered);
+        final c = await draftIn(saved: ['m-b']);
+        // As at launch: nothing was chosen for this chat.
+        c.read(pendingFolderIdProvider.notifier).clear();
+        c.listen(chatMessagesProvider, (_, _) {});
+        check(c.read(pendingFolderIdProvider)).isNull();
+        if (picked) chooseModelByHand(c, _modelA);
+
+        await c.read(foldersProvider.future);
+        await settle();
+
+        check(c.read(pendingFolderIdProvider)).equals('f-1');
+        check(because: 'picked: $picked', c.read(selectedModelProvider))
+            .identicalTo(picked ? _modelA : _modelB);
+      }
+    });
+
+    test('leaves the one chat put elsewhere alone, and takes the next', () async {
+      for (final elsewhere in ['f-2', null]) {
+        final c = await newChat();
+        final chat = c.read(pendingFolderIdProvider.notifier)..set(elsewhere);
+        await db.foldersDao.replaceServerFolders([
+          _folder('f-1'),
+          _folder('f-2'),
+          _folder('f-3'),
+        ]);
+        await settle();
+        await c.read(newChatFolderChoiceProvider.notifier).choose('f-3');
+        check(c.read(pendingFolderIdProvider)).equals(elsewhere);
+
+        chat.clear();
+        check(c.read(pendingFolderIdProvider)).equals('f-3');
+      }
+    });
+
+    test('is none once deleted, only readable, or turned off', () async {
+      final c = await newChat();
+      Future<void> listed(List<Map<String, dynamic>> folders) async {
+        await db.foldersDao.replaceServerFolders(folders);
+        await settle();
+      }
+
+      await listed([_folder('f-2')]);
+      check(c.read(pendingFolderIdProvider)).isNull();
+      await listed([_folder('f-1'), _folder('f-2')]);
+      check(c.read(pendingFolderIdProvider)).equals('f-1');
+      await listed([
+        {..._folder('f-1'), 'shared': true, 'permission': 'read'},
+      ]);
+      check(c.read(pendingFolderIdProvider)).isNull();
+      await listed([_folder('f-1')]);
+      c.read(foldersFeatureEnabledProvider.notifier).setEnabled(false);
+      check(c.read(pendingFolderIdProvider)).isNull();
+    });
+
+    test("is the account's own, and so is what was chosen for one chat",
+        () async {
+      final c = await draftIn();
+      await c.read(foldersProvider.future);
+      final account =
+          c.read(settledActiveAccountIdProvider.notifier) as _Account;
+      Future<void> use(String id) async {
+        await PreferencesStore.put(PreferenceKeys.activeServerId, id);
+        account.use(id);
+      }
+
+      await use('server-a');
+      check(c.read(pendingFolderIdProvider)).equals('f-1');
+      await c.read(newChatFolderChoiceProvider.notifier).choose('f-2');
+
+      await use('server-b');
+      check(c.read(pendingFolderIdProvider)).isNull();
+      await use('server-a');
+      check(c.read(pendingFolderIdProvider)).equals('f-2');
     });
   });
 }
