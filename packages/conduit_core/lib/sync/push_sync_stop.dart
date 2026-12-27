@@ -94,6 +94,9 @@ extension _SettledAnswers on PushSync {
   /// as the server holds it, its finish kept on this device alone and the
   /// push left owed; one the server does not have stays out.
   ///
+  /// One that may not have ended at all ([kEndUnknownMetadataKey]) goes as the
+  /// server holds it; one the server does not have stays out.
+  ///
   /// Every other answer goes as the server holds it when the server holds it
   /// finished and this device does not ([_caughtUp]).
   Future<ChatRows> _withSettledAnswers(
@@ -134,12 +137,14 @@ extension _SettledAnswers on PushSync {
       if (!settled.contains(message.id)) {
         messages.add(await _caughtUp(message, copy, rows.messages));
       } else if (copy == null) {
-        if (PushSync._isStoppedHere(message)) {
+        if (PushSync._isStoppedHere(message) ||
+            PushSync._endUnknown(message)) {
           absent.add(message.id);
           stop.unsent.add(message.id);
         }
         messages.add(message);
-      } else if (PushSync._isStoppedHere(message) && copy.payload['done'] != true) {
+      } else if (PushSync._endUnknown(message) ||
+          PushSync._isStoppedHere(message) && copy.payload['done'] != true) {
         stop.unsent.add(message.id);
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
@@ -177,11 +182,17 @@ extension _SettledAnswers on PushSync {
     for (final message in rows.messages) {
       final copy = after[message.id];
       if (copy == null) {
-        if (PushSync._isStoppedHere(message)) {
+        if (PushSync._isStoppedHere(message) ||
+            PushSync._endUnknown(message)) {
           absent.add(message.id);
           stop.unsent.add(message.id);
         }
         messages.add(message);
+      } else if (PushSync._endUnknown(message)) {
+        stop.unsent.add(message.id);
+        messages.add(
+          withDerivedChildren(answerAt(copy, message), rows.messages),
+        );
       } else if (ours.contains(message.id)) {
         final held = before[message.id];
         // Nothing but this stop came between.

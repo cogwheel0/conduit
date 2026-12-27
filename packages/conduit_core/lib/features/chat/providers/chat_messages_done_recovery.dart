@@ -279,6 +279,41 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
   }
 
+  /// Stores [ended], answers that may still be written, as they are shown: on
+  /// this device alone, with nothing queued for the server.
+  Future<void> _storeUnknownEnd(_OwedStoppedAnswers ended) async {
+    try {
+      await _withChatNow(ended.db, ended.locks, ended.chatId, (chatId) async {
+        for (final answer in ended.answers) {
+          final stored = await ended.db.messagesDao.getMessage(
+            chatId,
+            answer.id,
+          );
+          if (stored == null) continue;
+          final current = _payloadOf(stored);
+          if (current['done'] == true) continue;
+          await ended.db.messagesDao.upsertLocalEcho(
+            _endedAnswerRow(
+              stored,
+              current,
+              _withOutputAsShown(answer),
+              stoppedHere: false,
+            ),
+            keepDirty: true,
+          );
+        }
+      });
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'unknown-end-not-stored',
+        scope: 'chat/providers',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'chatId': ended.chatId},
+      );
+    }
+  }
+
   /// [messages] with the answers finished here no longer listed as
   /// unfinished; [messages] itself when none was.
   List<ChatMessage> _withoutAnswersFinishedHere(List<ChatMessage> messages) {
@@ -866,6 +901,22 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         _serverReportsRunning(authoritativeServerTail) &&
         findPendingOpenWebUiToolPrompt([authoritativeServerTail]) == null &&
         findPendingOpenWebUiToolPrompt([localTail]) == null;
+    // Unless the server writes it inside the request, as it does without a
+    // live connection: no task runs for it then either. With no task ever seen
+    // for it here, whether it has ended is not known. One whose request is
+    // still out is waited for.
+    final endUnknown =
+        cutOff &&
+        !_observedRemoteTask &&
+        localTail.metadata?['taskId'] == null &&
+        localTail.metadata?['transport'] !=
+            ChatCompletionTransport.taskSocket.name;
+    final held =
+        endUnknown &&
+        (isHeldReplyUnresolvedError(localTail.error?.content) ||
+            _ref.read(heldAnswersProvider).contains(localTail.id));
+    final api = _readApiServiceOrNull(_ref);
+    if (held && api is ApiService && api.answerHeld(localTail.id)) return false;
     // A cut-off copy is no catching-up frame of what streamed here: whichever
     // holds more is kept, whether or not one begins as the other does.
     final keepsLocalText = cutOff
@@ -918,6 +969,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (cutOff) {
       final metadata = <String, dynamic>{...?serverTail.metadata}
         ..remove(kMessageServerUnfinishedMetadataKey);
+      if (endUnknown) metadata[kEndUnknownMetadataKey] = true;
       // Text and output go together: the stored text is read from the output
       // when there is one.
       final kept = keepsLocalText ? localTail : authoritativeServerTail;
@@ -925,7 +977,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         content: kept.content,
         output: kept.output,
         error:
-            serverTail.error ?? TemporaryChatResume.connectionLost,
+            serverTail.error ??
+            (held
+                ? const ChatMessageError(content: kHeldReplyUnresolvedMessage)
+                : TemporaryChatResume.connectionLost),
         metadata: metadata.isEmpty ? null : metadata,
       );
     }
@@ -953,7 +1008,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     // and the server's copy is given what streamed here when it has less.
     if (cutOff) {
       final target = _endedAnswersTarget([serverTail]);
-      if (target != null) unawaited(_storeEndedAnswers(target));
+      if (target != null) {
+        unawaited(
+          endUnknown ? _storeUnknownEnd(target) : _storeEndedAnswers(target),
+        );
+      }
     }
 
     if ((live || othersNewerReplyRuns) && _messages.last.role == 'assistant') {

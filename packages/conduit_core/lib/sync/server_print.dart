@@ -6,6 +6,7 @@ import 'package:conduit_core/models/answer_failure.dart'
     show withoutAnswerFailures;
 import 'package:conduit_core/models/chat_comparison.dart'
     show
+        kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
         kStoppedHereMetadataKey,
         kTakenFromServerMetadataKey;
@@ -41,6 +42,7 @@ Map<String, dynamic> asSent(Map<String, dynamic> message) {
 /// (`withStoredTetherRecord`).
 const _ownMarks = {
   kCompletionViaTetherKey,
+  kEndUnknownMetadataKey,
   kSettledHereMetadataKey,
   kStoppedHereMetadataKey,
   kTakenFromServerMetadataKey,

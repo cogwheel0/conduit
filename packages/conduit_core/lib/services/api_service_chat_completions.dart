@@ -434,7 +434,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       } on DioException catch (error) {
         // Cancelled by a Stop, or refused unsent once [sender] was replaced.
         if (error.type == DioExceptionType.cancel && stoppedOrReplaced()) {
-          throw ChatCompletionStopped(error.requestOptions);
+          throw ChatCompletionStopped(
+            error.requestOptions,
+            held: _heldAnswers.containsAll(answerIds),
+          );
         }
         if (!heldUntilReplyEnds ||
             error.type != DioExceptionType.receiveTimeout) {
@@ -1242,12 +1245,16 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 /// stopped before it was sent ([ApiService.beginSend]), or cancelled on its
 /// way. A cancellation, as Dio reports one.
 final class ChatCompletionStopped extends DioException {
-  ChatCompletionStopped(RequestOptions requestOptions)
+  ChatCompletionStopped(RequestOptions requestOptions, {this.held = false})
     : super(
         requestOptions: requestOptions,
         type: DioExceptionType.cancel,
         error: 'Stopped',
       );
+
+  /// The request had gone out, and the server writes the answer inside it
+  /// ([ApiService.answerHeld]): it may go on without being heard.
+  final bool held;
 }
 
 /// Open WebUI refused files for a knowledge base: too many in one upload,
@@ -1273,7 +1280,7 @@ final class TemporaryChatResume {
 
   /// The error a running reply shows when the chat resumes with no task left:
   /// the reply ended, or failed, while no session received it.
-  static const String connectionLostMessage = 'Connection lost. Please retry.';
+  static const String connectionLostMessage = kAnswerCutOffMessage;
   static final ChatMessageError connectionLost = ChatMessageError(
     content: connectionLostMessage,
     failure: AnswerFailure(AnswerErrorCode.cutOff),

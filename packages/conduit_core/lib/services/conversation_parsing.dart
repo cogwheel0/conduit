@@ -14,7 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
-    show kTetherRelayErrorKey;
+    show ChatMessageError, kTetherRelayErrorKey;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
@@ -512,12 +512,26 @@ Map<String, dynamic>? _extractErrorData(
   Map<String, dynamic>? historyMsg,
 ) {
   final error = savedAnswerError(msgData['error'] ?? historyMsg?['error']);
-  if (error == null) return null;
+  if (error == null || _endedDespite(error, {...msgData, ...?historyMsg})) {
+    return null;
+  }
   return {
     'content': error.content,
     kTetherRelayErrorKey: ?error.relay?.name,
     kAnswerFailureKey: ?error.failure?.toJson(),
   };
+}
+
+/// Whether [error] is this app's own guess that [answer] was cut off, and the
+/// server ended it by itself all the same. The app once saved that guess over
+/// answers still being written ([kEndUnknownMetadataKey]).
+bool _endedDespite(ChatMessageError error, Map<String, dynamic> answer) {
+  final meta = answer['meta'];
+  return error.content == kAnswerCutOffMessage &&
+      answer['done'] == true &&
+      meta is Map &&
+      meta['response_ended_at'] is num &&
+      '${answer['content'] ?? ''}'.trim().isNotEmpty;
 }
 
 /// [metadata] without LibreChat-owned keys or a LibreChat backend marker,

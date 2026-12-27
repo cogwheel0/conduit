@@ -143,6 +143,38 @@ void _refusalTests() {
       });
     });
   }
+
+  test('a Stop of a request held to the end of its reply says that it was '
+      'held', () {
+    fakeAsync((async) {
+      final api = _api(
+        _Server('0.13.1', refusesAfter: const Duration(minutes: 2)),
+      )..beginSend('answer-1');
+      Object? ended;
+      api
+          .sendMessageSession(
+            messages: const [
+              {'role': 'user', 'content': 'Any herons?'},
+            ],
+            model: 'finch',
+            conversationId: 'chat-1',
+            responseMessageId: 'answer-1',
+          )
+          .then(
+            (_) {},
+            onError: (Object error) {
+              ended = error;
+            },
+          );
+      async.elapse(const Duration(seconds: 7));
+      api.cancelStreamingMessage('answer-1');
+      async.flushMicrotasks();
+      check(ended)
+          .isA<ChatCompletionStopped>()
+          .has((it) => it.held, 'held')
+          .isTrue();
+    });
+  });
 }
 
 ApiService _api(_Server server) {

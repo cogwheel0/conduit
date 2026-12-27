@@ -17,6 +17,7 @@ import 'package:conduit_core/models/answer_failure.dart'
 import 'package:conduit_core/models/chat_comparison.dart'
     show
         kCompletionHeldMetadataKey,
+        kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
         kTakenFromServerMetadataKey,
         kStoppedHereMetadataKey;
@@ -357,7 +358,10 @@ class PushSync {
       // The answers this device finished itself, stopped or cut off.
       final settled = {
         for (final message in rows.messages)
-          if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
+          if (_isStoppedHere(message) ||
+              _isSettledHere(message) ||
+              _endUnknown(message))
+            message.id,
       };
       final recovered = {...settled};
       var keepsLeftOut = await client.keepsAnswersLeftOut();
@@ -806,10 +810,23 @@ class PushSync {
   }
 
   /// [rows] as the server is sent them: without the marks this device keeps
-  /// on the answers it settled, or took from the server's copy.
+  /// on the answers it settled, or took from the server's copy, and one that
+  /// may still be written without the end it shows here.
   static ChatRows _forServer(ChatRows rows) => rows.withMessages([
     for (final message in rows.messages)
-      _isSettledHere(message) || _isTakenFromServer(message)
+      _endUnknown(message)
+          ? _rowWith(
+              message,
+              content: message.content,
+              payload:
+                  _payloadWithout(
+                      _payloadWithout(message.payload, kSettledHereMetadataKey),
+                      kEndUnknownMetadataKey,
+                    )
+                    ..remove('error')
+                    ..['done'] = false,
+            )
+          : _isSettledHere(message) || _isTakenFromServer(message)
           ? _withoutMark(
               _withoutMark(message, kSettledHereMetadataKey),
               kTakenFromServerMetadataKey,
@@ -822,6 +839,9 @@ class PushSync {
 
   static bool _isSettledHere(MessageRowData message) =>
       _metadataOf(message.payload)?[kSettledHereMetadataKey] == true;
+
+  static bool _endUnknown(MessageRowData message) =>
+      _metadataOf(message.payload)?[kEndUnknownMetadataKey] == true;
 
   static bool _isTakenFromServer(MessageRowData message) =>
       _metadataOf(message.payload)?[kTakenFromServerMetadataKey] == true;
