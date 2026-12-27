@@ -728,16 +728,6 @@
       }
     }
   },
-  "failedToLoadImage": "画像の読み込みに失敗しました: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "データ URL の形式が無効です",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -951,6 +941,8 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "すべて既読にする",
+  "hermesMarkAllReadPartly": "{count}件のチャットを既読にできませんでした。",
   "markAsRead": "既読にする",
   "markAsUnread": "未読にする",
   "@markAsUnread": {
@@ -2691,6 +2683,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "このノートを保存できませんでした。入力したテキストはここに残っています。ノートを開いたまま、もう一度お試しください。",
+  "noteRefreshFailed": "ノートを更新できませんでした。",
+  "noteFileRemoveFailed": "ファイルを削除できませんでした。",
   "playAudio": "音声を再生",
   "@playAudio": {
     "description": "Tooltip for audio play button."
@@ -6401,6 +6396,11 @@
   "queuedDraftStopFailed": "現在の回答を停止できませんでした。メッセージはキューに残っています。",
   "queuedDraftRemoved": "キューから削除しました",
   "queuedDraftUndo": "取り消す",
+  "chatExportIncludeThinking": "トランスクリプトに思考を含める",
+  "chatExportNoBackup": "この種類のチャットはバックアップできません。",
+  "chatExportHermesBackupDescription": "セッションのすべてのメッセージを、Hermes Desktopと同じ形式で保存します。",
+  "chatExportHermesNoTranscript": "Hermesのチャットでは利用できません。",
+  "chatExportHermesNoFile": "このHermesサーバーではチャットを書き出せません。Desktop Gatewayなら書き出せます。",
   "chatExportPreparing": "エクスポートを準備しています…",
   "chatStopResponseFailed": "この回答を停止できませんでした。",
   "calendarStartsAt": "{time} 開始",
@@ -6697,6 +6697,8 @@
   "libreChatInvalidAddress": "chat.example.com のようなサーバーアドレスを入力してください。",
   "libreChatUnreachable": "サーバーに接続できませんでした。アドレスと接続を確認してください。",
   "libreChatNotLibreChat": "このサーバーは LibreChat ではありません。アドレスを確認してください。",
+  "libreChatRoutingNotSavedUnreachable": "変更されていません。この設定ではサーバーに接続できませんでした。接続を確認してください。",
+  "libreChatRoutingNotSavedNotLibreChat": "変更されていません。この設定では、このアドレスで LibreChat サーバーが応答しません。",
   "libreChatIsOpenWebUi": "これは Open WebUI サーバーです。Open WebUI タブから追加してください。",
   "libreChatPasswordSignInOff": "このサーバーではシングルサインオンでのみサインインできます。",
   "libreChatGoogleUnsupported": "Google はアプリ内でのサインインを許可していません。別の方法でサインインしてください。",
@@ -7445,6 +7447,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "この質問は、回答する前に期限切れになりました。",
   "personalConnectionsMovedToTether": "このサーバーは、個人用のツールとターミナルを Tether 経由でお使いのデバイスから取得するようになりました。",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -7840,6 +7843,7 @@
   "commandLost": "コマンドとの接続切れ",
   "commandNoOutput": "出力なし",
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
+  "queuedNeedsHttps": "このサーバーは https のアドレスでのみメッセージを受け付けます。",
   "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",

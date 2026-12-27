@@ -79,43 +79,70 @@ const String webEmbedTouchesScript =
       }
       return listen.apply(this, arguments);
     };
+    // No change in the page tells of a shadow root, and a closed one is known
+    // only from here.
+    const closed = new WeakMap();
+    const rootOf = (element) => element.shadowRoot ?? closed.get(element);
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function () {
+      const root = attach.apply(this, arguments);
+      if (root.mode === 'closed') closed.set(this, root);
+      findSoon();
+      return root;
+    };
 
     let holding = [];
     let scrolling = [];
-    const inner = new Map();
+    let frames = [];
+    // By the window that told them, which a frame hidden for now keeps.
+    const inner = new WeakMap();
     const flowOf = (element) =>
       element ? getComputedStyle(element).overflowY : 'visible';
     const find = () => {
       holding = [];
       scrolling = [];
+      frames = [];
+      let left = 5000;
+      // Heard anew, so that a root which left the page is let go of.
+      changes.disconnect();
+      const read = (root, which) => {
+        changes.observe(root, {childList: true, subtree: true,
+          attributes: true, attributeFilter: ['class', 'style']});
+        // The window hears no scroll from within a shadow root. The same
+        // listener again counts once.
+        if (root !== document) on(root, 'scroll', tellSoon);
+        frames.push(...root.querySelectorAll('iframe'));
+        for (const element of root.querySelectorAll(which)) {
+          if (left-- <= 0) return;
+          const style = getComputedStyle(element);
+          const action = style.touchAction || 'auto';
+          if (holdsVertical(action) || !action.includes('pan-y') &&
+              (listening.has(element) || element.ontouchmove)) {
+            holding.push(element);
+          } else if (/auto|scroll/.test(style.overflowY)) {
+            scrolling.push(element);
+          }
+          const inside = rootOf(element);
+          if (inside) read(inside, '*');
+        }
+      };
       // Only where <html> says how it flows is the body one that scrolls by
       // itself. Else what it says goes for the page.
       const { body } = document;
       if (body !== document.scrollingElement && /auto|scroll/.test(flowOf(body)) &&
           flowOf(document.documentElement) !== 'visible') scrolling.push(body);
       // What <html> or <body> says is about the whole page.
-      const elements = document.querySelectorAll('body *');
-      for (let n = 0; n < elements.length && n < 5000; n++) {
-        const element = elements[n];
-        const style = getComputedStyle(element);
-        const action = style.touchAction || 'auto';
-        if (holdsVertical(action) || !action.includes('pan-y') &&
-            (listening.has(element) || element.ontouchmove)) {
-          holding.push(element);
-        } else if (/auto|scroll/.test(style.overflowY)) {
-          scrolling.push(element);
-        }
-      }
-      for (const frame of inner.keys()) {
-        if (!frame.isConnected) inner.delete(frame);
-      }
+      read(document, 'body *');
+      const inBody = body && rootOf(body);
+      if (inBody) read(inBody, '*');
       watch();
     };
     // A transition or a transform moves a part with nothing to hear of it, so
     // they are measured again while there are any.
     let watching = null;
     const watch = () => {
-      const any = holding.length || scrolling.length || inner.size;
+      const any = holding.length || scrolling.length ||
+        frames.some((frame) => inner.has(frame.contentWindow));
       if (any && watching === null) {
         watching = setInterval(() => { if (!document.hidden) tell(); }, 250);
       } else if (!any && watching !== null) {
@@ -142,10 +169,18 @@ const String webEmbedTouchesScript =
           element.scrollHeight);
         if (way) add(element, way);
       }
-      for (const [frame, its] of inner) {
-        const {x, y} = frame.getBoundingClientRect();
+      for (const frame of frames) {
+        const its = inner.get(frame.contentWindow);
+        if (!its) continue;
+        // What reaches beyond the frame isn't seen, or touched, there.
+        const {x, y, width, height} = frame.getBoundingClientRect();
         for (const part of its) {
-          found.push([part[0] + x, part[1] + y, part[2], part[3], part[4]]);
+          const left = Math.max(part[0], 0), top = Math.max(part[1], 0);
+          const right = Math.min(part[0] + part[2], width);
+          const bottom = Math.min(part[1] + part[3], height);
+          if (right > left && bottom > top) {
+            found.push([x + left, y + top, right - left, bottom - top, part[4]]);
+          }
         }
       }
       const root = document.scrollingElement;
@@ -157,7 +192,8 @@ const String webEmbedTouchesScript =
       return found.slice(0, most);
     };
 
-    let told = '[]';
+    // The first is always told: the page before may have had some.
+    let told = null;
     const tell = () => {
       const now = parts();
       const text = JSON.stringify(now);
@@ -181,8 +217,7 @@ const String webEmbedTouchesScript =
     const tellSoon = () => {
       telling ??= setTimeout(() => { telling = null; tell(); }, 80);
     };
-    new MutationObserver(findSoon).observe(document, {childList: true,
-      subtree: true, attributes: true, attributeFilter: ['class', 'style']});
+    const changes = new MutationObserver(findSoon);
     const on = (target, type, run) =>
       listen.call(target, type, run, {capture: true, passive: true});
     on(window, 'load', findSoon);
@@ -191,15 +226,17 @@ const String webEmbedTouchesScript =
     on(window, 'flutterInAppWebViewPlatformReady', tellSoon);
     if (window.visualViewport) on(window.visualViewport, 'resize', tellSoon);
     on(window, 'message', ({ data, source }) => {
-      if (!data || data.type !== name || !Array.isArray(data.parts)) return;
-      for (const frame of document.querySelectorAll('iframe')) {
-        if (frame.contentWindow !== source) continue;
-        inner.set(frame, data.parts.slice(0, most).filter((part) =>
-          Array.isArray(part) && part.length === 5 &&
-          part.every(Number.isFinite)));
-        if (!inner.get(frame).length) inner.delete(frame);
+      if (!source || !data || data.type !== name ||
+          !Array.isArray(data.parts)) return;
+      const its = data.parts.slice(0, most).filter((part) =>
+        Array.isArray(part) && part.length === 5 &&
+        part.every(Number.isFinite));
+      if (its.length) inner.set(source, its); else inner.delete(source);
+      if (frames.some((frame) => frame.contentWindow === source)) {
         watch();
         tellSoon();
+      } else {
+        findSoon();
       }
     });
     findSoon();

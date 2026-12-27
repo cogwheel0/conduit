@@ -67,6 +67,8 @@ import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
+    show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
@@ -76,11 +78,6 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
-import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show
-        clearHermesSessionThread,
-        markingHermesSessionUnread,
-        notificationsDeliveredNow;
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
@@ -3094,54 +3091,47 @@ class HermesSessionsController
       _setFlags(session, hidden: hidden);
 
   /// Marks [session] read or [unread] on the gateway, which keeps read
-  /// state for every app that shows the session. Refused for a session whose
-  /// server keeps none ([HermesSessionSummary.unread] is null). Marked read,
-  /// it loses the notifications it had when this began, or of [shown] when
-  /// it is one of several marked together.
-  Future<void> setUnread(
+  /// state for every app that shows the session, in its turn
+  /// ([HermesReadMarks.write]). Refused for a session whose server keeps none
+  /// ([HermesSessionSummary.unread] is null). Marked read, it loses the
+  /// notifications it had when this began, or of [shown] when it is one of
+  /// several marked together ([asOf]). Answers whether it was marked.
+  Future<bool> setUnread(
     HermesSessionSummary session,
     bool unread, {
     Future<List<DeliveredNotification>>? shown,
+    int? asOf,
+    bool automatic = false,
   }) async {
-    if (session.unread == null) {
-      throw StateError('This Hermes server does not keep read state.');
-    }
-    final configController = ref.read(hermesConfigProvider.notifier);
-    final admission = configController.captureSessionActionAdmission();
-    if (admission == null) {
-      throw StateError('Hermes connection is changing. Try again.');
-    }
-    final service = _service;
-    if (service == null) return;
-    // Nothing is waited for before the request: a switch meanwhile would send
-    // it to the connection left behind.
-    final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
-    Future<void> save() => service.setSessionFlags(session.id, unread: unread);
-    await (unread
-        ? markingHermesSessionUnread(ref, service, session.id, save)
-        : save());
-    if (before != null) {
-      clearHermesSessionThread(ref, service, session.id, before);
-    }
+    final (:written, listing: service) = await ref
+        .read(hermesReadMarksProvider)
+        .write(
+          session,
+          unread,
+          shown: shown,
+          asOf: asOf,
+          automatic: automatic,
+        );
     // Another connection since: its list is not this one's.
-    if (!configController.sessionActionAdmissionIsCurrent(admission) ||
-        !identical(ref.read(hermesApiServiceProvider), service)) {
-      return;
+    if (service == null) return written;
+    // An archived or hidden session is in another list: read it again, once
+    // for several.
+    if (asOf == null) {
+      ref.invalidate(hermesArchivedSessionsProvider);
+      ref.invalidate(hermesHiddenSessionsProvider);
     }
-    // An archived or hidden session is in another list: read it again.
-    ref.invalidate(hermesArchivedSessionsProvider);
-    ref.invalidate(hermesHiddenSessionsProvider);
     _confirm(service, session.id, (row) => row.copyWith(unread: unread));
     // A list that failed is still to be read.
-    if (state.hasError) ref.invalidateSelf();
+    if (state.hasError && asOf == null) ref.invalidateSelf();
     final current = state.asData?.value;
-    if (current == null) return;
+    if (current == null) return written;
     _showInstead(current, service, [
       for (final candidate in current)
         candidate.id == session.id
             ? candidate.copyWith(unread: unread)
             : candidate,
     ]);
+    return written;
   }
 
   /// Notes what the gateway confirmed of session [id] on both lists held

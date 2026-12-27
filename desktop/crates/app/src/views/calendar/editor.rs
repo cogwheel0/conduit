@@ -38,6 +38,7 @@ use crate::stores::Stores;
 use crate::views::forms;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
+use crate::views::words;
 
 /// The sheet's width.
 pub const WIDTH: f32 = 540.;
@@ -83,6 +84,8 @@ pub struct EventEditor {
     description: Entity<TextareaState>,
     people: Entity<InputState>,
     pub people_results: Vec<AccessPrincipal>,
+    /// The last search didn't reach the server.
+    people_failure: Option<String>,
     /// The person search field is showing.
     pub adding_people: bool,
     search: Option<Task<()>>,
@@ -162,6 +165,7 @@ impl EventEditor {
             description,
             people,
             people_results: vec![],
+            people_failure: None,
             adding_people: false,
             search: None,
             check: None,
@@ -395,6 +399,7 @@ impl EventEditor {
         let query = query.trim().to_string();
         if query.is_empty() {
             self.people_results.clear();
+            self.people_failure = None;
             self.search = None;
             cx.notify();
             return;
@@ -409,6 +414,8 @@ impl EventEditor {
                     .call::<methods::AccessPrincipals>(&AccessPrincipalQuery { query })
                     .await;
                 let _ = this.update(cx, |s, cx| {
+                    s.people_failure =
+                        words::search_not_reached(&result, |kind| kind == "user", cx.l10n());
                     match result {
                         Ok(list) => {
                             let invited: Vec<String> = s
@@ -423,7 +430,11 @@ impl EventEditor {
                                 .take(PEOPLE)
                                 .collect();
                         }
-                        Err(e) => log::warn!("access.principals: {e}"),
+                        Err(e) => {
+                            // Not the people of the search before it.
+                            s.people_results.clear();
+                            log::warn!("access.principals: {e}");
+                        }
                     }
                     cx.notify();
                 });
@@ -449,6 +460,7 @@ impl EventEditor {
         self.people
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.people_results.clear();
+        self.people_failure = None;
         self.adding_people = false;
         self.edit(
             |f| {
@@ -820,7 +832,13 @@ impl EventEditor {
                 .gap(px(4.))
                 .child(Input::new(&self.people));
             let typed = !self.people.read(cx).value().trim().is_empty();
-            if typed && self.people_results.is_empty() {
+            if let Some(failure) = &self.people_failure {
+                search = search.child(crate::views::forms::form_error(
+                    "calendar-people-failure",
+                    failure.clone(),
+                    cx,
+                ));
+            } else if typed && self.people_results.is_empty() {
                 search = search.child(
                     div()
                         .px(px(4.))
@@ -1251,6 +1269,49 @@ mod tests {
             .update(|_, cx| sheet::current::<EventEditor>(cx))
             .expect("the editor opens");
         (daemon, editor, vcx)
+    }
+
+    /// A search for people that fails offers nobody of the search before it,
+    /// says that the server wasn't reached, and keeps who is invited.
+    #[gpui_kit::test]
+    fn a_failed_search_offers_nobody_found_before(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, editor, vcx) = editor(cx);
+        let person = |id: &str| AccessPrincipal {
+            r#type: "user".into(),
+            id: id.into(),
+            name: id.into(),
+            email: None,
+        };
+        let away = L10n::new("en").desktop_couldnt_reach_server();
+        vcx.update(|window, cx| {
+            editor.update(cx, |e, cx| e.add_person(&person("noor"), window, cx))
+        });
+        vcx.run_until_parked();
+        let found = |id: &str, not_reached: &[&str]| {
+            Ok(conduit_protocol::AccessPrincipals {
+                items: vec![person(id)],
+                not_reached: not_reached.iter().map(|k| k.to_string()).collect(),
+            })
+        };
+        let error = |code: &str| Err(conduit_daemon::protocol::error(code, "x"));
+        for (answer, offered, said) in [
+            (found("mira", &["group"]), vec!["mira"], None),
+            (error("net.connectionFailed"), vec![], Some(away)),
+            (found("ada", &[]), vec!["ada"], None),
+            (error("net.serverError"), vec![], None),
+        ] {
+            daemon.once::<methods::AccessPrincipals>(answer);
+            vcx.update(|_, cx| editor.update(cx, |e, cx| e.search_people("mi", cx)));
+            vcx.executor().advance_clock(Duration::from_secs(1));
+            vcx.run_until_parked();
+            editor.read_with(vcx, |e, _| {
+                let ids: Vec<_> = e.people_results.iter().map(|p| p.id.as_str()).collect();
+                assert_eq!(ids, offered);
+                assert_eq!(e.people_failure, said);
+                let invited = &e.fields.as_ref().unwrap().attendees;
+                assert_eq!(invited[0].user_id, "noor");
+            });
+        }
     }
 
     /// A start time picked while the day picked before it is still being

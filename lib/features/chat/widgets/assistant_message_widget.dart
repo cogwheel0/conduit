@@ -26,6 +26,8 @@ import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
     show installedModelLogoCatalog;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
@@ -135,6 +137,7 @@ import 'context_compaction_line.dart';
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/question_ran_out_line.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
@@ -962,6 +965,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return;
     }
 
+    // Another version, chat or account can be there once the text is ready.
+    final version = _activeVersionIndex;
+    final owner = AnswerOwner.open(
+      ref.read,
+      model: version >= 0
+          ? widget.message.versions[version].model
+          : widget.message.model,
+    );
     // A grouped response is one answer, so read it whole rather than stopping
     // at this row's share of it.
     final rawText =
@@ -970,7 +981,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (!mounted || speechText.trim().isEmpty) {
       return;
     }
-    await controller.toggleForMessage(messageId: messageId, text: speechText);
+    await controller.readShown(
+      messageId: messageId,
+      owner: owner,
+      text: speechText,
+    );
   }
 
   Widget _buildMessageContent(
@@ -1621,6 +1636,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         )
                       : const SizedBox.shrink(),
 
+                QuestionRanOutLine(answerId: _activeAnswerId),
+
                 // Version switcher moved inline with action buttons below
               ],
             ),
@@ -1756,7 +1773,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
       QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
       QueuedCardLine.settingsUnread => l10n.settingsUnread,
-      QueuedCardLine.httpsOnly => l10n.serverTakesHttpsOnly,
+      QueuedCardLine.httpsOnly => l10n.queuedNeedsHttps,
       QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
       QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
       QueuedCardLine.pending => l10n.chatQueuedPendingMessage,

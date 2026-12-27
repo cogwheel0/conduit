@@ -19,8 +19,14 @@ const listen = (node) => {
 };
 
 let told = [];
+let tops = [];
+// The page around the frame. What waits a while runs at once.
+globalThis.setTimeout = (run) => run();
+globalThis.parent = { postMessage: ({ type, top }) => told.push(`${type} ${top}`) };
 const part = (id, localName = 'p') => ({
   localName, id, scrollIntoView: () => told.push(`scroll ${id}`),
+  // Still moving when it is first looked at.
+  getBoundingClientRect: () => ({ top: tops.length > 1 ? tops.shift() : tops[0] }),
 });
 const parts = { end: part('end'), 'café': part('café') };
 globalThis.document = {
@@ -47,9 +53,16 @@ const tap = async (attributes, how = {}) => {
 };
 const send = async (attributes, {
   type = 'click', button = 0, onLink, within, bubbles = true, onTheLink = false,
+  trusted = false,
 }) => {
+  tops = [900, 700, 640];
   const link = listen({
     localName: 'a',
+    get href() {
+      // An SVG link's is an object.
+      if ('xlink:href' in attributes) return { animVal: attributes['xlink:href'] };
+      try { return new URL(attributes.href, document.baseURI).href; } catch (_) { return ''; }
+    },
     getAttribute: (name) => attributes[name] ?? null,
     getAttributeNS: (_, name) => attributes[`xlink:${name}`] ?? null,
     hasAttribute: (name) => name in attributes,
@@ -60,7 +73,7 @@ const send = async (attributes, {
   const path = [...inner, ...(root ? [root] : []), window];
   let at;
   const event = {
-    type, button, bubbles, eventPhase: 1, defaultPrevented: false, stopped: false,
+    type, button, bubbles, isTrusted: trusted, eventPhase: 1, defaultPrevented: false, stopped: false,
     // A closed tree is told of only to what listens in it.
     composedPath: () => within === 'closed' && at === window ? [window] : path,
     preventDefault() { this.defaultPrevented = true; },
@@ -87,6 +100,8 @@ const send = async (attributes, {
 const out = {};
 const cases = {
   part: [{ href: '#end' }],
+  'part, by a finger': [{ href: '#end' }, { trusted: true }],
+  'no such part, by a finger': [{ href: '#nowhere' }, { trusted: true }],
   'anchor by name': [{ href: '#old' }],
   encoded: [{ href: '#caf%C3%A9' }],
   'badly encoded': [{ href: '#%E0%A4%A' }],
@@ -94,8 +109,10 @@ const cases = {
   'no such part': [{ href: '#nowhere' }],
   outside: [{ href: ' https://harbour.example/tides ' }],
   'two slashes': [{ href: '//harbour.example/tides' }],
+  'a part, in full': [{ href: 'https://tides.example/boards/today.html#end' }],
   mail: [{ href: 'mailto:harbour@example.test?subject=Tides%20%26%20wind' }],
   drawing: [{ 'xlink:href': 'https://harbour.example/svg' }],
+  'a part, in full, in a drawing': [{ 'xlink:href': 'https://tides.example/boards/today.html#end' }],
   middle: [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 1 }],
   'right button': [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 2 }],
   beside: [{ href: 'other.html' }],

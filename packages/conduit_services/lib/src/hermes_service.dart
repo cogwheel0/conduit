@@ -7,6 +7,8 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
+    show hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -641,6 +643,7 @@ final class HermesService {
     _shown[view] = sessionId;
     // Shown again: a mark of unread made while it was on screen is spent.
     _unreadHere.remove(sessionId);
+    _container.read(hermesReadMarksProvider).shownAgain([sessionId]);
     final known = _known[sessionId];
     if (known != null && _onPage.containsKey(sessionId)) {
       _readOnScreen(known);
@@ -768,8 +771,12 @@ final class HermesService {
       final id = session.id;
       final read = () async {
         try {
-          await _sessions().setUnread(session, false);
-          if (generation != _serverGeneration) return;
+          final read = await _sessions().setUnread(
+            session,
+            false,
+            automatic: true,
+          );
+          if (!read || generation != _serverGeneration) return;
           if (_known[id] case final known?) {
             _known[id] = known.copyWith(unread: false);
           }

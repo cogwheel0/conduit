@@ -186,6 +186,10 @@ class ModelSuggestionOverlay extends ConsumerWidget {
                                     : Icons.check,
                                 size: IconSize.medium,
                                 color: context.conduitTheme.buttonPrimary,
+                                // The row's `selected` is the highlight.
+                                semanticLabel: AppLocalizations.of(
+                                  context,
+                                )!.accountsAddressInUse,
                               ),
                             ),
                         ],

@@ -20,6 +20,8 @@ import 'dart:io' show Platform;
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
+    show ServerSpeechProvider;
 import 'package:conduit_core/services/settings_service.dart' show TtsEngine;
 import 'package:conduit_core/voice/voice_events.dart';
 
@@ -82,6 +84,12 @@ abstract interface class VoiceModeInput {
   Future<bool> prepareResponseWaitHandoff();
 
   Future<void> stopListening();
+
+  /// Stops the listen for a mute. `closed` completes once the microphone is
+  /// closed. `words` is what was said and not yet reported as final, once it
+  /// is recognized; empty when there is nothing. A new listen does not wait
+  /// for it.
+  ({Future<void> closed, Future<String> words}) finishListening();
 }
 
 /// The speech engine a voice call speaks through: device or server TTS,
@@ -103,8 +111,12 @@ abstract interface class VoiceModeSpeech {
   });
 
   /// Begins a reply. [again]: the last one begun, from its beginning, by the
-  /// server and in the voice it had then. Throws when it can't be.
-  Future<void> startStreamingTts({bool again = false});
+  /// server and in the voice it had then. Throws when it can't be. [speaker]:
+  /// whose server says a new one; none, and the device does.
+  Future<void> startStreamingTts({
+    bool again = false,
+    ServerSpeechProvider? speaker,
+  });
 
   /// Feeds the accumulated reply; complete sentences start speaking.
   Future<void> feedStreamingText(String accumulatedText);
@@ -286,6 +298,9 @@ class UnavailableVoiceModeInput implements VoiceModeInput {
   Future<bool> prepareResponseWaitHandoff() async => false;
   @override
   Future<void> stopListening() async {}
+  @override
+  ({Future<void> closed, Future<String> words}) finishListening() =>
+      (closed: Future.value(), words: Future.value(''));
 }
 
 /// A speech engine that says nothing and finishes at once.
@@ -317,7 +332,10 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
     TtsEngine engine = TtsEngine.device,
   }) async => false;
   @override
-  Future<void> startStreamingTts({bool again = false}) async {}
+  Future<void> startStreamingTts({
+    bool again = false,
+    ServerSpeechProvider? speaker,
+  }) async {}
   @override
   Future<void> feedStreamingText(String accumulatedText) async {}
   @override

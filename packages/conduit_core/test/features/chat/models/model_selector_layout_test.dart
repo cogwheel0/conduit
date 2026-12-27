@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
+import 'package:conduit_core/utils/search_folding.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -41,6 +42,24 @@ void main() {
         ]).deepEquals((row['expected'] as List).cast<String>());
       });
     }
+
+    test('finds every letter with accents by the one it is', () {
+      final letters = (shared['letters'] as Map).cast<String, String>();
+      for (final MapEntry(key: plain, value: accented) in letters.entries) {
+        for (final rune in accented.runes) {
+          final letter = String.fromCharCode(rune);
+          final capital = letter.toUpperCase();
+          for (final written in [
+            letter,
+            // Not of a long s, whose capital is that of any s.
+            if (capital.toLowerCase() == letter) capital,
+          ]) {
+            check(because: '$written by $plain', foldForSearch(written))
+                .equals(foldForSearch(plain));
+          }
+        }
+      }
+    });
   });
 
   final models = List<Model>.generate(

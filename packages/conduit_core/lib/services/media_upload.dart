@@ -35,7 +35,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
         directAttachmentLimits,
         directFileVerdict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat, captureChatMutationOwner, chatTurnModel;
+    show ChatSendNotSent, attachmentRouteForChat, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
@@ -254,6 +254,7 @@ class MediaUploadCoordinator {
       queuedDraftAttachmentsProvider,
       _retireReleasedQueuedAttachments,
     );
+    _ref.read(attachedFilesProvider.notifier).onForgotten = _forget;
   }
 
   final Ref _ref;
@@ -289,7 +290,7 @@ class MediaUploadCoordinator {
   /// The snapshot can be retired later without touching attachments published
   /// by a session that authenticated in the meantime.
   MediaAttachmentOwnershipSnapshot captureAttachmentOwnership() =>
-      _captureOwnership(_ref.read(attachedFilesProvider));
+      _captureOwnership([..._everywhere]);
 
   /// Captures the tray's uploaded files for one message. The message carries
   /// exactly these, and retiring the snapshot once it is admitted removes
@@ -697,9 +698,19 @@ class MediaUploadCoordinator {
     FileUploadState? attachment,
   }) {
     final existing = _inflight[filePath];
+    FileUploadState? displaced;
     if (existing != null && existing.isJoinable) {
-      _failJoinedAttachmentWhenSettled(filePath, existing);
-      return (inflight: existing, started: false);
+      final owner = existing.attachmentOwner;
+      final next = attachment ?? _box.newestOf(_waitingInTray(filePath));
+      if (!existing.waitsForModel || !_box.inTwoChats(next, owner)) {
+        _failJoinedAttachmentWhenSettled(filePath, existing);
+        return (inflight: existing, started: false);
+      }
+      // It waits for its own chat's model, which can take for ever: this one
+      // goes first.
+      displaced = owner;
+      _inflight.remove(filePath);
+      unawaited(existing.cancel());
     }
 
     final generation = ++_nextGeneration;
@@ -725,6 +736,10 @@ class MediaUploadCoordinator {
       inflight: inflight,
     );
     inflight.bindTerminal(terminal);
+    if (displaced case final waits?) {
+      void again([Object? _]) => _startAnew(waits);
+      unawaited(terminal.then<void>(again, onError: again));
+    }
     return (inflight: inflight, started: true);
   }
 
@@ -854,20 +869,30 @@ class MediaUploadCoordinator {
       return Future<void>.value();
     }
     _deleteUnsentCopies(removed);
+    if (_currentAttachment(filePath) != null) {
+      // Another chat's box has the same file: only this one's upload ends.
+      final running = _inflight[filePath];
+      if (removed.any((file) => identical(file, running?.attachmentOwner))) {
+        running!
+          ..givenUp = true
+          ..abortRequest?.call();
+      }
+      return Future<void>.value();
+    }
     return cancelUploadsForFile(filePath, givenUp: true);
   }
 
-  /// The uploaded files still in the tray or in a queued message.
+  /// The uploaded files still in a chat's box or in a queued message.
   Set<String?> get _heldFileIds => {
-    for (final file in _ref.read(attachedFilesProvider)) file.fileId,
+    for (final file in _everywhere) file.fileId,
     for (final file in _ref.read(queuedDraftAttachmentsProvider))
       file.upload.fileId,
   };
 
   /// [removed] left the message for good: what a LibreChat server has of them
-  /// goes, but for a file that is still in the tray or in a queued message.
-  /// Only a file taken out by itself comes here. A tray that is emptied can be
-  /// that of a message sent, queued or put aside.
+  /// goes, but for a file that is still in a chat's box or in a queued message.
+  /// Only a file taken out by itself comes here, or with its deleted chat. One
+  /// that stays behind with its chat does not.
   void _deleteUnsentCopies(Iterable<FileUploadState> removed) {
     final held = _heldFileIds;
     for (final file in removed) {
@@ -875,25 +900,6 @@ class MediaUploadCoordinator {
       if (id == null || file.isRemote || held.contains(id)) continue;
       unawaited(_ref.read(libreChatUnsentFilesProvider).delete(id));
     }
-  }
-
-  /// Synchronously clears composer state and asynchronously retires all local
-  /// attachment owners. Callers may detach the returned cleanup after the
-  /// message/navigation ownership transfer that authorized the clear.
-  Future<void> clearAttachments() {
-    final localPaths = <String>{
-      for (final attachment in _ref.read(attachedFilesProvider))
-        if (!attachment.isRemote &&
-            !attachment.file.path.startsWith('remote://'))
-          attachment.file.path,
-    };
-    _ref.read(attachedFilesProvider.notifier).clearAll();
-    final held = localPaths.where(_sentHolds).toSet();
-    _removedWhileSent.addAll(held);
-    final released = localPaths.difference(held);
-    if (released.isEmpty) return Future<void>.value();
-    return Future.wait<void>(released.map(cancelUploadsForFile))
-        .then<void>((_) {});
   }
 
   Future<bool> _cleanupAttachmentForGeneration({
@@ -947,9 +953,8 @@ class MediaUploadCoordinator {
     }
   }
 
-  /// The composer's attachment at [filePath].
-  FileUploadState? _trayAttachment(String filePath) => _ref
-      .read(attachedFilesProvider)
+  /// The attachment at [filePath] in a chat's box, the shown one's first.
+  FileUploadState? _trayAttachment(String filePath) => _everywhere
       .where((attachment) => attachment.file.path == filePath)
       .firstOrNull;
 
@@ -1016,24 +1021,12 @@ class MediaUploadCoordinator {
     if (owner != null && (_heldByQueuedDraft(owner) || _inTray(owner))) return;
     // Of several at one pathname, the one attached last has no upload yet.
     final attachment =
-        _waitingInTray(filePath).lastOrNull ?? _trayAttachment(filePath);
+        _box.newestOf(_waitingInTray(filePath)) ?? _trayAttachment(filePath);
     if (attachment != null) inflight.captureAttachment(attachment);
   }
 
-  bool _inTray(FileUploadState attachment) => _ref
-      .read(attachedFilesProvider)
-      .any((entry) => identical(entry, attachment));
-
-  /// The composer's attachments at [filePath] whose upload is not over.
-  Iterable<FileUploadState> _waitingInTray(String filePath) => _ref
-      .read(attachedFilesProvider)
-      .where(
-        (entry) =>
-            entry.file.path == filePath &&
-            !entry.isRemote &&
-            (entry.status == FileUploadStatus.pending ||
-                entry.status == FileUploadStatus.uploading),
-      );
+  bool _inTray(FileUploadState attachment) =>
+      _everywhere.any((entry) => identical(entry, attachment));
 
   /// A file that joins another one's upload shares its execution. It takes its
   /// result only where both go to the same place ([FileUploadState.follows]).
@@ -1045,13 +1038,18 @@ class MediaUploadCoordinator {
     UploadAttempt inflight,
   ) {
     final owner = inflight.attachmentOwner;
-    final joined = _waitingInTray(filePath).lastOrNull;
+    final joined = _box.newestOf(_waitingInTray(filePath));
     if (joined == null || owner == null || identical(joined, owner)) return;
+    // Another chat's file gets an upload of its own then.
+    final apart = _box.inTwoChats(joined, owner);
     // Asked now, for the chat and the model it is attached in; the answer can
     // take a while, and nothing asked later may stand in for it.
     Future<void>? settlingPlace;
     try {
-      final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
+      final left = _box.leftIn(joined);
+      final asked = left == null
+          ? chatTurnModel(_ref, _ref.read(activeConversationProvider))
+          : left.model;
       if (asked is Future<Model?>) {
         settlingPlace = asked.then<void>(
           (model) => joined.attachedFor ??= attachedForNow(_ref.read, model),
@@ -1065,6 +1063,7 @@ class MediaUploadCoordinator {
     }
 
     void fail() {
+      if (apart) return _startAnew(joined);
       try {
         final failed = FileUploadState(
           file: joined.file,
@@ -1235,6 +1234,9 @@ final class UploadAttempt {
 
   final int generation;
   bool _cancelled = false;
+
+  /// It has not begun: its chat has no model yet.
+  bool waitsForModel = false;
 
   /// Its file left the message unsent for good.
   bool givenUp = false;

@@ -34,6 +34,8 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/services/note_ai_actions.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show SpeechAccountChangedException;
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
@@ -73,6 +75,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/utils/error_kind.dart';
 
 import '../../chat/services/message_link_opener.dart';
 import '../../chat/services/voice_input_service.dart';
@@ -1011,13 +1014,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       if (result == NoteSaveResult.sessionChanged) {
         _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
         setState(() {});
-        _showError(e.toString());
+        _showError(AppLocalizations.of(context)!.noteSaveFailed);
       }
     }
   }
+
+  void _logFailure(String event, Object error, StackTrace stackTrace) =>
+      logErrorKind(event, error, stackTrace, scope: 'notes/editor');
 
   void _showError(String message) {
     if (!mounted) return;
@@ -1205,15 +1212,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   Future<void> _startDictation() async {
     if (_readOnly || _dictationStarting) return;
+    if (!_isOpenSessionCurrent) {
+      _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+      return;
+    }
     final attempt = _dictationTry = Object();
     final page = _pageId;
     try {
       final result = await _dictation.begin(
-        ref.read(voiceInputServiceProvider),
+        ref.read(accountVoiceInputServiceProvider),
         page: _pageId,
-        editablePage: () => mounted && !_readOnly ? _pageId : null,
+        editablePage: () =>
+            mounted && !_readOnly && _isOpenSessionCurrent ? _pageId : null,
       );
       if (!mounted) return;
+      if (result.stream == null && !_isOpenSessionCurrent) {
+        _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+        return;
+      }
       if (!result.available) {
         _showError(AppLocalizations.of(context)!.voiceInputUnavailable);
         return;
@@ -1265,6 +1281,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
+          if (error is SpeechAccountChangedException) {
+            _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+            return;
+          }
           unawaited(
             _showDictationRefused(
               attempt,
@@ -1298,7 +1318,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     String page, {
     String? otherwise,
   }) async {
-    final voice = ref.read(voiceInputServiceProvider);
+    final voice = ref.read(accountVoiceInputServiceProvider);
     final refusal = await voice.refusal();
     if (!mounted || attempt != _dictationTry || page != _pageId) return;
     final l10n = AppLocalizations.of(context)!;
@@ -2531,9 +2551,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       DebugLogger.error(
         'note-audio-share-failed',
         scope: 'notes/audio',
-        error: error,
         stackTrace: stackTrace,
-        data: {'id': item.id},
+        data: {'id': item.id, ...errorKind(error)},
       );
       if (mounted) _showError(l10n.errorMessage);
     }
@@ -2613,8 +2632,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           type: AdaptiveSnackBarType.warning,
         );
       }
-    } catch (e) {
-      if (mounted) _showError(e.toString());
+    } catch (error, stackTrace) {
+      _logFailure('note-refresh-failed', error, stackTrace);
+      if (mounted) {
+        _showError(AppLocalizations.of(context)!.noteRefreshFailed);
+      }
     }
   }
 
@@ -2741,8 +2763,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       } on NoteWriteDeniedException {
         // Access went away: the draft stays, and is not saved again.
         if (mounted) setState(_persistence.refuseWrite);
-      } catch (e) {
-        _showError(e.toString());
+      } catch (error, stackTrace) {
+        _logFailure('note-file-remove-failed', error, stackTrace);
+        _showError(l10n.noteFileRemoveFailed);
       }
     }
   }
@@ -2919,10 +2942,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _removingFile = false);
         }
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-file-remove-failed', error, stackTrace);
       if (mounted) {
         setState(() => _removingFile = false);
-        _showError(e.toString());
+        _showError(l10n.noteFileRemoveFailed);
       }
     } finally {
       _removingFile = false;

@@ -34,6 +34,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -77,6 +78,12 @@ class HermesSessionTile extends ConsumerWidget {
         selected: selected,
         isLoading: isOpening,
         isGenerating: isGenerating,
+        unread: hermesSessionShowsUnread(
+          session,
+          selected: selected,
+          generating: isGenerating,
+          markingAll: ref.watch(hermesMarkAllReadProvider),
+        ),
         onTap: () => openHermesSession(context, ref, session),
       ),
     );
@@ -711,7 +718,6 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     // model restoration that fires on conversation-open can't race past this
     // and overwrite the Hermes model with the user's OWUI default.
     read(isManualModelSelectionProvider.notifier).set(true);
-    read(selectedModelProvider.notifier).set(hermesModel);
 
     final now = DateTime.now();
     // `local:` prefix keeps the OpenWebUI socket/Drift machinery out of this chat
@@ -735,10 +741,9 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     );
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
-    read(attachedFilesProvider.notifier).chatChanged(
-      from: read(activeConversationProvider)?.id,
-      to: conversation.id,
-    );
+    // Before the model: it would choose another new chat's box to leave.
+    read(draftBoxesProvider).opening(conversation);
+    read(selectedModelProvider.notifier).set(hermesModel);
     read(activeConversationProvider.notifier).set(conversation);
 
     if (context.mounted) {

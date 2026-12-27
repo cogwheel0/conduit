@@ -1017,6 +1017,21 @@ void main() {
     });
   });
 
+  for (final (address, atHttps) in [
+    ('http://chat.example', 'https://chat.example'),
+    ('http://chat.example/', 'https://chat.example/'),
+    ('http://chat.example:80', 'https://chat.example'),
+    ('HTTP://chat.example/ai', 'https://chat.example/ai'),
+    ('http://chat.example/ai?team=blue#top', 'https://chat.example/ai'),
+    ('http://chat.example:3000', null),
+    ('https://chat.example', null),
+    ('chat.example', null),
+  ]) {
+    test('$address is ${atHttps ?? 'nowhere'} at https', () {
+      check(httpsOfHttpAddress(address)).equals(atHttps);
+    });
+  }
+
   test('an address whose port is no number a port can be is offered '
       'nothing', () async {
     check(

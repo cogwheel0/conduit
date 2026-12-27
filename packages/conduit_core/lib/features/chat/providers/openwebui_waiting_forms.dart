@@ -27,6 +27,11 @@ final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
 /// host of windows overrides this off, as its chats' scopes hold their own.
 final openWebUiLeftQuestionsProvider = Provider<bool>((ref) => true);
 
+/// How long this host leaves a text question standing before it ends it with
+/// no answer, as if the person had; null where it stands until the server or
+/// the person ends it.
+final openWebUiTextQuestionLimitProvider = Provider<Duration?>((ref) => null);
+
 /// How long after a join is answered Open WebUI has to send a waiting form
 /// again: it looks for a joined session each second, so silence means it has
 /// stopped waiting.
@@ -321,9 +326,12 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     final type = data['type'] as String;
     final asked = Map<String, dynamic>.from(data['data'] as Map);
+    final answerId = switch (event['message_id']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    };
     // Only a form is kept for a chat the person has left.
-    final kept =
-        type == 'request:elicitation' && deadlineFor(chatId) != null;
+    final kept = type == 'request:elicitation' && deadlineFor(chatId) != null;
     final shown = kept ? null : _showing(chatId, event['message_id']);
     final live = kept
         ? _live()
@@ -335,6 +343,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
             data: asked,
             acknowledge: ack,
             socket: socket,
+            answerId: answerId,
           ) ??
           false;
     }
@@ -346,6 +355,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       acknowledge: ack,
       socket: socket,
       open: !kept,
+      answerId: answerId,
     );
     return true;
   }

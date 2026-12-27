@@ -20,7 +20,6 @@ import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import 'chat_speech.dart';
 import 'event_bus.dart';
 import 'speech_service.dart';
 import 'turns_service.dart';
@@ -175,11 +174,6 @@ final class CallsService {
           (_, _) => _follow(call, scope.read(chatVoiceModeControllerProvider)),
         ),
       );
-    // Its answers are said by the server of the model it talks to.
-    _watches.add(
-      scope.listen(selectedModelProvider, (_, _) => unawaited(_speakAs(call))),
-    );
-    unawaited(_speakAs(call));
     unawaited(
       controller
           .start(
@@ -202,23 +196,6 @@ final class CallsService {
           ),
     );
     return _state;
-  }
-
-  /// Has the call's answers said by the backend of its scope's model, and
-  /// until that is known by this Mac: never by that of a chat read aloud
-  /// before, or of the model selected in the app.
-  Future<void> _speakAs(int call) async {
-    final scope = _hold?.scope;
-    if (call != _call || scope == null || scope.isDisposed) return;
-    final model = scope.container.read(selectedModelProvider);
-    _speech?.sayCallBy(null);
-    final speech = await speechOfModel(_container, model);
-    if (call != _call || !identical(scope, _hold?.scope) || scope.isDisposed) {
-      return;
-    }
-    if (identical(scope.container.read(selectedModelProvider), model)) {
-      _speech?.sayCallBy(speech);
-    }
   }
 
   Future<void> _stopReading() async {
@@ -455,7 +432,6 @@ final class CallsService {
     _controller = null;
     final hold = _hold;
     _hold = null;
-    _speech?.callEnded();
     final chatId = hold?.chatId ?? _state.chatId;
     hold?.release();
     final audio = _audio;
@@ -625,6 +601,9 @@ final class CallInputBridge implements VoiceModeInput {
   bool _listening = false;
   bool _continuous = false;
   bool _sendable = false;
+
+  /// Words of an utterance the window has not finished.
+  String _unfinished = '';
   StreamController<VoiceTranscriptEvent>? _words;
   final StreamController<int> _intensity = StreamController<int>.broadcast();
 
@@ -700,6 +679,7 @@ final class CallInputBridge implements VoiceModeInput {
     final listen = ++_listen;
     _continuous = _bargeIn;
     _sendable = false;
+    _unfinished = '';
     _listening = true;
     final words = _words = StreamController<VoiceTranscriptEvent>();
     service._tell(
@@ -735,6 +715,14 @@ final class CallInputBridge implements VoiceModeInput {
     _end();
   }
 
+  /// Only an engine that writes words while they are said has any here: the
+  /// window drops the audio of one that transcribes afterwards.
+  @override
+  ({Future<void> closed, Future<String> words}) finishListening() {
+    final words = _listening ? _unfinished.trim() : '';
+    return (closed: stopListening(), words: Future.value(words));
+  }
+
   void _report(CallReport report) {
     if (report.listen != _listen || !_listening) return;
     final words = _words;
@@ -742,6 +730,7 @@ final class CallInputBridge implements VoiceModeInput {
       case CallReportKind.words:
         final text = report.text ?? '';
         if (report.done && text.trim().isNotEmpty) _sendable = true;
+        _unfinished = report.done ? '' : text;
         words?.add(
           VoiceTranscriptEvent(
             text: text,

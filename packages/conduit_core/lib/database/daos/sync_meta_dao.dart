@@ -114,6 +114,86 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   /// server.
   static String noteCopyKey(String goneId) => 'note_copy:$goneId';
 
+  /// Names an answer whose question ran out on this device, by its chat: a copy
+  /// of a chat has answers of the same ids. The value is the answer's id. Only
+  /// here: no message, export or request is made of these rows. They stay as
+  /// they are while their chat is stored, and mean nothing without the answer.
+  static const String _ranOutPrefix = 'ran_out_question:';
+  static String _ranOutKey(String chatId, String answerId) =>
+      '$_ranOutPrefix$chatId/$answerId';
+
+  /// The rows whose key begins with [prefix], found by the key's index.
+  Expression<bool> _keyFrom($SyncMetaTable t, String prefix) {
+    final last = prefix.codeUnitAt(prefix.length - 1);
+    final end =
+        prefix.substring(0, prefix.length - 1) + String.fromCharCode(last + 1);
+    return t.key.isBiggerOrEqualValue(prefix) & t.key.isSmallerThanValue(end);
+  }
+
+  /// Keeps it for the chat stored as [chatId], or as the id that chat was given
+  /// meanwhile. False when no such chat is stored here.
+  Future<bool> keepRanOutQuestion(String chatId, String answerId) =>
+      transaction(() async {
+        Future<bool> stored(String id) async => await (select(
+              attachedDatabase.chats,
+            )..where((t) => t.id.equals(id))).getSingleOrNull() !=
+            null;
+        for (final id in [chatId, await getChatRemapTarget(chatId)]) {
+          if (id == null || !await stored(id)) continue;
+          await setValue(_ranOutKey(id, answerId), answerId);
+          return true;
+        }
+        return false;
+      });
+
+  /// Chat [from] is stored as [to] from now on.
+  Future<void> remapRanOutQuestions(String from, String to) async {
+    final rows = await (select(
+      syncMeta,
+    )..where((t) => _keyFrom(t, _ranOutKey(from, '')))).get();
+    for (final row in rows) {
+      await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
+      await setValue(_ranOutKey(to, row.value), row.value);
+    }
+  }
+
+  /// The answers kept so, now and whenever they change.
+  Stream<Set<({String chatId, String answerId})>> watchRanOutQuestions() =>
+      (select(syncMeta)..where((t) => _keyFrom(t, _ranOutPrefix))).watch().map(
+        (rows) => {
+          for (final row in rows)
+            (
+              chatId: row.key.substring(
+                _ranOutPrefix.length,
+                row.key.length - row.value.length - 1,
+              ),
+              answerId: row.value,
+            ),
+        },
+      );
+
+  /// The answers of chat [chatId] kept so.
+  Future<Set<String>> ranOutQuestionsIn(String chatId) async => {
+    for (final row
+        in await (select(
+          syncMeta,
+        )..where((t) => _keyFrom(t, _ranOutKey(chatId, '')))).get())
+      row.value,
+  };
+
+  /// Run as chats are deleted, and at start-up. An answer that isn't stored is
+  /// no reason to: it may still be written. Those under `question_ran_out:`
+  /// name the stream that took the question, not always the answer that asked.
+  Future<void> dropRanOutQuestionsOfGoneChats() => customUpdate(
+    "DELETE FROM sync_meta WHERE (key >= 'question_ran_out:' "
+    "AND key < 'question_ran_out;') OR (key >= '$_ranOutPrefix' "
+    "AND key < 'ran_out_question;' AND NOT EXISTS (SELECT 1 FROM chats "
+    'WHERE id = substr(key, ${_ranOutPrefix.length + 1}, '
+    'length(key) - ${_ranOutPrefix.length + 1} - length(value))))',
+    updates: {syncMeta},
+    updateKind: UpdateKind.delete,
+  );
+
   Future<String?> getNoteRemapTarget(String localId) {
     return getValue(noteRemapKey(localId));
   }

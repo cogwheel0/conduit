@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -26,6 +27,7 @@ void main() {
   late Directory temp;
   late _Config config;
   late _Call call;
+  var selectedSpeaks = true;
 
   setUp(() async {
     temp = Directory.systemTemp.createTempSync('voice-sample');
@@ -33,6 +35,7 @@ void main() {
     server = _Server();
     config = _Config();
     call = _Call();
+    selectedSpeaks = true;
     await manager.debugSetNativeTtsService(engine);
   });
 
@@ -55,7 +58,9 @@ void main() {
             ttsPitch: 0.8,
           ),
         ),
-        serverSpeechProviderProvider.overrideWithValue(server),
+        serverSpeechProviderProvider.overrideWithValue(
+          selectedSpeaks ? server : null,
+        ),
         backendConfigProvider.overrideWith(() => config),
         chatVoiceModeControllerProvider.overrideWith(() => call),
       ],
@@ -96,6 +101,145 @@ void main() {
     await ended;
     check(shown()).equals('second');
     check(manager.isPlaying).isTrue();
+  });
+
+  test('an answer that is not in the open chat is said by the device, not by '
+      'the selected model\'s server', () async {
+    final c = settings(TtsEngine.server);
+    await speech(c).toggleForMessage(messageId: 'answer', text: text);
+    check(server.voices).isEmpty();
+    check(engine.voices).deepEquals(['saved-voice']);
+  });
+
+  test(
+    'with the device chosen, nobody waits to hear whose an answer is',
+    () async {
+      final c = settings(TtsEngine.device);
+      final never = Completer<ServerSpeechProvider?>();
+      await speech(c).readAloud(
+        messageId: 'answer',
+        text: text,
+        chatId: 'chat',
+        owner: _Owner(() => never.future),
+      );
+      check(engine.voices).deepEquals(['saved-voice']);
+    },
+  );
+
+  for (final chosen in TtsEngine.values) {
+    test('an answer whose account goes while it is on its way is read by '
+        'nobody, a retry included, with ${chosen.name} chosen', () async {
+      final c = settings(chosen);
+      late final _Owner owner;
+      owner = _Owner(() {
+        owner.current = false;
+        return server;
+      });
+      if (chosen == TtsEngine.device) owner.current = false;
+      await speech(c).readAloud(
+        messageId: 'answer',
+        text: text,
+        chatId: 'chat',
+        owner: owner,
+      );
+      TextToSpeechState state() => c.read(textToSpeechControllerProvider);
+      check(state().status).equals(TtsPlaybackStatus.error);
+      check(state().errorMessage).equals('The account changed');
+      await speech(c).retry();
+      check(state().status).equals(TtsPlaybackStatus.error);
+      check(server.voices).isEmpty();
+      check(engine.voices).isEmpty();
+    });
+  }
+
+  for (final chosen in TtsEngine.values) {
+    test('an answer whose account goes while the reading before it stops is '
+        'read by nobody, with ${chosen.name} chosen', () async {
+      final c = settings(chosen);
+      await speech(c).readAloud(
+        messageId: 'first',
+        text: text,
+        chatId: 'chat',
+        owner: _Owner(() => server),
+      );
+      final said = [...server.voices, ...engine.voices];
+      final owner = _Owner(() => server);
+      final stopping = engine.cancelGate = Completer<void>();
+      final reading = speech(c).readAloud(
+        messageId: 'second',
+        text: text,
+        chatId: 'chat',
+        owner: owner,
+      );
+      await engine.cancelAsked.future;
+      owner.current = false;
+      stopping.complete();
+      await reading;
+
+      final state = c.read(textToSpeechControllerProvider);
+      check(state.activeMessageId).equals('second');
+      check(state.status).equals(TtsPlaybackStatus.error);
+      check(state.errorMessage).equals('The account changed');
+      check([...server.voices, ...engine.voices]).deepEquals(said);
+      check(manager.isPlaying).isFalse();
+    });
+  }
+
+  test('a reading by the answer\'s own server can be paused, though neither '
+      'the device nor the selected model has a voice', () async {
+    engine.missing = true;
+    selectedSpeaks = false;
+    final c = settings(TtsEngine.device);
+    await speech(c).readAloud(
+      messageId: 'answer',
+      text: text,
+      chatId: 'chat',
+      owner: _Owner(() => server),
+    );
+    check(server.voices).isNotEmpty();
+    check(c.read(textToSpeechControllerProvider).available).isTrue();
+  });
+
+  test('a server whose voice settings can\'t be read still reads its '
+      'answer', () async {
+    final c = settings(TtsEngine.server);
+    config.fails = true;
+    await speech(c).readAloud(
+      messageId: 'answer',
+      text: text,
+      chatId: 'chat',
+      owner: _Owner(() => server),
+    );
+    check(server.voices).isNotEmpty();
+    check(engine.voices).isEmpty();
+  });
+
+  test(
+    'with Server chosen, its voices are listed before anything was read',
+    () async {
+      config.config = const BackendConfig(
+        ttsVoices: [BackendTtsVoice(id: 'heron', name: 'Heron')],
+      );
+      final c = settings(TtsEngine.server);
+      await c.read(backendConfigProvider.future);
+      final service = c.read(textToSpeechServiceProvider);
+      await service.updateSettings(engine: TtsEngine.server);
+      final voices = await service.getAvailableVoices();
+      check(voices.map((voice) => voice['id'])).deepEquals(['heron']);
+      check(service.serverEngineAvailable).isTrue();
+      check(service.serverOffersVoiceChoice).isTrue();
+    },
+  );
+
+  test('without a voice on the device, an answer nobody may say does not take '
+      'Read Aloud away from the others', () async {
+    engine.missing = true;
+    final c = settings(TtsEngine.device);
+    await speech(c).toggleForMessage(messageId: 'elsewhere', text: text);
+    final state = c.read(textToSpeechControllerProvider);
+    check(state.status).equals(TtsPlaybackStatus.error);
+    check(state.available).isTrue();
+    check(server.voices).isEmpty();
   });
 
   test('is asked of the server in its own voice, and only that', () async {
@@ -146,7 +290,12 @@ void main() {
   test('on its way as the reading before it ends is still called off by its '
       'list', () async {
     final c = settings(TtsEngine.server);
-    await speech(c).toggleForMessage(messageId: 'answer', text: text);
+    await speech(c).readAloud(
+      messageId: 'answer',
+      text: text,
+      chatId: 'chat',
+      owner: _Owner(() => server),
+    );
     final gate = config.gate = Completer<void>();
     final asked = speech(c)
         .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
@@ -219,16 +368,33 @@ void main() {
   );
 }
 
+/// Whose an answer is, as the test says.
+final class _Owner extends Fake implements AnswerOwner {
+  _Owner(this._speech);
+  final FutureOr<ServerSpeechProvider?> Function() _speech;
+  bool current = true;
+
+  @override
+  bool isCurrent(ServerSpeechRead read) => current;
+  @override
+  Future<ServerSpeechProvider?> speech(ProviderContainer container) async =>
+      _speech();
+}
+
 final class _Config extends BackendConfigNotifier {
   final asked = Completer<void>();
 
   /// Holds the next [refresh].
   Completer<void>? gate;
 
+  BackendConfig? config;
+  bool fails = false;
+
   @override
-  Future<BackendConfig?> build() async => null;
+  Future<BackendConfig?> build() async => config;
   @override
   Future<void> refresh({bool firstWillDo = false}) async {
+    if (fails) throw StateError('no settings');
     if (gate == null) return;
     if (!asked.isCompleted) asked.complete();
     await gate!.future;
@@ -257,10 +423,24 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
   String get engineName => 'test';
   @override
   bool get replacesOnSpeak => true;
+  bool missing = false;
+
   @override
-  Future<bool> isAvailable() async => true;
+  Future<bool> isAvailable() async => !missing;
+
+  /// Holds the next stop of a reading.
+  Completer<void>? cancelGate;
+  final cancelAsked = Completer<void>();
+
   @override
-  Future<bool> cancelSynthesis() async => true;
+  Future<bool> cancelSynthesis() async {
+    if (cancelGate case final gate?) {
+      if (!cancelAsked.isCompleted) cancelAsked.complete();
+      await gate.future;
+    }
+    return true;
+  }
+
   @override
   Future<bool> stop() async => true;
 

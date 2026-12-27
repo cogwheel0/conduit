@@ -258,3 +258,25 @@ fn what_an_answer_shows_twice_is_read_twice(cx: &mut TestAppContext) {
     assert_eq!((count("Tide"), count("Diagram")), (3, 2), "{labels:?}");
     assert_eq!((count("a^2"), count("b^2")), (1, 1), "{labels:?}");
 }
+
+/// Two messages of a chat with a line for the time above them: a screen reader
+/// finds both lines.
+#[gpui_kit::test]
+fn each_line_with_the_time_is_read(cx: &mut TestAppContext) {
+    let (daemon, stores, _, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1,
+            "timeLineMs": 1},
+        {"id": "a1", "role": "assistant", "content": "Broad beans.", "timestampMs": 2,
+            "model": "k"},
+        {"id": "u2", "role": "user", "content": "And now?", "timestampMs": 90_000_000,
+            "timeLineMs": 90_000_000}
+    ])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    vcx.run_until_parked();
+    let order = reading_order(vcx);
+    let lines = order.iter().filter(|role| *role == "Label").count();
+    assert_eq!(lines, 2, "{order:?}");
+}

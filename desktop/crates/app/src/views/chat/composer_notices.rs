@@ -26,7 +26,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::HeldFilesNotCompared => "not-compared",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
-        ComposerEvent::ModelNotSelected(_) => "model",
+        ComposerEvent::ModelNotSelected(_)
+        | ComposerEvent::NoModelChosen { .. }
+        | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
         | ComposerEvent::OutsideLeft
@@ -78,6 +80,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             _ => l10n.desktop_attachment_failed(name),
         },
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
+        ComposerEvent::NoModelChosen { any: true } => l10n.no_model_selected(),
+        ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
         ComposerEvent::DraftSwitched
         | ComposerEvent::OutsideLeft
@@ -87,6 +91,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::ItemRemoved
         | ComposerEvent::FileGone { .. }
         | ComposerEvent::ToolSignInBegun
+        | ComposerEvent::ModelChosen
         | ComposerEvent::ContextBack => return None,
     })
 }

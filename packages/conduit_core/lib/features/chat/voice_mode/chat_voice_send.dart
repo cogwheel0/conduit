@@ -4,12 +4,16 @@ library;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
+    show DraftBoxes, draftBoxesProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSendPlaceholderHandle,
         ChatSendVoiceContext,
         EarlierMessagesYes,
         durableSend;
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 
 /// One turn a call sends: the user's words in a Standard call, and in a
 /// realtime call a request the voice hands to the chat's model, or what was
@@ -45,14 +49,18 @@ Future<void> _durableVoiceSend(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   EarlierMessagesYes? agreed,
-}) => durableSend(
-  ref,
-  text,
-  null,
-  toolIds: toolIds,
-  contextAttachments: contextAttachments,
-  isVoiceMode: isVoiceMode,
-  voice: voice,
-  onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
-  agreed: agreed,
-);
+}) {
+  Future<void> send() => durableSend(
+    ref,
+    text,
+    null,
+    toolIds: toolIds,
+    contextAttachments: contextAttachments,
+    isVoiceMode: isVoiceMode,
+    voice: voice,
+    onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+    agreed: agreed,
+  );
+  if (ref.read(activeConversationProvider) != null) return send();
+  return (ref.read(draftBoxesProvider) as DraftBoxes).apart(send);
+}

@@ -145,6 +145,13 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
   return engine;
 });
 
+/// The LibreChat account in use has no chat of that id: it was deleted, or
+/// is another person's.
+final class LibreChatChatUnavailableException extends StateError {
+  LibreChatChatUnavailableException()
+    : super('LibreChat conversation is unavailable');
+}
+
 /// The LibreChat account in use changed while one of its chats was being
 /// read; the result belongs to the account that left and is dropped.
 final class LibreChatAccountChangedException implements Exception {

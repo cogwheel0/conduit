@@ -206,14 +206,14 @@ void main() {
                   'by the server and voice it began with'}', () async {
       final mill = _Server()..pending['Ferry at noon.'] = Completer();
       final harbour = _Server();
-      final service = TextToSpeechService(serverSpeech: mill);
+      final service = TextToSpeechService();
       addTearDown(service.dispose);
       await service.initialize(engine: TtsEngine.server, serverVoice: 'oak');
       late final ChatVoiceSpeech speech;
       final facts = MicrophoneFacts(() => unawaited(speech.look()));
       final lost = <Object>[];
       speech = ChatVoiceSpeech(service, facts, (error, _) => lost.add(error));
-      await service.startStreamingTts();
+      await service.startStreamingTts(speaker: mill);
       speech.open();
       unawaited(speech.say('Ferry at noon.', whole: true));
       await pumpEventQueue();
@@ -234,6 +234,77 @@ void main() {
       ]);
       check(lost).length.equals(gone ? 1 : 0);
     });
+  }
+
+  for (final answeredAgain in [false, true]) {
+    test('a call that is hung up while another speaker is begun leaves '
+        '${answeredAgain ? 'only what was begun since' : 'nothing'}', () async {
+      final leases = <String>{};
+      final (begin, end) = (
+        TtsManager.beginBackgroundLease,
+        TtsManager.endBackgroundLease,
+      );
+      TtsManager.beginBackgroundLease = (id) async => leases.add(id);
+      TtsManager.endBackgroundLease = (id) async => leases.remove(id);
+      addTearDown(() {
+        TtsManager.beginBackgroundLease = begin;
+        TtsManager.endBackgroundLease = end;
+      });
+      final mill = _Server();
+      final harbour = _Server()..source = ServerSpeechSource.openWebUi;
+      final service = TextToSpeechService();
+      addTearDown(service.dispose);
+      await service.initialize(engine: TtsEngine.server);
+      late final ChatVoiceSpeech speech;
+      final facts = MicrophoneFacts(() => unawaited(speech.look()));
+      speech = ChatVoiceSpeech(
+        service,
+        facts,
+        (_, _) {},
+        () => (known: true, speaker: harbour),
+      );
+      await speech.prepare(mill);
+      speech.open();
+      check(leases).length.equals(1);
+
+      final stopping = player.stopGate = Completer<void>();
+      final saying = speech.say('Ferry at noon.');
+      await pumpEventQueue();
+      final ended = speech.end();
+      final again = answeredAgain
+          ? service.startStreamingTts(speaker: mill)
+          : null;
+      stopping.complete();
+      await Future.wait<void>([saying, ended, ?again]);
+      await pumpEventQueue();
+
+      check(manager.isPlaying).equals(answeredAgain);
+      check(leases).length.equals(answeredAgain ? 1 : 0);
+      check(harbour.said).isEmpty();
+    });
+  }
+
+  for (final streaming in [false, true]) {
+    test(
+      '${streaming ? 'a call\'s reply' : 'a reading'} goes to the server '
+      'named as it began, though another is named while it gets ready',
+      () async {
+        final mill = _Server();
+        final harbour = _Server();
+        manager.setServerSpeech(mill);
+        final begun = streaming
+            ? manager.startStreaming(useServer: true)
+            : manager.speak('Ferry at noon.', useServer: true);
+        manager.setServerSpeech(harbour);
+        await begun;
+        if (streaming) {
+          await manager.finishStreaming(finalText: 'Ferry at noon.');
+        }
+        await pumpEventQueue();
+        check(mill.said.map((said) => said.$1)).deepEquals(['Ferry at noon.']);
+        check(harbour.said).isEmpty();
+      },
+    );
   }
 
   test('a streaming reading whose first clip cannot be kept fails, and says '
@@ -632,7 +703,7 @@ final class _Server extends Fake implements ServerSpeechProvider {
   final turns = <String, List<Future<SynthesizedSpeech> Function()>>{};
 
   @override
-  ServerSpeechSource get source => ServerSpeechSource.hermes;
+  ServerSpeechSource source = ServerSpeechSource.hermes;
 
   @override
   bool canSynthesize = true;

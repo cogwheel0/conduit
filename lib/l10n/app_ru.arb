@@ -189,7 +189,6 @@
   "apiUnavailable": "Служба API недоступна",
   "unableToLoadImage": "Не удалось загрузить изображение",
   "notAnImageFile": "Не является файлом изображения: {fileName}",
-  "failedToLoadImage": "Не удалось загрузить изображение: {error}",
   "invalidDataUrl": "Неверный формат data URL",
   "failedToDecodeImage": "Не удалось декодировать изображение",
   "invalidImageFormat": "Неверный формат изображения",
@@ -233,6 +232,8 @@
   "enterChatName": "Введите имя чата",
   "failedToRenameChat": "Не удалось переименовать чат",
   "failedToUpdateArchive": "Не удалось обновить архив",
+  "markAllAsRead": "Отметить все как прочитанные",
+  "hermesMarkAllReadPartly": "{count, plural, one{Не удалось отметить {count} чат как прочитанный.} few{Не удалось отметить {count} чата как прочитанные.} many{Не удалось отметить {count} чатов как прочитанные.} other{Не удалось отметить {count} чата как прочитанные.}}",
   "markAsRead": "Отметить как прочитанный",
   "markAsUnread": "Отметить как непрочитанный",
   "failedToMarkChatUnread": "Не удалось отметить чат как непрочитанный",
@@ -869,15 +870,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -1186,6 +1178,9 @@
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
+  "noteSaveFailed": "Не удалось сохранить заметку. Ваш текст всё ещё здесь. Не закрывайте заметку и повторите попытку.",
+  "noteRefreshFailed": "Не удалось обновить заметку.",
+  "noteFileRemoveFailed": "Не удалось убрать файл.",
   "playAudio": "Воспроизвести аудио",
   "removeFile": "Удалить файл",
   "audioFileType": "Аудио",
@@ -4604,6 +4599,11 @@
   "queuedDraftStopFailed": "Не удалось остановить текущий ответ. Ваше сообщение по-прежнему в очереди.",
   "queuedDraftRemoved": "Удалено из очереди",
   "queuedDraftUndo": "Отменить",
+  "chatExportIncludeThinking": "Включить рассуждения в расшифровку",
+  "chatExportNoBackup": "Для чатов этого типа нельзя сделать резервную копию.",
+  "chatExportHermesBackupDescription": "Все сообщения сеанса в том виде, в каком их сохраняет Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Недоступно для чатов Hermes.",
+  "chatExportHermesNoFile": "Этот сервер Hermes не может экспортировать чаты. Desktop Gateway может.",
   "chatExportPreparing": "Подготовка экспорта…",
   "chatStopResponseFailed": "Не удалось остановить этот ответ.",
   "calendarStartsAt": "Начало в {time}",
@@ -4900,6 +4900,8 @@
   "libreChatInvalidAddress": "Введите адрес сервера, например chat.example.com.",
   "libreChatUnreachable": "Не удалось подключиться к серверу. Проверьте адрес и подключение.",
   "libreChatNotLibreChat": "Это не сервер LibreChat. Проверьте адрес.",
+  "libreChatRoutingNotSavedUnreachable": "Не изменено: с этой настройкой не удалось подключиться к серверу. Проверьте подключение.",
+  "libreChatRoutingNotSavedNotLibreChat": "Не изменено: с этой настройкой по этому адресу не отвечает ни один сервер LibreChat.",
   "libreChatIsOpenWebUi": "Это сервер Open WebUI. Добавьте его на вкладке Open WebUI.",
   "libreChatPasswordSignInOff": "Этот сервер разрешает вход только через единый вход (SSO).",
   "libreChatGoogleUnsupported": "Google не разрешает входить внутри приложений. Используйте другой способ входа.",
@@ -5648,6 +5650,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Срок этого вопроса истёк до того, как вы ответили.",
   "personalConnectionsMovedToTether": "Теперь этот сервер получает личные инструменты и терминалы с ваших устройств через Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6043,6 +6046,7 @@
   "commandLost": "Связь с командой потеряна",
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "queuedNeedsHttps": "Этот сервер принимает сообщения только по своему адресу https.",
   "serverTakesHttpsOnly": "Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",

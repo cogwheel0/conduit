@@ -16,6 +16,7 @@
   "mergeableIds": [],
   "siblingIds": [],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false,
   "answerParts": [

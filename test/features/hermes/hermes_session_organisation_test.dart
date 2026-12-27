@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/widgets/hermes_session_tile.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -98,6 +99,39 @@ class _FlagsService extends HermesApiService {
   }
 }
 
+/// A gateway with chats by title, each with news or not, or no read state.
+final class _ReadStateService extends _FlagsService {
+  _ReadStateService(this.unread, {this.refuses});
+
+  final Map<String, bool?> unread;
+  final String? refuses;
+
+  /// While set, a mark waits for it.
+  Completer<void>? hold;
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async => [
+    for (final MapEntry(key: title, value: news) in unread.entries)
+      {'id': title.replaceAll(' ', '-'), 'title': title, 'unread': ?news},
+  ];
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) async {
+    await hold?.future;
+    final title = id.replaceAll('-', ' ');
+    if (title == refuses) throw StateError('synthetic refusal');
+    this.unread[title] = unread;
+  }
+}
+
 Widget _host(ProviderContainer container, Widget child) =>
     UncontrolledProviderScope(
       container: container,
@@ -191,6 +225,52 @@ Future<void> _select(WidgetTester tester, String title, String label) async {
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
+
+  testWidgets('a chat with news has its dot, and Mark All as Read takes them '
+      'away but for one the gateway will not mark', (tester) async {
+    final service = _ReadStateService({
+      'Tide tables': true,
+      'Rope log': true,
+      'Harbour plan': false,
+    }, refuses: 'Rope log');
+    final container = _container(service);
+    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+    await tester.pumpAndSettle();
+    List<String> dots() => [
+      for (final tile in tester.widgetList<ConversationTile>(
+        find.byType(ConversationTile),
+      ))
+        if (tile.unread) tile.title,
+    ]..sort();
+    expect(dots(), ['Rope log', 'Tide tables']);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hermes-sessions-menu')),
+    );
+    await tester.pumpAndSettle();
+    service.hold = Completer<void>();
+    await tester.tap(find.text(_l10n.markAllAsRead));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(dots(), isEmpty);
+    service.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(dots(), ['Rope log']);
+    expect(find.text(_l10n.hermesMarkAllReadPartly(1)), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+  });
+
+  testWidgets('a gateway that keeps no read state offers no Mark All as Read', (
+    tester,
+  ) async {
+    final container = _container(_ReadStateService({'Tide tables': null}));
+    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+    await tester.pumpAndSettle();
+    expect(find.text('Tide tables'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('hermes-sessions-menu')),
+      findsNothing,
+    );
+  });
 
   group('conversations that could not be read', () {
     final failed = find.text(_l10n.hermesConversationsLoadError);

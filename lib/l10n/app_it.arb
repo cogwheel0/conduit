@@ -183,7 +183,6 @@
   "apiUnavailable": "Servizio API non disponibile",
   "unableToLoadImage": "Impossibile caricare l'immagine",
   "notAnImageFile": "Non è un file immagine: {fileName}",
-  "failedToLoadImage": "Impossibile caricare l'immagine: {error}",
   "invalidDataUrl": "Formato data URL non valido",
   "failedToDecodeImage": "Impossibile decodificare l'immagine",
   "invalidImageFormat": "Formato immagine non valido",
@@ -227,6 +226,8 @@
   "enterChatName": "Inserisci nome chat",
   "failedToRenameChat": "Impossibile rinominare la chat",
   "failedToUpdateArchive": "Impossibile aggiornare l'archivio",
+  "markAllAsRead": "Segna tutto come letto",
+  "hermesMarkAllReadPartly": "{count, plural, =1{Non è stato possibile segnare 1 chat come letta.} other{Non è stato possibile segnare {count} chat come lette.}}",
   "markAsRead": "Segna come letta",
   "markAsUnread": "Segna come non letta",
   "failedToMarkChatUnread": "Impossibile segnare la chat come non letta",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -1181,6 +1173,9 @@
   "recordingFailed": "Registrazione fallita",
   "removeFileConfirm": "Rimuovere questo file dalla nota?",
   "fileRemoved": "File rimosso",
+  "noteSaveFailed": "Impossibile salvare questa nota. Il tuo testo è ancora qui. Tieni aperta la nota e riprova.",
+  "noteRefreshFailed": "Impossibile aggiornare la nota.",
+  "noteFileRemoveFailed": "Impossibile rimuovere il file.",
   "playAudio": "Riproduci audio",
   "removeFile": "Rimuovi file",
   "audioFileType": "Audio",
@@ -4567,6 +4562,11 @@
   "queuedDraftStopFailed": "Impossibile interrompere la risposta in corso. Il tuo messaggio è ancora in coda.",
   "queuedDraftRemoved": "Rimosso dalla coda",
   "queuedDraftUndo": "Annulla",
+  "chatExportIncludeThinking": "Includi il ragionamento nella trascrizione",
+  "chatExportNoBackup": "Non è possibile fare il backup di questo tipo di chat.",
+  "chatExportHermesBackupDescription": "Tutti i messaggi della sessione, come li salva Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Non disponibile per le chat Hermes.",
+  "chatExportHermesNoFile": "Questo server Hermes non può esportare chat. Un Desktop Gateway può farlo.",
   "chatExportPreparing": "Preparazione dell'esportazione…",
   "chatStopResponseFailed": "Impossibile interrompere questa risposta.",
   "calendarStartsAt": "Inizia: {time}",
@@ -4863,6 +4863,8 @@
   "libreChatInvalidAddress": "Inserisci l'indirizzo di un server, ad esempio chat.example.com.",
   "libreChatUnreachable": "Impossibile raggiungere il server. Controlla l'indirizzo e la connessione.",
   "libreChatNotLibreChat": "Questo server non è LibreChat. Controlla l'indirizzo.",
+  "libreChatRoutingNotSavedUnreachable": "Non modificato: impossibile raggiungere il server con questa impostazione. Controlla la connessione.",
+  "libreChatRoutingNotSavedNotLibreChat": "Non modificato: con questa impostazione nessun server LibreChat risponde a questo indirizzo.",
   "libreChatIsOpenWebUi": "Questo è un server Open WebUI. Aggiungilo dalla scheda Open WebUI.",
   "libreChatPasswordSignInOff": "Questo server consente solo l'accesso Single Sign-On.",
   "libreChatGoogleUnsupported": "Google non consente l'accesso all'interno delle app. Usa un altro metodo di accesso.",
@@ -5611,6 +5613,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Questa domanda è scaduta prima che rispondessi.",
   "personalConnectionsMovedToTether": "Questo server ora riceve strumenti e terminali personali dai tuoi dispositivi tramite Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6006,6 +6009,7 @@
   "commandLost": "Comando perso",
   "commandNoOutput": "Nessun output",
   "tailscaleAlwaysNotConnected": "Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.",
+  "queuedNeedsHttps": "Questo server accetta messaggi solo al suo indirizzo https.",
   "serverTakesHttpsOnly": "Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.",
   "tailscaleAlwaysNotInBuild": "Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.",
   "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",
