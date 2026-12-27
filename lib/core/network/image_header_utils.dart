@@ -64,8 +64,9 @@ Map<String, String>? buildImageHeadersForUrlFromWidgetRef(
     if (api == null || !imageUrlIsServerOrigin(api.serverConfig.url, url)) {
       return null;
     }
-    final token = ref.watch(authTokenProvider3);
-    return _build(api, token);
+    // Built again with a renewed token.
+    ref.watch(authTokenProvider3);
+    return _build(api);
   } catch (_) {
     // Image authentication is optional enrichment. If the surrounding app
     // owner is unavailable (for example during teardown/bootstrap), fail
@@ -83,8 +84,7 @@ Map<String, String>? readImageHeadersForUrlFromWidgetRef(
     if (api == null || !imageUrlIsServerOrigin(api.serverConfig.url, url)) {
       return null;
     }
-    final token = ref.read(authTokenProvider3);
-    return _build(api, token);
+    return _build(api);
   } catch (_) {
     return null;
   }
@@ -151,12 +151,12 @@ String? buildImageCacheKeyForUrlFromWidgetRef(
         effectiveHeaders: effectiveHeaders,
       );
     }
+    ref.watch(authTokenProvider3);
     return buildSessionScopedImageCacheKey(
       api: api,
       authSessionEpoch: ref.watch(openWebUiAuthSessionEpochProvider),
       url: url,
-      effectiveHeaders:
-          effectiveHeaders ?? _build(api, ref.watch(authTokenProvider3)),
+      effectiveHeaders: effectiveHeaders ?? _build(api),
     );
   } catch (_) {
     return _buildFailClosedImageCacheKey(url);
@@ -187,7 +187,7 @@ String? buildImageCacheKeyForUrlFromContainer(
       authSessionEpoch: container.read(openWebUiAuthSessionEpochProvider),
       url: url,
       effectiveHeaders:
-          effectiveHeaders ?? _build(api, container.read(authTokenProvider3)),
+          effectiveHeaders ?? _build(api),
     );
   } catch (_) {
     return _buildFailClosedImageCacheKey(url);
@@ -314,15 +314,16 @@ Map<String, String>? buildImageHeadersForUrlFromContainer(
     if (api == null || !imageUrlIsServerOrigin(api.serverConfig.url, url)) {
       return null;
     }
-    final token = container.read(authTokenProvider3);
-    return _build(api, token);
+    return _build(api);
   } catch (_) {
     return null;
   }
 }
 
-Map<String, String> _build(ApiService api, String? token) {
+/// Of [api] alone: its server and its account's session belong together.
+Map<String, String> _build(ApiService api) {
   final headers = <String, String>{};
+  final token = api.authToken;
 
   if (token != null && token.isNotEmpty) {
     headers['Authorization'] = 'Bearer $token';

@@ -88,14 +88,14 @@ void _clear(
 /// [service]'s connection, once the gateway has marked it read. [among] was
 /// asked for at the press ([notificationsDeliveredNow]).
 void clearHermesSessionThread(
-  Ref ref,
+  ProviderContainer container,
   HermesBackendService service,
   String sessionId,
   Future<List<DeliveredNotification>> among,
 ) {
   final connectionId = service.config.connectionId;
   if (connectionId == null) return;
-  _clear(ref, {
+  _clear(container, {
     notificationThreadOfHermesSession(connectionId, sessionId),
   }, among: among);
 }

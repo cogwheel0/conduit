@@ -4,6 +4,9 @@
 ///
 /// Automatic http(s) navigations load in the frame, and a user-activated
 /// link or popup opens outside the app without asking.
+///
+/// Android's web view asks about the page around the frame alone. In the frame a
+/// script turns a tapped link into a popup (`webEmbedLinksScriptForAndroid`).
 library;
 
 import '../../network/external_link.dart';

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -41,6 +42,10 @@ void main() {
     expect(container.read(workerPortProvider), isA<DaemonWorkerPort>());
     expect(container.read(secureStorageProvider), isA<DaemonSecureStore>());
     expect(container.read(connectivityPortProvider), isA<ConnectivityPort>());
+  });
+
+  test('a sign-in proxy that asks for its sign-in leaves the chats open', () {
+    expect(runtime.container.read(proxySignInShownInPlaceProvider), isTrue);
   });
 
   test('no port is left as the core default that must not be', () {

@@ -9,6 +9,10 @@ final messagesOnTheirWayProvider = Provider<MessagesOnTheirWay>(
   (_) => MessagesOnTheirWay(),
 );
 
+/// Runs [send] as a message on its way.
+Future<T> onItsWay<T>(dynamic ref, Future<T> Function() send) =>
+    (ref.read(messagesOnTheirWayProvider) as MessagesOnTheirWay).during(send);
+
 final class MessagesOnTheirWay {
   MessagesOnTheirWay({Future<void> Function(Duration)? pause})
     : _pause = pause ?? Future<void>.delayed;

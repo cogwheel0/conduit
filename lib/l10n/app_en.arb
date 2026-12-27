@@ -1020,16 +1020,6 @@
       }
     }
   },
-  "failedToLoadImage": "Failed to load image: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Invalid data URL format",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -1246,6 +1236,10 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Mark All as Read",
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
   "@markAsRead": {
     "description": "Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread."
@@ -2710,6 +2704,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Canvas",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Untitled",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3247,6 +3249,18 @@
   "fileRemoved": "File removed",
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
+  },
+  "noteSaveFailed": "This note couldn't be saved. Your text is still here. Keep the note open and try again.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Couldn't refresh the note.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Couldn't remove the file.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
   },
   "playAudio": "Play Audio",
   "@playAudio": {
@@ -10423,7 +10437,7 @@
   },
   "accountsAddressInUse": "In use",
   "@accountsAddressInUse": {
-    "description": "Badge on the address of an Open WebUI server that the app is connected through right now."
+    "description": "Badge on the address of an Open WebUI server that the app is connected through right now. Also read out by a screen reader for the check mark of the model in use, in the list the composer shows for @."
   },
   "accountsAddressName": "Name (Optional)",
   "@accountsAddressName": {
@@ -11031,6 +11045,14 @@
   "libreChatNotLibreChat": "This server isn't LibreChat. Check the address.",
   "@libreChatNotLibreChat": {
     "description": "Shown when the address answered but is not a LibreChat server."
+  },
+  "libreChatRoutingNotSavedUnreachable": "Not changed: the server couldn't be reached with this setting. Check your connection.",
+  "@libreChatRoutingNotSavedUnreachable": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as the server did not answer that way. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
+  },
+  "libreChatRoutingNotSavedNotLibreChat": "Not changed: with this setting, no LibreChat server answers at this address.",
+  "@libreChatRoutingNotSavedNotLibreChat": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as what answered that way is no LibreChat server. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
   },
   "libreChatIsOpenWebUi": "This is an Open WebUI server. Add it on the Open WebUI tab.",
   "@libreChatIsOpenWebUi": {
@@ -14480,6 +14502,10 @@
   "tailscaleAlwaysNotConnected": "This server is set to always use Tailscale, and Tailscale isn't connected.",
   "@tailscaleAlwaysNotConnected": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
+  },
+  "queuedNeedsHttps": "This server only takes messages at its https address.",
+  "@queuedNeedsHttps": {
+    "description": "Why a message waits, on its card above the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
   },
   "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesHttpsOnly": {

@@ -960,16 +960,6 @@
       }
     }
   },
-  "failedToLoadImage": "Nie udało się wczytać obrazu: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Nieprawidłowy format adresu data URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -1183,6 +1173,9 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Oznacz wszystkie jako przeczytane",
+  "hermesMarkAllReadPartly": "{count, plural, one{Nie udało się oznaczyć {count} czatu jako przeczytanego.} other{Nie udało się oznaczyć {count} czatów jako przeczytanych.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {
@@ -2480,6 +2473,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3005,6 +3006,18 @@
   "fileRemoved": "Usunięto plik",
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
+  },
+  "noteSaveFailed": "Nie można zapisać tej notatki. Twój tekst nadal tu jest. Pozostaw notatkę otwartą i spróbuj ponownie.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Nie można odświeżyć notatki.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Nie można usunąć pliku.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
   },
   "playAudio": "Odtwórz audio",
   "@playAudio": {
@@ -9145,6 +9158,8 @@
   "libreChatInvalidAddress": "Wpisz adres serwera, np. chat.example.com.",
   "libreChatUnreachable": "Nie udało się połączyć z serwerem. Sprawdź adres i połączenie.",
   "libreChatNotLibreChat": "Ten serwer to nie LibreChat. Sprawdź adres.",
+  "libreChatRoutingNotSavedUnreachable": "Nie zmieniono: z tym ustawieniem nie udało się połączyć z serwerem. Sprawdź połączenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nie zmieniono: z tym ustawieniem pod tym adresem nie odpowiada żaden serwer LibreChat.",
   "libreChatIsOpenWebUi": "To serwer Open WebUI. Dodaj go na karcie Open WebUI.",
   "libreChatPasswordSignInOff": "Ten serwer pozwala logować się tylko przez jednokrotne logowanie (SSO).",
   "libreChatGoogleUnsupported": "Google nie pozwala logować się wewnątrz aplikacji. Zaloguj się w inny sposób.",
@@ -11092,6 +11107,7 @@
   "commandLost": "Utracono połączenie z poleceniem",
   "commandNoOutput": "Brak wyjścia",
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
+  "queuedNeedsHttps": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https.",
   "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",

@@ -90,8 +90,8 @@ public struct HermesSessionLine: Equatable, Sendable {
   /// The pin shows on every pinned session, in Pinned too, as the Flutter
   /// sidebar's Hermes rows have it.
   public var showsPin: Bool { session.pinned }
-  /// The spinner: opening, or a reply being written in it. No unread dot:
-  /// the Flutter sidebar's Hermes rows draw none.
+  /// The spinner: opening, or a reply being written in it. The unread dot is
+  /// still owed here (docs/parity/iphone.md).
   public var busy: Bool { opening || session.running }
   public var actions: [HermesRowAction] { hermesRowActions(session) }
 }

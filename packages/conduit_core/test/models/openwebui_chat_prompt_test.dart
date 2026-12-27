@@ -27,7 +27,7 @@ void main() {
     check(boundedOpenWebUiString('${List.filled(47, 'H').join()}😀', 48))
         .equals(List.filled(47, 'H').join());
     check(prompt.questions.single.allowOther).isTrue();
-    check(prompt.timeout).equals(const Duration(minutes: 2));
+    check(prompt.timeout).equals(const Duration(minutes: 4));
     check(
       parseOpenWebUiAskUserPrompt({
         'questions': [

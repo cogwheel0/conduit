@@ -410,6 +410,8 @@ console.log(JSON.stringify(steps));
     const pages = {
       'one line': '() => [34, 34]',
       'long': '() => [700, 700]',
+      'a line over the limit': '() => [922, 922]',
+      'far over it': '() => [1500, 1500]',
       'window and margin': '(h) => [h + 16, h + 16]',
       'half the window': '(h) => [h / 2, h / 2]',
       'header and the rest': '(h) => [h, h]',
@@ -420,6 +422,19 @@ console.log(JSON.stringify(steps));
       'grows while it hangs': '(h, late) => late ? [700, 700] : [50, 50], true',
     };
     final did = runNode('''
+// What the page around the frame gives it.
+const shown = (told) => {
+  const hears = [];
+  const window = {addEventListener: (_, hear) => hears.push(hear)};
+  const frame = {contentWindow: {}, style: {}};
+  new Function('window', 'document', ${jsonEncode(_frameScript)})(
+    window, {getElementById: () => frame});
+  for (const hear of hears) {
+    hear({source: frame.contentWindow,
+      data: {type: 'conduit-embed-height', height: told}});
+  }
+  return parseFloat(frame.style.height);
+};
 const run = (page, hangs = false) => {
   let late = false, height = $kWebEmbedDefaultHeight, waits = [], asked = [];
   const heights = [height], hears = {}, looks = [];
@@ -435,8 +450,7 @@ const run = (page, hangs = false) => {
     (hears[type] ??= []).push(hear), ResizeObserver: true};
   const settle = () => {
     for (let n = 0; asked.length && n < 9; n++) {
-      const next = Math.min(Math.max(asked.shift(), $kWebEmbedMinHeight),
-        $kWebEmbedMaxHeight);
+      const next = shown(asked.shift());
       if (next === height) continue;
       heights.push(height = next);
       for (const hear of hears.resize ?? []) hear();
@@ -465,6 +479,8 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
     check(did as Map<String, dynamic>).deepEquals({
       'one line': [360, 48],
       'long': [360, 700],
+      'a line over the limit': [360, 922],
+      'far over it': [360, 900],
       'window and margin': [360, 376],
       'half the window': [360, 180],
       'header and the rest': [360],
@@ -473,6 +489,28 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       'one line, hanging': [360, 48],
       'grows while it hangs': [360, 50, 700],
     });
+  });
+
+  test('a page a little over the limit is shown whole', () {
+    final file = File('test/fixtures/web_embed/shown_height.json');
+    final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+    for (final {'name': name, 'height': num height, 'shown': num shown}
+        in cases.cast<Map<String, dynamic>>()) {
+      check(because: '$name', webEmbedShownHeight(height.toDouble()))
+          .equals(shown.toDouble());
+    }
+    // A chart's page, by its own limits.
+    for (final (height, shown) in [
+      (200.0, 320.0),
+      (1247.0, 1247.0),
+      (1500.0, 1500.0),
+      (1501.0, 1200.0),
+    ]) {
+      check(
+        because: 'a chart $height high',
+        webEmbedShownHeight(height, min: 320, max: 1200),
+      ).equals(shown);
+    }
   });
 
   test("the Mac app's copies of the scripts are the core's", () {
@@ -517,3 +555,17 @@ String _attributeText(String value) => value
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&');
+
+/// The script of the page around an embed's frame.
+final String _frameScript = () {
+  final page = wrapSandboxedHtmlDocument(
+    '<p>Tides</p>',
+    network: WebEmbedNetwork.allowed,
+    dark: false,
+  );
+  final start = page.indexOf('<script nonce=');
+  return page.substring(
+    page.indexOf('>', start) + 1,
+    page.indexOf('</script>', start),
+  );
+}();

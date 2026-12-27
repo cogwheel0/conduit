@@ -924,7 +924,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hasToken": false,
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotSignedOutNotice': r'''
@@ -936,6 +937,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorArgs": {},
   "isReviewerMode": false,
   "canRenewProxy": false,
+  "proxyAsks": false,
   "notice": "twoStepCodesNotShown"
 }''',
 
@@ -954,7 +956,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotError': r'''
@@ -968,7 +971,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "attempt": "3"
   },
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotTwoStep': r'''
@@ -985,7 +989,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "expiresInSeconds": 300,
     "recoveryCodes": []
   },
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotConnectionIssue': r'''
@@ -997,7 +1002,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorCode": "net.connectionFailed",
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": true
+  "canRenewProxy": true,
+  "proxyAsks": false
 }''',
 
   'authUser': r'''
@@ -8192,6 +8198,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mergeableIds": [],
   "siblingIds": [],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false,
   "answerParts": [
@@ -8221,6 +8228,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mergeableIds": [],
   "siblingIds": [],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [
     {
       "kind": "subagent",
@@ -8326,6 +8334,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "parentGone": false
   },
   "held": false,
+  "questionRanOut": false,
   "contextSummary": "The crew agreed on the north berth.",
   "serverRows": [],
   "hidden": true,
@@ -8391,6 +8400,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
+      "questionRanOut": false,
       "serverRows": [],
       "hidden": false,
       "timeLineMs": 1700000000000
@@ -8914,6 +8924,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
+      "questionRanOut": false,
       "serverRows": [],
       "hidden": false
     }
@@ -11074,6 +11085,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-b1"
   ],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false
 }''',

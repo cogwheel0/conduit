@@ -95,8 +95,8 @@ fn chat_text_in(
             part,
             streaming,
         })
-        .plugin(super::remote_image::MediaBlockPlugin)
-        .plugin(super::pdf_card::PdfLinkPlugin)
+        .plugin(super::remote_image::MediaBlockPlugin { server })
+        .plugin(super::pdf_card::PdfLinkPlugin { server })
         .plugin(super::remote_image::ImagePlugin)
         .plugin(CitePlugin { key })
         .image_source(resolve_image)

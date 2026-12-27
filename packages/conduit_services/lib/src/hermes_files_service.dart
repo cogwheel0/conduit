@@ -21,6 +21,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_serv
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'held_files_folder.dart';
 import 'settled.dart';
 
 /// The Hermes connection a file is held for, by its identity
@@ -38,9 +39,12 @@ typedef HermesFilesGateway = ({String connection});
 /// document (`file.attach`), a data URL for each image
 /// (`image.attach_bytes`). The core sends them with the message.
 final class HermesFilesService {
-  HermesFilesService(this._container);
+  HermesFilesService(this._container, {Directory? root})
+    : _folders = HeldFilesFolders('conduit-hermes-files-', root: root);
 
   final ProviderContainer _container;
+
+  final HeldFilesFolders _folders;
 
   /// The identity of the Hermes connection in use, or null with none.
   String? get _current {
@@ -80,7 +84,7 @@ final class HermesFilesService {
   int _reserved = 0;
 
   /// One folder for every hold, made by the first.
-  Future<Directory>? _folder;
+  Future<HeldFilesFolder>? _folder;
 
   /// Holds still being written: [dispose] waits for them.
   final Set<Future<void>> _writing = <Future<void>>{};
@@ -246,7 +250,7 @@ final class HermesFilesService {
       final stem = _randomHex();
       final folder = await (_folder ??= _makeFolder());
       stillWanted();
-      file = File('${folder.path}${Platform.pathSeparator}$stem');
+      file = File('${folder.directory.path}${Platform.pathSeparator}$stem');
       await file.writeAsBytes(bytes, flush: true);
       stillWanted();
       final id = '$_prefix$stem';
@@ -287,14 +291,18 @@ final class HermesFilesService {
     }
   }
 
-  Future<Directory> _makeFolder() async {
+  Future<HeldFilesFolder> _makeFolder() async {
     try {
-      return await Directory.systemTemp.createTemp('conduit-hermes-files-');
+      return await _folders.make();
     } on Object {
       _folder = null;
       rethrow;
     }
   }
+
+  /// Deletes what runs that ended without [dispose] left: begun by the host
+  /// as it starts, and finished before this service makes its own folder.
+  Future<void> sweepLeftovers() => _folders.sweepLeftovers();
 
   /// What a turn to a Hermes agent sends for [fileIds], as the core takes a
   /// phone's: the attachment ids, the files they were read from, and the
@@ -373,10 +381,9 @@ final class HermesFilesService {
     _folder = null;
     if (folder != null) {
       try {
-        await (await folder).delete(recursive: true);
+        await (await folder).delete();
       } on Object {
-        // Never made, gone already, or the system's temporary folder is
-        // cleared later.
+        // Never made, gone already, or left for the next run's sweep.
       }
     }
   }

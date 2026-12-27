@@ -8,7 +8,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
-import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart'
     show LocalTranscriptionUnavailable;
@@ -84,7 +84,7 @@ void main() {
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
-        serverSpeechProviderProvider.overrideWithValue(null),
+        composerSpeechProvider.overrideWithValue(() => null),
         recordingLocalUnavailableProvider.overrideWith((_) async => null),
       ],
     );
@@ -217,7 +217,7 @@ void main() {
         overrides: [
           composerDraftContextProvider.overrideWithValue(owner),
           appSettingsProvider.overrideWith(_Settings.new),
-          serverSpeechProviderProvider.overrideWithValue(null),
+          composerSpeechProvider.overrideWithValue(() => null),
           recordingLocalUnavailableProvider.overrideWith((_) async => null),
         ],
       );
@@ -332,7 +332,7 @@ void main() {
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
-        serverSpeechProviderProvider.overrideWithValue(null),
+        composerSpeechProvider.overrideWithValue(() => null),
         recordingLocalUnavailableProvider.overrideWith((_) async => null),
         recordingShareProvider.overrideWithValue((_) async {
           shared.complete();

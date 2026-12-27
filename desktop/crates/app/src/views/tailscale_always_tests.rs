@@ -176,6 +176,7 @@ fn a_hermes_answer_held_back_says_why(cx: &mut TestAppContext) {
 fn the_core_shared_queued_card_cases() {
     use crate::shared_cases::{cases, cases_at, same, str_at, verdict};
     use crate::stores::chat::QueuedState as Q;
+    use crate::views::chat::rows::queued::{QueuedAction, queued_actions};
     use crate::views::chat::rows::queued_words;
     const FILE: &str = "transcript/queued_card.json";
     let l10n = crate::l10n::L10n::new("en");
@@ -211,14 +212,24 @@ fn the_core_shared_queued_card_cases() {
                 "tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
                 "savedServersUnread" => l10n.saved_servers_unread(),
                 "settingsUnread" => l10n.settings_unread(),
-                "httpsOnly" => l10n.server_takes_https_only(),
+                "httpsOnly" => l10n.queued_needs_https(),
                 "failed" => l10n.desktop_queued_failed_message(),
                 "offline" => l10n.chat_queued_offline_message(),
                 "pending" => l10n.chat_queued_pending_message(),
                 other => panic!("{other} is new: say what the Mac shows for it"),
             };
-            let said = queued_words(Q::of(&queued), &l10n);
-            (case.name.clone(), same(said, (title, line)))
+            let button = match str_at(expected, "button").unwrap_or("retry") {
+                _ if waits.get("parentGone").is_some_and(|v| v == true) => QueuedAction::Remove,
+                "retry" => QueuedAction::Retry,
+                "useHttps" => QueuedAction::UseHttps,
+                other => panic!("{other} is new: say what the Mac shows for it"),
+            };
+            let (title_said, line_said) = queued_words(Q::of(&queued), &l10n);
+            let offered = queued_actions(Q::of(&queued), false)[0];
+            (
+                case.name.clone(),
+                same((title_said, line_said, offered), (title, line, button)),
+            )
         })
         .collect();
     verdict(FILE, results, &[]);

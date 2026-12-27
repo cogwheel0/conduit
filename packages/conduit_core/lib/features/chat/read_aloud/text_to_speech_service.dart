@@ -30,14 +30,17 @@ export 'tts_manager.dart'
 /// to interact with TTS. It translates [TtsEvent]s from the manager into
 /// callbacks for backward compatibility.
 class TextToSpeechService implements VoiceModeSpeech {
+  /// [selectedSpeech] is the selected model's server: what Settings and the
+  /// buttons go by, which are there before anything is read. It never decides
+  /// who is given a text ([speakAs]).
   TextToSpeechService({
-    ServerSpeechProvider? serverSpeech,
+    this._selectedSpeech,
     BackendConfig? backendConfig,
     Future<BackendConfig?> Function()? loadBackendConfig,
   }) : _backendConfig = backendConfig,
        _loadBackendConfig = loadBackendConfig {
-    // Set the chat backend's speech on the manager
-    TtsManager.instance.setServerSpeech(serverSpeech);
+    // Each reading and reply names whose server speaks it ([speakAs]).
+    TtsManager.instance.setServerSpeech(null);
     TtsManager.instance.applyBackendConfig(backendConfig);
 
     // Listen to TTS events and route to callbacks
@@ -48,6 +51,7 @@ class TextToSpeechService implements VoiceModeSpeech {
   bool _initialized = false;
   BackendConfig? _backendConfig;
   final Future<BackendConfig?> Function()? _loadBackendConfig;
+  final ServerSpeechProvider? Function()? _selectedSpeech;
 
   // Callbacks
   void Function()? _onStart;
@@ -63,17 +67,19 @@ class TextToSpeechService implements VoiceModeSpeech {
   bool get isInitialized => _initialized;
 
   /// Whether TTS is available.
-  bool get isAvailable => TtsManager.instance.isAvailable;
+  bool get isAvailable =>
+      TtsManager.instance.isAvailable || serverEngineAvailable;
 
   /// Whether device TTS is available.
   bool get deviceEngineAvailable => TtsManager.instance.deviceAvailable;
 
   /// Whether server TTS is available.
-  bool get serverEngineAvailable => TtsManager.instance.serverAvailable;
+  bool get serverEngineAvailable =>
+      _selectedSpeech?.call()?.canSynthesize == true;
 
   /// Whether the server voice is picked in Audio settings.
   bool get serverOffersVoiceChoice =>
-      TtsManager.instance.serverOffersVoiceChoice;
+      _selectedSpeech?.call()?.offersVoiceChoice == true;
 
   /// Whether server TTS is preferred and available.
   bool get prefersServerEngine {
@@ -84,6 +90,11 @@ class TextToSpeechService implements VoiceModeSpeech {
     return !TtsManager.instance.deviceAvailable &&
         TtsManager.instance.serverAvailable;
   }
+
+  /// Whether a server is to speak if there is one for the text: it is chosen,
+  /// or the device can't.
+  bool get mayUseServer =>
+      TtsManager.instance.config.preferServer || !deviceEngineAvailable;
 
   /// Raw TTS lifecycle events for consumers that should not replace callbacks.
   @override
@@ -136,7 +147,7 @@ class TextToSpeechService implements VoiceModeSpeech {
       return isAvailable;
     }
 
-    final available = await TtsManager.instance.initialize(
+    await TtsManager.instance.initialize(
       config: _buildConfig(
         voice: deviceVoice,
         serverVoice: serverVoice,
@@ -150,7 +161,7 @@ class TextToSpeechService implements VoiceModeSpeech {
     await reloadBackendConfig();
 
     _initialized = true;
-    return available;
+    return isAvailable;
   }
 
   /// Marks playback as belonging to a voice call so device TTS uses the
@@ -159,6 +170,11 @@ class TextToSpeechService implements VoiceModeSpeech {
   void setVoiceCallActive(bool active) {
     TtsManager.instance.setVoiceCallActive(active);
   }
+
+  /// Whose server says the text given to [speak] next, in the same step; the
+  /// device does for none.
+  void speakAs(ServerSpeechProvider? speech) =>
+      TtsManager.instance.setServerSpeech(speech);
 
   /// Speaks the given text.
   Future<void> speak(
@@ -200,9 +216,18 @@ class TextToSpeechService implements VoiceModeSpeech {
 
   /// Starts an incremental TTS session for streaming assistant responses.
   @override
-  Future<void> startStreamingTts({bool again = false}) async {
+  Future<void> startStreamingTts({
+    bool again = false,
+    ServerSpeechProvider? speaker,
+  }) async {
     if (!_initialized) {
       await initialize();
+    }
+    // The manager takes it with the call right after.
+    if (!again) TtsManager.instance.setServerSpeech(speaker);
+    // How that server speaks. The message this answers waits for nothing.
+    if (speaker != null && _backendConfig == null) {
+      unawaited(reloadBackendConfig().catchError((Object _) {}));
     }
     await TtsManager.instance.startStreaming(again: again);
   }
@@ -296,7 +321,7 @@ class TextToSpeechService implements VoiceModeSpeech {
       );
     }
 
-    if (config.preferServer && TtsManager.instance.serverAvailable) {
+    if (config.preferServer && serverEngineAvailable) {
       return _getServerVoices();
     }
 
@@ -316,8 +341,8 @@ class TextToSpeechService implements VoiceModeSpeech {
   }
 
   /// Reloads backend config so TTS uses current server audio settings.
-  Future<void> reloadBackendConfig() async {
-    if (!_shouldLoadBackendConfig()) {
+  Future<void> reloadBackendConfig({bool forSettings = false}) async {
+    if (!_shouldLoadBackendConfig(forSettings: forSettings)) {
       return;
     }
 
@@ -398,7 +423,7 @@ class TextToSpeechService implements VoiceModeSpeech {
           .toList(growable: false);
     }
 
-    await reloadBackendConfig();
+    await reloadBackendConfig(forSettings: true);
     final reloadedVoices =
         _backendConfig?.ttsVoices ?? const <BackendTtsVoice>[];
     return reloadedVoices
@@ -412,9 +437,8 @@ class TextToSpeechService implements VoiceModeSpeech {
         .toList(growable: false);
   }
 
-  bool _shouldLoadBackendConfig() {
-    return prefersServerEngine;
-  }
+  bool _shouldLoadBackendConfig({required bool forSettings}) =>
+      forSettings || prefersServerEngine;
 }
 
 /// Marker class to distinguish "not provided" from null.

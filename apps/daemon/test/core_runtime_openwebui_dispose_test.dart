@@ -94,8 +94,8 @@ void main() {
       final retired = container.read(apiServiceProvider);
       final token = container.read(apiAuthTokenMirrorProvider);
       container.read(apiAuthTokenMirrorProvider.notifier)
-        ..set('$token-renewed')
-        ..set(token);
+        ..set('$token-renewed', account: retired!.serverConfig.id)
+        ..set(token, account: retired.serverConfig.id);
       expect(identical(container.read(apiServiceProvider), retired), isFalse);
       final row = bench.owui.chats.stored[_chatId]!..['title'] = 'Shelf labels';
       row['updated_at'] = (row['updated_at'] as int) + 1;

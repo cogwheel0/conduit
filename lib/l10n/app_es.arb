@@ -183,7 +183,6 @@
   "apiUnavailable": "Servicio de API no disponible",
   "unableToLoadImage": "No se puede cargar la imagen",
   "notAnImageFile": "No es un archivo de imagen: {fileName}",
-  "failedToLoadImage": "No se pudo cargar la imagen: {error}",
   "invalidDataUrl": "Formato de URL de datos inválido",
   "failedToDecodeImage": "No se pudo decodificar la imagen",
   "invalidImageFormat": "Formato de imagen inválido",
@@ -227,6 +226,8 @@
   "enterChatName": "Ingresa nombre de conversación",
   "failedToRenameChat": "No se pudo renombrar la conversación",
   "failedToUpdateArchive": "No se pudo actualizar el archivo",
+  "markAllAsRead": "Marcar todo como leído",
+  "hermesMarkAllReadPartly": "{count, plural, =1{No se pudo marcar 1 chat como leído.} other{No se pudieron marcar {count} chats como leídos.}}",
   "markAsRead": "Marcar como leída",
   "markAsUnread": "Marcar como no leída",
   "failedToMarkChatUnread": "No se pudo marcar la conversación como no leída",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +946,8 @@
   "voiceInputUnavailable": "Entrada de voz no disponible",
   "failedToStartDictation": "Error al iniciar el dictado",
   "noteNotFound": "Nota no encontrada",
+  "noteNotOnDevice": "Esta nota aún no está en este dispositivo. Conéctate para abrirla.",
+  "madeItemCanvas": "Lienzo",
   "untitled": "Sin título",
   "today": "Hoy",
   "yesterday": "Ayer",
@@ -1179,6 +1173,9 @@
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",
+  "noteSaveFailed": "No se pudo guardar esta nota. Tu texto sigue aquí. Mantén la nota abierta e inténtalo de nuevo.",
+  "noteRefreshFailed": "No se pudo actualizar la nota.",
+  "noteFileRemoveFailed": "No se pudo quitar el archivo.",
   "playAudio": "Reproducir audio",
   "removeFile": "Eliminar archivo",
   "audioFileType": "Audio",
@@ -4861,6 +4858,8 @@
   "libreChatInvalidAddress": "Introduce la dirección de un servidor, como chat.example.com.",
   "libreChatUnreachable": "No se pudo conectar con el servidor. Comprueba la dirección y tu conexión.",
   "libreChatNotLibreChat": "Este servidor no es LibreChat. Comprueba la dirección.",
+  "libreChatRoutingNotSavedUnreachable": "Sin cambios: no se pudo conectar con el servidor con este ajuste. Comprueba tu conexión.",
+  "libreChatRoutingNotSavedNotLibreChat": "Sin cambios: con este ajuste, ningún servidor LibreChat responde en esta dirección.",
   "libreChatIsOpenWebUi": "Este es un servidor Open WebUI. Añádelo desde la pestaña Open WebUI.",
   "libreChatPasswordSignInOff": "Este servidor solo permite el inicio de sesión único (SSO).",
   "libreChatGoogleUnsupported": "Google no permite iniciar sesión dentro de apps. Usa otro método para iniciar sesión.",
@@ -6004,6 +6003,7 @@
   "commandLost": "Comando perdido",
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
+  "queuedNeedsHttps": "Este servidor solo acepta mensajes en su dirección https.",
   "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",

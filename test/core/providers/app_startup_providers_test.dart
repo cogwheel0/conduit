@@ -271,6 +271,7 @@ void main() {
         selectedModelProvider.overrideWith(_NullSelectedModel.new),
         apiServiceProvider.overrideWithValue(null),
         appDatabaseProvider.overrideWithValue(null),
+        mediaUploadControllerProvider.overrideWith(_FollowedUploads.new),
       ],
     );
     addTearDown(container.dispose);
@@ -292,22 +293,14 @@ void main() {
     check(container.read(authNavigationStateProvider))
         .equals(AuthNavigationState.needsLogin);
 
-    for (var attempt = 0; attempt < 50; attempt++) {
-      if (container.read(attachedFilesProvider).isEmpty &&
-          !await image.exists()) {
-        break;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    final uploads =
+        container.read(mediaUploadControllerProvider) as _FollowedUploads;
+    await uploads.retired.future;
 
     check(container.read(attachedFilesProvider)).isEmpty();
     check(container.read(contextAttachmentsProvider)).isEmpty();
     check(await image.exists()).isFalse();
-    check(
-      container
-          .read(mediaUploadControllerProvider)
-          .debugTrackedPathGenerationCount,
-    ).equals(0);
+    check(uploads.debugTrackedPathGenerationCount).equals(0);
   });
 
   test('auth owner loss clears every knowledge cache scope', () async {
@@ -1087,6 +1080,24 @@ final class _NoopAccountStorageIsolation
     extends OpenWebUiAccountStorageIsolation {
   @override
   void build() {}
+}
+
+/// Says when the files given up are cleaned up.
+final class _FollowedUploads extends MediaUploadController {
+  _FollowedUploads(super.ref);
+
+  final Completer<void> retired = Completer<void>();
+
+  @override
+  Future<void> retireAttachmentOwnership(
+    MediaAttachmentOwnershipSnapshot snapshot,
+  ) async {
+    try {
+      await super.retireAttachmentOwnership(snapshot);
+    } finally {
+      if (!retired.isCompleted) retired.complete();
+    }
+  }
 }
 
 final class _NullSelectedModel extends SelectedModel {
