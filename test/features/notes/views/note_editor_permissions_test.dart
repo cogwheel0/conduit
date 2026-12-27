@@ -58,6 +58,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_platform_views.dart';
 import '../../../support/test_fonts.dart';
+import '../../../support/attached_router.dart';
 
 part 'note_editor_fakes.dart';
 part 'note_editor_voice_fakes.dart';
@@ -110,8 +111,6 @@ void main() {
   setUpAll(loadTestFonts);
 
   setUp(() {
-    // Another file's router, closed since, can still be attached.
-    NavigationService.detachRouter();
     db = AppDatabase(NativeDatabase.memory());
   });
 
@@ -1866,7 +1865,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1941,7 +1940,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -2163,7 +2162,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -2241,7 +2240,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -2336,7 +2335,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

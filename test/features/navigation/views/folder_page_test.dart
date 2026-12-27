@@ -99,6 +99,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
+import '../../../support/attached_router.dart';
 
 part 'folder_page_hermes_files.dart';
 part 'folder_page_model_for_send.dart';
@@ -3170,7 +3171,7 @@ Widget _buildHarnessFromContainer(
         ),
     ],
   );
-  NavigationService.attachRouter(router);
+  attachRouterForTest(router);
 
   return UncontrolledProviderScope(
     container: container,

@@ -12,8 +12,6 @@ import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
     show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit/shared/services/navigation_service.dart'
-    show NavigationService;
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -24,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../calendar/views/calendar_harness.dart';
+import '../../support/attached_router.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -366,8 +365,7 @@ void main() {
             ),
           ],
       );
-      NavigationService.attachRouter(rig.session.router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(rig.session.router);
       final row = rig
           .rows(calendarMonthPageId)
           .singleWhere((row) => row.id.startsWith(calendarScheduledRowId('')));

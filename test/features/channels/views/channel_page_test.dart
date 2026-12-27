@@ -37,6 +37,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../channel_connection.dart';
+import '../../../support/attached_router.dart';
 
 final _channelApiOwnerProvider =
     NotifierProvider<_MutableChannelApiOwner, ApiService?>(
@@ -1215,7 +1216,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        NavigationService.attachRouter(router);
+        attachRouterForTest(router);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
