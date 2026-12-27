@@ -617,6 +617,14 @@ abstract final class ConduitMethods {
   /// ([ConduitHttpRoutes.directFiles], [ConduitHttpRoutes.hermesFiles]).
   static const String filesReleaseHeld = 'files.releaseHeld';
 
+  /// The file on the account's own Open WebUI server that a link clicked in a
+  /// message names, with its name and type. Only reads: its bytes come from
+  /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+  /// may not see the file, or it is gone. Asked only for a link in words Open
+  /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+  /// the server wrote).
+  static const String filesResolveLink = 'files.resolveLink';
+
   /// The account's saved prompts, for the composer's `/` menu.
   static const String promptsList = 'prompts.list';
 

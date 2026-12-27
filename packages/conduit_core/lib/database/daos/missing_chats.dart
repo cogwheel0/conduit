@@ -25,6 +25,34 @@ extension MissingChats on ChatsDao {
     return {for (final row in await query.get()) row.read(chats.id)!};
   }
 
+  /// Those of [ids] that are not held here, nor deleted here since the server
+  /// was asked for them at [readAt].
+  Future<Set<String>> notHeld(Set<String> ids, {required int readAt}) async {
+    if (ids.isEmpty) return const {};
+    final query = selectOnly(chats)
+      ..addColumns([chats.id])
+      ..where(chats.id.isIn(ids));
+    final held = {for (final row in await query.get()) row.read(chats.id)!};
+    return {
+      for (final id in ids)
+        if (!held.contains(id) && !deletedAfterRead(id, readAt)) id,
+    };
+  }
+
+  /// How many chats the server lists of those held here: [accountId]'s own that
+  /// are not archived, one it was not told is deleted included.
+  Future<int> listedChatCount(String accountId) async {
+    final count = chats.id.count();
+    final query = selectOnly(chats)
+      ..addColumns([count])
+      ..where(
+        chats.archived.equals(false) &
+            chats.id.like('local:%').not() &
+            (chats.userId.isNull() | chats.userId.equals(accountId)),
+      );
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
   /// Stores [listed], in one transaction, and returns how many were new. Left
   /// out are those stored meanwhile, and those deleted here since the list was
   /// read at [readAt] ([ChatEnvelopeChanges.beginServerRead]). Nothing is

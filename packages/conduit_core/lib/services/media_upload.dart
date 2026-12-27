@@ -42,6 +42,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_unsent_files.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
@@ -794,8 +795,13 @@ class MediaUploadCoordinator {
   /// cleanup the legacy `task_queue.cancelUploadsForFile` did. Safe to call when
   /// no upload is in flight (still runs the staging cleanup, matching the
   /// legacy "always delete the staged copy" behavior on attachment removal).
-  Future<void> cancelUploadsForFile(String filePath) async {
+  /// [givenUp]: it leaves its message unsent for good.
+  Future<void> cancelUploadsForFile(
+    String filePath, {
+    bool givenUp = false,
+  }) async {
     var inflight = _inflight.remove(filePath);
+    if (givenUp) inflight?.givenUp = true;
     if (inflight == null) {
       inflight = UploadAttempt(generation: ++_nextGeneration)
         ..markExecutionSettled();
@@ -834,12 +840,11 @@ class MediaUploadCoordinator {
   /// cannot distinguish this retired attachment from different bytes staged at
   /// the same path by a newer generation.
   Future<void> removeAttachment(String filePath) {
-    final isRemote = _ref
-        .read(attachedFilesProvider)
-        .any(
-          (attachment) =>
-              attachment.file.path == filePath && attachment.isRemote,
-        );
+    final removed = [
+      for (final attachment in _ref.read(attachedFilesProvider))
+        if (attachment.file.path == filePath) attachment,
+    ];
+    final isRemote = removed.any((attachment) => attachment.isRemote);
     _ref.read(attachedFilesProvider.notifier).removeFile(filePath);
     if (isRemote || filePath.startsWith('remote://')) {
       return Future<void>.value();
@@ -848,7 +853,28 @@ class MediaUploadCoordinator {
       _removedWhileSent.add(filePath);
       return Future<void>.value();
     }
-    return cancelUploadsForFile(filePath);
+    _deleteUnsentCopies(removed);
+    return cancelUploadsForFile(filePath, givenUp: true);
+  }
+
+  /// The uploaded files still in the tray or in a queued message.
+  Set<String?> get _heldFileIds => {
+    for (final file in _ref.read(attachedFilesProvider)) file.fileId,
+    for (final file in _ref.read(queuedDraftAttachmentsProvider))
+      file.upload.fileId,
+  };
+
+  /// [removed] left the message for good: what a LibreChat server has of them
+  /// goes, but for a file that is still in the tray or in a queued message.
+  /// Only a file taken out by itself comes here. A tray that is emptied can be
+  /// that of a message sent, queued or put aside.
+  void _deleteUnsentCopies(Iterable<FileUploadState> removed) {
+    final held = _heldFileIds;
+    for (final file in removed) {
+      final id = file.fileId;
+      if (id == null || file.isRemote || held.contains(id)) continue;
+      unawaited(_ref.read(libreChatUnsentFilesProvider).delete(id));
+    }
   }
 
   /// Synchronously clears composer state and asynchronously retires all local
@@ -1209,6 +1235,9 @@ final class UploadAttempt {
 
   final int generation;
   bool _cancelled = false;
+
+  /// Its file left the message unsent for good.
+  bool givenUp = false;
   bool _joinable = true;
   bool _cancelHandlerStarted = false;
   Future<void> Function()? _onCancel;

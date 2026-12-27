@@ -183,6 +183,8 @@ class RecordingSyncApiClient with KeepsLeftOut implements SyncApiClient {
   Future<List<Map<String, dynamic>>> getChatListPage(int page) async =>
       throw UnimplementedError();
   @override
+  bool get pagesChatsAsKnown => false;
+  @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) async =>
       throw UnimplementedError();
   @override

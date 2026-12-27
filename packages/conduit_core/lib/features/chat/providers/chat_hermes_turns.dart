@@ -1123,6 +1123,10 @@ Future<void> _dispatchHermesRunFromChat(
   required ChatMessage assistantSeed,
   required String input,
   required List<ChatMessage> existingMessages,
+
+  /// The chat with the turn in it, for a send that has waited since: another
+  /// chat may be open by now.
+  List<ChatMessage>? turnMessages,
   bool forceNewSession = false,
   String? previousResponseIdOverride,
   HermesChatInput? responseInput,
@@ -1198,6 +1202,7 @@ Future<void> _dispatchHermesRunFromChat(
         assistantSeed: assistantSeed,
         input: input,
         existingMessages: existingMessages,
+        turnMessages: turnMessages,
         forceNewSession: forceNewSession,
         previousResponseIdOverride: previousResponseIdOverride,
         responseInput: responseInput,
@@ -1237,6 +1242,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required ChatMessage assistantSeed,
   required String input,
   required List<ChatMessage> existingMessages,
+  required List<ChatMessage>? turnMessages,
   required bool forceNewSession,
   required String? previousResponseIdOverride,
   required HermesChatInput? responseInput,
@@ -1349,13 +1355,14 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       if (!cleanupSettled.isCompleted) cleanupSettled.complete();
     },
   );
-  final visibleMessages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final ownerMessages =
+      turnMessages ?? ref.read(chatMessagesProvider) as List<ChatMessage>;
   projection = projectionStore.begin(
     initialRunKey,
     cancelToken: cancelToken,
     requiresDurablePersistence: owner.usesOpenWebUiBackend,
     initialMessage: assistantSeed,
-  );
+  )..rememberQuestion(ownerMessages);
   if (owner.usesOpenWebUiBackend) {
     final approvalPersistenceCoordinator =
         _HermesApprovalPersistenceCoordinator(
@@ -1481,7 +1488,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       projectionStore: projectionStore,
       projection: projection,
       persistenceContext: persistenceContext,
-      ownerMessages: visibleMessages,
+      ownerMessages: ownerMessages,
       sendHandle: sendHandle,
       allowCapturedDatabasePersistence: allowCapturedDatabasePersistence,
       trackLatePersistence: latePersistence.add,
@@ -2406,7 +2413,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
-      onPromptStored: (rowId) {
+      onPromptStored: (stored) {
+        final rowId = stored.rowId;
+        projection.turnStoredIn(stored.turnRowIds);
         if (!owner.isActive(ref) || !ownsRun()) return;
         final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
         final reply = shown.indexWhere(

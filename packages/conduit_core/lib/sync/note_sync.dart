@@ -74,6 +74,9 @@ class NotePullSync {
   final IdRemapper? _remapper;
   final void Function(bool enabled)? _onFeatureEnabled;
 
+  /// The notes on the pages read so far.
+  final Set<String> listedIds = {};
+
   /// Lock + one-transaction field-LWW merge of a full `NoteModel` map (D-11).
   /// On a merge that retained local-dirty content, enqueues a `noteUpdate`
   /// (mirrors the chat `mustPush` → updateChat enqueue). Public so the
@@ -206,6 +209,10 @@ class NotePullSync {
     // with the same early-stop semantics as chat pull.
     final (items, featureEnabled) = await _client.getNoteListRaw(page: page);
     _onFeatureEnabled?.call(featureEnabled);
+    listedIds.addAll([
+      for (final item in items)
+        if (item['id'] case final String id when id.isNotEmpty) id,
+    ]);
     await _recordListedReadEvidence(items);
     return items;
   }

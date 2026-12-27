@@ -39,6 +39,7 @@ import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/settings/pages/push_page_ids.dart';
 import 'account_display.dart';
+import 'native_librechat_server_pages.dart';
 import 'native_push_sheets.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
@@ -627,26 +628,26 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               sfSymbol: 'bubble.left.and.bubble.right',
               kind: NativeSheetItemKind.info,
             ),
-            for (final account in libreChatAccounts)
-              _nativeSwitchItem(
-                id: '$nativeLibreChatUseActionId:${account.id}',
-                title: account.displayName,
-                subtitle: [
-                  if (account.id == libreChatInChargeId &&
-                      !libreChatInChargeSignedIn)
-                    l10n.accountsSignedOut,
-                  libreChatServerName(account, accounts: libreChatAccounts),
-                ].join(' · '),
-                avatarName: account.displayName,
-                checked: account.id == libreChatInChargeId,
-                // The account in charge, signed out, is switched to again,
-                // which opens its sign-in.
-                inUse:
-                    account.id == libreChatInChargeId &&
-                    libreChatInChargeSignedIn,
-                actionId: nativeLibreChatUseActionId,
-                actionValue: account.id,
-              ),
+            ...libreChatServerRows(
+              libreChatAccounts,
+              accountRow: (account, serverName) {
+                final inCharge = account.id == libreChatInChargeId;
+                final signedIn = inCharge && libreChatInChargeSignedIn;
+                return _nativeSwitchItem(
+                  id: '$nativeLibreChatUseActionId:${account.id}',
+                  title: account.displayName,
+                  subtitle: inCharge && !signedIn
+                      ? '${l10n.accountsSignedOut} · $serverName'
+                      : serverName,
+                  avatarName: account.displayName,
+                  checked: inCharge,
+                  // Signed out, it is switched to again: that opens its sign-in.
+                  inUse: signedIn,
+                  actionId: nativeLibreChatUseActionId,
+                  actionValue: account.id,
+                );
+              },
+            ),
             _nativeAddItem(
               'accounts-librechat-add',
               title: l10n.libreChatAddAccount,

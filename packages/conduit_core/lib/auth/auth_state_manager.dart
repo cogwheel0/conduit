@@ -10,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -727,6 +728,9 @@ class AuthStateManager extends _$AuthStateManager {
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
+              if (sessionHeaders != null) {
+                _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+              }
               _updateApiServiceToken(token);
               if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
@@ -4300,6 +4304,9 @@ class AuthStateManager extends _$AuthStateManager {
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
           _setIncompleteLogoutFenceInMemory(false);
+          if (sessionHeaders != null && ownership != null) {
+            _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+          }
           _updateApiServiceToken(token);
           if (!renewal) {
             ref.invalidate(activeServerProvider);
@@ -4390,6 +4397,7 @@ class AuthStateManager extends _$AuthStateManager {
     required bool publishNetworkErrors,
     bool Function()? canCommit,
     Map<String, String>? attemptedCredentials,
+    void Function()? onEnded,
   }) async {
     var errorMessage = safeLoginFailureMessage(error, credentialRequest: true);
     final errorText = error.toString().toLowerCase();
@@ -4470,6 +4478,23 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Silent login ignored stale credential auth failure');
         return false;
       }
+      // Not awaited: a message's own request can be waiting for this answer.
+      // The server is asked again then, as by any refusal.
+      final token = _current.isAuthenticated ? _current.token : null;
+      if (token != null) {
+        final sent = ref.read(messagesOnTheirWayProvider).sent;
+        if (sent != null) {
+          DebugLogger.auth('Session end waits for messages on their way');
+          unawaited(
+            sent.then((_) {
+              if (ref.mounted && _current.token == token) {
+                onAuthIssue(AuthFailureKind.sessionRejected);
+              }
+            }),
+          );
+          return false;
+        }
+      }
 
       // Only clear credentials if this is a real auth failure, not a network
       // issue — and only the exact credentials we attempted, so a concurrent
@@ -4509,6 +4534,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
 
       // Set credential error status to trigger login page
+      onEnded?.call();
       _update(
         (current) => current.copyWith(
           status: AuthStatus.credentialError,
@@ -5516,6 +5542,9 @@ class AuthStateManager extends _$AuthStateManager {
         .read(openWebUiValidatedIdentityLedgerProvider)
         .record(token: token, userId: user.id);
   }
+
+  void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
+      ref.read(savedSessionHeadersProvider).saved(server, headers);
 
   /// Preload the default model as soon as authentication succeeds.
   /// Update API service with current token

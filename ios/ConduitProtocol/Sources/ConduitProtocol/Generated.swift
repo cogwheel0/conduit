@@ -6713,7 +6713,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts] -- at most one;
+/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -6796,6 +6796,11 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// with `embeds.artifact`. Not [ChatMessageDto.artifacts], which are written
   /// into the answer's text.
   case madeArtifacts
+  /// The notes and canvases the answer made or changed with Open WebUI's
+  /// `manage_note` and `manage_canvas` tools, which its server keeps
+  /// ([MessageBlockDto.madeItems]): one chip each, under those of
+  /// [madeArtifacts].
+  case madeItems
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -6817,6 +6822,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "changedFiles": self = .changedFiles
     case "compaction": self = .compaction
     case "madeArtifacts": self = .madeArtifacts
+    case "madeItems": self = .madeItems
     default: self = .unknown(rawValue)
     }
   }
@@ -6840,6 +6846,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .changedFiles: return "changedFiles"
     case .compaction: return "compaction"
     case .madeArtifacts: return "madeArtifacts"
+    case .madeItems: return "madeItems"
     case .unknown(let raw): return raw
     }
   }
@@ -6851,6 +6858,96 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// What a [MadeItemDto] is.
+public enum MadeItemKindDto: Codable, Hashable, Sendable {
+  case note
+  case canvas
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "note": self = .note
+    case "canvas": self = .canvas
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .note: return "note"
+    case .canvas: return "canvas"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A note or a canvas Open WebUI's server keeps, as an answer names it.
+public struct MadeItemDto: Codable, Equatable, Sendable {
+  public var kind: MadeItemKindDto
+  public var id: String
+  /// The model's words: plain text on one line, never markdown. May be
+  /// empty.
+  public var title: String
+  /// Whether a click opens it: a note in the app's own Notes, by [id]; a
+  /// canvas in the browser, at [webAddress]. Otherwise the chip is its title
+  /// alone, and not a button.
+  public var opens: Bool
+  /// The canvas in the server's web client, which asks for a sign-in; null
+  /// for a note, and where no browser can reach the server.
+  public var webAddress: String?
+
+  public init(
+    kind: MadeItemKindDto,
+    id: String,
+    title: String,
+    opens: Bool = false,
+    webAddress: String? = nil
+  ) {
+    self.kind = kind
+    self.id = id
+    self.title = title
+    self.opens = opens
+    self.webAddress = webAddress
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case id
+    case title
+    case opens
+    case webAddress
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(MadeItemKindDto.self, forKey: .kind)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.title = try container.decode(String.self, forKey: .title)
+    self.opens = try container.decodeIfPresent(Bool.self, forKey: .opens) ?? false
+    self.webAddress = try container.decodeIfPresent(String.self, forKey: .webAddress)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.opens, forKey: .opens)
+    try container.encodeIfPresent(self.webAddress, forKey: .webAddress)
   }
 }
 
@@ -7182,6 +7279,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var embeds: [EmbedDto]?
   /// `madeArtifacts`: in the order the answer last changed them.
   public var madeArtifacts: [MadeArtifactDto]?
+  /// `madeItems`: in the order the answer last changed them.
+  public var madeItems: [MadeItemDto]?
   /// `changedFiles`: each changed file, in the order the tools changed
   /// them.
   public var changedFiles: [ChangedFileDto]?
@@ -7218,6 +7317,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     followUps: [String]? = nil,
     embeds: [EmbedDto]? = nil,
     madeArtifacts: [MadeArtifactDto]? = nil,
+    madeItems: [MadeItemDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
     hermesError: HermesErrorDto? = nil,
     group: SectionGroupDto? = nil
@@ -7247,6 +7347,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.followUps = followUps
     self.embeds = embeds
     self.madeArtifacts = madeArtifacts
+    self.madeItems = madeItems
     self.changedFiles = changedFiles
     self.hermesError = hermesError
     self.group = group
@@ -7278,6 +7379,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case followUps
     case embeds
     case madeArtifacts
+    case madeItems
     case changedFiles
     case hermesError
     case group
@@ -7310,6 +7412,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.followUps = try container.decodeIfPresent([String].self, forKey: .followUps)
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
     self.madeArtifacts = try container.decodeIfPresent([MadeArtifactDto].self, forKey: .madeArtifacts)
+    self.madeItems = try container.decodeIfPresent([MadeItemDto].self, forKey: .madeItems)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
     self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
@@ -7342,6 +7445,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.followUps, forKey: .followUps)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encodeIfPresent(self.madeArtifacts, forKey: .madeArtifacts)
+    try container.encodeIfPresent(self.madeItems, forKey: .madeItems)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
     try container.encodeIfPresent(self.group, forKey: .group)
@@ -14175,6 +14279,11 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// stays. Null for this message itself. A comparison's column names its
   /// own answer.
   public var regenerateFrom: String?
+  /// When this message was written, where a line saying so stands above it:
+  /// the chat's first message, the first of a day, and one after a pause.
+  /// Null for every other message, and for one whose time isn't known. The
+  /// host words it, so that "Today" stays right after midnight.
+  public var timeLineMs: Int?
 
   public init(
     id: String,
@@ -14209,7 +14318,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     serverWritten: ServerWrittenKind? = nil,
     hidden: Bool = false,
     answerParts: [String]? = nil,
-    regenerateFrom: String? = nil
+    regenerateFrom: String? = nil,
+    timeLineMs: Int? = nil
   ) {
     self.id = id
     self.role = role
@@ -14244,6 +14354,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.hidden = hidden
     self.answerParts = answerParts
     self.regenerateFrom = regenerateFrom
+    self.timeLineMs = timeLineMs
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14280,6 +14391,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case hidden
     case answerParts
     case regenerateFrom
+    case timeLineMs
   }
 
   public init(from decoder: Decoder) throws {
@@ -14317,6 +14429,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     self.answerParts = try container.decodeIfPresent([String].self, forKey: .answerParts)
     self.regenerateFrom = try container.decodeIfPresent(String.self, forKey: .regenerateFrom)
+    self.timeLineMs = try container.decodeIfPresent(Int.self, forKey: .timeLineMs)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14354,47 +14467,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.answerParts, forKey: .answerParts)
     try container.encodeIfPresent(self.regenerateFrom, forKey: .regenerateFrom)
-  }
-}
-
-/// One model's column of a Compare Models answer.
-public struct ComparisonSlotDto: Codable, Equatable, Sendable {
-  /// Open WebUI's `modelIdx`.
-  public var index: Int
-  /// The column's answers, oldest first: regenerating one column adds to
-  /// its own. The last is the one it shows.
-  public var answerIds: [String]
-  /// The model that answered, by id.
-  public var model: String?
-
-  public init(
-    index: Int,
-    answerIds: [String] = [],
-    model: String? = nil
-  ) {
-    self.index = index
-    self.answerIds = answerIds
-    self.model = model
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case index
-    case answerIds
-    case model
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.index = try container.decode(Int.self, forKey: .index)
-    self.answerIds = try container.decodeIfPresent([String].self, forKey: .answerIds) ?? []
-    self.model = try container.decodeIfPresent(String.self, forKey: .model)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.index, forKey: .index)
-    try container.encode(self.answerIds, forKey: .answerIds)
-    try container.encodeIfPresent(self.model, forKey: .model)
+    try container.encodeIfPresent(self.timeLineMs, forKey: .timeLineMs)
   }
 }
 
@@ -17833,6 +17906,47 @@ public struct ShownChat: Codable, Equatable, Sendable {
   }
 }
 
+/// One model's column of a Compare Models answer.
+public struct ComparisonSlotDto: Codable, Equatable, Sendable {
+  /// Open WebUI's `modelIdx`.
+  public var index: Int
+  /// The column's answers, oldest first: regenerating one column adds to
+  /// its own. The last is the one it shows.
+  public var answerIds: [String]
+  /// The model that answered, by id.
+  public var model: String?
+
+  public init(
+    index: Int,
+    answerIds: [String] = [],
+    model: String? = nil
+  ) {
+    self.index = index
+    self.answerIds = answerIds
+    self.model = model
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case index
+    case answerIds
+    case model
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.index = try container.decode(Int.self, forKey: .index)
+    self.answerIds = try container.decodeIfPresent([String].self, forKey: .answerIds) ?? []
+    self.model = try container.decodeIfPresent(String.self, forKey: .model)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.index, forKey: .index)
+    try container.encode(self.answerIds, forKey: .answerIds)
+    try container.encodeIfPresent(self.model, forKey: .model)
+  }
+}
+
 /// A tool the server offers for a turn.
 public struct ToolSummary: Codable, Equatable, Sendable {
   public var id: String
@@ -20522,34 +20636,42 @@ public struct DiagramGradientDto: Codable, Equatable, Sendable {
 /// gateway for Hermes, a LibreChat server for its own.
 public struct DictationTarget: Codable, Equatable, Sendable {
   /// The chat's model, or null for the one stored chat [chatId] was saved
-  /// with, else the account's default.
+  /// with. Named neither, and no [note], no server is offered.
   public var modelId: String?
   /// The stored chat, for a window that shows no model in it.
   public var chatId: String?
+  /// Dictation into a note, which only its account's Open WebUI server may
+  /// write down, whatever else is named.
+  public var note: Bool
 
   public init(
     modelId: String? = nil,
-    chatId: String? = nil
+    chatId: String? = nil,
+    note: Bool = false
   ) {
     self.modelId = modelId
     self.chatId = chatId
+    self.note = note
   }
 
   private enum CodingKeys: String, CodingKey {
     case modelId
     case chatId
+    case note
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.note = try container.decodeIfPresent(Bool.self, forKey: .note) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.note, forKey: .note)
   }
 }
 
@@ -22158,6 +22280,66 @@ public struct HeldFileIds: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.ids, forKey: .ids)
+  }
+}
+
+/// Params for `files.resolveLink`: a link as the message holds it.
+public struct FileLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+  /// The account the message is shown for, whose server the link can name:
+  /// no other account in charge is asked.
+  public var accountId: String
+
+  public init(
+    url: String,
+    accountId: String
+  ) {
+    self.url = url
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `files.resolveLink`.
+public struct FileLinkTarget: Codable, Equatable, Sendable {
+  /// The file to open, as one attached to a message; null for a link that
+  /// opens as any other.
+  public var file: ChatFileDto?
+
+  public init(
+    file: ChatFileDto? = nil
+  ) {
+    self.file = file
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case file
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.file = try container.decodeIfPresent(ChatFileDto.self, forKey: .file)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.file, forKey: .file)
   }
 }
 
@@ -34750,6 +34932,9 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// comes from, as Open WebUI names it (`<device> · <connection>`); null
   /// for every other model.
   public var device: String?
+  /// Compare Models offers it (the core's `comparisonOffers`): one of the
+  /// account's own that the pickers show, which a comparison can hold.
+  public var comparable: Bool
 
   public init(
     id: String,
@@ -34762,7 +34947,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
-    device: String? = nil
+    device: String? = nil,
+    comparable: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -34775,6 +34961,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = logo
     self.agent = agent
     self.device = device
+    self.comparable = comparable
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34789,6 +34976,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case logo
     case agent
     case device
+    case comparable
   }
 
   public init(from decoder: Decoder) throws {
@@ -34804,6 +34992,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
+    self.comparable = try container.decodeIfPresent(Bool.self, forKey: .comparable) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34819,6 +35008,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
+    try container.encode(self.comparable, forKey: .comparable)
   }
 }
 
@@ -53453,6 +53643,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The file on the account's own Open WebUI server that a link clicked in a
+  /// message names, with its name and type. Only reads: its bytes come from
+  /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+  /// may not see the file, or it is gone. Asked only for a link in words Open
+  /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+  /// the server wrote).
+  ///
+  /// `files.resolveLink`: FileLinkRef -> FileLinkTarget.
+  public enum FilesResolveLink: ConduitMethod {
+    public static let name = "files.resolveLink"
+    public typealias Params = ConduitProtocol.FileLinkRef
+    public typealias Result = ConduitProtocol.FileLinkTarget
+  }
+
   /// The account's saved prompts, for the composer's `/` menu.
   ///
   /// `prompts.list`: no params -> PromptList.
@@ -56710,6 +56914,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "context.fetchUrl", params: "FetchUrl", result: "FetchedUrl"),
   MethodSpec(name: "files.list", params: "ComposerSearch", result: "ServerFileList"),
   MethodSpec(name: "files.releaseHeld", params: "HeldFileIds", result: "OkResult"),
+  MethodSpec(name: "files.resolveLink", params: "FileLinkRef", result: "FileLinkTarget"),
   MethodSpec(name: "prompts.list", params: nil, result: "PromptList"),
   MethodSpec(name: "prompts.render", params: "RenderPrompt", result: "RenderedPrompt"),
   MethodSpec(name: "direct.list", params: nil, result: "DirectConnectionList"),
@@ -58105,6 +58310,8 @@ public enum Conformance {
     "ExternalAuthCompletion",
     "FetchUrl",
     "FetchedUrl",
+    "FileLinkRef",
+    "FileLinkTarget",
     "FolderAutomationDto",
     "FolderContents",
     "FolderCreated",
@@ -58313,6 +58520,7 @@ public enum Conformance {
     "LocationCommand",
     "LocationReport",
     "MadeArtifactDto",
+    "MadeItemDto",
     "MarkUnread",
     "McpAppContext",
     "McpAppDto",
@@ -58983,6 +59191,8 @@ public enum Conformance {
     case "ExternalAuthCompletion": return try json.roundTrip(ExternalAuthCompletion.self)
     case "FetchUrl": return try json.roundTrip(FetchUrl.self)
     case "FetchedUrl": return try json.roundTrip(FetchedUrl.self)
+    case "FileLinkRef": return try json.roundTrip(FileLinkRef.self)
+    case "FileLinkTarget": return try json.roundTrip(FileLinkTarget.self)
     case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
@@ -59191,6 +59401,7 @@ public enum Conformance {
     case "LocationCommand": return try json.roundTrip(LocationCommand.self)
     case "LocationReport": return try json.roundTrip(LocationReport.self)
     case "MadeArtifactDto": return try json.roundTrip(MadeArtifactDto.self)
+    case "MadeItemDto": return try json.roundTrip(MadeItemDto.self)
     case "MarkUnread": return try json.roundTrip(MarkUnread.self)
     case "McpAppContext": return try json.roundTrip(McpAppContext.self)
     case "McpAppDto": return try json.roundTrip(McpAppDto.self)
@@ -59772,7 +59983,7 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xa2d7dab0204b, // dto ChatMenuAbilities
-  0x9814f10d4214, // dto ChatMessageDto
+  0x494600030f61, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
@@ -59845,7 +60056,7 @@ let wireEntries: [UInt64] = [
   0xefda541974e2, // dto DiagramQuery
   0x2d33ee41b8f6, // dto DiagramSceneDto
   0x26a13bf65f1b, // dto DictationStatus
-  0x785606d4823a, // dto DictationTarget
+  0xc187bddf1cbb, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0x3dde62c49084, // dto DirectConnectionEdit
@@ -59875,6 +60086,8 @@ let wireEntries: [UInt64] = [
   0x62f848522534, // dto ExternalAuthCompletion
   0x4ebd93d6c606, // dto FetchUrl
   0x56e3925128c9, // dto FetchedUrl
+  0x736ecee38cb0, // dto FileLinkRef
+  0x637e5c29f80c, // dto FileLinkTarget
   0x347a147c5b36, // dto FolderAutomationDto
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
@@ -60083,6 +60296,7 @@ let wireEntries: [UInt64] = [
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
   0xc0098bb9f996, // dto MadeArtifactDto
+  0x9cf38f2ccc85, // dto MadeItemDto
   0x1563b49db164, // dto MarkUnread
   0x82b2b1d2e12b, // dto McpAppContext
   0x88e0fcae1bda, // dto McpAppDto
@@ -60117,7 +60331,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0x3e6d7abefb12, // dto MessageBlockDto
+  0xcd1447670715, // dto MessageBlockDto
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -60135,7 +60349,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0xfc0bb9255144, // dto ModelSummary
+  0x9fe0856786d3, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport
@@ -60527,10 +60741,11 @@ let wireEntries: [UInt64] = [
   0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
   0x1ddb857248d1, // enum LocationCommandKind
   0x46e870e9663d, // enum LocationPermission
+  0xcfb09fb3dddd, // enum MadeItemKindDto
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0xcec97d8544ac, // enum MessageBlockKind
+  0x2894e1398b93, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel
@@ -60849,6 +61064,7 @@ let wireEntries: [UInt64] = [
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
+  0x8b7316eb0c5b, // method files.resolveLink
   0x85f333764bf1, // method folders.create
   0x2091c554faef, // method folders.delete
   0x505a5f92aaff, // method folders.draftModel
@@ -61519,6 +61735,7 @@ let wireEntries: [UInt64] = [
   0x0f9ffe22f422, // name ConduitMethods.filesList
   0x971f5138b1a1, // name ConduitMethods.filesPrefix
   0xd9afe08860d3, // name ConduitMethods.filesReleaseHeld
+  0x37d1e7b6e890, // name ConduitMethods.filesResolveLink
   0x112afcb5c713, // name ConduitMethods.foldersCreate
   0x33a96dafa72e, // name ConduitMethods.foldersDelete
   0xda809c4ad3bf, // name ConduitMethods.foldersDraftModel

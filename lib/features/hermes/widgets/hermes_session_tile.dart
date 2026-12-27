@@ -677,7 +677,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
           raw,
           modelId: hermesModel.id,
           trustedLocalDocumentKeys: trustedDocuments,
-          sensitiveValues: service.config.sensitiveValues,
+          sensitiveValues: hermesSentSecrets(service),
         )..addAll(
           hermesPendingDesktopDecisionMessages(
             pendingDecisions,

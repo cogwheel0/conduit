@@ -19,7 +19,7 @@ part 'blocks.g.dart';
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts] -- at most one;
+/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -117,6 +117,40 @@ enum MessageBlockKind {
   /// with `embeds.artifact`. Not [ChatMessageDto.artifacts], which are written
   /// into the answer's text.
   madeArtifacts,
+
+  /// The notes and canvases the answer made or changed with Open WebUI's
+  /// `manage_note` and `manage_canvas` tools, which its server keeps
+  /// ([MessageBlockDto.madeItems]): one chip each, under those of
+  /// [madeArtifacts].
+  madeItems,
+}
+
+/// What a [MadeItemDto] is.
+enum MadeItemKindDto { note, canvas }
+
+/// A note or a canvas Open WebUI's server keeps, as an answer names it.
+@freezed
+abstract class MadeItemDto with _$MadeItemDto {
+  const factory MadeItemDto({
+    required MadeItemKindDto kind,
+    required String id,
+
+    /// The model's words: plain text on one line, never markdown. May be
+    /// empty.
+    required String title,
+
+    /// Whether a click opens it: a note in the app's own Notes, by [id]; a
+    /// canvas in the browser, at [webAddress]. Otherwise the chip is its title
+    /// alone, and not a button.
+    @Default(false) bool opens,
+
+    /// The canvas in the server's web client, which asks for a sign-in; null
+    /// for a note, and where no browser can reach the server.
+    String? webAddress,
+  }) = _MadeItemDto;
+
+  factory MadeItemDto.fromJson(Map<String, dynamic> json) =>
+      _$MadeItemDtoFromJson(json);
 }
 
 /// An artifact Open WebUI's server keeps, as an answer names it.
@@ -327,6 +361,9 @@ abstract class MessageBlockDto with _$MessageBlockDto {
 
     /// `madeArtifacts`: in the order the answer last changed them.
     List<MadeArtifactDto>? madeArtifacts,
+
+    /// `madeItems`: in the order the answer last changed them.
+    List<MadeItemDto>? madeItems,
 
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.

@@ -268,12 +268,16 @@ final class TailscaleWebViewGate {
       if (!proxy.isFor(router)) proxy.request(router);
     }
 
+    bool needsNone() => !proxy.mayHoldRule && !_webViewRuleNamesHosts(router);
+
     try {
       ask();
       await router.waitForWebViewRule();
       ask();
-      if (!proxy.mayHoldRule && !_webViewRuleNamesHosts(router)) return true;
+      if (needsNone()) return true;
       if (await Future.any([proxy.applied, limit.future])) return true;
+      // An earlier rule may have been refused meanwhile.
+      if (needsNone()) return true;
       if (page == null) {
         await Future.any([told, limit.future]);
         return takes != null && !takes!.canTake(router);

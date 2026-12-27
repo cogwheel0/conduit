@@ -37,7 +37,30 @@ class LibreChatUploadedFiles
   @override
   Map<String, Map<String, dynamic>> build() {
     ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+    _unsent.clear();
     return const <String, Map<String, dynamic>>{};
+  }
+
+  /// The files this app put on the server that no turn has named yet, by the
+  /// id the server gave them. Nobody else's, not one that was then attached
+  /// from the server too, and not one that a turn named, even if that was
+  /// refused or its end was never heard: the server may have it in a message.
+  final _unsent = <String>{};
+
+  /// Keeps the record LibreChat returned for an upload of this app's.
+  void recordUpload(Map<String, dynamic> file) {
+    record(file);
+    final id = file['file_id'];
+    if (id is String && has(id)) _unsent.add(id);
+  }
+
+  /// The record of [fileId], for deleting the file on the server, and forgets
+  /// it. Null for one that isn't this app's or that a turn has named.
+  Map<String, dynamic>? takeUnsent(String fileId) {
+    if (!_unsent.remove(fileId)) return null;
+    final record = state[fileId];
+    forget([fileId]);
+    return record;
   }
 
   /// Whether a record for [fileId] is kept.
@@ -47,19 +70,25 @@ class LibreChatUploadedFiles
   void record(Map<String, dynamic> file) {
     final id = file['file_id'];
     if (id is! String || id.isEmpty) return;
+    _unsent.remove(id);
     state = <String, Map<String, dynamic>>{...state, id: file};
   }
 
-  /// The records for [fileIds], in order; throws when one is unknown, so a
-  /// turn never goes out missing a file the user attached.
-  List<Map<String, dynamic>> recordsFor(Iterable<String> fileIds) => [
-    for (final id in fileIds)
-      state[id] ??
-          (throw const LibreChatApiException(
-            message:
-                'An attached file is no longer available. Attach it again.',
-          )),
-  ];
+  /// The records of [fileIds] for the turn that names them, in order; throws
+  /// when one is unknown, so a turn never goes out missing a file the user
+  /// attached.
+  List<Map<String, dynamic>> recordsFor(Iterable<String> fileIds) {
+    final records = [
+      for (final id in fileIds)
+        state[id] ??
+            (throw const LibreChatApiException(
+              message:
+                  'An attached file is no longer available. Attach it again.',
+            )),
+    ];
+    _unsent.removeAll(fileIds);
+    return records;
+  }
 
   /// Forgets [fileIds] once their turn has gone out.
   void forget(Iterable<String> fileIds) {
