@@ -368,6 +368,15 @@ void main() {
           .upload(filePath: picked.path, fileName: name, fileSize: 3);
     }
 
+    Future<void> shownIsUploaded(ProviderContainer container) async {
+      final done = Completer<void>();
+      final heard = container.listen(attachedFilesProvider, (_, files) {
+        if (files.single.fileId != null && !done.isCompleted) done.complete();
+      }, fireImmediately: true);
+      await done.future;
+      heard.close();
+    }
+
     test('goes in each where its own model has it', () async {
       final chat = _chat(ChatStorageKind.openWebUi);
       final container = await start(onDevice, chat: chat);
@@ -379,7 +388,7 @@ void main() {
       expect(uploaded, isEmpty);
       letEncode.complete();
       await Future.wait([first, second]);
-      await pumpEventQueue(times: 200);
+      await shownIsUploaded(container);
 
       expect(ids(container), {'chart.png': 'server-chart.png'});
       expect(uploaded, ['chart.png']);
@@ -403,7 +412,7 @@ void main() {
         container.read(attachedFilesProvider).single.status,
         FileUploadStatus.pending,
       );
-      await pumpEventQueue(times: 200);
+      await shownIsUploaded(container);
       expect(ids(container)['tides.txt'], startsWith('direct-local:'));
       expect(uploaded, ['tides.txt']);
     });
