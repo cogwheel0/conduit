@@ -124,13 +124,13 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         : _controller.chooseRouting,
   );
 
-  /// The routing saved for the server typed, which only its own page
-  /// changes; null for a server not saved yet.
+  /// The routing a sign-in at the address typed goes by, as it is saved: only
+  /// the server's own page changes it. Null for a server not saved yet.
   ServerTailscaleRouting? get _savedRouting {
     final baseUrl = LibreChatServer.normalizeBaseUrl(_controller.address.text);
     if (baseUrl == null) return null;
     final registry = ref.watch(libreChatRegistryProvider).value;
-    return registry?.savedServerAt(baseUrl)?.tailscaleRouting;
+    return registry?.savedRoutingAt(baseUrl);
   }
 
   ServerTailscaleRouting get _shownRouting =>

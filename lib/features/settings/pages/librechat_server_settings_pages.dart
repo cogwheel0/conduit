@@ -263,9 +263,9 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
     } catch (error, stackTrace) {
       notice = whenAlwaysRefused(
         error,
-        notConnected: l10n.tailscaleAlwaysNotConnected,
-        notInBuild: l10n.tailscaleAlwaysNotInBuild,
-        noRoute: l10n.tailscaleAlwaysNoRoute,
+        notConnected: l10n.tailscaleAlwaysNotSavedNotConnected,
+        notInBuild: l10n.tailscaleAlwaysNotSavedNotInBuild,
+        noRoute: l10n.tailscaleAlwaysNotSavedNoRoute,
         listUnread: l10n.savedServersUnread,
       );
       if (notice == null) {

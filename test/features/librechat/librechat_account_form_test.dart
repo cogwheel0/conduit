@@ -175,9 +175,13 @@ void main() {
     selector().onChanged!(ServerTailscaleRouting.always);
     await tester.pump();
     check(selector().value).equals(ServerTailscaleRouting.always);
-    await type(tester, 'librechat-server-field', 'chat.example.com/c/1');
-    check(selector().value).equals(ServerTailscaleRouting.never);
-    check(selector().onChanged).isNull();
+    // With http it is sent on to that server, too.
+    for (final typed in ['http://chat.example.com', 'chat.example.com/c/1']) {
+      await type(tester, 'librechat-server-field', typed);
+      check(because: typed, selector().value)
+          .equals(ServerTailscaleRouting.never);
+      check(because: typed, selector().onChanged).isNull();
+    }
     await signIn('ops@example.com', 'opspassword');
     check(await saved()).deepEquals([
       ServerTailscaleRouting.never,

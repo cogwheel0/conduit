@@ -206,7 +206,20 @@ void main() {
     (
       'Always without Tailscale connected',
       const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
-      _l10n.tailscaleAlwaysNotConnected,
+      _l10n.tailscaleAlwaysNotSavedNotConnected,
+    ),
+    (
+      'Always in a build without Tailscale',
+      const TailscaleRouteRefused(
+        TailscaleRefusalReason.notInBuild,
+        always: true,
+      ),
+      _l10n.tailscaleAlwaysNotSavedNotInBuild,
+    ),
+    (
+      'Always without a route',
+      const TailscaleRouteRefused(TailscaleRefusalReason.noRoute, always: true),
+      _l10n.tailscaleAlwaysNotSavedNoRoute,
     ),
     ('no answer', StateError('away'), _l10n.libreChatUnreachable),
   ]) {

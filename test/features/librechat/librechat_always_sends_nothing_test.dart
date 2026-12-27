@@ -86,7 +86,11 @@ void main() {
   }
 
   for (final (routing, notice, dialed) in [
-    (ServerTailscaleRouting.always, l10n.tailscaleAlwaysNotConnected, isEmpty),
+    (
+      ServerTailscaleRouting.always,
+      l10n.tailscaleAlwaysNotSavedNotConnected,
+      isEmpty,
+    ),
     (ServerTailscaleRouting.never, l10n.libreChatUnreachable, isNotEmpty),
   ]) {
     test("the check before a server's ${routing.name} is saved", () async {
