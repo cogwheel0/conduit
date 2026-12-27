@@ -676,6 +676,7 @@ fn r3_rows(cx: &App) -> Div {
         id: "g-notes".into(),
         icon: IconName::FileText,
         title: "Notes".into(),
+        detail: None,
         trailing: None,
         description: None,
         pinned: false,

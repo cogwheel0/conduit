@@ -133,6 +133,7 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
@@ -149,7 +150,6 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
-import '../widgets/file_attachment_widget.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -4852,8 +4852,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
                 builder: (context, composerRef, _) {
@@ -5352,7 +5351,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    return page;
+    return ChatReadingDirection(child: page);
   }
 
   /// What the native chat page shows, as this page's top bar works it out.

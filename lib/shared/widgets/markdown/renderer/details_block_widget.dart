@@ -14,12 +14,17 @@ import '../../web_content_embed.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_render_gate.dart';
+
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
+
 import '../markdown_config.dart';
 import 'details_group_widget.dart';
 import 'markdown_style.dart';
+import 'reading_direction.dart';
 
 /// Builds markdown body content from the current [CompiledMarkdownDetailsData].
 typedef DetailsMarkdownBodyBuilder = Widget Function(
@@ -50,6 +55,8 @@ class MarkdownDetailsBlock extends StatefulWidget {
 
 class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   static const _resultPreviewLimit = 10000;
+
+  ChatTextDirection _readingDirection = ChatTextDirection.auto;
   final ValueNotifier<int> _sheetRevision = ValueNotifier<int>(0);
   var _isSheetOpen = false;
   var _hasPendingSheetRefresh = false;
@@ -104,6 +111,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The sheet its text opens in is outside the chat.
+    final direction = ReadingDirectionScope.of(context);
+    if (direction != _readingDirection) _scheduleSheetRefresh();
+    _readingDirection = direction;
     _restoreInlineExpansionStateIfNeeded();
   }
 
@@ -254,15 +265,20 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   Widget _buildInlineBody(BuildContext context, Widget body) {
     final theme = context.conduitTheme;
     return Padding(
-      padding: const EdgeInsets.only(top: Spacing.xs, left: Spacing.sm),
+      padding: const EdgeInsetsDirectional.only(
+        top: Spacing.xs,
+        start: Spacing.sm,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: theme.dividerColor.withValues(alpha: 0.28)),
+          border: BorderDirectional(
+            start: BorderSide(
+              color: theme.dividerColor.withValues(alpha: 0.28),
+            ),
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.only(left: Spacing.sm),
+          padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
           child: body,
         ),
       ),
@@ -409,14 +425,18 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   }
 
   Widget? _buildBody(BuildContext context) {
-    if (_isToolCall) {
-      return _buildToolCallBody(context, _toolCallData);
-    }
     final builder = widget.bodyBuilder;
-    if (builder == null || !_detailsData.hasBody) {
-      return null;
+    final Widget? body;
+    if (_isToolCall) {
+      body = _buildToolCallBody(context, _toolCallData);
+    } else if (builder != null && _detailsData.hasBody) {
+      body = Builder(builder: (context) => builder(context, _detailsData));
+    } else {
+      body = null;
     }
-    return builder(context, _detailsData);
+    return body == null
+        ? null
+        : ReadingDirectionScope(direction: _readingDirection, child: body);
   }
 
   Widget _buildLeadingIcon(
@@ -994,7 +1014,9 @@ class _SheetCopyButtonState extends State<_SheetCopyButton> {
       key: const ValueKey<String>('reasoning-details-sheet-copy'),
       onPressed: () => unawaited(_copy()),
       icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
-      iconColor: _copied ? theme.statusPalette.success.base : theme.textSecondary,
+      iconColor: _copied
+          ? theme.statusPalette.success.base
+          : theme.textSecondary,
       semanticLabel: _copied ? widget.copiedLabel : widget.copyLabel,
       style: AdaptiveButtonStyle.plain,
       size: AdaptiveButtonSize.small,

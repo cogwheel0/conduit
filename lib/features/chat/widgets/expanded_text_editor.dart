@@ -7,7 +7,9 @@ import 'dart:io' show Platform;
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import 'chat_reading_direction.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
@@ -131,28 +133,33 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
           ),
           // Text editor
           Expanded(
-            child: TextField(
-              controller: widget.controller,
-              autofocus: true,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-              style: AppTypography.chatMessageStyle.copyWith(
-                color: theme.textPrimary,
-                height: 1.5,
-              ),
-              decoration: context.conduitInputStyles
-                  .borderless(hint: widget.hint ?? l10n.messageHintText)
-                  .copyWith(
-                    contentPadding: const EdgeInsets.fromLTRB(
-                      Spacing.md,
-                      Spacing.xs,
-                      Spacing.md,
-                      Spacing.sm,
-                    ),
-                    isDense: true,
+            child: ChatReadingDirection(
+              child: TypedTextDirection(
+                controller: widget.controller,
+                child: TextField(
+                  controller: widget.controller,
+                  autofocus: true,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                  style: AppTypography.chatMessageStyle.copyWith(
+                    color: theme.textPrimary,
+                    height: 1.5,
                   ),
+                  decoration: context.conduitInputStyles
+                      .borderless(hint: widget.hint ?? l10n.messageHintText)
+                      .copyWith(
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          Spacing.md,
+                          Spacing.xs,
+                          Spacing.md,
+                          Spacing.sm,
+                        ),
+                        isDense: true,
+                      ),
+                ),
+              ),
             ),
           ),
           // Bottom bar — send button, keyboard-aware.
