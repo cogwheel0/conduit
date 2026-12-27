@@ -55,8 +55,11 @@ void main() {
   });
 
   BackendConfig config = BackendConfig(serverId: _server.id);
-  ProviderContainer container() {
+  ProviderContainer container({
+    Duration? Function(int retryCount, Object error)? retry,
+  }) {
     final container = ProviderContainer(
+      retry: retry,
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
         currentUserProvider2.overrideWith((ref) => _ava),
@@ -72,6 +75,34 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  test('access that may have been saved is told as that', () async {
+    final c = container(retry: (_, _) => null);
+    await c.read(activeServerProvider.future);
+    DioException unanswered(DioExceptionType type) => DioException(
+      requestOptions: RequestOptions(path: '/x', method: 'POST'),
+      type: type,
+    );
+    for (final (failure, reason) in [
+      (unanswered(DioExceptionType.receiveTimeout), 'notConfirmed'),
+      (unanswered(DioExceptionType.connectionError), null),
+      // Written, and what it kept can't be read.
+      (null, 'notConfirmed'),
+    ]) {
+      api
+        ..accessError = failure
+        ..skillReads = [null];
+      await expectLater(
+        WorkspaceService(c).setAccess(
+          const WorkspaceAccessEdit(kind: WorkspaceKind.skills, id: 's1'),
+        ),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', reason),
+        ),
+        reason: '$failure',
+      );
+    }
+  });
 
   test(
     'a duplicate read under one account is never made under the next',
@@ -318,6 +349,17 @@ final class _Api extends ApiService {
     }
     if (createdSkills.isNotEmpty) await holdList?.future;
     return const WorkspacePagedResponse(items: [], total: 0);
+  }
+
+  Object? accessError;
+
+  @override
+  Future<WorkspaceSkillDetail?> updateWorkspaceSkillAccess(
+    String id,
+    List<WorkspaceAccessGrantInput> grants,
+  ) async {
+    if (accessError case final error?) throw error;
+    return _skill;
   }
 
   /// The list was read again after a copy was made; [holdList] keeps it.

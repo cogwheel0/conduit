@@ -30,6 +30,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -52,6 +53,9 @@ class _RecordingShareApiService extends ApiService {
   int shareCalls = 0;
   int deleteCalls = 0;
   int reads = 0;
+
+  /// What making and deleting a link fail with.
+  Object? changeError;
   final sharedConversationIds = <String>[];
   final deletedConversationIds = <String>[];
 
@@ -81,6 +85,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<String?> shareConversation(String id) async {
     shareCalls += 1;
+    if (changeError case final error?) throw error;
     sharedConversationIds.add(id);
     return 'share-$shareCalls';
   }
@@ -88,6 +93,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<void> deleteSharedConversation(String id) async {
     deleteCalls += 1;
+    if (changeError case final error?) throw error;
     deletedConversationIds.add(id);
   }
 }
@@ -751,6 +757,55 @@ void main() {
 
     check(api.shareCalls).equals(2);
   });
+
+  for (final (button, refused) in [
+    ('chat-share-copy', l10n.chatShareFailed),
+    ('chat-share-system', l10n.chatShareFailed),
+    ('chat-share-delete', l10n.deleteSharedLinkFailed),
+  ]) {
+    testWidgets('$button says whether the server was reached', (tester) async {
+      final asked = RequestOptions(path: '/x', method: 'POST');
+      for (final (error, said) in [
+        (
+          DioException.connectionError(requestOptions: asked, reason: 'away'),
+          l10n.unableToConnectServer,
+        ),
+        (StateError('refused'), refused),
+      ]) {
+        final api = _RecordingShareApiService(serverShareId: 'existing-share')
+          ..changeError = error;
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              isAuthenticatedProvider2.overrideWithValue(true),
+              apiServiceProvider.overrideWithValue(api),
+              currentUserProvider2.overrideWithValue(_testUser),
+              userPermissionsProvider.overrideWith((ref) async => const {}),
+              conversationsProvider.overrideWith(_TestConversations.new),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: conduitLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: ChatShareSheet(
+                  conversation: _chat().copyWith(shareId: 'existing-share'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(Key(button)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text(said), findsOneWidget);
+        await _settleToasts(tester);
+      }
+    });
+  }
 
   testWidgets('platform share uses the latest re-snapshotted URL', (
     tester,

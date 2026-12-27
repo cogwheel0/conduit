@@ -3998,6 +3998,7 @@
   "resourceSharingMissing": "Dit item bestaat niet meer.",
   "resourceSharingLoadFailed": "Kon niet laden wie toegang heeft.",
   "resourceSharingSaveFailed": "Kon de toegang niet opslaan. Probeer het opnieuw.",
+  "resourceSharingNotConfirmed": "De server heeft de wijziging niet bevestigd, dus het is niet bekend of die is opgeslagen. Controleer wie toegang heeft voordat je het opnieuw probeert.",
   "resourceAudiencePrivateHint": "Alleen de mensen en groepen hieronder kunnen het openen.",
   "resourceAudienceOpenHint": "Iedereen met de link kan het bekijken.",
   "channelMembersSearchHint": "Leden zoeken",

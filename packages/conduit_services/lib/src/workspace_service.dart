@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart'
+    show ResourceAccessFailure;
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_clone.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
@@ -19,6 +21,8 @@ import 'package:conduit_core/features/workspace/providers/workspace_providers.da
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit_core/features/workspace/services/workspace_model_avatar_source.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/network/unanswered.dart'
+    show openWebUiChangeMayBeMade;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
@@ -29,6 +33,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 import 'valves_service.dart';
+import 'workspace_access.dart';
 import 'workspace_valves.dart';
 
 /// Implements `workspace.*` over the core's workspace providers.
@@ -524,46 +529,38 @@ final class WorkspaceService {
     return item;
   });
 
+  /// Saves who has access, and reads back what the server kept. Not known to
+  /// be saved, it says so by the reason a sharing sheet knows.
   Future<WorkspaceDetail> setAccess(WorkspaceAccessEdit edit) =>
       _guard(() async {
-        final grants = [for (final g in edit.grants) _grantInput(g)];
-        switch (edit.kind) {
-          case WorkspaceKind.models:
-            final session = _container.read(openWebUiAuthSessionEpochProvider);
-            final model = await _api().getWorkspaceModel(edit.id);
-            if (model == null) throw _notFound(edit.kind, edit.id);
-            // Read under one account, it is not written under the next.
-            if (!identical(
-              session,
-              _container.read(openWebUiAuthSessionEpochProvider),
-            )) {
-              throw const RpcError(
-                code: ConduitErrorCodes.sessionExpired,
-                debugMessage: 'the account changed',
-              );
-            }
-            await _container
-                .read(workspaceModelsProvider.notifier)
-                .updateAccess(edit.id, model.name, grants);
-          case WorkspaceKind.knowledge:
-            await _container
-                .read(workspaceKnowledgeProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.prompts:
-            await _container
-                .read(workspacePromptsProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.tools:
-            await _container
-                .read(workspaceToolsProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.skills:
-            await _container
-                .read(workspaceSkillsProvider.notifier)
-                .updateAccess(edit.id, grants);
+        var written = false;
+        try {
+          await writeWorkspaceAccess(
+            _container,
+            edit,
+            modelName: () async =>
+                (await _api().getWorkspaceModel(edit.id) ??
+                        (throw _notFound(edit.kind, edit.id)))
+                    .name,
+          );
+          written = true;
+          _announce(edit.kind, edit.id);
+          return await _detail(edit.kind, edit.id);
+        } on DioException catch (error) {
+          // A read before the write leaves nothing open.
+          final open =
+              written ||
+              error.requestOptions.method != 'GET' &&
+                  openWebUiChangeMayBeMade(error);
+          if (!open) rethrow;
+          throw RpcError(
+            code: ConduitErrorCodes.connectionFailed,
+            args: <String, String>{
+              'reason': ResourceAccessFailure.notConfirmed.name,
+            },
+            debugMessage: 'the new access was not confirmed',
+          );
         }
-        _announce(edit.kind, edit.id);
-        return _detail(edit.kind, edit.id);
       });
 
   Future<WorkspacePrincipals> principals(WorkspacePrincipalQuery query) =>

@@ -4036,6 +4036,7 @@
   "resourceSharingMissing": "Этот элемент больше не существует.",
   "resourceSharingLoadFailed": "Не удалось загрузить список тех, у кого есть доступ.",
   "resourceSharingSaveFailed": "Не удалось сохранить доступ. Повторите попытку.",
+  "resourceSharingNotConfirmed": "Сервер не подтвердил изменение, поэтому неизвестно, сохранено ли оно. Прежде чем повторить попытку, проверьте, у кого есть доступ.",
   "resourceAudiencePrivateHint": "Открыть могут только перечисленные ниже пользователи и группы.",
   "resourceAudienceOpenHint": "Просмотреть может любой, у кого есть ссылка.",
   "channelMembersSearchHint": "Поиск участников",

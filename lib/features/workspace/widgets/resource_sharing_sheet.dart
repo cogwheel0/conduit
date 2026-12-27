@@ -4,6 +4,7 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/conduit_loading.dart';
@@ -135,6 +136,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
       ResourceAccessFailure.denied => l10n.resourceSharingDenied,
       ResourceAccessFailure.missing => l10n.resourceSharingMissing,
       ResourceAccessFailure.notEditable => l10n.resourceSharingDenied,
+      ResourceAccessFailure.notConfirmed => l10n.resourceSharingNotConfirmed,
     };
   }
 
@@ -179,11 +181,44 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
       }
       return const WorkspaceAccessSaveOutcome.saved();
     } on ResourceAccessException catch (error) {
+      if (error.failure == ResourceAccessFailure.notConfirmed) {
+        return _readAfterUnconfirmed(l10n, error);
+      }
       return WorkspaceAccessSaveOutcome.failed(
         _failureMessage(l10n, error.failure),
       );
+    } catch (error) {
+      return WorkspaceAccessSaveOutcome.failed(
+        failedOrNotReached(l10n, error, l10n.resourceSharingSaveFailed),
+      );
+    }
+  }
+
+  /// Nothing more is saved over access that isn't known: what the server has
+  /// now replaces the form, and while that can't be read, the form is gone and
+  /// Retry reads it.
+  Future<WorkspaceAccessSaveOutcome> _readAfterUnconfirmed(
+    AppLocalizations l10n,
+    ResourceAccessException unconfirmed,
+  ) async {
+    final message = _failureMessage(l10n, unconfirmed.failure);
+    try {
+      final now = await widget.controller.load();
+      widget.onSaved?.call(now);
+      if (mounted) setState(() => _snapshot = now);
+      return WorkspaceAccessSaveOutcome.unconfirmed(
+        keptGrants: now.editableGrants,
+        keptAudience: now.audience,
+        message: message,
+      );
     } catch (_) {
-      return WorkspaceAccessSaveOutcome.failed(l10n.resourceSharingSaveFailed);
+      if (mounted) {
+        setState(() {
+          _snapshot = null;
+          _loadFailure = unconfirmed;
+        });
+      }
+      return WorkspaceAccessSaveOutcome.failed(message);
     }
   }
 
@@ -247,7 +282,11 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
                         children: [
                           Text(
                             failure == null
-                                ? l10n.resourceSharingLoadFailed
+                                ? failedOrNotReached(
+                                    l10n,
+                                    _loadError,
+                                    l10n.resourceSharingLoadFailed,
+                                  )
                                 : _failureMessage(l10n, failure.failure),
                             key: const Key('resource-sharing-error'),
                             textAlign: TextAlign.center,

@@ -3999,6 +3999,7 @@
   "resourceSharingMissing": "Este elemento ya no existe.",
   "resourceSharingLoadFailed": "No se pudo cargar quién tiene acceso.",
   "resourceSharingSaveFailed": "No se pudo guardar el acceso. Inténtalo de nuevo.",
+  "resourceSharingNotConfirmed": "El servidor no confirmó el cambio, así que no se sabe si se guardó. Comprueba quién tiene acceso antes de volver a intentarlo.",
   "resourceAudiencePrivateHint": "Solo las personas y los grupos de abajo pueden abrirlo.",
   "resourceAudienceOpenHint": "Cualquiera con el enlace puede verlo.",
   "channelMembersSearchHint": "Buscar miembros",

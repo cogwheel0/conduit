@@ -3999,6 +3999,7 @@
   "resourceSharingMissing": "此項目已不存在。",
   "resourceSharingLoadFailed": "無法載入有權存取的人員。",
   "resourceSharingSaveFailed": "無法儲存存取權限。請再試一次。",
+  "resourceSharingNotConfirmed": "伺服器未確認此變更，無法確定是否已儲存。再試一次之前，請檢查誰有權存取。",
   "resourceAudiencePrivateHint": "只有下方列出的使用者和群組可以開啟。",
   "resourceAudienceOpenHint": "任何擁有連結的人都可以檢視。",
   "channelMembersSearchHint": "搜尋成員",

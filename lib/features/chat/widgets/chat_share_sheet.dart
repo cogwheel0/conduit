@@ -14,6 +14,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatShareSheetRow, chatShareSheetRows;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
@@ -217,8 +218,11 @@ Future<void> _showNativeChatShareSheet({
       if (announce) {
         showMessage(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
       }
-    } catch (_) {
-      showMessage(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
+    } catch (error) {
+      showMessage(
+        failedOrNotReached(l10n, error, l10n.chatShareFailed),
+        type: AdaptiveSnackBarType.error,
+      );
     }
   }
 
@@ -228,8 +232,11 @@ Future<void> _showNativeChatShareSheet({
       await SharePlus.instance.share(
         ShareParams(text: url, sharePositionOrigin: shareOriginForContext()),
       );
-    } catch (_) {
-      showMessage(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
+    } catch (error) {
+      showMessage(
+        failedOrNotReached(l10n, error, l10n.chatShareFailed),
+        type: AdaptiveSnackBarType.error,
+      );
     }
   }
 
@@ -243,9 +250,9 @@ Future<void> _showNativeChatShareSheet({
       unconfirmedShareId = null;
       ConduitHaptics.success();
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
-    } catch (_) {
+    } catch (error) {
       showMessage(
-        l10n.deleteSharedLinkFailed,
+        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -511,8 +518,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       _showSnack(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
-    } catch (_) {
-      _showSnack(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
+    } catch (error) {
+      _showSnack(
+        failedOrNotReached(l10n, error, l10n.chatShareFailed),
+        type: AdaptiveSnackBarType.error,
+      );
     } finally {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -527,8 +537,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     try {
       final url = asIs ? _linkAsIs() : await _ensureShareUrl();
       await widget.share(ShareParams(text: url));
-    } catch (_) {
-      _showSnack(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
+    } catch (error) {
+      _showSnack(
+        failedOrNotReached(l10n, error, l10n.chatShareFailed),
+        type: AdaptiveSnackBarType.error,
+      );
     } finally {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -551,8 +564,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
       }
       ConduitHaptics.success();
       _showSnack(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
-    } catch (_) {
-      _showSnack(l10n.deleteSharedLinkFailed, type: AdaptiveSnackBarType.error);
+    } catch (error) {
+      _showSnack(
+        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
+        type: AdaptiveSnackBarType.error,
+      );
     } finally {
       if (mounted) {
         setState(() => _isDeleting = false);

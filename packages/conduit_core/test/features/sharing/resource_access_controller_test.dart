@@ -288,6 +288,54 @@ void main() {
     },
   );
 
+  test('a save tells what may have been saved from what was not', () async {
+    DioException unanswered(DioExceptionType type) => DioException(
+      requestOptions: RequestOptions(path: '/x'),
+      type: type,
+    );
+    const notConfirmed = ResourceAccessFailure.notConfirmed;
+    // Which request fails, and how: 1 writes, 2 reads what was kept.
+    for (final (request, type, status, failure) in [
+      (1, DioExceptionType.receiveTimeout, null, notConfirmed),
+      (1, null, 500, notConfirmed),
+      (1, DioExceptionType.connectionError, null, null),
+      (1, null, 422, null),
+      (2, DioExceptionType.connectionError, null, notConfirmed),
+      (2, null, 500, notConfirmed),
+      (2, null, 403, ResourceAccessFailure.denied),
+    ]) {
+      final it = (because: 'request $request, $type, $status');
+      adapter
+        ..requests.clear()
+        ..failWith = null
+        ..respondWith = [noteDetail(writeAccess: true)];
+      final controller = openFor(ResourceKind.note, 'n1');
+      final loaded = await controller.load();
+      adapter.failWith = (index) => index != request
+          ? null
+          : type == null
+          ? status
+          : unanswered(type);
+
+      Object? error;
+      try {
+        await controller.save(loaded, const []);
+      } on Object catch (thrown) {
+        error = thrown;
+      }
+
+      check(because: it.because, adapter.requests).length.equals(request + 1);
+      if (failure == null) {
+        check(because: it.because, error).isA<DioException>();
+      } else {
+        check(because: it.because, error)
+            .isA<ResourceAccessException>()
+            .has((e) => e.failure, 'failure')
+            .equals(failure);
+      }
+    }
+  });
+
   test('a revoked read is denied, not missing', () async {
     adapter.statusFor = (path) => path.endsWith('/notes/n1') ? 403 : 404;
     final controller = openFor(ResourceKind.note, 'n1');
@@ -371,6 +419,9 @@ final class _Adapter implements HttpClientAdapter {
 
   int Function(String path)? statusFor;
 
+  /// How the request with this index fails: a status, or a [DioException].
+  Object? Function(int index)? failWith;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -383,7 +434,9 @@ final class _Adapter implements HttpClientAdapter {
       hold = null;
       await gate.future;
     }
-    final status = statusFor?.call(options.path) ?? 200;
+    final failure = failWith?.call(requests.length - 1);
+    if (failure is DioException) throw failure;
+    final status = failure as int? ?? statusFor?.call(options.path) ?? 200;
     final index = (requests.length - 1).clamp(0, respondWith.length - 1);
     return ResponseBody.fromString(
       jsonEncode(status == 200 ? respondWith[index] : {'detail': 'no'}),
