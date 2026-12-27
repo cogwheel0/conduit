@@ -257,6 +257,7 @@ impl ComposerStore {
         self.draft_model = Some(id.to_string());
         self.refresh_options(cx);
         self.follow_model_options(cx);
+        self.model_may_have_come(cx);
         self.release_held(cx);
         cx.notify();
     }

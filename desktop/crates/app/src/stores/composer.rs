@@ -1519,10 +1519,7 @@ impl ComposerStore {
                         if std::mem::take(&mut s.looks_for_model) {
                             s.look_for_model(cx);
                         }
-                        if s.said_no_model && !s.lacks_model() {
-                            s.said_no_model = false;
-                            cx.emit(ComposerEvent::ModelChosen);
-                        }
+                        s.model_may_have_come(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -4646,6 +4643,7 @@ impl ComposerStore {
                                 s.draft_model = found.model_ids.first().cloned();
                                 s.refresh_options(cx);
                                 s.follow_model_options(cx);
+                                s.model_may_have_come(cx);
                             }
                             Err(e) => log::info!("folders.draftModel: {e}"),
                         }

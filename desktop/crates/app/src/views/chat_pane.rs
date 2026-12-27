@@ -480,12 +480,19 @@ impl ChatPane {
             ),
             cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
             // New Chat where one is shown already: what came from outside
-            // gives way to the draft.
+            // gives way to the draft, and a model it lacks is looked for
+            // again (another folder's does so as it opens).
             cx.subscribe(
                 &stores.navigation,
-                |this, _, e: &crate::stores::navigation::OpenRequested, cx| {
+                |this, navigation, e: &crate::stores::navigation::OpenRequested, cx| {
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
                         this.end_outside(true, cx);
+                        let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
+                        this.composer_store.update(cx, |c, cx| {
+                            if c.new_chat_folder() == folder.as_deref() {
+                                c.look_for_model(cx)
+                            }
+                        });
                     }
                 },
             ),
@@ -7839,8 +7846,8 @@ mod tests {
 
         mod compare_refusals;
         mod earlier_messages;
-        mod first_message;
         mod files;
+        mod first_message;
         mod settings;
         mod stored_chat_files;
         mod temporary_off;
