@@ -616,9 +616,21 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   /// answer arriving after its form was left belongs to no form shown.
   int _formVisit = 0;
 
+  /// The form on screen: drawn again, it keeps what is typed in it.
+  String? _formShown;
+
   /// The connection a form opened on: its secrets go to that one or
   /// nowhere.
   String? _formConnection;
+
+  /// Whether form [pageId] is opened anew, rather than drawn again.
+  bool _formOpens(String pageId) {
+    if (_formShown == pageId) return false;
+    _formShown = pageId;
+    _formVisit++;
+    _formConnection = _ref.read(hermesActiveConnectionIdProvider);
+    return true;
+  }
 
   bool get _formOnOtherConnection =>
       _ref.read(hermesActiveConnectionIdProvider) != _formConnection;
@@ -703,8 +715,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         ),
       );
     } else if (detailId == hermesMcpAddPageId) {
-      _formVisit++;
-      _formConnection = _ref.read(hermesActiveConnectionIdProvider);
+      if (!_formOpens(detailId)) return _applyAdd(l10n);
       _add.clear();
       _addNotice = null;
       await _surface.applyDetail(buildHermesMcpAddPage(l10n));
@@ -717,31 +728,26 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         ),
       );
       if (entry == null) return;
-      _formVisit++;
-      _formConnection = _ref.read(hermesActiveConnectionIdProvider);
+      if (!_formOpens(detailId)) return _applyEntry(l10n, entry);
       _entryShown = entry.name;
       _credentials.clear();
       _catalogNotice = null;
       await _surface.applyDetail(buildHermesMcpCatalogEntryPage(l10n, entry));
     } else if (detailId.startsWith(hermesMcpKeyPagePrefix)) {
-      _formVisit++;
-      _formConnection = _ref.read(hermesActiveConnectionIdProvider);
+      final name = Uri.decodeComponent(
+        detailId.substring(hermesMcpKeyPagePrefix.length),
+      );
+      if (!_formOpens(detailId)) return _applyKey(l10n, name);
       _key = '';
       _keyNotice = null;
-      await _surface.applyDetail(
-        buildHermesMcpKeyPage(
-          l10n,
-          Uri.decodeComponent(
-            detailId.substring(hermesMcpKeyPagePrefix.length),
-          ),
-        ),
-      );
+      await _surface.applyDetail(buildHermesMcpKeyPage(l10n, name));
     }
   }
 
   @override
   void pageLeft(String detailId) {
     // What a form held, secrets included, goes with it.
+    if (detailId == _formShown) _formShown = null;
     if (detailId == hermesMcpAddPageId) {
       _formVisit++;
       _add.clear();
@@ -759,6 +765,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
 
   @override
   void settingsClosed() {
+    _formShown = null;
     _add.clear();
     _entryShown = null;
     _credentials.clear();
@@ -1163,6 +1170,23 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     return true;
   }
 
+  Future<void> _applyEntry(
+    AppLocalizations l10n,
+    HermesMcpCatalogEntry entry,
+  ) => _surface.applyDetail(
+    buildHermesMcpCatalogEntryPage(
+      l10n,
+      entry,
+      notice: _catalogNotice,
+      busy: _catalogAdding,
+    ),
+  );
+
+  Future<void> _applyKey(AppLocalizations l10n, String name) =>
+      _surface.applyDetail(
+        buildHermesMcpKeyPage(l10n, name, notice: _keyNotice, busy: _keySaving),
+      );
+
   Future<void> _addFromCatalog(AppLocalizations l10n, String name) async {
     final entry = _catalogEntry(name);
     final service = _service;
@@ -1172,28 +1196,20 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         _entryShown != name) {
       return;
     }
-    Future<void> applyEntry() => _surface.applyDetail(
-      buildHermesMcpCatalogEntryPage(
-        l10n,
-        entry,
-        notice: _catalogNotice,
-        busy: _catalogAdding,
-      ),
-    );
     final credentials = hermesMcpCatalogCredentialValues(entry, _credentials);
     if (credentials == null) {
       _catalogNotice = l10n.hermesMcpFillRequired;
-      return applyEntry();
+      return _applyEntry(l10n, entry);
     }
     _catalogAdding = true;
     _catalogNotice = null;
-    await applyEntry();
+    await _applyEntry(l10n, entry);
     final visit = _formVisit;
     if (_formOnOtherConnection || !identical(service, _service)) {
       _catalogAdding = false;
       _credentials.clear();
       _catalogNotice = l10n.hermesMcpActionFailed;
-      return applyEntry();
+      return _applyEntry(l10n, entry);
     }
     bool stillInstalling;
     try {
@@ -1215,7 +1231,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       if (visit != _formVisit) return;
       _catalogNotice = l10n.hermesMcpActionFailed;
       _credentials.clear();
-      return applyEntry();
+      return _applyEntry(l10n, entry);
     }
     _catalogAdding = false;
     // Another connection in use since: what follows the install -- its
@@ -1266,7 +1282,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     if (service == null || _keySaving || key.isEmpty) return;
     _keySaving = true;
     _keyNotice = null;
-    await _surface.applyDetail(buildHermesMcpKeyPage(l10n, name, busy: true));
+    await _applyKey(l10n, name);
     // Left meanwhile: its key went with it, and nothing is sent.
     if (visit != _formVisit) {
       _keySaving = false;
@@ -1276,9 +1292,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       _keySaving = false;
       _key = '';
       _keyNotice = l10n.hermesMcpActionFailed;
-      await _surface.applyDetail(
-        buildHermesMcpKeyPage(l10n, name, notice: _keyNotice),
-      );
+      await _applyKey(l10n, name);
       return;
     }
     try {
@@ -1302,9 +1316,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       if (visit != _formVisit) return;
       _keyNotice = l10n.hermesMcpActionFailed;
       _key = '';
-      await _surface.applyDetail(
-        buildHermesMcpKeyPage(l10n, name, notice: _keyNotice),
-      );
+      await _applyKey(l10n, name);
     }
   }
 

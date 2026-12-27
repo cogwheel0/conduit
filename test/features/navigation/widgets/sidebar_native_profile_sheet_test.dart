@@ -131,6 +131,9 @@ final class _Harness {
   final presented = <NativeProfileSheetConfig>[];
   final profileUpdates = <Map<Object?, Object?>>[];
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+
+  /// Whether the sheet takes a profile or its editors, once it answers.
+  Future<bool> Function(Map<Object?, Object?> update) takes = (_) async => true;
 }
 
 Future<_Harness> _pump(
@@ -188,8 +191,9 @@ Future<_Harness> _pump(
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger
     ..setMockMethodCallHandler(_nativeSheetChannel, (call) async {
-      harness.profileUpdates.add(call.arguments as Map<Object?, Object?>);
-      return true;
+      final update = call.arguments as Map<Object?, Object?>;
+      harness.profileUpdates.add(update);
+      return harness.takes(update);
     })
     ..setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
       message,
@@ -482,6 +486,68 @@ void main() {
     ).equals('New');
     check([for (final update in harness.profileUpdates) ?update['bio']])
         .deepEquals(['New']);
+  });
+
+  group('a language refresh ends with the sheet it was for:', () {
+    Future<_Harness> open(WidgetTester tester) async {
+      final harness = await _pump(tester, cached: _profile(), appOpener: true);
+      await _tapAvatar(tester);
+      harness.profiles.pending!.complete(_profile());
+      await tester.pump();
+      await tester.pump();
+      harness.profileUpdates.clear();
+      return harness;
+    }
+
+    Future<void> choose(
+      WidgetTester tester,
+      _Harness harness,
+      String language,
+    ) async {
+      await harness.container
+          .read(appLocaleProvider.notifier)
+          .setLocale(Locale(language));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('one that takes no profile is not asked again', (tester) async {
+      final harness = await open(tester);
+      harness.takes = (_) async => false;
+
+      await choose(tester, harness, 'fr');
+      check(harness.profileUpdates).length.equals(1);
+      await choose(tester, harness, 'es');
+
+      check(harness.profileUpdates).length.equals(1);
+    });
+
+    testWidgets('closed before its editors arrive, it hands the next one no '
+        'page', (tester) async {
+      final harness = await open(tester);
+      final answer = Completer<bool>();
+      harness.takes = (update) async =>
+          !update.containsKey('editProfileSheet') || await answer.future;
+      await choose(tester, harness, 'fr');
+      check(harness.profileUpdates.last.keys).contains('editProfileSheet');
+
+      NativeSheetBridge.instance.onDismissed();
+      await tester.pump();
+      answer.complete(false);
+      await tester.pump();
+      await tester.pump();
+
+      await _tapAvatar(tester);
+      harness.patches.clear();
+      await harness.container
+          .read(nativeSheetHydrationServiceProvider)
+          .openDetail(NativeSheetRoutes.profile);
+      check(harness.patches).isEmpty();
+
+      harness.profiles.pending!.complete(_profile());
+      await tester.pump();
+      await tester.pump();
+    });
   });
 
   testWidgets('the Profile page offers no editor until the refresh lands, '

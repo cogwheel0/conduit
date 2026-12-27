@@ -353,6 +353,7 @@ class NativeSheetHydrationService {
       if (event is NativeSheetDismissed) {
         _appearanceDetailPresented = false;
         _openPage = null;
+        _profileRoot = null;
         _newLanguagePages = const {};
         // A Notifications load still on its way has no page left to fill,
         // and the pages it would hand over were forgotten with the sheet.
@@ -447,9 +448,19 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return false;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return false;
+    // Whether the refresh is over: the sheet would not take a step of it, so
+    // it is gone, or it closed meanwhile, whatever stands there now.
+    bool over({required bool taken}) {
+      final own = identical(_profileRoot, root);
+      if (own && !taken) _profileRoot = null;
+      return !own || !taken;
+    }
+
     final pages = newLanguage ? root.pages?.call(l10n) : null;
     if (pages?.profile case final profile?
-        when !await NativeSheetBridge.instance.updateProfile(profile)) {
+        when over(
+          taken: await NativeSheetBridge.instance.updateProfile(profile),
+        )) {
       return false;
     }
     final applied = await _surface.applyDetailPatch(
@@ -475,14 +486,19 @@ class NativeSheetHydrationService {
       ),
       detailSheets: pages?.details ?? const [],
     );
-    if (applied && pages != null) {
-      await NativeSheetBridge.instance.updateProfileEditors(pages.editors);
+    if (over(taken: applied)) return false;
+    if (pages != null) {
+      if (over(
+        taken: await NativeSheetBridge.instance.updateProfileEditors(
+          pages.editors,
+        ),
+      )) {
+        return false;
+      }
       _newLanguagePages = {for (final page in pages.details) page.id: page};
       if (_openPage case final open?) await _showInNewLanguage(open);
     }
-    // The sheet is gone (or never took a root patch); stop rebuilding it.
-    if (!applied && identical(_profileRoot, root)) _profileRoot = null;
-    return applied;
+    return true;
   }
 
   /// The models for a picker that opens. It shows these for as long as it is
