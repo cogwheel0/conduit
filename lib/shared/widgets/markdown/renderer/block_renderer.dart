@@ -286,8 +286,15 @@ class BlockRenderer {
     return _directed([node], _buildInlineRichText([node]));
   }
 
-  Widget _directed(Iterable<CompiledMarkdownNode> nodes, Widget child) =>
-      DirectedBlock(rightToLeft: nodesReadRightToLeft(nodes), child: child);
+  Widget _directed(
+    Iterable<CompiledMarkdownNode> nodes,
+    Widget child, {
+    bool holdsBlocks = false,
+  }) => DirectedBlock(
+    rightToLeft: nodesReadRightToLeft(nodes),
+    holdsBlocks: holdsBlocks,
+    child: child,
+  );
 
   Widget? _renderCompiledNodeBlock(CompiledMarkdownNodeBlock block) {
     final nodePath = block.node.nodeId.isEmpty
@@ -843,6 +850,7 @@ class BlockRenderer {
             child: inner.renderBlocks(children),
           ),
         ),
+        holdsBlocks: true,
       ),
     );
   }
@@ -922,9 +930,11 @@ class BlockRenderer {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-      child: _directed([
-        list,
-      ], Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows)),
+      child: _directed(
+        [list],
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows),
+        holdsBlocks: true,
+      ),
     );
   }
 
@@ -1288,6 +1298,7 @@ class BlockRenderer {
           rowBuilder: (row) => _buildTableRow(row, header.length),
           style: style,
         ),
+        holdsBlocks: true,
       ),
     );
   }
@@ -1421,6 +1432,7 @@ class BlockRenderer {
             ],
           ),
         ),
+        holdsBlocks: true,
       ),
     );
   }

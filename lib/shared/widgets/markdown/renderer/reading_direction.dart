@@ -45,51 +45,59 @@ class ReadingDirectionScope extends InheritedWidget {
 }
 
 /// A whole message or note in the direction the setting names, if it does.
+/// It is always wrapped, so that what is open in it stays when that changes.
 class DirectedDocument extends StatelessWidget {
   const DirectedDocument({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => switch (ReadingDirectionScope.settledOf(
-    context,
-  )) {
-    final direction? => Directionality(textDirection: direction, child: child),
-    null => child,
-  };
+  Widget build(BuildContext context) => Directionality(
+    textDirection:
+        ReadingDirectionScope.settledOf(context) ?? Directionality.of(context),
+    child: child,
+  );
 }
 
 /// A block of a message in the direction its own text has, unless the setting
 /// names one for all. It starts at that side of the page; [inCell], a table's
-/// cell, where the others of its column do.
+/// cell, where the others of its column do. [holdsBlocks] keeps what is open in
+/// it when the direction changes: what stands around it is always the same.
 class DirectedBlock extends StatelessWidget {
   const DirectedBlock({
     super.key,
     required this.rightToLeft,
     this.inCell = false,
+    this.holdsBlocks = false,
     required this.child,
   });
 
   /// Null when the text doesn't say: it reads as what is around it.
   final bool? rightToLeft;
   final bool inCell;
+  final bool holdsBlocks;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final around = Directionality.of(context);
-    if (rightToLeft == null ||
-        rightToLeft == (around == TextDirection.rtl) ||
-        ReadingDirectionScope.of(context) != ChatTextDirection.auto) {
-      return child;
-    }
+    final own = ReadingDirectionScope.of(context) != ChatTextDirection.auto
+        ? around
+        : switch (rightToLeft) {
+            null => around,
+            true => TextDirection.rtl,
+            false => TextDirection.ltr,
+          };
+    if (own == around && !holdsBlocks) return child;
     return Directionality(
-      textDirection: rightToLeft! ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: own,
       child: inCell
           // The end of its own direction is the start of the table's.
           ? DefaultTextStyle.merge(textAlign: TextAlign.end, child: child)
           : Align(
               alignment: AlignmentDirectional.topStart,
+              // As wide as what it holds, unless it goes to the other side.
+              widthFactor: own == around ? 1 : null,
               heightFactor: 1,
               child: child,
             ),
@@ -105,9 +113,7 @@ class LeftToRight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Directionality.of(context) == TextDirection.ltr
-      ? child
-      : Directionality(textDirection: TextDirection.ltr, child: child);
+      Directionality(textDirection: TextDirection.ltr, child: child);
 }
 
 /// [readsRightToLeft] for the text of [nodes], which code and formulas are no

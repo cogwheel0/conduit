@@ -1,13 +1,16 @@
 import 'dart:math';
 
+import 'package:conduit/features/chat/widgets/expanded_text_editor.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/block_pieces.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/inline_renderer.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
+import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/utils/reading_direction.dart';
 import 'package:flutter/rendering.dart';
@@ -220,6 +223,93 @@ void main() {
         expect(_of(tester, 'Pier').rightToLeft, isFalse);
         expect(_of(tester, 'الرصيف').rightToLeft, isTrue);
       }
+    }
+  });
+
+  testWidgets('a table opened to its end stays open when the setting changes', (
+    tester,
+  ) async {
+    final rows = [for (var i = 0; i < 30; i++) '| مرسى $i | $i |'].join('\n');
+    final table = '| المكان | الوقت |\n| --- | --- |\n$rows';
+    for (final markdown in [
+      table,
+      '> ${table.replaceAll('\n', '\n> ')}',
+      '- قائمة\n\n  ${table.replaceAll('\n', '\n  ')}',
+    ]) {
+      await _answer(tester, markdown);
+      expect(find.textContaining('مرسى 29'), findsNothing);
+      await tester.ensureVisible(find.byIcon(Icons.expand_more_rounded));
+      await tester.tap(find.byIcon(Icons.expand_more_rounded));
+      await tester.pump();
+      for (final direction in ChatTextDirection.values.reversed) {
+        await _answer(tester, markdown, direction: direction);
+        expect(
+          find.textContaining('مرسى 29'),
+          findsOneWidget,
+          reason: '$direction, $markdown',
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('what a thought or a tool wrote reads as the setting says in '
+      'its sheet, also one that is open', (tester) async {
+    for (final details in [
+      '<details type="reasoning" done="true" duration="6">\n'
+          '<summary>Thought for 6 seconds</summary>\nHello there\n</details>',
+      '<details type="tool_calls" done="true" id="call_1" name="tides" '
+          'arguments="{}" result="&quot;high&quot;">\n'
+          '<summary>Tool Executed</summary>\nHello there\n</details>',
+    ]) {
+      await _answer(tester, details, direction: ChatTextDirection.rightToLeft);
+      await tester.tap(find.byType(MarkdownDetailsBlock));
+      await tester.pumpAndSettle();
+      expect(_of(tester, 'Hello there').rightToLeft, isTrue, reason: details);
+
+      await _answer(tester, details, direction: ChatTextDirection.leftToRight);
+      await tester.pumpAndSettle();
+      expect(_of(tester, 'Hello there').rightToLeft, isFalse, reason: details);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the expanded message box turns as the inline one does', (
+    tester,
+  ) async {
+    for (final (setting, text, direction) in const [
+      (ChatTextDirection.auto, 'مرحبا', TextDirection.rtl),
+      (ChatTextDirection.auto, 'Hello', TextDirection.ltr),
+      (ChatTextDirection.rightToLeft, 'Hello', TextDirection.rtl),
+    ]) {
+      final controller = TextEditingController(text: text);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [chatReadingDirectionProvider.overrideWithValue(setting)],
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ExpandedTextEditorSheet(
+                controller: controller,
+                onSend: () {},
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText))
+            .renderEditable
+            .textDirection,
+        direction,
+        reason: '$setting, $text',
+      );
     }
   });
 

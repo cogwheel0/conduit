@@ -15,8 +15,9 @@ bool? readsRightToLeft(String text) {
       letter >= 0x1E800 && letter <= 0x1EFFF;
 }
 
-/// A letter, or one of the marks LRM, RLM and ALM.
+/// A letter, unless it is drawn as an emoji (ℹ️), or one of the marks LRM,
+/// RLM and ALM.
 final _firstLetter = RegExp(
-  r'[\p{Alphabetic}\u200E\u200F\u061C]',
+  r'[\p{Alphabetic}\u200E\u200F\u061C](?!\uFE0F)',
   unicode: true,
 );
