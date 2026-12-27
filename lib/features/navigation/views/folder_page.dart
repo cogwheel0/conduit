@@ -749,6 +749,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         text: text,
         attachmentIds: uploadedFileIds,
         attachmentStates: files.attachments,
+        model: owner.model.now(container),
       );
       await untilUncovered();
       if (!_isShowing || !stillSends()) return null;
