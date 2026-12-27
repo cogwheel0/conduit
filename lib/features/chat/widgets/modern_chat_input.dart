@@ -6246,6 +6246,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       builder: (modalContext) => ExpandedTextEditorSheet(
         controller: modalController,
         hint: widget.placeholder,
+        direction: ReadingDirectionScope.of(context),
         onClose: () {
           FocusScope.of(modalContext).unfocus();
           Navigator.of(modalContext).pop(false);

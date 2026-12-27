@@ -392,7 +392,7 @@ class BlockRenderer {
     if (mixedImageParagraph != null) {
       return Padding(
         padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-        child: _directed(children, mixedImageParagraph),
+        child: _directed(children, mixedImageParagraph, holdsBlocks: true),
       );
     }
 
@@ -1310,22 +1310,24 @@ class BlockRenderer {
     final cellStyle = isHeader ? style.tableHeader : style.tableCell;
     final children = cell.children;
     if (isHeader) inlineRenderer.linkColor = style.tableHeaderLinkColor;
+    final (alignment, lines) = switch (cell.attributes['align']) {
+      'left' => (Alignment.topLeft, TextAlign.left),
+      'center' => (Alignment.topCenter, TextAlign.center),
+      'right' => (Alignment.topRight, TextAlign.right),
+      _ => (null, null),
+    };
+    final Widget words = children.isNotEmpty
+        ? MarkdownText(inlineRenderer.render(children, parentStyle: cellStyle))
+        : Text(cell.textContent, style: cellStyle);
+    inlineRenderer.linkColor = style.linkColor;
     final text = DirectedBlock(
       rightToLeft: nodesReadRightToLeft([cell]),
       inCell: true,
-      child: children.isNotEmpty
-          ? MarkdownText(
-              inlineRenderer.render(children, parentStyle: cellStyle),
-            )
-          : Text(cell.textContent, style: cellStyle),
+      // The named side is each line's of a cell that wraps, too.
+      child: lines == null
+          ? words
+          : DefaultTextStyle.merge(textAlign: lines, child: words),
     );
-    inlineRenderer.linkColor = style.linkColor;
-    final alignment = switch (cell.attributes['align']) {
-      'left' => Alignment.topLeft,
-      'center' => Alignment.topCenter,
-      'right' => Alignment.topRight,
-      _ => null,
-    };
     return alignment == null ? text : Align(alignment: alignment, child: text);
   }
 

@@ -56,7 +56,8 @@ class MarkdownDetailsBlock extends StatefulWidget {
 class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   static const _resultPreviewLimit = 10000;
 
-  ChatTextDirection _readingDirection = ChatTextDirection.auto;
+  /// The chat's, for the sheet: it stands outside the chat.
+  final _readingDirection = ValueNotifier(ChatTextDirection.auto);
   final ValueNotifier<int> _sheetRevision = ValueNotifier<int>(0);
   var _isSheetOpen = false;
   var _hasPendingSheetRefresh = false;
@@ -111,10 +112,15 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // The sheet its text opens in is outside the chat.
     final direction = ReadingDirectionScope.of(context);
-    if (direction != _readingDirection) _scheduleSheetRefresh();
-    _readingDirection = direction;
+    if (!_isSheetOpen) {
+      _readingDirection.value = direction;
+    } else {
+      // An open sheet can't be told while widgets build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _readingDirection.value = direction;
+      });
+    }
     _restoreInlineExpansionStateIfNeeded();
   }
 
@@ -143,6 +149,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void dispose() {
     _sheetRevision.dispose();
+    _readingDirection.dispose();
     super.dispose();
   }
 
@@ -264,22 +271,29 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   Widget _buildInlineBody(BuildContext context, Widget body) {
     final theme = context.conduitTheme;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(
-        top: Spacing.xs,
-        start: Spacing.sm,
+    // Its line stands where the thought's own words begin.
+    return Directionality(
+      textDirection: ReadingDirectionScope.textDirectionOf(
+        context,
+        _detailsData.bodyMarkdown,
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            start: BorderSide(
-              color: theme.dividerColor.withValues(alpha: 0.28),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(
+          top: Spacing.xs,
+          start: Spacing.sm,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(
+                color: theme.dividerColor.withValues(alpha: 0.28),
+              ),
             ),
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
-          child: body,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
+            child: body,
+          ),
         ),
       ),
     );
@@ -436,7 +450,12 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
     return body == null
         ? null
-        : ReadingDirectionScope(direction: _readingDirection, child: body);
+        : ValueListenableBuilder(
+            valueListenable: _readingDirection,
+            builder: (_, direction, body) =>
+                ReadingDirectionScope(direction: direction, child: body!),
+            child: body,
+          );
   }
 
   Widget _buildLeadingIcon(

@@ -9,9 +9,10 @@ import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 import '../../../shared/widgets/themed_sheets.dart';
-import 'chat_reading_direction.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
 
 /// Full-screen bottom sheet editor shown when the chat input grows large.
 ///
@@ -24,12 +25,16 @@ class ExpandedTextEditorSheet extends StatefulWidget {
     required this.controller,
     required this.onSend,
     required this.onClose,
+    this.direction = ChatTextDirection.auto,
     this.hint,
   });
 
   final TextEditingController controller;
   final VoidCallback onSend;
   final VoidCallback onClose;
+
+  /// Which way the message box it was opened from reads.
+  final ChatTextDirection direction;
 
   /// Shown while the editor is empty: the composer's own placeholder (such
   /// as "Ask" and the chat's model), or "Ask Conduit".
@@ -133,7 +138,8 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
           ),
           // Text editor
           Expanded(
-            child: ChatReadingDirection(
+            child: ReadingDirectionScope(
+              direction: widget.direction,
               child: TypedTextDirection(
                 controller: widget.controller,
                 child: TextField(

@@ -186,6 +186,7 @@ void main() {
     }
 
     final long = List.filled(30, 'harbour').join(' ');
+    final arabic = List.filled(30, 'ميناء').join(' ');
     for (final (rule, side) in const [
       ('---', 'start'),
       (':---', 'left'),
@@ -193,8 +194,8 @@ void main() {
       (':---:', 'center'),
     ]) {
       for (final (head, cells, rightToLeft) in [
-        ('المكان', ['Pier', 'الرصيف', if (side == 'start') long], true),
-        ('Place', ['الرصيف', 'Pier'], false),
+        ('المكان', ['Pier', 'الرصيف', long], true),
+        ('Place', ['الرصيف', 'Pier', arabic, long], false),
       ]) {
         await _answer(
           tester,
@@ -335,6 +336,72 @@ void main() {
     }
   });
 
+  testWidgets('a table opened in a sheet stays open when the setting changes '
+      'there', (tester) async {
+    final rows = [for (var i = 0; i < 30; i++) '| مرسى $i | $i |'].join('\n');
+    final details =
+        '<details type="reasoning" done="true" duration="6">\n'
+        '<summary>Thought for 6 seconds</summary>\n'
+        '| المكان | الوقت |\n| --- | --- |\n$rows\n</details>';
+    await _answer(tester, details);
+    await tester.tap(find.byType(MarkdownDetailsBlock));
+    await tester.pumpAndSettle();
+    tester
+        .widget<TextButton>(
+          find.ancestor(
+            of: find.byIcon(Icons.expand_more_rounded).last,
+            matching: find.byWidgetPredicate((widget) => widget is TextButton),
+          ),
+        )
+        .onPressed!();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('مرسى 29'), findsOneWidget);
+    await _answer(tester, details, direction: ChatTextDirection.leftToRight);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('مرسى 29'), findsOneWidget);
+  });
+
+  testWidgets('a picture in a paragraph is not made anew as its first letter '
+      'comes', (tester) async {
+    Future<void> answer(String below) => _show(
+      tester,
+      ConduitMarkdownWidget(
+        compiledDocument: compilePreparedMarkdownSync(
+          '![tide](https://example.test/tide.png)\n$below',
+        ),
+        imageBuilder: (_, _, _) =>
+            const SizedBox(key: ValueKey('picture'), width: 40, height: 40),
+      ),
+    );
+    final picture = find.byKey(const ValueKey('picture'));
+    await answer('1 2');
+    final before = tester.element(picture);
+    final at = tester.getRect(picture);
+    expect(at.size, const Size(40, 40));
+    expect(at.left, 0);
+    await answer('1 2 مرحبا');
+    expect(tester.element(picture), same(before));
+  });
+
+  testWidgets('a thought being written has its line where its words begin', (
+    tester,
+  ) async {
+    await _answer(
+      tester,
+      '<details type="reasoning" done="false">\n<summary>Thinking…</summary>\n'
+      'مرحبا\n</details>',
+    );
+    await tester.tap(find.byType(MarkdownDetailsBlock));
+    await tester.pump(const Duration(seconds: 1));
+    final line = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).border is BorderDirectional,
+    );
+    expect(Directionality.of(tester.element(line.last)), TextDirection.rtl);
+  });
+
   testWidgets('the expanded message box turns as the inline one does', (
     tester,
   ) async {
@@ -348,7 +415,12 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           key: UniqueKey(),
-          overrides: [chatReadingDirectionProvider.overrideWithValue(setting)],
+          // An open chat's: a channel's message box doesn't go by it.
+          overrides: [
+            chatReadingDirectionProvider.overrideWithValue(
+              ChatTextDirection.rightToLeft,
+            ),
+          ],
           child: MaterialApp(
             theme: AppTheme.light(TweakcnThemes.t3Chat),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -356,6 +428,7 @@ void main() {
             home: Scaffold(
               body: ExpandedTextEditorSheet(
                 controller: controller,
+                direction: setting,
                 onSend: () {},
                 onClose: () {},
               ),
