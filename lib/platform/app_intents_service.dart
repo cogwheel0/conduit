@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
+import 'uncover_app.dart';
 
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show composerAttachmentKinds;
@@ -1061,6 +1062,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     bool resetChat = false,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
+    await uncoverApp();
+    if (!ref.mounted) throw StateError('App not ready');
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
@@ -1102,6 +1105,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   }
 
   Future<void> _startVoiceCall() async {
+    if (!ref.mounted) throw StateError('App not ready');
+    await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
