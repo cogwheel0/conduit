@@ -555,7 +555,7 @@ Future<bool> dispatchChatTransport({
           .read(terminalDisplayFileProvider.notifier)
           .handleEvent(type, data, modelId: modelId);
     },
-    onInteractivePrompt: (type, data, acknowledge) => ref
+    onInteractivePrompt: (type, data, acknowledge, {messageId}) => ref
         .read(openWebUiLivePromptProvider.notifier)
         .takeFromStream(
           // The socket is one account's on one server.
@@ -565,7 +565,9 @@ Future<bool> dispatchChatTransport({
               ? OpenWebUiStreamChat.left
               : OpenWebUiStreamChat.gone,
           conversationId: activeConversationId,
-          answerId: assistantMessageId,
+          answerId: messageId == null || messageId.isEmpty
+              ? assistantMessageId
+              : messageId,
           type: type,
           data: data,
           acknowledge: acknowledge,

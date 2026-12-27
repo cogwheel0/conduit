@@ -487,7 +487,7 @@ class TtsManager {
     final request = ++_readingRequests;
 
     // Cancel any existing session
-    await stop();
+    await _stopSession();
 
     // Ensure TTS is initialized
     await _ensureTtsInitialized();
@@ -587,7 +587,7 @@ class TtsManager {
     }
     _streamedBy = last;
     final request = ++_readingRequests;
-    await stop();
+    await _stopSession();
     await _ensureTtsInitialized();
     // Asked for again meanwhile: the later request plays, not this one.
     if (request != _readingRequests) return null;
@@ -1070,7 +1070,13 @@ class TtsManager {
   }
 
   /// Stops the current playback.
-  Future<void> stop() async {
+  Future<void> stop() {
+    // Nor does one start that still waits for the reading before it.
+    _readingRequests++;
+    return _stopSession();
+  }
+
+  Future<void> _stopSession() async {
     final session = _activeSession;
     if (session == null) return;
 

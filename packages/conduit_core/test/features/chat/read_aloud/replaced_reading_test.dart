@@ -236,6 +236,54 @@ void main() {
     });
   }
 
+  for (final answeredAgain in [false, true]) {
+    test('a call that is hung up while another speaker is begun leaves '
+        '${answeredAgain ? 'only what was begun since' : 'nothing'}', () async {
+      final leases = <String>{};
+      final (begin, end) = (
+        TtsManager.beginBackgroundLease,
+        TtsManager.endBackgroundLease,
+      );
+      TtsManager.beginBackgroundLease = (id) async => leases.add(id);
+      TtsManager.endBackgroundLease = (id) async => leases.remove(id);
+      addTearDown(() {
+        TtsManager.beginBackgroundLease = begin;
+        TtsManager.endBackgroundLease = end;
+      });
+      final mill = _Server();
+      final harbour = _Server()..source = ServerSpeechSource.openWebUi;
+      final service = TextToSpeechService();
+      addTearDown(service.dispose);
+      await service.initialize(engine: TtsEngine.server);
+      late final ChatVoiceSpeech speech;
+      final facts = MicrophoneFacts(() => unawaited(speech.look()));
+      speech = ChatVoiceSpeech(
+        service,
+        facts,
+        (_, _) {},
+        () => (known: true, speaker: harbour),
+      );
+      await speech.prepare(mill);
+      speech.open();
+      check(leases).length.equals(1);
+
+      final stopping = player.stopGate = Completer<void>();
+      final saying = speech.say('Ferry at noon.');
+      await pumpEventQueue();
+      final ended = speech.end();
+      final again = answeredAgain
+          ? service.startStreamingTts(speaker: mill)
+          : null;
+      stopping.complete();
+      await Future.wait<void>([saying, ended, ?again]);
+      await pumpEventQueue();
+
+      check(manager.isPlaying).equals(answeredAgain);
+      check(leases).length.equals(answeredAgain ? 1 : 0);
+      check(harbour.said).isEmpty();
+    });
+  }
+
   for (final streaming in [false, true]) {
     test(
       '${streaming ? 'a call\'s reply' : 'a reading'} goes to the server '
@@ -655,7 +703,7 @@ final class _Server extends Fake implements ServerSpeechProvider {
   final turns = <String, List<Future<SynthesizedSpeech> Function()>>{};
 
   @override
-  ServerSpeechSource get source => ServerSpeechSource.hermes;
+  ServerSpeechSource source = ServerSpeechSource.hermes;
 
   @override
   bool canSynthesize = true;

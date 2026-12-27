@@ -13380,6 +13380,10 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "This question ran out before you answered.",
+  "@chatQuestionRanOut": {
+    "description": "Quiet line under an answer whose tool asked the person something (a yes or no, a text or a set of questions) that nobody answered in time (two minutes, say). The question is the tool's, not the person's, and can no longer be answered."
+  },
   "personalConnectionsMovedToTether": "This server now takes personal tools and terminals from your devices through Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
