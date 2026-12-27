@@ -54,6 +54,7 @@ import 'speech.dart';
 import 'apple.dart';
 import 'location.dart';
 import 'calls.dart';
+import 'folders.dart';
 import 'voice.dart';
 import 'web_search.dart';
 import 'webhooks.dart';

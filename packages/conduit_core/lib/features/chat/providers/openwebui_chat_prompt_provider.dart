@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/chat/providers/openwebui_ran_out_questions.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
@@ -18,6 +19,7 @@ import 'package:conduit_core/providers/host_ports.dart'
     show uiRequestPortProvider;
 import 'package:conduit_core/services/openwebui_input_question.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 @visibleForTesting
 Duration? debugOpenWebUiPromptTimeoutOverride;
@@ -133,6 +135,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// WebUI sends it again over the next one ([OpenWebUiWaitingForms]).
   bool _rejoins = false;
 
+  /// The answer that asked the question held, when it is known. A server's
+  /// form, which is kept and sent again by rules of its own, has none.
+  String? _heldAnswerId;
+
   /// Who was signed in when the form held arrived.
   String? _heldUserId;
 
@@ -171,6 +177,20 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         _letTextGo(text, answer: true);
       }
       _cancelTextQuestions();
+    });
+    // Without this a question of a temporary chat would be left behind as the
+    // chat's id is renewed.
+    ref.listen<String?>(activeConversationProvider.select((chat) => chat?.id), (
+      was,
+      now,
+    ) {
+      if (!ref.read(openWebUiRanOutQuestionsProvider.exists) ||
+          !isActiveConversationInPlaceRemap(ref, was, now)) {
+        return;
+      }
+      unawaited(
+        ref.read(openWebUiRanOutQuestionsProvider.notifier).moved(was!, now!),
+      );
     });
     // The app's own chat only: a window's chat keeps nothing for another.
     if (ref.read(openWebUiFormsRejoinProvider)) {
@@ -221,19 +241,24 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     required void Function(dynamic response) acknowledge,
     SocketService? socket,
     bool open = false,
+    String? answerId,
   }) {
     if (type == 'request:interaction:done') {
       final id = data['interaction_id'];
       if (id is String) {
-        _ended(id);
+        _ended(id, SocketInteractionEnd.server);
         for (final question in [..._textQuestions]) {
-          if (question.interaction == id) question.end();
+          if (question.interaction == id) {
+            _textEnded(question, SocketInteractionEnd.server);
+          }
         }
       }
       return;
     }
     if (type == 'input') {
-      unawaited(_askText(conversationId, data, acknowledge, socket));
+      unawaited(
+        _askText(conversationId, data, acknowledge, socket, answerId: answerId),
+      );
       return;
     }
     // A form for a chat whose kept form Open WebUI has stopped waiting on
@@ -295,6 +320,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     final prompt = _question(type, data, acknowledge);
     if (prompt != null) {
       _hold(conversationId, prompt, acknowledge, data, socket);
+      _heldAnswerId = answerId;
     }
   }
 
@@ -340,6 +366,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
     SocketService? socket,
+    String? answerId,
   }) {
     if (conversationId.isEmpty ||
         isTemporaryChat(conversationId) ||
@@ -361,6 +388,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
           interaction,
           socket,
           clock.now().add(_textTimeout),
+          answerId,
         ),
       );
       return true;
@@ -392,6 +420,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
           acknowledge,
           interaction,
           socket,
+          answerId,
         ),
       );
       return true;
@@ -402,6 +431,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       data: data,
       acknowledge: acknowledge,
       socket: socket,
+      answerId: answerId,
     );
     return true;
   }
@@ -463,6 +493,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void takeFromStream({
     required OpenWebUiStreamChat chat,
     required String? conversationId,
+    String? answerId,
     required String type,
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
@@ -508,6 +539,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
           data: data,
           acknowledge: acknowledge,
           socket: socket,
+          answerId: answerId,
         )) {
       return;
     }
@@ -527,6 +559,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       acknowledge: acknowledge,
       socket: socket,
       open: owned,
+      answerId: answerId,
     );
   }
 
@@ -548,6 +581,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     void Function(dynamic response) acknowledge,
     SocketService? socket, {
     DateTime? expiresAt,
+    String? answerId,
   }) async {
     final question = _TextQuestion(
       conversationId,
@@ -556,18 +590,20 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         'input:${clock.now().microsecondsSinceEpoch}:${_textQuestions.length}',
       ),
       acknowledge,
+      expiresAt ?? clock.now().add(_textTimeout),
+      answerId,
     );
     _textQuestions.add(question);
     final unwatch = socket?.onInteractionDone(
       question.interaction,
-      (_) => question.end(),
+      (why) => _textEnded(question, why),
     );
     final timeout = expiresAt == null
         ? null
-        : Timer(
-            expiresAt.difference(clock.now()),
-            () => _cancelTextQuestion(question),
-          );
+        : Timer(expiresAt.difference(clock.now()), () {
+            _noteRanOut(question.chat, question.answerId);
+            _cancelTextQuestion(question);
+          });
     String? answer;
     try {
       answer = await askOpenWebUiInput(
@@ -593,6 +629,13 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     }
   }
 
+  void _textEnded(_TextQuestion question, SocketInteractionEnd why) {
+    if (question.waits && _ranOutBy(why, question.expiresAt)) {
+      _noteRanOut(question.chat, question.answerId);
+    }
+    question.end();
+  }
+
   void _cancelTextQuestion(_TextQuestion question) {
     if (question.waits) _safeAcknowledge(question.acknowledge, _cancelledText);
     question.end();
@@ -602,6 +645,35 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     if (state == null && _acknowledge == null) return;
     _settle(_cancelledAnswer(state?.prompt.kind));
   }
+
+  /// The time of what is held is up.
+  void _timedOut() {
+    if (state case final held?) _noteRanOut(held.conversationId, _heldAnswerId);
+    cancel();
+  }
+
+  void _noteRanOut(String chatId, String? answerId) {
+    if (!ref.mounted) return;
+    if (answerId == null) {
+      // A server's own form belongs to no answer.
+      DebugLogger.log('ran-out-question-of-no-answer', scope: 'chat/prompts');
+      return;
+    }
+    unawaited(
+      ref
+          .read(openWebUiRanOutQuestionsProvider.notifier)
+          .note(chatId, answerId),
+    );
+  }
+
+  /// Open WebUI's timer starts before ours, and its end of a request names no
+  /// reason: one this close to the deadline is taken for the deadline, an
+  /// earlier one for an answer given elsewhere.
+  static const Duration _serverLead = Duration(seconds: 5);
+
+  static bool _ranOutBy(SocketInteractionEnd why, DateTime expiresAt) =>
+      why == SocketInteractionEnd.server &&
+      !clock.now().isBefore(expiresAt.subtract(_serverLead));
 
   /// Whether a form waits in [chatId] that can be answered now (not waiting
   /// to be sent again).
@@ -659,7 +731,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     for (final text in [..._leftTexts]) {
       if (text.chat != chatId) continue;
       final late = !text.expiresAt.isAfter(clock.now());
-      _letTextGo(text, answer: late);
+      _letTextGo(text, answer: late, ranOut: late);
       if (late) continue;
       unawaited(
         _askText(
@@ -668,6 +740,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
           text.acknowledge,
           text.socket,
           expiresAt: text.expiresAt,
+          answerId: text.answerId,
         ),
       );
     }
@@ -691,7 +764,8 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _heldUserId = _signedInUserId();
     // Its chat may have got another id meanwhile.
     state = shown._in(chatId);
-    _timeout = Timer(shown.expiresAt.difference(clock.now()), cancel);
+    _heldAnswerId = left.answerId;
+    _timeout = Timer(shown.expiresAt.difference(clock.now()), _timedOut);
     _interaction = left.interaction;
     _watchEnd(left.socket);
   }
@@ -712,22 +786,30 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     }
     final chatId = held.conversationId;
     final socket = _heldSocket;
+    final answerId = _heldAnswerId;
     final acknowledge = _letGo();
     if (acknowledge == null) return true;
-    _putAside(chatId, _LeftPrompt(held, acknowledge, interaction, socket));
+    _putAside(
+      chatId,
+      _LeftPrompt(held, acknowledge, interaction, socket, answerId),
+    );
     return true;
   }
 
   void _putAside(String chatId, _LeftPrompt left) {
     left.timeout = Timer(
       left.shown.expiresAt.difference(clock.now()),
-      () => _letLeftGo(chatId, answer: true),
+      () => _letLeftGo(chatId, answer: true, ranOut: true),
     );
     left.stopWatching = left.socket?.onInteractionDone(
       left.interaction,
-      (_) => scheduleMicrotask(() {
+      (why) => scheduleMicrotask(() {
         if (ref.mounted && identical(_left[chatId], left)) {
-          _letLeftGo(chatId, answer: false);
+          _letLeftGo(
+            chatId,
+            answer: false,
+            ranOut: _ranOutBy(why, left.shown.expiresAt),
+          );
         }
       }),
     );
@@ -735,10 +817,11 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     scheduleMicrotask(_tellQuestionChats);
   }
 
-  void _letLeftGo(String chatId, {required bool answer}) {
+  void _letLeftGo(String chatId, {required bool answer, bool ranOut = false}) {
     final left = _left.remove(chatId);
     if (left == null) return;
     left.end();
+    if (ranOut) _noteRanOut(chatId, left.answerId);
     if (answer) {
       _safeAcknowledge(
         left.acknowledge,
@@ -751,21 +834,23 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void _waitWithText(_LeftText text) {
     text.timeout = Timer(
       text.expiresAt.difference(clock.now()),
-      () => _letTextGo(text, answer: true),
+      () => _letTextGo(text, answer: true, ranOut: true),
     );
     text.stopWatching = text.socket?.onInteractionDone(
       text.interaction,
-      (_) => scheduleMicrotask(() {
-        if (ref.mounted) _letTextGo(text, answer: false);
+      (why) => scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        _letTextGo(text, answer: false, ranOut: _ranOutBy(why, text.expiresAt));
       }),
     );
     _leftTexts.add(text);
     scheduleMicrotask(_tellQuestionChats);
   }
 
-  void _letTextGo(_LeftText text, {required bool answer}) {
+  void _letTextGo(_LeftText text, {required bool answer, bool ranOut = false}) {
     if (!_leftTexts.remove(text)) return;
     text.end();
+    if (ranOut) _noteRanOut(text.chat, text.answerId);
     if (answer) _safeAcknowledge(text.acknowledge, _cancelledText);
     if (ref.mounted) scheduleMicrotask(_tellQuestionChats);
   }
@@ -820,7 +905,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     final held = state;
     if (held == null || held.conversationId != chatId || !_rejoins) return;
     final id = _interaction;
-    if (id != null) _ended(id);
+    if (id != null) _ended(id, SocketInteractionEnd.connection);
   }
 
   void _hold(
@@ -855,7 +940,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       prompt: prompt,
       expiresAt: expiresAt,
     );
-    _timeout = Timer(expiresAt.difference(clock.now()), cancel);
+    _timeout = Timer(expiresAt.difference(clock.now()), _timedOut);
     _interaction = openWebUiInteractionKey(data, prompt.identity);
     _watchEnd(socket);
     if (waiting != null) {
@@ -878,7 +963,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       (why) => scheduleMicrotask(() {
         if (!ref.mounted) return;
         if (why == SocketInteractionEnd.server) {
-          _ended(id);
+          _ended(id, why);
         } else {
           _connectionWent(id);
         }
@@ -893,7 +978,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     final held = state;
     if (held == null || _interaction != interactionId) return;
     if (!_rejoins || _signedInUserId() != _heldUserId) {
-      _ended(interactionId);
+      _ended(interactionId, SocketInteractionEnd.connection);
       return;
     }
     _acknowledge = null;
@@ -956,14 +1041,23 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// The server stopped waiting on the request [interactionId] (answered,
   /// timed out, or its connection went): it goes without an answer, which
   /// nobody would read.
-  void _ended(String interactionId) {
+  void _ended(String interactionId, SocketInteractionEnd why) {
     for (final MapEntry(key: chat, value: left) in [..._left.entries]) {
-      if (left.interaction == interactionId) _letLeftGo(chat, answer: false);
+      if (left.interaction != interactionId) continue;
+      final ranOut = _ranOutBy(why, left.shown.expiresAt);
+      _letLeftGo(chat, answer: false, ranOut: ranOut);
     }
     for (final text in [..._leftTexts]) {
-      if (text.interaction == interactionId) _letTextGo(text, answer: false);
+      if (text.interaction != interactionId) continue;
+      final ranOut = _ranOutBy(why, text.expiresAt);
+      _letTextGo(text, answer: false, ranOut: ranOut);
     }
-    if (state != null && _interaction == interactionId) _letGo();
+    final held = state;
+    if (held == null || _interaction != interactionId) return;
+    if (_ranOutBy(why, held.expiresAt)) {
+      _noteRanOut(held.conversationId, _heldAnswerId);
+    }
+    _letGo();
   }
 
   void _unwatchEnd() {
@@ -991,6 +1085,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _timeout = null;
     _heldData = null;
     _heldSocket = null;
+    _heldAnswerId = null;
     state = null;
     return acknowledge;
   }
@@ -1029,11 +1124,14 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
 
 /// What waits in a chat the person left, over the [socket] it is answered on.
 abstract base class _Left {
-  _Left(this.acknowledge, this.interaction, this.socket);
+  _Left(this.acknowledge, this.interaction, this.socket, this.answerId);
 
   final void Function(dynamic response) acknowledge;
   final String interaction;
   final SocketService? socket;
+
+  /// The answer that asked, when it is known.
+  final String? answerId;
   Timer? timeout;
   void Function()? stopWatching;
 
@@ -1045,7 +1143,13 @@ abstract base class _Left {
 
 /// A question or confirmation, as it is held once [shown].
 final class _LeftPrompt extends _Left {
-  _LeftPrompt(this.shown, super.acknowledge, super.interaction, super.socket);
+  _LeftPrompt(
+    this.shown,
+    super.acknowledge,
+    super.interaction,
+    super.socket,
+    super.answerId,
+  );
 
   final OpenWebUiLivePromptState shown;
 }
@@ -1059,6 +1163,7 @@ final class _LeftText extends _Left {
     super.interaction,
     super.socket,
     this.expiresAt,
+    super.answerId,
   );
 
   /// It can get another id in place.
@@ -1069,12 +1174,24 @@ final class _LeftText extends _Left {
 
 /// A text question the host is asking for [chat], while the server [waits].
 final class _TextQuestion {
-  _TextQuestion(this.chat, this.interaction, this.acknowledge);
+  _TextQuestion(
+    this.chat,
+    this.interaction,
+    this.acknowledge,
+    this.expiresAt,
+    this.answerId,
+  );
 
   /// It can get another id in place.
   String chat;
   final String interaction;
   final void Function(dynamic response) acknowledge;
+
+  /// When the server stops waiting.
+  final DateTime expiresAt;
+
+  /// The answer that asked, when it is known.
+  final String? answerId;
   final Completer<void> _ended = Completer<void>();
 
   Future<void> get ended => _ended.future;

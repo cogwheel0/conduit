@@ -291,6 +291,7 @@ class IdRemapper {
       // ownership from a globally colliding message id.
       await _db.composerDraftsDao.remapDraft('chat', localId, serverId);
       await _db.syncMetaDao.setChatRemapTarget(localId, serverId);
+      await _db.syncMetaDao.remapRanOutQuestions(localId, serverId);
       return ChatRemapResult.rewritten;
     });
 
