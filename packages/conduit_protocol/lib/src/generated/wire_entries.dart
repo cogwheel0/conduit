@@ -583,7 +583,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ModelPromptEdit': 0x3bc68aa0f86f,
   'dto ModelPromptRef': 0x8546f174f667,
   'dto ModelSection': 0xa28700896de5,
-  'dto ModelSummary': 0xfc0bb9255144,
+  'dto ModelSummary': 0x9fe0856786d3,
   'dto MoveChat': 0x263b85ce2311,
   'dto MoveFolder': 0x413360fa39d0,
   'dto NetworkReport': 0x216cb8e06f62,

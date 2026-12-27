@@ -2695,7 +2695,7 @@ impl ChatComposer {
             item(
                 &mut rows,
                 ellipsis(l10n.chat_compare_models_action()),
-                !has_text,
+                !has_text || self.composer.read(cx).comparable_models().is_empty(),
                 None,
                 ComposerMenu::CompareModels,
             );
@@ -3050,18 +3050,7 @@ impl ChatComposer {
     /// are chosen), and choosing a checked one unchecks it.
     fn choose_compare_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
-        let first = store.next_model().map(|m| m.id.clone());
-        let others: Vec<ModelSummary> = store
-            .models
-            .as_ref()
-            .map(|l| {
-                l.models
-                    .iter()
-                    .filter(|m| Some(&m.id) != first.as_ref())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+        let others = store.comparable_models();
         if others.is_empty() {
             return;
         }

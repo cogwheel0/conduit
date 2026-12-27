@@ -1105,7 +1105,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tools",
     "vision"
   ],
-  "fromDevice": false
+  "fromDevice": false,
+  "comparable": false
 }''',
 
   'modelList': r'''
@@ -1116,7 +1117,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "GPT-4o",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -1129,7 +1131,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "profileId": "home",
         "remoteModelId": "llama3"
       },
-      "logo": "meta"
+      "logo": "meta",
+      "comparable": false
     },
     {
       "id": "qwen3:8b",
@@ -1137,7 +1140,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
-      "device": "Studio Mac · Garage lab"
+      "device": "Studio Mac · Garage lab",
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -10654,7 +10658,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": true,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -14164,7 +14169,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -14185,7 +14191,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "agent": "codex",
         "agentName": "Codex",
         "model": "gpt-5.1"
-      }
+      },
+      "comparable": false
     }
   ],
   "agentNames": {

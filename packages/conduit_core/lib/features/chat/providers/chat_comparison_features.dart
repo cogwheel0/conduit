@@ -1,13 +1,19 @@
 part of 'chat_providers.dart';
 
-/// A folder draft can use a different model from the open chat.
-final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
-  (ref, model) =>
+/// Whether the account in use can compare at all, whatever the models.
+final _comparisonAccountAvailable = Provider.autoDispose<bool>(
+  (ref) =>
       ref.watch(apiServiceProvider) != null &&
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
       ref.watch(openWebUiComparisonSwitchedOnProvider) &&
-      !ref.watch(reviewerModeProvider) &&
+      !ref.watch(reviewerModeProvider),
+);
+
+/// A folder draft can use a different model from the open chat.
+final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
+  (ref, model) =>
+      ref.watch(_comparisonAccountAvailable) &&
       _comparisonTakes(ref.watch, model),
 );
 
@@ -37,9 +43,23 @@ bool _comparisonAvailable(
   bool? temporary,
 }) =>
     model != null &&
-    !_comparisonWouldBeTemporary(read, chat, temporary: temporary) &&
-    (chat == null || conversationUsesOpenWebUiStorage(chat)) &&
+    _comparisonSuits(read, chat, temporary: temporary) &&
     read(_comparisonModelAvailable(model));
+
+bool _comparisonSuits(
+  T Function<T>(ProviderListenable<T>) read,
+  Conversation? chat, {
+  bool? temporary,
+}) =>
+    !_comparisonWouldBeTemporary(read, chat, temporary: temporary) &&
+    (chat == null || conversationUsesOpenWebUiStorage(chat));
+
+/// Whether [chat], or the new one when null, can hold a comparison: what is in
+/// the way otherwise is the models ([comparisonLeavesOut]).
+bool comparisonAvailableIn(
+  T Function<T>(ProviderListenable<T>) read,
+  Conversation? chat,
+) => _comparisonSuits(read, chat) && read(_comparisonAccountAvailable);
 
 /// [comparisonCommandAvailableProvider] for [chat] with [model], whatever the
 /// app shows; for a new chat when null, [temporary] or not.
@@ -74,8 +94,7 @@ Future<ComparisonFeatures> comparisonFeaturesFor(
   required Conversation? chat,
   Map<String, dynamic>? newChatParams,
 }) async {
-  if (models.any((model) => !_comparisonTakes(container.read, model)) ||
-      _comparisonUnlisted(container.read, models).isNotEmpty) {
+  if (comparisonLeavesOut(container.read, models).isNotEmpty) {
     return noComparisonFeatures;
   }
   final owner = captureChatMutationOwner(container, chat);
@@ -113,15 +132,28 @@ bool _comparisonTakes(
     !hasReservedDirectIdentity(model) &&
     read(directModelRegistryProvider).resolve(model) == null;
 
-/// Those of [models] the server lists no more; none while its list is unread.
-List<String> _comparisonUnlisted(
+/// Whether Compare Models offers [model]: one a comparison can hold, that the
+/// pickers show.
+bool comparisonOffers(
+  T Function<T>(ProviderListenable<T>) read,
+  Model model,
+) =>
+    !model.isHidden &&
+    !isTerminalAgentModel(model) &&
+    _comparisonTakes(read, model);
+
+/// The ids of those of [models] that a comparison can't hold: another
+/// backend's, or one the server lists no more, once its list is read.
+List<String> comparisonLeavesOut(
   T Function<T>(ProviderListenable<T>) read,
   List<Model> models,
 ) {
   final listed = read(modelsProvider).asData?.value;
   return [
-    if (listed != null)
-      for (final model in models)
-        if (!listed.any((candidate) => candidate.id == model.id)) model.id,
+    for (final model in models)
+      if (!_comparisonTakes(read, model) ||
+          listed != null &&
+              !listed.any((candidate) => candidate.id == model.id))
+        model.id,
   ];
 }
