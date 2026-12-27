@@ -32,6 +32,9 @@ final class CallWindow {
   bool holdSpeech = false;
   int utterance = 0;
   int speechStops = 0;
+
+  /// What happens as the voice is told to stop, before it says it did.
+  void Function()? onSpeechStop;
   CallState? last;
 
   final _waits = <(bool Function(), Completer<void>)>[];
@@ -145,6 +148,7 @@ final class CallWindow {
         }
       case SpeechCommandKind.deviceStop:
         speechStops++;
+        onSpeechStop?.call();
         speech
           ..report(SpeechReport(id: c.id, value: true))
           ..report(

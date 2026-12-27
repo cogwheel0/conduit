@@ -7,6 +7,7 @@ import 'package:conduit_core/database/database_manager.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -30,6 +31,11 @@ final class OpenWebUiNotConnectedException implements Exception {
   @override
   String toString() => 'No connection to the Open WebUI account';
 }
+
+/// Whether [error] says that the account's server was not reached: no
+/// connection to it, or no answer from it.
+bool openWebUiNotReached(Object error) =>
+    error is OpenWebUiNotConnectedException || gotNoAnswer(error);
 
 /// Whether the Open WebUI account has no server any more: signed out of, or
 /// another kind of account in its place. Without a client alone it may only be

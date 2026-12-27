@@ -255,6 +255,7 @@ extension ConduitStrings {
         "nextLabel": .text("Další"),
         "previousLabel": .text("Předchozí"),
         "file": .text("Soubor"),
+        "unableToConnectServer": .text("Nelze se připojit k serveru. Zkontrolujte připojení."),
         "unableToLoadImage": .text("Obrázek nelze načíst"),
         "imageFileType": .text("Obrázek"),
         "audioFileType": .text("Zvuk"),
@@ -896,6 +897,7 @@ extension ConduitStrings {
         "nextLabel": .text("Weiter"),
         "previousLabel": .text("Zurück"),
         "file": .text("Datei"),
+        "unableToConnectServer": .text("Verbindung zum Server nicht möglich. Bitte Verbindung prüfen."),
         "unableToLoadImage": .text("Bild kann nicht geladen werden"),
         "imageFileType": .text("Bild"),
         "audioFileType": .text("Audio"),
@@ -1537,6 +1539,7 @@ extension ConduitStrings {
         "nextLabel": .text("Siguiente"),
         "previousLabel": .text("Anterior"),
         "file": .text("Archivo"),
+        "unableToConnectServer": .text("No se puede conectar al servidor. Por favor, verifica tu conexión."),
         "unableToLoadImage": .text("No se puede cargar la imagen"),
         "imageFileType": .text("Imagen"),
         "audioFileType": .text("Audio"),
@@ -2178,6 +2181,7 @@ extension ConduitStrings {
         "nextLabel": .text("Suivant"),
         "previousLabel": .text("Précédent"),
         "file": .text("Fichier"),
+        "unableToConnectServer": .text("Impossible de se connecter au serveur. Vérifiez votre connexion."),
         "unableToLoadImage": .text("Impossible de charger l'image"),
         "imageFileType": .text("Image"),
         "audioFileType": .text("Audio"),
@@ -2819,6 +2823,7 @@ extension ConduitStrings {
         "nextLabel": .text("Successivo"),
         "previousLabel": .text("Precedente"),
         "file": .text("File"),
+        "unableToConnectServer": .text("Impossibile connettersi al server. Controlla la connessione."),
         "unableToLoadImage": .text("Impossibile caricare l'immagine"),
         "imageFileType": .text("Immagine"),
         "audioFileType": .text("Audio"),
@@ -3460,6 +3465,7 @@ extension ConduitStrings {
         "nextLabel": .text("次へ"),
         "previousLabel": .text("前へ"),
         "file": .text("ファイル"),
+        "unableToConnectServer": .text("サーバーに接続できません。接続を確認してください。"),
         "unableToLoadImage": .text("画像を読み込めません"),
         "imageFileType": .text("画像"),
         "audioFileType": .text("音声"),
@@ -4101,6 +4107,7 @@ extension ConduitStrings {
         "nextLabel": .text("다음"),
         "previousLabel": .text("이전"),
         "file": .text("파일"),
+        "unableToConnectServer": .text("서버에 연결할 수 없습니다. 연결을 확인해주세요."),
         "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
         "imageFileType": .text("이미지"),
         "audioFileType": .text("오디오"),
@@ -4742,6 +4749,7 @@ extension ConduitStrings {
         "nextLabel": .text("Volgende"),
         "previousLabel": .text("Vorige"),
         "file": .text("Bestand"),
+        "unableToConnectServer": .text("Kan geen verbinding maken met server. Controleer je verbinding."),
         "unableToLoadImage": .text("Kan afbeelding niet laden"),
         "imageFileType": .text("Afbeelding"),
         "audioFileType": .text("Audio"),
@@ -5383,6 +5391,7 @@ extension ConduitStrings {
         "nextLabel": .text("Dalej"),
         "previousLabel": .text("Poprzednia"),
         "file": .text("Plik"),
+        "unableToConnectServer": .text("Nie można połączyć się z serwerem. Sprawdź połączenie."),
         "unableToLoadImage": .text("Nie można wczytać obrazu"),
         "imageFileType": .text("Obraz"),
         "audioFileType": .text("Audio"),
@@ -6024,6 +6033,7 @@ extension ConduitStrings {
         "nextLabel": .text("Далее"),
         "previousLabel": .text("Назад"),
         "file": .text("Файл"),
+        "unableToConnectServer": .text("Не удается подключиться к серверу. Пожалуйста, проверьте соединение."),
         "unableToLoadImage": .text("Не удалось загрузить изображение"),
         "imageFileType": .text("Изображение"),
         "audioFileType": .text("Аудио"),
@@ -6665,6 +6675,7 @@ extension ConduitStrings {
         "nextLabel": .text("Ďalej"),
         "previousLabel": .text("Predchádzajúce"),
         "file": .text("Súbor"),
+        "unableToConnectServer": .text("Nedá sa pripojiť k serveru. Skontrolujte pripojenie."),
         "unableToLoadImage": .text("Obrázok sa nedá načítať"),
         "imageFileType": .text("Obrázok"),
         "audioFileType": .text("Zvuk"),
@@ -7306,6 +7317,7 @@ extension ConduitStrings {
         "nextLabel": .text("下一步"),
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
+        "unableToConnectServer": .text("无法连接到服务器。请检查您的连接。"),
         "unableToLoadImage": .text("无法加载图像"),
         "imageFileType": .text("图片"),
         "audioFileType": .text("音频"),
@@ -7947,6 +7959,7 @@ extension ConduitStrings {
         "nextLabel": .text("下一步"),
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
+        "unableToConnectServer": .text("無法連接到服務器。請檢查您的連接。"),
         "unableToLoadImage": .text("無法加載圖像"),
         "imageFileType": .text("圖片"),
         "audioFileType": .text("音訊"),
@@ -8588,6 +8601,7 @@ extension ConduitStrings {
         "nextLabel": .text("Next"),
         "previousLabel": .text("Prev"),
         "file": .text("File"),
+        "unableToConnectServer": .text("Unable to connect to server. Please check your connection."),
         "unableToLoadImage": .text("Unable to load image"),
         "imageFileType": .text("Image"),
         "audioFileType": .text("Audio"),
@@ -9205,6 +9219,7 @@ extension ConduitStrings {
     ("nextLabel", \.nextLabel),
     ("previousLabel", \.previousLabel),
     ("file", \.file),
+    ("unableToConnectServer", \.unableToConnectServer),
     ("unableToLoadImage", \.unableToLoadImage),
     ("imageFileType", \.imageFileType),
     ("audioFileType", \.audioFileType),
@@ -10817,6 +10832,11 @@ extension ConduitStrings {
   ///
   /// A file item or attachment type label.
   public var file: String { self.table.text("file") }
+
+  /// Unable to connect to server. Please check your connection.
+  ///
+  /// Generic server connection failure message.
+  public var unableToConnectServer: String { self.table.text("unableToConnectServer") }
 
   /// Unable to load image
   ///

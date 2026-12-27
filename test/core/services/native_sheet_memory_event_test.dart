@@ -29,6 +29,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,8 +48,16 @@ class _MockOptimizedStorageService extends Mock
     implements OptimizedStorageService {}
 
 class _NoModels extends Models {
+  /// What every read throws, while set.
+  static Object? down;
+
   @override
-  Future<List<Model>> build() async => const <Model>[];
+  Future<List<Model>> build() async {
+    // After the settings have answered.
+    await Future<void>.delayed(Duration.zero);
+    if (down case final error?) throw error;
+    return const <Model>[];
+  }
 }
 
 class _MemoryOn extends PersonalizationSettings {
@@ -58,9 +67,17 @@ class _MemoryOn extends PersonalizationSettings {
   /// What the next read throws, once, when set.
   static Object? failure;
 
+  /// What every read throws, while set.
+  static Object? down;
+
+  /// How often it was read.
+  static int reads = 0;
+
   @override
   Future<ServerUserSettings> build() async {
+    reads++;
     await gate?.future;
+    if (down case final error?) throw error;
     if (failure case final error?) {
       failure = null;
       throw error;
@@ -657,11 +674,11 @@ void main() {
       await native.detailAppeared('personalization-memory');
       expect(memoryRows(native), [
         'personalization-memory-error',
-        nativeMemoryRetryId,
+        '${nativeDetailRetryPrefix}personalization-memory',
       ]);
 
       native.api.listFailure = null;
-      await native.control(nativeMemoryRetryId, true);
+      await native.control('${nativeDetailRetryPrefix}personalization-memory', true);
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
 
@@ -681,7 +698,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(memoryRows(native), [
         'personalization-memory-error',
-        nativeMemoryRetryId,
+        '${nativeDetailRetryPrefix}personalization-memory',
       ]);
     });
 
@@ -699,6 +716,118 @@ void main() {
 
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
+  });
+
+  group('a page of the server\'s settings that cannot be read', () {
+    final away = DioException.connectionError(
+      requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+      reason: 'offline',
+    );
+    for (final page in ['personalization', 'ai-memory', 'system-prompt']) {
+      testWidgets('$page loads by itself once a passing failure is over', (
+        tester,
+      ) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.failure = away;
+        native.container.invalidate(personalizationSettingsProvider);
+
+        await native.detailAppeared(page);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(
+          native.items(page).map((item) => item.id),
+          isNot(contains('$page-error')),
+        );
+      });
+
+      testWidgets('$page says so, and Retry loads it', (tester) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.down = away;
+        addTearDown(() => _MemoryOn.down = null);
+        native.container.invalidate(personalizationSettingsProvider);
+        List<String> rows() => [
+          for (final item in native.items(page)) item.id,
+        ];
+
+        await native.detailAppeared(page);
+        await tester.pump(const Duration(minutes: 2));
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+        expect(rows(), ['$page-error', '$nativeDetailRetryPrefix$page']);
+
+        _MemoryOn.down = null;
+        await native.control('$nativeDetailRetryPrefix$page', true);
+        expect(rows(), isNot(contains('$page-error')));
+      });
+    }
+
+    testWidgets('Retry holds up no other change while it reads', (
+      tester,
+    ) async {
+      final native = await _pumpApp(tester);
+      final gate = _MemoryOn.gate = Completer<void>();
+      addTearDown(() => _MemoryOn.gate = null);
+      native.container.invalidate(personalizationSettingsProvider);
+
+      await native.control('${nativeDetailRetryPrefix}ai-memory', true);
+      expect(
+        native.container.read(settingsControllerProvider).changesUnderWay,
+        isFalse,
+      );
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(native.items('ai-memory'), isNotEmpty);
+    });
+
+    testWidgets('one failing beside another is said once', (tester) async {
+      final native = await _pumpApp(tester);
+      _MemoryOn.down = _NoModels.down = away;
+      addTearDown(() => _MemoryOn.down = _NoModels.down = null);
+      native.container
+        ..invalidate(personalizationSettingsProvider)
+        ..invalidate(modelsProvider);
+
+      await native.detailAppeared('personalization');
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(tester.takeException(), isNull);
+      expect(native.items('personalization').map((item) => item.id), [
+        'personalization-error',
+        '${nativeDetailRetryPrefix}personalization',
+      ]);
+    });
+
+    for (final page in ['system-prompt', 'personalization-memory']) {
+      testWidgets('$page waits for a read that is about to be tried again, and '
+          'asks no other', (tester) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.failure = away;
+        native.container.invalidate(personalizationSettingsProvider);
+        // Read for something else, which has gone since.
+        final elsewhere = native.container.listen(
+          personalizationSettingsProvider,
+          (_, _) {},
+        );
+        await tester.pump();
+        expect(
+          native.container.read(personalizationSettingsProvider).retrying,
+          isTrue,
+        );
+        elsewhere.close();
+        _MemoryOn.reads = 0;
+
+        await native.detailAppeared(page);
+        await tester.pump();
+        expect(_MemoryOn.reads, 0);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(_MemoryOn.reads, 1);
+        expect(
+          native.items(page).map((item) => item.id),
+          isNot(contains('$page-error')),
+        );
+      });
+    }
   });
 
   group('memory permission', () {

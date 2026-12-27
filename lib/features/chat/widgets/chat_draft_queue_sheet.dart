@@ -12,9 +12,10 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ComposerTextInsertionNotifier,
+        EarlierMessagesYes,
+        HermesHistoryQuestion,
         chatComposerTextInsertionTargetId,
         composerTextInsertionProvider,
-        EarlierMessagesYes,
         earlierMessagesNotSent,
         prepareChatTurnBackend;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
@@ -508,13 +509,18 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
     final queueId = openQueue();
     if (_notice != null) setState(() => _notice = null);
     EarlierMessagesYes? agreed;
+    final question = HermesHistoryQuestion();
     try {
       final mayGo = await runAskingForEarlierMessages(context, container, (
         yes,
       ) async {
         if (openQueue() != queueId) return;
         agreed = yes;
-        await prepareChatTurnBackend(container, agreed: yes);
+        await prepareChatTurnBackend(
+          container,
+          agreed: yes,
+          question: question,
+        );
       }, tell: _say);
       if (!mayGo) return;
     } catch (error) {
@@ -527,7 +533,12 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
         return;
       }
     }
-    queue.retryAdmission(agreed: agreed, draftId: draftId, queueId: queueId);
+    queue.retryAdmission(
+      agreed: agreed,
+      question: question,
+      draftId: draftId,
+      queueId: queueId,
+    );
   }
 
   Future<void> _sendNow(QueuedChatDraft draft) async {

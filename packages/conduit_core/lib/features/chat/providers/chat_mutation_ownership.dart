@@ -121,7 +121,8 @@ typedef ChatSendOwner = ({
 
 /// What one send, or one answer asked for again, is told of its Hermes chat
 /// before it goes on in another session: whether the messages so far go along.
-/// It goes with that send alone, so no other can change it.
+/// It goes with that send alone, so no other can change it. What was answered
+/// goes with it too: a send prepared before it goes doesn't ask again.
 final class HermesHistoryQuestion {
   bool _asked = false;
   bool? _goesAlong;
@@ -130,7 +131,19 @@ final class HermesHistoryQuestion {
   /// the send: it is not asked again, and what was said stays true. A session
   /// made with the messages is refused by a gateway that takes none.
   bool _settled = false;
+
+  /// It was answered, and the send could go on: where it was, with [_stays]
+  /// what was offered and what was in use, or on the connection it switched to.
+  bool _answered = false;
+  (_NamedHermesConnection, _NamedHermesConnection)? _stays;
+
+  /// It was answered, and the send could not go.
+  ChatSendNotSent? _refusal;
 }
+
+/// A saved connection's name and identity as a question named it, both null
+/// for one that is not saved any more.
+typedef _NamedHermesConnection = (String?, String?);
 
 /// Asked again within one send, that send keeps its [question].
 ChatSendOwner captureChatSendOwner(

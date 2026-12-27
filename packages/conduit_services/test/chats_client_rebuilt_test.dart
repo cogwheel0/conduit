@@ -18,6 +18,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -340,6 +341,41 @@ void main() {
       expect(rebuilt.toggles, ['$name srv-chat']);
     });
   }
+
+  test('a pin the server gave no answer to is refused as that, and one it '
+      'refused is not', () async {
+    final request = RequestOptions(path: '/api/v1/chats/srv-chat/pin');
+    Future<Object?> pinFailing(Object error) async {
+      asked.pinRefused = error;
+      try {
+        await chats.setPinned('srv-chat', value: true);
+        return null;
+      } on Object catch (error) {
+        return error;
+      }
+    }
+
+    expect(
+      await pinFailing(
+        DioException.connectionError(requestOptions: request, reason: 'away'),
+      ),
+      isA<RpcError>().having(
+        (e) => e.code,
+        'code',
+        ConduitErrorCodes.connectionFailed,
+      ),
+    );
+    expect(
+      await pinFailing(
+        DioException.badResponse(
+          statusCode: 401,
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 401),
+        ),
+      ),
+      isA<DioException>(),
+    );
+  });
 
   Conversation openChat(String id, {bool archived = false}) {
     final chat = Conversation(
