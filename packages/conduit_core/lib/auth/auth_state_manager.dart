@@ -5526,7 +5526,7 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
-      ref.read(savedSessionHeadersProvider.notifier).saved(server, headers);
+      ref.read(savedSessionHeadersProvider).saved(server, headers);
 
   /// Preload the default model as soon as authentication succeeds.
   /// Update API service with current token

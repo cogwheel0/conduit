@@ -65,7 +65,7 @@ class SocketServiceManager extends _$SocketServiceManager {
       _disposeService();
     }
 
-    final activeServerSnapshot = ref.watch(liveServerProvider);
+    final activeServerSnapshot = ref.watch(activeServerProvider);
     final immediatelyKnownServer = activeServerSnapshot.asData?.value;
     if (_service != null &&
         (immediatelyKnownServer == null ||

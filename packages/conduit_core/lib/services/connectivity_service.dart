@@ -712,7 +712,7 @@ final outboxWaitsForServerProvider = StreamProvider<bool>((ref) {
 
 // Provider for the connectivity service
 final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
-  final activeServer = ref.watch(liveServerProvider);
+  final activeServer = ref.watch(activeServerProvider);
 
   return activeServer.maybeWhen(
     data: (server) {

@@ -20,58 +20,6 @@ final class ApiAuthTokenMirror extends Notifier<String?> {
   }
 }
 
-/// Session headers saved for the active server that [activeServerProvider] has
-/// not read yet.
-final savedSessionHeadersProvider =
-    NotifierProvider<SavedSessionHeaders, SavedHeaders?>(
-      SavedSessionHeaders.new,
-    );
-
-/// The connection [from] now has the session headers of [headers].
-final class SavedHeaders {
-  const SavedHeaders(this.from, this.headers);
-
-  final ServerConfig from;
-  final Map<String, String> headers;
-
-  bool _isOf(ServerConfig server) =>
-      server.id == from.id &&
-      OpenWebUiEndpoint.fromConfig(
-        server,
-      ).sameConnection(OpenWebUiEndpoint.fromConfig(from));
-}
-
-final class SavedSessionHeaders extends Notifier<SavedHeaders?> {
-  @override
-  SavedHeaders? build() => null;
-
-  /// Has every new request go out with [headers] from here on, and the server
-  /// read again. Once it is, what was read counts: the save may have been
-  /// rolled back.
-  void saved(ServerConfig from, Map<String, String> headers) {
-    final now = state = SavedHeaders(from, headers);
-    ref
-      ..invalidate(serverConfigsProvider)
-      ..invalidate(activeServerProvider);
-    void read(Object? _) {
-      if (ref.mounted && identical(state, now)) state = null;
-    }
-
-    ref.read(activeServerProvider.future).then(read, onError: read);
-  }
-}
-
-/// The active server as a request is to reach it: [activeServerProvider],
-/// with the session headers just saved until that has read them.
-final liveServerProvider = Provider<AsyncValue<ServerConfig?>>((ref) {
-  final server = ref.watch(activeServerProvider);
-  final saved = ref.watch(savedSessionHeadersProvider);
-  final config = server.value;
-  return saved == null || config == null || !saved._isOf(config)
-      ? server
-      : AsyncData(withSessionHeaders(config, saved.headers));
-});
-
 // API Service provider with unified auth integration
 final apiServiceProvider = Provider<ApiService?>((ref) {
   // If reviewer mode is enabled, skip creating ApiService
@@ -83,7 +31,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
   // (below); only another session builds a new one.
   ref.watch(apiAuthTokenMirrorProvider.select(openWebUiSessionKey));
   final authToken = ref.read(apiAuthTokenMirrorProvider);
-  final activeServer = ref.watch(liveServerProvider);
+  final activeServer = ref.watch(activeServerProvider);
   final workerManager = ref.watch(workerManagerProvider);
   final liveFence = ref.watch(incompleteLogoutFenceProvider);
   final suppressCookieHeader =

@@ -16,6 +16,8 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart'
+    show withSessionHeaders;
 import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
 import 'package:test/test.dart';
@@ -551,7 +553,11 @@ void main() {
         final reads = container.listen<AsyncValue<ServerConfig?>>(
           activeServerProvider,
           (_, next) {
-            if (next.isLoading) saved();
+            if (next.isLoading ||
+                next.value?.customHeaders['Cookie'] ==
+                    'proxy_session=renewed') {
+              saved();
+            }
           },
         );
         final shows = container.listen<AsyncValue<AuthState>>(
@@ -561,6 +567,7 @@ void main() {
           },
         );
         await renew('renewed');
+        saved();
         reads.close();
         shows.close();
         await Future.wait(asks);
@@ -576,29 +583,139 @@ void main() {
     }
   }
 
-  test("cookies saved for one account's server never go to another's",
-      () async {
+  // Its cookies are saved as the account changes: the server is read again for
+  // the other account then, not for the save.
+  for (final early in [true, false]) {
+    test("cookies saved for one account's server as another is taken into use "
+        '${early ? 'before' : 'while'} it is read are not sent to that one, nor '
+        "is the first account's token", () async {
+      const other = 'b@example.test';
+      final elsewhere = await CookieProxy.start(
+        FakeOpenWebUiSessions(version: '0.14.3')
+          ..users[other] = (id: 'user-b', password: 'invented-b'),
+      );
+      addTearDown(elsewhere.close);
+      elsewhere.people['proxy_session=b'] = other;
+      proxy.people['proxy_session=old'] = email;
+      await process.auth.retryConnectionIssue();
+      final container = process.container;
+      final from = (await device.storage.getServerConfigsStrict()).single;
+      await device.storage.saveServerConfigs([
+        from,
+        ServerConfig(
+          id: 'b',
+          name: 'B',
+          url: elsewhere.url,
+          customHeaders: const {'Cookie': 'proxy_session=b'},
+        ),
+      ]);
+      container.invalidate(serverConfigsProvider);
+      await process.auth.switchToAccount('b');
+      check(
+        await process.auth.login(
+          other,
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final theirs = process.current.token!;
+      await process.auth.switchToAccount('a');
+      final ours = (await process.settled()).token!;
+      check(ours).not((it) => it.equals(theirs));
+      elsewhere.tokens.clear();
+
+      final asks = <Future<void>>[];
+      void ask() {
+        if (container.read(apiServiceProvider) case final api?) {
+          asks.add(
+            api.dio
+                .get<Object?>('/api/v1/meanwhile')
+                .then((_) {}, onError: (Object _) {}),
+          );
+        }
+      }
+
+      var saved = false;
+      void save() {
+        if (saved) return;
+        saved = true;
+        container
+            .read(savedSessionHeadersProvider)
+            .saved(from, const {'Cookie': 'proxy_session=renewed'});
+      }
+
+      final subscriptions = [
+        container.listen(activeServerProvider, (_, next) {
+          if (next.isLoading) save();
+          ask();
+        }),
+        container.listen(authStateManagerProvider, (_, _) => ask()),
+        container.listen(apiAuthTokenMirrorProvider, (_, _) => ask()),
+      ];
+      addTearDown(() {
+        for (final subscription in subscriptions) {
+          subscription.close();
+        }
+      });
+      if (early) save();
+      await process.auth.switchToAccount('b');
+      await process.settled();
+      check(saved).isTrue();
+      ask();
+      await Future.wait(asks);
+      check(elsewhere.tokens).deepEquals({theirs});
+      check(elsewhere.cookiesFor['/api/v1/meanwhile'])
+          .isNotNull()
+          .every((it) => it.equals('proxy_session=b'));
+    });
+  }
+
+  test('a save as the server is read again for another reason leaves it '
+      'loading', () async {
     final container = process.container;
-    final from = (await device.storage.getServerConfigsStrict()).single;
-    await device.storage.saveServerConfigs([
-      from,
-      const ServerConfig(id: 'b', name: 'B', url: 'http://127.0.0.1:1'),
-    ]);
-    await device.storage.setActiveServerId('b');
-    // Whoever waits for the server already hears of the other one first.
-    container.invalidate(activeServerProvider);
-    final live = container
-        .read(activeServerProvider.future)
-        .then((_) => container.read(liveServerProvider).value);
+    final from = (await container.read(activeServerProvider.future))!;
+    container.listen(apiServiceProvider, (_, _) {});
+    // As a change of account, or a sign-out, has it read.
+    container.invalidate(serverConfigsProvider);
+    await container.read(serverConfigsProvider.future);
+    check(container.read(activeServerProvider).isLoading).isTrue();
+    final before = container.read(apiServiceProvider);
     container
-        .read(savedSessionHeadersProvider.notifier)
+        .read(savedSessionHeadersProvider)
         .saved(from, const {'Cookie': 'proxy_session=renewed'});
-    check(container.read(liveServerProvider).value?.customHeaders)
-        .isNotNull()
-        .deepEquals({'Cookie': 'proxy_session=renewed'});
-    check(await live).isNotNull()
-      ..has((server) => server.id, 'id').equals('b')
-      ..has((server) => server.customHeaders, 'headers').isEmpty();
+    check(container.read(activeServerProvider).isLoading).isTrue();
+    check(container.read(apiServiceProvider)).identicalTo(before);
+  });
+
+  test('what another sign-in writes over cookies just saved is what goes out '
+      'from then on', () async {
+    final container = process.container;
+    final from = (await container.read(activeServerProvider.future))!;
+    container.listen(apiServiceProvider, (_, _) {});
+    String? sent() => container
+        .read(apiServiceProvider)
+        ?.serverConfig
+        .customHeaders['Cookie'];
+    void save(String cookie, {required String over}) => container
+        .read(savedSessionHeadersProvider)
+        .saved(
+          withSessionHeaders(from, {'Cookie': 'proxy_session=$over'}),
+          {'Cookie': 'proxy_session=$cookie'},
+        );
+    save('renewed', over: 'old');
+    check(sent()).equals('proxy_session=renewed');
+    // Taken back, and saved again, before anything was read.
+    save('old', over: 'renewed');
+    check(sent()).equals('proxy_session=old');
+    save('newer', over: 'old');
+    check(sent()).equals('proxy_session=newer');
+    // Of the account's other address, which is not the one in use.
+    container
+        .read(savedSessionHeadersProvider)
+        .saved(from.copyWith(url: 'http://127.0.0.1:1'), const {
+          'Cookie': 'proxy_session=elsewhere',
+        });
+    check(sent()).equals('proxy_session=newer');
   });
 
   test('a renewal rolled back once it was shown leaves the live client with '

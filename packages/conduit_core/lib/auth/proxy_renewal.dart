@@ -354,7 +354,7 @@ Future<bool> _renew(
     );
     if (swapped) {
       final SavedSessionHeaders live = ref.read(
-        savedSessionHeadersProvider.notifier,
+        savedSessionHeadersProvider,
       );
       live.saved(withSessionHeaders(activeServer, from), to);
     } else {
