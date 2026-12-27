@@ -213,6 +213,24 @@ void main() {
     }
   });
 
+  test('a command that calls itself ends, and the next formula is drawn', () {
+    const formulas = [
+      r'\newcommand{\a}{\a\a}\a',
+      r'\def\b#1{\b{#1#1}}\b{x}',
+      r'\newenvironment{e}{\begin{e}}{\end{e}}\begin{e}x\end{e}',
+      r'\def\d{\frac{\d}{x}}\d',
+      r'\def\d{\text{$\d$}}\d',
+    ];
+    // The page gives up on one after ten seconds, and the test with it.
+    final drawn = _draw([...formulas, r'\frac{x}{y}']);
+    if (drawn == null) return;
+    for (final (index, tex) in formulas.indexed) {
+      expect(drawn[index].svg, anyOf(isEmpty, contains('merror')), reason: tex);
+    }
+    expect(drawn.last.svg, startsWith('<svg'));
+    expect(drawn.last.svg, isNot(contains('merror')));
+  });
+
   test('the font parts are the pinned ones, and all of them ship', () {
     final folder = Directory('assets/mathjax_font');
     final readme = File('${folder.path}/README.md').readAsStringSync();

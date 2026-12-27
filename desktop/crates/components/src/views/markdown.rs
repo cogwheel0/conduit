@@ -1137,12 +1137,15 @@ mod tests {
     }
 
     #[test]
-    fn a_formula_that_names_an_address_is_not_drawn() {
+    fn a_formula_that_names_an_address_or_never_ends_is_not_drawn() {
         for latex in [
             r"\includegraphics{https://a.test/a.png}",
             r"\style{background:url(https://a.test)}{x}",
             r"\color{url(https://a.test)}{x}",
             r"\unknown{x}",
+            r"\newcommand{\a}{\a\a}\a",
+            r"\def\b#1{\b{#1#1}}\b{x}",
+            r"\newenvironment{e}{\begin{e}}{\end{e}}\begin{e}x\end{e}",
         ] {
             let images = SvgRenderer::new(Arc::new(()));
             let drawn = render_math(latex, 40., 1., gpui_kit::gpui::white(), images);
