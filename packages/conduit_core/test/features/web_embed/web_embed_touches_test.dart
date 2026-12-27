@@ -88,6 +88,113 @@ console.log(JSON.stringify({sent, watched}));
     ]);
   });
 
+  test('a part in a shadow root is found, and its changes are heard', () {
+    final told = runNode('''
+$_browser
+const script = ${_asJavaScript(webEmbedTouchesScript)};
+const {window, document, Element: E, run, go, changed} = frame();
+const sent = [];
+window.flutter_inappwebview = {callHandler: (_, parts) => sent.push(parts)};
+run(script);
+const host = new E([0, 0, 300, 400]), within = new E([0, 0, 300, 400]);
+document.elements = [host];
+go();
+// Nothing else changes in the page.
+const root = host.attachShadow({mode: 'open'});
+const list = new E([0, 50, 300, 80], {overflowY: 'auto'},
+  {clientHeight: 80, scrollHeight: 400});
+root.elements = [within];
+within.attachShadow({mode: 'open'}).elements = [list];
+go();
+list.scrollTop = 100; within.shadowRoot.say('scroll'); go();
+within.shadowRoot.elements = []; changed(within.shadowRoot); go();
+// Of all of them, no more than the first 5000.
+const map = new E([0, 0, 50, 60], {touchAction: 'none'});
+const plain = new E([0, 0, 1, 1]);
+within.shadowRoot.elements = [...Array(4997).fill(plain), map];
+changed(within.shadowRoot); go();
+within.shadowRoot.elements.unshift(plain);
+changed(within.shadowRoot); go();
+console.log(JSON.stringify(sent));
+''');
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      <Object?>[],
+      [
+        [0, 50, 300, 80, 2],
+      ],
+      [
+        [0, 50, 300, 80, 3],
+      ],
+      <Object?>[],
+      [
+        [0, 0, 50, 60, 0],
+      ],
+      <Object?>[],
+    ]);
+  });
+
+  test('a frame claims what is seen of it, and nothing of the page before', () {
+    final told = runNode('''
+$_browser
+const script = ${_asJavaScript(webEmbedTouchesScript)};
+const outer = frame();
+const sent = [];
+outer.window.flutter_inappwebview = {callHandler: (_, parts) => sent.push(parts)};
+outer.run(script);
+const box = new outer.Element([40, 10, 300, 500]);
+let page = frame(outer.window);
+const {window} = page;
+const iframe = new outer.Element([40, 10, 300, 500], {}, {contentWindow: window});
+outer.document.elements = [iframe];
+const pass = () => {
+  page.go();
+  for (const data of outer.window.inbox.splice(0)) {
+    outer.window.say('message', {data, source: window});
+  }
+  outer.go();
+};
+page.run(script);
+page.document.elements = [
+  // Beyond the frame on every side, below it, and beside it.
+  new page.Element([-100, -100, 900, 900], {touchAction: 'none'}),
+  new page.Element([0, 500, 300, 80], {touchAction: 'none'}),
+  new page.Element([-60, 0, 50, 50], {touchAction: 'none'}),
+];
+pass();
+// Hidden, then shown again with nothing new from the page in it.
+iframe.rect = [0, 0, 0, 0]; outer.changed(); outer.go();
+iframe.rect = [40, 10, 300, 200]; outer.changed(); outer.go();
+// Another page in the same frame, with nothing for a finger.
+page = frame(outer.window);
+page.run(script);
+pass();
+// In a shadow root, a frame is one like any other.
+iframe.contentWindow = null;
+outer.document.elements = [box];
+box.attachShadow({mode: 'open'}).elements = [
+  new outer.Element([0, 0, 100, 100], {}, {contentWindow: window}),
+];
+page.document.elements = [new page.Element([0, 0, 50, 60], {touchAction: 'none'})];
+page.changed(); pass();
+console.log(JSON.stringify(sent));
+''');
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      [
+        [40, 10, 300, 500, 0],
+      ],
+      <Object?>[],
+      [
+        [40, 10, 300, 200, 0],
+      ],
+      <Object?>[],
+      [
+        [0, 0, 50, 60, 0],
+      ],
+    ]);
+  });
+
   test('a page scrolls by itself where its own rules let it', () {
     final told = runNode('''
 $_browser
@@ -170,7 +277,16 @@ const frame = (parent, name) => {
     addEventListener(type, run) { (this.hears[type] ??= []).push(run); }
     say(type, event = {}) { for (const run of this.hears[type] ?? []) run(event); }
   }
+  class Root extends EventTarget {
+    elements = [];
+    querySelectorAll(which) {
+      return this.elements.filter((element) =>
+        which !== 'iframe' || element.contentWindow);
+    }
+  }
   class Element extends EventTarget {
+    shadowRoot = null;
+    attachShadow() { return this.shadowRoot = new Root(); }
     constructor(rect, style = {}, more = {}) {
       super();
       this.rect = rect;
@@ -183,10 +299,8 @@ const frame = (parent, name) => {
     }
   }
   const root = new Element([0, 0, 300, 500], {}, {scrollHeight: 500});
-  const document = {elements: [], scrollingElement: root,
-    documentElement: root, body: new Element([0, 0, 300, 500]),
-    querySelectorAll: (which) => document.elements.filter((element) =>
-      which !== 'iframe' || element.contentWindow)};
+  const document = Object.assign(new Root(), {scrollingElement: root,
+    documentElement: root, body: new Element([0, 0, 300, 500])});
   const window = new EventTarget();
   Object.assign(window, {name, parent: parent ?? window,
     postMessage: (data) => window.inbox.push(data), inbox: []});
@@ -198,14 +312,16 @@ const frame = (parent, name) => {
     }
   };
   let changed, tick = null;
+  const observed = new Set();
   const run = (script) => new Function('window', 'document', 'EventTarget',
     'Element', 'MutationObserver', 'getComputedStyle', 'setTimeout',
     'setInterval', 'clearInterval',
     'innerWidth', 'innerHeight', script)(window, document, EventTarget, Element,
-    class { constructor(run) { changed = run; } observe() {} },
+    class { constructor(run) { changed = run; } observe(root) { observed.add(root); } },
     (element) => element.style, (run) => waits.push(run),
     (run) => (tick = run, 1), () => { tick = null; }, 300, 500);
-  return {window, document, root, Element, run, go, changed: () => changed(),
+  return {window, document, root, Element, run, go, 
+    changed: (root = document) => observed.has(root) && changed(),
     watching: () => tick !== null, pass: () => tick?.()};
 };
 ''';
