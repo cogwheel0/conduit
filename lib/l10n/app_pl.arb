@@ -2480,6 +2480,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."

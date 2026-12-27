@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, live_text};
+use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, grouped_section};
 use conduit_protocol::{
@@ -523,7 +523,10 @@ impl ChatSettingsSheet {
         if !state.can_edit_system_prompt {
             return grouped_section(
                 Some(l10n.chat_settings_system_prompt().into()),
-                vec![note_row(l10n.chat_settings_system_prompt_locked(), cx)],
+                vec![controls::note_row(
+                    l10n.chat_settings_system_prompt_locked(),
+                    cx,
+                )],
                 None,
                 cx,
             )
@@ -593,7 +596,10 @@ impl ChatSettingsSheet {
         if !state.can_edit_parameters {
             return grouped_section(
                 Some(title),
-                vec![note_row(l10n.chat_settings_parameters_locked(), cx)],
+                vec![controls::note_row(
+                    l10n.chat_settings_parameters_locked(),
+                    cx,
+                )],
                 None,
                 cx,
             )
@@ -740,7 +746,7 @@ impl ChatSettingsSheet {
                         .pb(px(8.))
                         .text_size(px(t.metrics.small))
                         .text_color(t.roles.danger)
-                        .child(e.clone())
+                        .says(e.clone())
                         .child(live_text("live", Some(e.into()), Priority::High)),
                 )
             })
@@ -1029,18 +1035,6 @@ fn errors_of(state: &ChatSettingsState) -> BTreeMap<String, ChatSettingError> {
         .chain(state.parameters.iter())
         .filter_map(|f| f.error.map(|e| (f.key.clone(), e)))
         .collect()
-}
-
-/// A row in a locked section: why it cannot be changed.
-fn note_row(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
-        .into_any_element()
 }
 
 /// A text field's placeholder: "Your Default" (the stop list says it is

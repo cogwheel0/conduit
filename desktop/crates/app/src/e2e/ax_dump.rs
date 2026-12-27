@@ -103,20 +103,25 @@ pub(crate) async fn ax(
                 .trim()
                 .to_string();
             let control = CONTROL_ROLES.contains(&role);
+            // A message nobody hears: GPUI's text is no node of its own.
+            let mute = matches!(role, "Status" | "Alert") && label.is_empty();
             // Named headings, outlines (a sidebar group's name), lists and
             // regions (Notes' list and the note beside it) are reported
             // too, beside the controls.
             let named_group =
                 matches!(role, "Heading" | "Tree" | "ListBox" | "Group") && !label.is_empty();
-            if !control && !named_group {
+            if !control && !named_group && !mute {
                 continue;
             }
-            if control && label.is_empty() {
+            if mute || (control && label.is_empty()) {
                 let id = node
                     .get("element_id")
                     .and_then(Value::as_str)
                     .unwrap_or(key);
                 failures.push(format!("{role} {id} has no label"));
+            }
+            if mute {
+                continue;
             }
             let mut states = vec![];
             if aria.get("selected").and_then(Value::as_bool) == Some(true) {

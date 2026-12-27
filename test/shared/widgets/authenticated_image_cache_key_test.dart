@@ -25,6 +25,7 @@ ApiService _buildApi(WorkerManager workerManager) => ApiService(
     url: 'https://openwebui.example.com',
   ),
   workerManager: workerManager,
+  authToken: 'account-a-token',
 );
 
 Widget _buildHost(ProviderContainer container) => UncontrolledProviderScope(
@@ -83,7 +84,10 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
-          apiServiceProvider.overrideWithValue(api),
+          // The client has its account's session first, as in the app.
+          apiServiceProvider.overrideWith(
+            (ref) => api..updateAuthToken(ref.watch(tokens)),
+          ),
           authTokenProvider3.overrideWith((ref) => ref.watch(tokens)),
           openWebUiAuthSessionEpochProvider.overrideWith(
             (ref) => ref.watch(epochs),

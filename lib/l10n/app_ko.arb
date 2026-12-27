@@ -732,6 +732,8 @@
   "voiceInputUnavailable": "음성 입력을 사용할 수 없습니다",
   "failedToStartDictation": "받아쓰기 시작 실패",
   "noteNotFound": "노트를 찾을 수 없습니다",
+  "noteNotOnDevice": "이 노트는 아직 이 기기에 없습니다. 열려면 연결하세요.",
+  "madeItemCanvas": "캔버스",
   "untitled": "제목 없음",
   "today": "오늘",
   "yesterday": "어제",

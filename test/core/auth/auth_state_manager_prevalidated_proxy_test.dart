@@ -58,24 +58,6 @@ void main() {
     registerFallbackValue(() {});
   });
 
-  test('an older delayed retry reset cannot clear a newer window', () async {
-    final releaseOlderReset = Completer<void>();
-    var generation = 1;
-    var resetCount = 0;
-
-    final olderReset = resetAuthRetryStateWhenCurrent(
-      delay: releaseOlderReset.future,
-      scheduledGeneration: generation,
-      currentGeneration: () => generation,
-      reset: () => resetCount++,
-    );
-    generation = 2;
-    releaseOlderReset.complete();
-    await olderReset;
-
-    check(resetCount).equals(0);
-  });
-
   test('a newer server selection fences the older publication', () async {
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
@@ -1517,6 +1499,8 @@ void main() {
       PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
       addTearDown(PreferencesStore.debugReset);
       final storage = _Storage();
+      when(() => storage.getEffectiveActiveServerId())
+          .thenAnswer((_) async => previousConfig.id);
       String? storedToken;
       when(() => storage.getAuthTokenStrict())
           .thenAnswer((_) async => storedToken ?? '');
@@ -2324,6 +2308,8 @@ void main() {
         role: 'user',
       );
       final storage = _Storage();
+      when(() => storage.getEffectiveActiveServerId())
+          .thenAnswer((_) async => previousConfig.id);
       when(() => storage.getAuthTokenStrict())
           .thenAnswer((_) async => storedToken);
       when(() => storage.getLocalUserWithAvatar())
@@ -2388,7 +2374,13 @@ void main() {
       check(settled.status).equals(AuthStatus.authenticated);
       check(settled.token).equals(token);
       check(settled.user).equals(user);
-      check(api.authToken).equals(token);
+      // The client up is still the account's before: it gets none of this.
+      check(api.authToken).isNull();
+      check(
+        container
+            .read(apiAuthTokenMirrorProvider.notifier)
+            .tokenFor(candidate.id),
+      ).equals(token);
     },
   );
 
@@ -2469,6 +2461,8 @@ void main() {
     () async {
       const rejectedApiKey = 'sk-rejected-stored-credential';
       final storage = _Storage();
+      when(() => storage.getEffectiveActiveServerId())
+          .thenAnswer((_) async => previousConfig.id);
       var tokenReads = 0;
       when(() => storage.getAuthTokenStrict()).thenAnswer((_) async {
         tokenReads++;

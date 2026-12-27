@@ -2185,6 +2185,8 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "このノートはまだこのデバイスにありません。開くには接続してください。",
+  "madeItemCanvas": "キャンバス",
   "untitled": "無題",
   "@untitled": {
     "description": "Default title for notes without a title."

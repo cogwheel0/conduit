@@ -956,6 +956,8 @@
   "voiceInputUnavailable": "Spracheingabe nicht verfügbar",
   "failedToStartDictation": "Diktat konnte nicht gestartet werden",
   "noteNotFound": "Notiz nicht gefunden",
+  "noteNotOnDevice": "Diese Notiz ist noch nicht auf diesem Gerät. Stelle eine Verbindung her, um sie zu öffnen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Unbenannt",
   "today": "Heute",
   "yesterday": "Gestern",

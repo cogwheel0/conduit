@@ -3,27 +3,33 @@ import 'package:flutter/widgets.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
-/// Something an answer has to open, by its name alone.
+/// Something an answer has to open, by its name alone. Without [onTap] it is no
+/// button.
 class AnswerChip extends StatelessWidget {
   const AnswerChip({
     super.key,
     required this.name,
+    this.kind,
     required this.icon,
-    required this.opening,
+    this.opening = false,
     required this.onTap,
   });
 
   final String name;
+
+  /// What [icon] tells the eye, for a screen reader.
+  final String? kind;
   final IconData icon;
   final bool opening;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     return Semantics(
-      button: true,
-      label: name,
+      container: true,
+      button: onTap != null,
+      label: kind == null ? name : '$name, $kind',
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(

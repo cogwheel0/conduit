@@ -11,8 +11,8 @@
 //!   authenticated `/files`; a PDF on another site follows the pictures'
 //!   rule: Load Preview loads that one, Always Load Previews from <site>
 //!   every one from it (the same list as Always Load Images).
-//! * **A click** opens the PDF as a link to it opens: a server file in its
-//!   app (staged first, as attachments are), anything else in the browser.
+//! * **A click** opens the PDF as a link to it opens
+//!   ([`crate::views::channels::link::clicked`]).
 
 use std::rc::Rc;
 
@@ -33,10 +33,10 @@ use gpui_kit::{
 
 use super::remote_image::ImageAction;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{OpenWith, open_attachment};
 use crate::stores::media::{
     self, LinkTarget, MediaError, PdfPreview, PdfSource, ServerOrigin, classify, pdf_state,
 };
+use crate::views::channels::link;
 
 /// The card's widest (the phone's 560) and its preview's height.
 const CARD_MAX: f32 = 560.;
@@ -106,16 +106,6 @@ pub fn pdf_title(label: &str, url: &str, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
-/// The name a server PDF is staged under to open: its title, ending in
-/// `.pdf` once.
-fn pdf_file_name(title: &str) -> String {
-    if title.to_lowercase().ends_with(".pdf") {
-        title.to_string()
-    } else {
-        format!("{title}.pdf")
-    }
-}
-
 #[derive(Clone, Debug)]
 struct PdfLink {
     url: String,
@@ -123,7 +113,11 @@ struct PdfLink {
 }
 
 /// `[text](….pdf)` as a card.
-pub struct PdfLinkPlugin;
+pub struct PdfLinkPlugin {
+    /// Whether the words are Open WebUI's: only then a link in them can name
+    /// a file of the account's server.
+    pub server: bool,
+}
 
 impl MarkdownPlugin for PdfLinkPlugin {
     fn name(&self) -> &str {
@@ -165,7 +159,7 @@ impl MarkdownPlugin for PdfLinkPlugin {
         // `remote_image::MediaBlockPlugin`'s); a link with nothing to load
         // stays text.
         let _ = window;
-        pdf_chip(&link.url, &link.label, cx).map(InlineElement::new)
+        pdf_chip(&link.url, &link.label, self.server, cx).map(InlineElement::new)
     }
 }
 
@@ -181,43 +175,43 @@ pub(crate) fn node_text(node: &mdast::Node) -> String {
     }
 }
 
-/// How a card opens its PDF.
+/// How a card opens its PDF: as a click on the link would.
 #[derive(Clone)]
-enum Opens {
-    /// A server file: staged, then its app.
-    File(crate::stores::files::FileRef, String),
-    /// The browser.
-    Url(String),
+struct Opens {
+    url: String,
+    server: bool,
 }
 
-fn open(opens: &Opens, cx: &mut App) {
-    match opens {
-        Opens::File(file, name) => {
-            open_attachment(file.clone(), name, OpenWith::DefaultApp, cx).detach();
-        }
-        Opens::Url(url) => super::markdown::open_web_link(url, cx),
+impl Opens {
+    fn open(&self, cx: &mut App) {
+        link::clicked(&self.url, self.server, cx);
     }
 }
 
-/// How `url` opens, for the account's server; `None` when it can't.
-fn opens_of(url: &str, title: &str, cx: &App) -> Option<Opens> {
-    let server = ServerOrigin::active(cx);
-    match classify(url, server.as_ref()) {
-        LinkTarget::ServerFile(file) => Some(Opens::File(file, pdf_file_name(title))),
-        LinkTarget::Server(u) | LinkTarget::Remote { url: u, .. } => Some(Opens::Url(u)),
-        LinkTarget::Inline | LinkTarget::Unsupported => None,
-    }
+/// The server a link in these words can name a file of.
+fn origin(server: bool, cx: &App) -> Option<ServerOrigin> {
+    ServerOrigin::active(cx).filter(|_| server)
+}
+
+/// How `url` opens; `None` when it can't.
+fn opens_of(url: &str, server: bool, cx: &App) -> Option<Opens> {
+    let url = match classify(url, origin(server, cx).as_ref()) {
+        LinkTarget::ServerFile(_) => url.to_string(),
+        LinkTarget::Server(u) | LinkTarget::Remote { url: u, .. } => u,
+        LinkTarget::Inline | LinkTarget::Unsupported => return None,
+    };
+    Some(Opens { url, server })
 }
 
 /// A PDF link inside a sentence: a chip with its icon and title that opens
 /// it, as a link would. Nothing is fetched for it; `None` for a link with
 /// nothing to open.
-pub fn pdf_chip(url: &str, label: &str, cx: &mut App) -> Option<AnyElement> {
+pub fn pdf_chip(url: &str, label: &str, server: bool, cx: &mut App) -> Option<AnyElement> {
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let r = t.roles;
     let title = pdf_title(label, url, &l10n.desktop_pdf_document());
-    let opens = opens_of(url, &title, cx)?;
+    let opens = opens_of(url, server, cx)?;
     let key = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -252,7 +246,7 @@ pub fn pdf_chip(url: &str, label: &str, cx: &mut App) -> Option<AnyElement> {
             )
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                open(&opens, cx)
+                opens.open(cx)
             })
             .into_any_element(),
     )
@@ -260,7 +254,13 @@ pub fn pdf_chip(url: &str, label: &str, cx: &mut App) -> Option<AnyElement> {
 
 /// The card for a PDF link; `None` for one with nothing to load (another
 /// scheme, or a relative path with no server to resolve it against).
-pub fn pdf_card(url: &str, label: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+pub fn pdf_card(
+    url: &str,
+    label: &str,
+    server: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let title = pdf_title(label, url, &l10n.desktop_pdf_document());
@@ -275,40 +275,33 @@ pub fn pdf_card(url: &str, label: &str, window: &mut Window, cx: &mut App) -> Op
         (CARD_MAX * scale).round() as u32,
         (PREVIEW_HEIGHT * scale).round() as u32,
     );
-    let server = ServerOrigin::active(cx);
-    // What it shows, and how it opens.
-    let (preview, opens, remote): (Preview, Opens, Option<(String, String)>) =
-        match classify(url, server.as_ref()) {
+    let opens = opens_of(url, server, cx)?;
+    // What it shows, and the site to ask about first.
+    let (preview, remote): (Preview, Option<(String, String)>) =
+        match classify(url, origin(server, cx).as_ref()) {
             LinkTarget::ServerFile(file) => {
-                let source = PdfSource::File(file.clone());
+                let source = PdfSource::File(file);
                 (
                     Preview::of(pdf_state(&source, w, h, window, cx), source),
-                    Opens::File(file, pdf_file_name(&title)),
                     None,
                 )
             }
             LinkTarget::Server(u) => {
-                let source = PdfSource::Url(u.clone());
+                let source = PdfSource::Url(u);
                 (
                     Preview::of(pdf_state(&source, w, h, window, cx), source),
-                    Opens::Url(u),
                     None,
                 )
             }
             LinkTarget::Remote { url, host } => {
                 if media::may_load(&url, &host, cx) {
-                    let source = PdfSource::Url(url.clone());
+                    let source = PdfSource::Url(url);
                     (
                         Preview::of(pdf_state(&source, w, h, window, cx), source),
-                        Opens::Url(url),
                         None,
                     )
                 } else {
-                    (
-                        Preview::NotLoaded,
-                        Opens::Url(url.clone()),
-                        Some((url, host)),
-                    )
+                    (Preview::NotLoaded, Some((url, host)))
                 }
             }
             LinkTarget::Inline | LinkTarget::Unsupported => return None,
@@ -546,28 +539,19 @@ fn card(
         .hover(|s| s.border_color(r.text_faint))
         .child(area)
         .child(bar)
-        .on_click(move |_, _, cx| open(&click, cx))
+        .on_click(move |_, _, cx| click.open(cx))
         .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, window, cx| {
             let opens = context_opens.clone();
             let mut menu = NativeMenu::new();
-            match &opens {
-                Opens::Url(url) => {
-                    menu = menu.menu(
-                        open_text.clone(),
-                        Box::new(ImageAction::OpenUrl(url.clone())),
-                    );
-                }
-                Opens::File(file, name) => {
-                    menu = menu.menu(
-                        open_text.clone(),
-                        Box::new(ImageAction::OpenFile(
-                            file.server_id.clone(),
-                            file.file_id.clone(),
-                            name.clone(),
-                        )),
-                    );
-                }
-            }
+            let url = opens.url.clone();
+            menu = menu.menu(
+                open_text.clone(),
+                if opens.server {
+                    Box::new(ImageAction::OpenLinked(url))
+                } else {
+                    Box::new(ImageAction::OpenUrl(url))
+                },
+            );
             if let Some((text, host)) = allow.clone() {
                 menu = menu
                     .separator()

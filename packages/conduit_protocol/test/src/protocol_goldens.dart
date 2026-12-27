@@ -924,7 +924,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hasToken": false,
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotSignedOutNotice': r'''
@@ -936,6 +937,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorArgs": {},
   "isReviewerMode": false,
   "canRenewProxy": false,
+  "proxyAsks": false,
   "notice": "twoStepCodesNotShown"
 }''',
 
@@ -954,7 +956,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotError': r'''
@@ -968,7 +971,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "attempt": "3"
   },
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotTwoStep': r'''
@@ -985,7 +989,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "expiresInSeconds": 300,
     "recoveryCodes": []
   },
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotConnectionIssue': r'''
@@ -997,7 +1002,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorCode": "net.connectionFailed",
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": true
+  "canRenewProxy": true,
+  "proxyAsks": false
 }''',
 
   'authUser': r'''

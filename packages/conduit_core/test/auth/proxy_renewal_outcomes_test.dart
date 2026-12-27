@@ -664,6 +664,7 @@ void main() {
       ask();
       await Future.wait(asks);
       check(elsewhere.tokens).deepEquals({theirs});
+      check(proxy.tokens).not((it) => it.contains(theirs));
       check(elsewhere.cookiesFor['/api/v1/meanwhile'])
           .isNotNull()
           .every((it) => it.equals('proxy_session=b'));
@@ -725,11 +726,9 @@ void main() {
     await check(renew('renewed')).throws<Object>();
     await process.settled();
     await process.container.read(activeServerProvider.future);
-    check(
-      process.container
-          .read(apiServiceProvider)!
-          .serverConfig
-          .customHeaders['Cookie'],
-    ).equals('proxy_session=old');
+    final live = process.container.read(apiServiceProvider)!;
+    check(live.serverConfig.customHeaders['Cookie'])
+        .equals('proxy_session=old');
+    check(live.authToken).isNotNull().equals(process.current.token!);
   });
 }

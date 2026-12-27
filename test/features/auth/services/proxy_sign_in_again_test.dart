@@ -169,7 +169,7 @@ void main() {
       tester.element(find.byType(Scaffold)),
       listen: false,
     );
-    container.read(apiAuthTokenMirrorProvider.notifier).set('kept-token');
+    container.read(apiAuthTokenMirrorProvider.notifier).set('kept-token', account: _server.id);
     container.listen(activeServerProvider, (_, _) {});
     container.listen(proxySignInNoticeProvider, (_, _) {});
     await tester.pumpAndSettle();

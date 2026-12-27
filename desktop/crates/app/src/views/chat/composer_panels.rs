@@ -7,6 +7,7 @@
 
 use std::rc::Rc;
 
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, overlay_shadow};
@@ -495,12 +496,15 @@ pub(crate) fn row(
         )
 }
 
+#[track_caller]
 pub(crate) fn note(text: String, t: &ConduitTheme, danger: bool) -> AnyElement {
     // An error is said when it appears (the phone's panel error is a live
     // region); loading and empty notes are not, and have no region: one
     // drawn beside the error would share its id, and its quiet frame would
     // make the error new again on every redraw.
     div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(if danger { Role::Alert } else { Role::Status })
         .relative()
         .when(danger, |d| {
             d.child(conduit_components::announce::live_text(
@@ -517,7 +521,7 @@ pub(crate) fn note(text: String, t: &ConduitTheme, danger: bool) -> AnyElement {
         } else {
             t.roles.text_subtle
         })
-        .child(SharedString::from(text))
+        .says(text)
         .into_any_element()
 }
 

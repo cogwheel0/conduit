@@ -954,6 +954,8 @@
   "voiceInputUnavailable": "Input vocale non disponibile",
   "failedToStartDictation": "Impossibile avviare la dettatura",
   "noteNotFound": "Nota non trovata",
+  "noteNotOnDevice": "Questa nota non è ancora su questo dispositivo. Connettiti per aprirla.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Senza titolo",
   "today": "Oggi",
   "yesterday": "Ieri",

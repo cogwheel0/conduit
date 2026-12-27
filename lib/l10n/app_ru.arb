@@ -960,6 +960,8 @@
   "voiceInputUnavailable": "Голосовой ввод недоступен",
   "failedToStartDictation": "Не удалось начать диктовку",
   "noteNotFound": "Заметка не найдена",
+  "noteNotOnDevice": "Этой заметки ещё нет на этом устройстве. Подключитесь, чтобы открыть её.",
+  "madeItemCanvas": "Холст",
   "untitled": "Без названия",
   "today": "Сегодня",
   "yesterday": "Вчера",

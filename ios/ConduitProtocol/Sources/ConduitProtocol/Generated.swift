@@ -5025,6 +5025,10 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
   /// cookie the account keeps, so an expired proxy session can be signed
   /// in to again in place (`auth.renewProxy`) rather than signed out of.
   public var canRenewProxy: Bool
+  /// That proxy asks for its sign-in now. The account stays signed in
+  /// ([isAuthenticated]): what is stored here can be read, and nothing reaches
+  /// the server until `auth.renewProxy`. `auth.changed` tells of it.
+  public var proxyAsks: Bool
   /// Shown on the sign-in page until the next sign-in begins: why the
   /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
   /// recovery codes may have been made, but could not be shown). Unknown
@@ -5042,6 +5046,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     isReviewerMode: Bool = false,
     twoStep: TwoStepChallenge? = nil,
     canRenewProxy: Bool = false,
+    proxyAsks: Bool = false,
     notice: String? = nil
   ) {
     self.phase = phase
@@ -5054,6 +5059,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = isReviewerMode
     self.twoStep = twoStep
     self.canRenewProxy = canRenewProxy
+    self.proxyAsks = proxyAsks
     self.notice = notice
   }
 
@@ -5068,6 +5074,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     case isReviewerMode
     case twoStep
     case canRenewProxy
+    case proxyAsks
     case notice
   }
 
@@ -5083,6 +5090,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = try container.decodeIfPresent(Bool.self, forKey: .isReviewerMode) ?? false
     self.twoStep = try container.decodeIfPresent(TwoStepChallenge.self, forKey: .twoStep)
     self.canRenewProxy = try container.decodeIfPresent(Bool.self, forKey: .canRenewProxy) ?? false
+    self.proxyAsks = try container.decodeIfPresent(Bool.self, forKey: .proxyAsks) ?? false
     self.notice = try container.decodeIfPresent(String.self, forKey: .notice)
   }
 
@@ -5098,6 +5106,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     try container.encode(self.isReviewerMode, forKey: .isReviewerMode)
     try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
     try container.encode(self.canRenewProxy, forKey: .canRenewProxy)
+    try container.encode(self.proxyAsks, forKey: .proxyAsks)
     try container.encodeIfPresent(self.notice, forKey: .notice)
   }
 }
@@ -59886,7 +59895,7 @@ let wireEntries: [UInt64] = [
   0x9800219f642e, // dto ArtifactPageMessage
   0xcc44de578d52, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
-  0xb9c1431ca81a, // dto AuthSnapshot
+  0x6a1bf41088e1, // dto AuthSnapshot
   0xfbfcf623c66b, // dto AuthUser
   0x1d6c8ea73ad9, // dto AutomationDetail
   0x42525286adaf, // dto AutomationDraftEdit

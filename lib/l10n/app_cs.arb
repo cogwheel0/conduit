@@ -2185,6 +2185,8 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tato poznámka v tomto zařízení ještě není. Otevřete ji po připojení.",
+  "madeItemCanvas": "Plátno",
   "untitled": "Bez názvu",
   "@untitled": {
     "description": "Default title for notes without a title."
