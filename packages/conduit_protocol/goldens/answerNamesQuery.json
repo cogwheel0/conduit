@@ -1,0 +1,10 @@
+{
+  "chatId": "chat-1",
+  "answers": [
+    {
+      "id": "a1",
+      "model": "juniper-7b",
+      "modelName": "Older Name"
+    }
+  ]
+}

@@ -8913,6 +8913,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chat": null
 }''',
 
+  'answerNamesQuery': r'''
+{
+  "chatId": "chat-1",
+  "answers": [
+    {
+      "id": "a1",
+      "model": "juniper-7b",
+      "modelName": "Older Name"
+    }
+  ]
+}''',
+
+  'answerToName': r'''
+{
+  "id": "a1",
+  "model": "juniper-7b"
+}''',
+
+  'answerNames': r'''
+{
+  "names": {
+    "a1": "Juniper"
+  }
+}''',
+
   'chatOlderResult': r'''
 {
   "messages": [

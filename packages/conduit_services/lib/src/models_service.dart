@@ -81,6 +81,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'answer_names.dart';
 import 'chat_settings_service.dart'
     show TemporaryChatAccess, chatSettingsAccess, chatSettingsFailure;
 import 'event_bus.dart';
@@ -414,6 +415,11 @@ final class ModelsService {
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
+    _watches.addAll(
+      watchAnswerNames(_container, () {
+        if (!_disposed) events.emit(ConduitEventSpecs.modelsRenamed, null);
+      }),
+    );
     List<core.Model>? last;
     var none = false;
     _watches.add(

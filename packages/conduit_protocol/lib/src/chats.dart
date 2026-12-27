@@ -1281,6 +1281,45 @@ abstract class ChatOlderResult with _$ChatOlderResult {
       _$ChatOlderResultFromJson(json);
 }
 
+/// Params for `chats.answerNames`: the stored answers of [chatId] a window
+/// shows, their older versions too. Those being written need no asking for.
+@freezed
+abstract class AnswerNamesQuery with _$AnswerNamesQuery {
+  const factory AnswerNamesQuery({
+    required String chatId,
+    @Default(<AnswerToName>[]) List<AnswerToName> answers,
+  }) = _AnswerNamesQuery;
+
+  factory AnswerNamesQuery.fromJson(Map<String, dynamic> json) =>
+      _$AnswerNamesQueryFromJson(json);
+}
+
+/// An answer to name: its id, model and [modelName] as `chats.get` gave them.
+@freezed
+abstract class AnswerToName with _$AnswerToName {
+  const factory AnswerToName({
+    required String id,
+    required String model,
+    String? modelName,
+  }) = _AnswerToName;
+
+  factory AnswerToName.fromJson(Map<String, dynamic> json) =>
+      _$AnswerToNameFromJson(json);
+}
+
+/// Reply to `chats.answerNames`: the name each answer shows now, by id, as
+/// `AnswerPresentationDto.displayName`, and those of the answers being
+/// written. One that is not in it keeps the name it has.
+@freezed
+abstract class AnswerNames with _$AnswerNames {
+  const factory AnswerNames({
+    @Default(<String, String>{}) Map<String, String> names,
+  }) = _AnswerNames;
+
+  factory AnswerNames.fromJson(Map<String, dynamic> json) =>
+      _$AnswerNamesFromJson(json);
+}
+
 /// Params for `chats.fork`: a new chat from the start of [chatId] to
 /// [messageId], as Open WebUI's fork makes it.
 @freezed

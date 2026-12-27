@@ -1434,6 +1434,7 @@ impl AssistantRow {
                 blocks: col.blocks.clone(),
                 open_web_ui_links: col.open_web_ui_links,
                 model: col.model.clone(),
+                model_name: col.model_name.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
                 runs_again: col.runs_again(item),

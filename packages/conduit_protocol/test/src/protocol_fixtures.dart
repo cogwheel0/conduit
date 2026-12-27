@@ -3323,6 +3323,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   // `chat` stays on the wire as null rather than being left out.
   'chatResultMissing': const ChatResult(),
+  'answerNamesQuery': const AnswerNamesQuery(
+    chatId: 'chat-1',
+    answers: <AnswerToName>[
+      AnswerToName(id: 'a1', model: 'juniper-7b', modelName: 'Older Name'),
+    ],
+  ),
+  'answerToName': const AnswerToName(id: 'a1', model: 'juniper-7b'),
+  'answerNames': const AnswerNames(names: <String, String>{'a1': 'Juniper'}),
   'chatOlderResult': const ChatOlderResult(
     messages: <ChatMessageDto>[
       ChatMessageDto(

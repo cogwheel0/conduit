@@ -163,6 +163,10 @@ abstract final class ConduitEventSpecs {
     ConduitEvents.modelsChanged,
     scoped: false,
   );
+  static const modelsRenamed = ConduitEventSpec<void>(
+    ConduitEvents.modelsRenamed,
+    scoped: false,
+  );
   static const openUrl = ConduitEventSpec<OpenUrl>(
     ConduitEvents.openUrl,
     payload: OpenUrl.fromJson,
@@ -358,6 +362,7 @@ abstract final class ConduitEventSpecs {
         uiSettled,
         capabilitiesChanged,
         modelsChanged,
+        modelsRenamed,
         openUrl,
         workspaceChanged,
         hermesChanged,

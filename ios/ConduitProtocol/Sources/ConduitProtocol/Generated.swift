@@ -16703,6 +16703,102 @@ public struct ChatOlderResult: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `chats.answerNames`: the stored answers of [chatId] a window
+/// shows, their older versions too. Those being written need no asking for.
+public struct AnswerNamesQuery: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var answers: [AnswerToName]
+
+  public init(
+    chatId: String,
+    answers: [AnswerToName] = []
+  ) {
+    self.chatId = chatId
+    self.answers = answers
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case answers
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.answers = try container.decodeIfPresent([AnswerToName].self, forKey: .answers) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.answers, forKey: .answers)
+  }
+}
+
+/// An answer to name: its id, model and [modelName] as `chats.get` gave them.
+public struct AnswerToName: Codable, Equatable, Sendable {
+  public var id: String
+  public var model: String
+  public var modelName: String?
+
+  public init(
+    id: String,
+    model: String,
+    modelName: String? = nil
+  ) {
+    self.id = id
+    self.model = model
+    self.modelName = modelName
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case model
+    case modelName
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.model = try container.decode(String.self, forKey: .model)
+    self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.model, forKey: .model)
+    try container.encodeIfPresent(self.modelName, forKey: .modelName)
+  }
+}
+
+/// Reply to `chats.answerNames`: the name each answer shows now, by id, as
+/// `AnswerPresentationDto.displayName`, and those of the answers being
+/// written. One that is not in it keeps the name it has.
+public struct AnswerNames: Codable, Equatable, Sendable {
+  public var names: [String: String]
+
+  public init(
+    names: [String: String] = [:]
+  ) {
+    self.names = names
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case names
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.names = try container.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.names, forKey: .names)
+  }
+}
+
 /// Params for `chats.fork`: a new chat from the start of [chatId] to
 /// [messageId], as Open WebUI's fork makes it.
 public struct ForkChat: Codable, Equatable, Sendable {
@@ -52903,6 +52999,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatOlderResult
   }
 
+  /// The names answers go by now ([AnswerNamesQuery]), for a chat a window
+  /// has open: asked on `models.renamed`, in place of the whole chat.
+  ///
+  /// `chats.answerNames`: AnswerNamesQuery -> AnswerNames.
+  public enum ChatsAnswerNames: ConduitMethod {
+    public static let name = "chats.answerNames"
+    public typealias Params = ConduitProtocol.AnswerNamesQuery
+    public typealias Result = ConduitProtocol.AnswerNames
+  }
+
   /// Full-text search over titles and message bodies.
   ///
   /// `chats.search`: ChatSearchQuery -> ChatSearchResults.
@@ -56941,6 +57047,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
   MethodSpec(name: "chats.loadOlder", params: "ChatRef", result: "ChatOlderResult"),
+  MethodSpec(name: "chats.answerNames", params: "AnswerNamesQuery", result: "AnswerNames"),
   MethodSpec(name: "chats.search", params: "ChatSearchQuery", result: "ChatSearchResults"),
   MethodSpec(name: "chats.move", params: "MoveChat", result: "ChatList"),
   MethodSpec(name: "chats.folder", params: "FolderRef", result: "FolderContents"),
@@ -57441,6 +57548,10 @@ public enum EventNames {
   /// model the next turn runs with changed (a new Default Model, say). No
   /// payload; `models.list` says what they are.
   public static let modelsChanged = "models.changed"
+  /// The models on offer give other names than before: the first list was
+  /// read, a model was renamed, came or went. No payload; a window asks
+  /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+  public static let modelsRenamed = "models.renamed"
   /// The daemon needs a page opened in the system browser: an MCP
   /// server's OAuth sign-in. Payload [OpenUrl]. The first window to hear it
   /// opens it.
@@ -57576,6 +57687,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "ui.settled", payload: "UiSettled", scoped: false),
   EventSpec(name: "capabilities.changed", payload: nil, scoped: false),
   EventSpec(name: "models.changed", payload: nil, scoped: false),
+  EventSpec(name: "models.renamed", payload: nil, scoped: false),
   EventSpec(name: "shell.openUrl", payload: "OpenUrl", scoped: false),
   EventSpec(name: "workspace.changed", payload: "WorkspaceChanged", scoped: false),
   EventSpec(name: "hermes.changed", payload: "HermesChanged", scoped: false),
@@ -57728,6 +57840,12 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `models.changed`.
   case modelsChanged
+  /// The models on offer give other names than before: the first list was
+  /// read, a model was renamed, came or went. No payload; a window asks
+  /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+  ///
+  /// `models.renamed`.
+  case modelsRenamed
   /// The daemon needs a page opened in the system browser: an MCP
   /// server's OAuth sign-in. Payload [OpenUrl]. The first window to hear it
   /// opens it.
@@ -57935,6 +58053,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.uiSettled: return .uiSettled(try payload.decode(UiSettled.self))
     case EventNames.capabilitiesChanged: return .capabilitiesChanged
     case EventNames.modelsChanged: return .modelsChanged
+    case EventNames.modelsRenamed: return .modelsRenamed
     case EventNames.openUrl: return .openUrl(try payload.decode(OpenUrl.self))
     case EventNames.workspaceChanged: return .workspaceChanged(try payload.decode(WorkspaceChanged.self))
     case EventNames.hermesChanged: return .hermesChanged(try payload.decode(HermesChanged.self))
@@ -58000,6 +58119,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .uiSettled: return EventNames.uiSettled
     case .capabilitiesChanged: return EventNames.capabilitiesChanged
     case .modelsChanged: return EventNames.modelsChanged
+    case .modelsRenamed: return EventNames.modelsRenamed
     case .openUrl: return EventNames.openUrl
     case .workspaceChanged: return EventNames.workspaceChanged
     case .hermesChanged: return EventNames.hermesChanged
@@ -58075,6 +58195,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .uiSettled(let payload): return try JSONValue(encoding: payload)
     case .capabilitiesChanged: return .object([:])
     case .modelsChanged: return .object([:])
+    case .modelsRenamed: return .object([:])
     case .openUrl(let payload): return try JSONValue(encoding: payload)
     case .workspaceChanged(let payload): return try JSONValue(encoding: payload)
     case .hermesChanged(let payload): return try JSONValue(encoding: payload)
@@ -58189,10 +58310,13 @@ public enum Conformance {
     "AdminUserRef",
     "AdminUserRow",
     "AnswerFooterActionDto",
+    "AnswerNames",
+    "AnswerNamesQuery",
     "AnswerNotice",
     "AnswerPresentationDto",
     "AnswerRef",
     "AnswerText",
+    "AnswerToName",
     "ApiKeyCreated",
     "ApiKeyLogin",
     "ApiKeyValue",
@@ -59070,10 +59194,13 @@ public enum Conformance {
     case "AdminUserRef": return try json.roundTrip(AdminUserRef.self)
     case "AdminUserRow": return try json.roundTrip(AdminUserRow.self)
     case "AnswerFooterActionDto": return try json.roundTrip(AnswerFooterActionDto.self)
+    case "AnswerNames": return try json.roundTrip(AnswerNames.self)
+    case "AnswerNamesQuery": return try json.roundTrip(AnswerNamesQuery.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
     case "AnswerPresentationDto": return try json.roundTrip(AnswerPresentationDto.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
+    case "AnswerToName": return try json.roundTrip(AnswerToName.self)
     case "ApiKeyCreated": return try json.roundTrip(ApiKeyCreated.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
     case "ApiKeyValue": return try json.roundTrip(ApiKeyValue.self)
@@ -59965,10 +60092,13 @@ let wireEntries: [UInt64] = [
   0x79b3685cf0e5, // dto AdminUserRef
   0xf3c36da691d5, // dto AdminUserRow
   0x1e1a1c2d3f6b, // dto AnswerFooterActionDto
+  0x1dc0de4c4cac, // dto AnswerNames
+  0x55600a9edc38, // dto AnswerNamesQuery
   0x8cb1eaee1cbc, // dto AnswerNotice
   0xddc93d920ffe, // dto AnswerPresentationDto
   0x0b2349ac2782, // dto AnswerRef
   0x474bce45aeab, // dto AnswerText
+  0xc45d936291e5, // dto AnswerToName
   0x23ea70f9b3d3, // dto ApiKeyCreated
   0xcde987882109, // dto ApiKeyLogin
   0x486ad13619ca, // dto ApiKeyValue
@@ -60942,6 +61072,7 @@ let wireEntries: [UInt64] = [
   0x93e0c6225285, // event mcpApps.event
   0x7359f5a14689, // event messages.merge
   0x1ca05fe0fb0f, // event models.changed
+  0x3d355c0c6436, // event models.renamed
   0xa3b28fb4604d, // event notes.changed
   0x6dc8a8597ff8, // event notifications.answered
   0x89e9e78ac5cd, // event notifications.changed
@@ -61089,6 +61220,7 @@ let wireEntries: [UInt64] = [
   0x9e521ce0615c, // method chatSettings.check
   0x087ca471822b, // method chatSettings.get
   0x4846964b2c3c, // method chatSettings.save
+  0xc504f8f78c76, // method chats.answerNames
   0x959506cf4203, // method chats.bulk
   0x18deca49f529, // method chats.clone
   0x1b5fceb5841f, // method chats.cloneShared
@@ -61581,6 +61713,7 @@ let wireEntries: [UInt64] = [
   0xd071c32a29bf, // name ConduitEvents.mcpAppsEvent
   0xdb1cd289a815, // name ConduitEvents.messagesMerge
   0xa7972f848483, // name ConduitEvents.modelsChanged
+  0x876697988d26, // name ConduitEvents.modelsRenamed
   0xe0520882fd50, // name ConduitEvents.notesChanged
   0x6ef8a86b80e8, // name ConduitEvents.notificationsAnswered
   0x64e0d24f84fa, // name ConduitEvents.notificationsChanged
@@ -61749,6 +61882,7 @@ let wireEntries: [UInt64] = [
   0xc94f9a982234, // name ConduitMethods.chatSettingsGet
   0x8a2d15ad98f2, // name ConduitMethods.chatSettingsPrefix
   0xbcd9e8350d91, // name ConduitMethods.chatSettingsSave
+  0xa7ab8d426bb7, // name ConduitMethods.chatsAnswerNames
   0xc72b7492f934, // name ConduitMethods.chatsBulk
   0x42490701452c, // name ConduitMethods.chatsClone
   0xcf6460f1a6ff, // name ConduitMethods.chatsCloneShared

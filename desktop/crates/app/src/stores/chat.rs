@@ -75,6 +75,7 @@ pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
 mod earlier;
 mod message_actions;
+mod names;
 mod queue_read;
 mod queued_state;
 mod sending;
@@ -1033,6 +1034,9 @@ pub struct ChatStore {
     _prompt: Option<Task<()>>,
     _fetch: Option<Task<()>>,
     _older_fetch: Option<Task<()>>,
+    /// How often other names were told of (`models.renamed`), and their read.
+    names_told: u64,
+    _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
     _hermes: Subscription,
@@ -1129,6 +1133,8 @@ impl ChatStore {
             _prompt: None,
             _fetch: None,
             _older_fetch: None,
+            names_told: 0,
+            _names: None,
             _refetch: None,
             _queue: None,
             _hermes: hermes_seen,
@@ -1552,10 +1558,14 @@ impl ChatStore {
         self.loading_older = false;
         self._older_fetch = None;
         self.loading = self.detail.is_none();
+        let told = self.names_told;
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| s.fetched(generation, result, cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.fetched(generation, result, cx);
+                    s.names_read(told, cx);
+                });
             }),
         );
     }
@@ -1701,16 +1711,6 @@ impl ChatStore {
         self.ratings
             .retain(|id, rating| !messages.iter().any(|m| &m.id == id && m.rating == *rating));
         behind
-    }
-
-    /// An answer names a model that was not on offer when it was read.
-    fn names_unknown_model(&self) -> bool {
-        self.messages().iter().any(|m| {
-            m.model.is_some()
-                && m.answer
-                    .as_ref()
-                    .is_some_and(|a| a.matched_model_id.is_none())
-        })
     }
 
     /// The stored copy is behind the finished answer: fetch again shortly.
@@ -2186,10 +2186,10 @@ impl ChatStore {
             {
                 self.fetch(cx);
             }
-            // An answer was named before the models were read, by its model's
-            // id: it is named anew. A pick says the same, so a chat whose
-            // models are all known is left alone.
-            Event::ModelsChanged if self.names_unknown_model() => self.fetch(cx),
+            Event::ModelsRenamed => {
+                self.names_told += 1;
+                self.ask_names(cx);
+            }
             Event::QueueChanged(queue) => self.set_queue(queue.clone(), cx),
             Event::ComposerInsertText(e) if e.chat_id == self.chat_id => {
                 cx.emit(ChatStoreEvent::InsertText {
@@ -2638,10 +2638,14 @@ impl ChatStore {
             id: self.chat_id.clone(),
         });
         cx.notify();
+        let told = self.names_told;
         self._older_fetch = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| s.loaded_older(generation, result, cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.loaded_older(generation, result, cx);
+                    s.names_read(told, cx);
+                });
             },
         ));
         0
@@ -2855,7 +2859,7 @@ impl ChatStore {
                         // A version with a model of its own goes by its own
                         // name; one without, by the message's.
                         match &v.model {
-                            Some(own) => (Some(own.clone()), v.display_name.clone()),
+                            Some(own) => (Some(own.clone()), version_name(v)),
                             None => (
                                 m.model.clone(),
                                 v.display_name.clone().or_else(|| answer_name(m)),
@@ -4385,6 +4389,12 @@ fn answer_name(m: &ChatMessageDto) -> Option<String> {
     m.answer.as_ref().and_then(|a| a.display_name.clone())
 }
 
+/// The name the core gives version `v`, else the one it was stored with (an
+/// older daemon gives none).
+fn version_name(v: &conduit_protocol::ChatMessageVersionDto) -> Option<String> {
+    v.display_name.clone().or_else(|| v.model_name.clone())
+}
+
 /// A stored Compare Models answer's columns: in the column of the answer
 /// the chat goes on from, that answer; in each other, the model's newest
 /// answer, from the message's versions. Each pages its answers oldest
@@ -4426,7 +4436,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
             Some(CompareColumn {
                 answer_id: v.id.clone(),
                 model: v.model.clone().or(slot.model.clone()),
-                model_name: v.display_name.clone(),
+                model_name: version_name(v),
                 text: v.content.clone(),
                 blocks: known_blocks(&v.blocks),
                 open_web_ui_links: v.open_web_ui_links,

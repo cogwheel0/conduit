@@ -95,6 +95,8 @@ void main() {
                   id: 'slot-$other',
                   timestamp: now,
                   modelIdx: other,
+                  model: 'lab/retired',
+                  modelName: 'Old Helper',
                   content: writing ? 'Part' : 'Tree $other',
                 ),
               ],
@@ -110,6 +112,11 @@ void main() {
         // The column that ended says so by itself, the chat still answering.
         reload(writing: true);
         expect(turns.isRunning(chat.id), isTrue);
+        // Folded into a version, the other column goes by the name it stored.
+        expect(turns.writtenNames(chat.id), {
+          'slot-$shown': 'model-$shown',
+          'slot-$other': 'Old Helper',
+        });
         List<Object?> ids(List<EventEnvelope> to, String event) => [
           for (final e in to)
             if (e.event == event) e.payload['messageId'],

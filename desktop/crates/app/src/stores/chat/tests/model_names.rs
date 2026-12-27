@@ -92,34 +92,141 @@ fn an_answer_row_carries_the_name_its_model_went_by(cx: &mut TestAppContext) {
     });
 }
 
-/// Opened before the models were read, a chat's answers go by their models'
-/// ids; once the list is there they are named by it, and a later change of
-/// it (a pick) reads the chat no more.
-#[gpui_kit::test]
-fn answers_are_named_anew_once_the_models_are_read(cx: &mut TestAppContext) {
-    let daemon = FakeDaemon::new();
-    let named = |name: &str, matched: Option<&str>| {
-        let mut answer = message("a1", "assistant", "Basil.");
-        answer.model = Some("juniper-7b".into());
-        answer.answer = Some(
-            serde_json::from_value(json!({
-                "displayName": name, "matchedModelId": matched,
-                "canRegenerate": false, "footerActions": [],
-            }))
-            .unwrap(),
-        );
-        chat("c1", vec![message("u1", "user", "q"), answer])
-    };
-    daemon.returns::<methods::ChatsGet>(named("juniper-7b", None));
-    let (store, _) = open(&daemon, "c1", cx);
-    daemon.returns::<methods::ChatsGet>(named("Juniper", Some("juniper-7b")));
-    let mut reads = vec![];
-    for _ in 0..2 {
-        store.update(cx, |s, cx| s.on_event(&Event::ModelsChanged, cx));
-        cx.run_until_parked();
-        let name = store.read_with(cx, |s, _| s.item(Row::Stored(1)).unwrap().model_name);
-        assert_eq!(name.as_deref(), Some("Juniper"));
-        reads.push(daemon.calls::<methods::ChatsGet>().len());
+/// `chat("c1")` whose answer a1 has an older version a0, both named `name`.
+fn named(name: &str) -> ChatResult {
+    let mut answer = message("a1", "assistant", "Basil.");
+    answer.model = Some("juniper-7b".into());
+    answer.model_name = Some("Older".into());
+    answer.answer = Some(
+        serde_json::from_value(json!({
+            "displayName": name, "canRegenerate": false, "footerActions": [],
+        }))
+        .unwrap(),
+    );
+    answer.versions = vec![ChatMessageVersionDto {
+        slot: None,
+        model_name: None,
+        display_name: Some(name.into()),
+        ..column_version("a0", 0, "lab/retired")
+    }];
+    chat("c1", vec![message("u1", "user", "q"), answer])
+}
+
+fn names(all: &[(&str, &str)]) -> conduit_protocol::AnswerNames {
+    let names = all.iter().map(|(id, n)| (id.to_string(), n.to_string()));
+    conduit_protocol::AnswerNames {
+        names: names.collect(),
     }
-    assert_eq!(reads[0], reads[1], "read again though every model is known");
+}
+
+/// The names a1, its version and its row being written show.
+fn shown(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> [Option<String>; 3] {
+    store.read_with(cx, |s, _| {
+        let a1 = s.messages().iter().find(|m| m.id == "a1").unwrap();
+        [
+            answer_name(a1),
+            version_name(&a1.versions[0]),
+            s.live.as_ref().and_then(|l| l.model_name.clone()),
+        ]
+    })
+}
+
+/// The models give other names (the first list, a rename, one gone): the
+/// chat's are asked for alone, its versions' and its running answer's too. The
+/// chat is not read again, and an older page on its way is not lost. A pick
+/// asks for nothing, whatever models the answers name.
+#[gpui_kit::test]
+fn other_names_are_asked_for_alone(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut first = named("juniper-7b");
+    first.chat.as_mut().unwrap().has_older = true;
+    daemon.returns::<methods::ChatsGet>(first);
+    let (store, _) = open(&daemon, "c1", cx);
+    let reads = daemon.calls::<methods::ChatsGet>().len();
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a2", &["b2"]), cx);
+        for _ in 0..2 {
+            s.on_event(&Event::ModelsChanged, cx);
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        daemon.calls::<methods::ChatsAnswerNames>().len(),
+        0,
+        "a pick"
+    );
+
+    let mut older = message("a-1", "assistant", "Thyme.");
+    older.model = Some("juniper-7b".into());
+    daemon.returns::<methods::ChatsLoadOlder>(conduit_protocol::ChatOlderResult {
+        messages: vec![older],
+        has_older: false,
+        reset: false,
+    });
+    let page = daemon.hold::<methods::ChatsLoadOlder>();
+    store.update(cx, |s, cx| {
+        s.load_older(cx);
+        assert!(s.loading_older());
+    });
+    let all = [
+        ("a1", "Juniper"),
+        ("a0", "Old Helper"),
+        ("a2", "Cedar"),
+        ("b2", "Sage"),
+    ];
+    daemon.returns::<methods::ChatsAnswerNames>(names(&all));
+    store.update(cx, |s, cx| s.on_event(&Event::ModelsRenamed, cx));
+    cx.run_until_parked();
+    let asked = daemon.calls::<methods::ChatsAnswerNames>();
+    assert_eq!(
+        asked[0],
+        json!({"chatId": "c1", "answers": [
+            {"id": "a1", "model": "juniper-7b", "modelName": "Older"},
+            {"id": "a0", "model": "lab/retired"},
+        ]})
+    );
+    let want = ["Juniper", "Old Helper", "Cedar"].map(|n| Some(n.to_string()));
+    assert_eq!(shown(&store, cx), want);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.companions[0].model_name.as_deref(), Some("Sage"));
+        assert!(s.loading_older(), "the older page was given up");
+    });
+    // The page was asked for before the names were told of: once it is here
+    // they are asked for again, its own with them.
+    drop(page);
+    cx.run_until_parked();
+    let asked = daemon.calls::<methods::ChatsAnswerNames>();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1]["answers"][0]["id"], "a-1");
+    assert_eq!(
+        daemon.calls::<methods::ChatsGet>().len(),
+        reads,
+        "read again"
+    );
+}
+
+/// Names told of while the chat is first read are asked for once it is here:
+/// it may have been named before them.
+#[gpui_kit::test]
+fn names_told_of_during_the_first_read_are_not_lost(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(named("juniper-7b"));
+    let held = daemon.hold::<methods::ChatsGet>();
+    let (store, _) = open(&daemon, "c1", cx);
+    daemon.returns::<methods::ChatsAnswerNames>(names(&[("a1", "Juniper")]));
+    store.update(cx, |s, cx| s.on_event(&Event::ModelsRenamed, cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::ChatsAnswerNames>().len(), 0);
+    drop(held);
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx)[0].as_deref(), Some("Juniper"));
+}
+
+/// A daemon that names no version: it goes by the name it was stored with.
+#[gpui_kit::test]
+fn an_unnamed_version_goes_by_its_stored_name(_: &mut TestAppContext) {
+    let mut v = column_version("a0", 0, "lab/retired");
+    assert_eq!(version_name(&v), None);
+    v.model_name = Some("Old Helper".into());
+    assert_eq!(version_name(&v).as_deref(), Some("Old Helper"));
 }

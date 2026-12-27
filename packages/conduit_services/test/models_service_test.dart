@@ -1954,7 +1954,9 @@ void main() {
     final container = _agentContainer(_AgentsApi());
     final bus = EventBus();
     final changed = <String>[];
-    bus.tap((event, _, _) => changed.add(event));
+    bus.tap((event, _, _) {
+      if (event != ConduitEvents.modelsRenamed) changed.add(event);
+    });
     final models = ModelsService(container, events: bus);
     container.read(selectedTerminalIdProvider.notifier).set('north');
     check(changed).deepEquals([ConduitEventSpecs.modelsChanged.name]);
