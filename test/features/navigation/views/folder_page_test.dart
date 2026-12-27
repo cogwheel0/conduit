@@ -355,22 +355,17 @@ void main() {
       await tester.tap(find.text('Edit Folder'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        findsOneWidget,
+      final name = find.byKey(
+        const ValueKey<String>('folder-edit-name-field'),
       );
+      expect(name, findsOneWidget);
       expect(find.text('Server Work'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        'Renamed Work',
-      );
+      await tester.enterText(name, 'Renamed Work');
       final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
       await tester.ensureVisible(emoji);
       await tester.enterText(emoji, '🔥');
-      final formContext = tester.element(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-      );
+      final formContext = tester.element(name);
       final savedMessage = AppLocalizations.of(formContext)!.saved;
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
@@ -385,10 +380,7 @@ void main() {
       expect(api.lastUpdatedData, isNull);
       expect(find.text('Renamed Work'), findsOneWidget);
 
-      expect(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        findsNothing,
-      );
+      expect(name, findsNothing);
       expect(find.text(savedMessage), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(savedMessage), findsOneWidget);
