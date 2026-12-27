@@ -4858,6 +4858,8 @@
   "libreChatInvalidAddress": "Saisissez l'adresse d'un serveur, comme chat.example.com.",
   "libreChatUnreachable": "Impossible de joindre le serveur. Vérifiez l'adresse et votre connexion.",
   "libreChatNotLibreChat": "Ce serveur n'est pas un serveur LibreChat. Vérifiez l'adresse.",
+  "libreChatRoutingNotSavedUnreachable": "Non modifié : impossible de joindre le serveur avec ce réglage. Vérifiez votre connexion.",
+  "libreChatRoutingNotSavedNotLibreChat": "Non modifié : avec ce réglage, aucun serveur LibreChat ne répond à cette adresse.",
   "libreChatIsOpenWebUi": "Il s'agit d'un serveur Open WebUI. Ajoutez-le depuis l'onglet Open WebUI.",
   "libreChatPasswordSignInOff": "Ce serveur n'autorise que l'authentification unique (SSO).",
   "libreChatGoogleUnsupported": "Google n'autorise pas la connexion depuis une app. Utilisez un autre moyen de connexion.",

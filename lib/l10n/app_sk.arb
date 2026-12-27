@@ -6998,6 +6998,8 @@
   "libreChatInvalidAddress": "Zadajte adresu servera, napríklad chat.example.com.",
   "libreChatUnreachable": "Server sa nepodarilo kontaktovať. Skontrolujte adresu a pripojenie.",
   "libreChatNotLibreChat": "Tento server nie je LibreChat. Skontrolujte adresu.",
+  "libreChatRoutingNotSavedUnreachable": "Nezmenené: s týmto nastavením sa server nepodarilo kontaktovať. Skontrolujte pripojenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nezmenené: s týmto nastavením na tejto adrese neodpovedá žiadny server LibreChat.",
   "libreChatIsOpenWebUi": "Toto je server Open WebUI. Pridajte ho na karte Open WebUI.",
   "libreChatPasswordSignInOff": "Tento server povoľuje iba jednotné prihlásenie (SSO).",
   "libreChatGoogleUnsupported": "Google nepovoľuje prihlásenie v aplikáciách. Prihláste sa iným spôsobom.",

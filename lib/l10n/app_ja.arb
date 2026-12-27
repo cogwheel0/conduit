@@ -6692,6 +6692,8 @@
   "libreChatInvalidAddress": "chat.example.com のようなサーバーアドレスを入力してください。",
   "libreChatUnreachable": "サーバーに接続できませんでした。アドレスと接続を確認してください。",
   "libreChatNotLibreChat": "このサーバーは LibreChat ではありません。アドレスを確認してください。",
+  "libreChatRoutingNotSavedUnreachable": "変更されていません。この設定ではサーバーに接続できませんでした。接続を確認してください。",
+  "libreChatRoutingNotSavedNotLibreChat": "変更されていません。この設定では、このアドレスで LibreChat サーバーが応答しません。",
   "libreChatIsOpenWebUi": "これは Open WebUI サーバーです。Open WebUI タブから追加してください。",
   "libreChatPasswordSignInOff": "このサーバーではシングルサインオンでのみサインインできます。",
   "libreChatGoogleUnsupported": "Google はアプリ内でのサインインを許可していません。別の方法でサインインしてください。",
