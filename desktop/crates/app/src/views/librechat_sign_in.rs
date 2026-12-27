@@ -47,7 +47,7 @@ use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{self, field, field_hinted, form_buttons, form_error, form_group};
-use crate::views::librechat_address::libre_chat_base_url;
+use crate::views::librechat_address::{goes_by, libre_chat_base_url};
 use crate::views::sign_in::manage_accounts;
 use crate::views::{privacy, words};
 
@@ -205,12 +205,13 @@ impl LibreChatSignInView {
         self.probe(window, cx);
     }
 
-    /// The routing saved for the server typed, which only its own sheet
-    /// changes; None for a server not saved yet.
+    /// The routing a sign-in at the address typed goes by, as it is saved:
+    /// only the server's own sheet changes it. None for a server not saved yet.
     pub fn saved_routing(&self, cx: &App) -> Option<String> {
         let typed = libre_chat_base_url(&forms::text(&self.address, cx))?;
         let accounts = self.stores.accounts.read(cx).libre_chat_accounts();
-        let saved = accounts.iter().find(|a| a.base_url == typed);
+        let at = goes_by(&typed, accounts.iter().map(|a| a.base_url.as_str()))?;
+        let saved = accounts.iter().find(|a| a.base_url == at);
         saved.map(|a| a.tailscale_routing.clone())
     }
 

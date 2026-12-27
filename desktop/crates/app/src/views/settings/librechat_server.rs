@@ -167,7 +167,7 @@ impl LibreChatServerSheet {
                         Err(e) => {
                             log::warn!("librechat.setRouting: {e}");
                             s.error = Some(
-                                words::tailscale_always_refusal(&e, &l10n)
+                                words::tailscale_always_not_saved(&e, &l10n)
                                     .unwrap_or_else(|| l10n.error_message()),
                             );
                         }
@@ -272,7 +272,6 @@ mod tests {
     use conduit_daemon::RpcError;
     use conduit_protocol::{AccountList, ErrorCode, LibreChatSetRoutingResult};
     use gpui_kit::{TestAppContext, VisualTestContext};
-    use std::collections::BTreeMap;
 
     fn accounts(routing: &str) -> AccountList {
         let mut list = AccountList::default();
@@ -330,21 +329,28 @@ mod tests {
             assert!(!s.busy(cx) && s.error.is_none());
         });
 
-        daemon.once::<methods::LibrechatSetRouting>(Err(RpcError {
-            code: ErrorCode::TailscaleNotConnected,
-            args: BTreeMap::from([("routing".to_string(), "always".to_string())]),
-            debug_message: None,
-            retryable: true,
-        }));
-        view.update_in(vcx, |s, window, cx| s.pick("always".into(), window, cx));
-        vcx.run_until_parked();
-        view.read_with(vcx, |s, cx| {
-            assert_eq!(s.shown(), "never", "shown as saved, which it is not");
-            assert_eq!(
-                s.error.as_deref(),
-                Some(cx.l10n().tailscale_always_not_connected().as_str())
-            );
-        });
+        // It speaks of the change: the row shows the saved routing again.
+        let l10n = vcx.update(|_, cx| cx.l10n().clone());
+        for (reason, said) in [
+            ("off", l10n.tailscale_always_not_saved_not_connected()),
+            ("notInBuild", l10n.tailscale_always_not_saved_not_in_build()),
+            ("noRoute", l10n.tailscale_always_not_saved_no_route()),
+        ] {
+            daemon.once::<methods::LibrechatSetRouting>(Err(RpcError {
+                code: ErrorCode::TailscaleNotConnected,
+                args: [("routing", "always"), ("reason", reason)]
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .into(),
+                debug_message: None,
+                retryable: true,
+            }));
+            view.update_in(vcx, |s, window, cx| s.pick("always".into(), window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, _| {
+                assert_eq!(s.shown(), "never", "shown as saved, which it is not");
+                assert_eq!(s.error, Some(said), "{reason}");
+            });
+        }
 
         answers(&daemon, LibreChatSetRoutingOutcome::Unreachable, "never");
         view.update_in(vcx, |s, window, cx| s.pick("auto".into(), window, cx));
