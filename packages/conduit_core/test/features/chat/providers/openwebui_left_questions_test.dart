@@ -179,7 +179,9 @@ void main() {
       final socket = container.read(_connection);
       container.dispose();
       socket.dispose();
-      time.flushMicrotasks();
+      // The database lets go of what followed it in a timer, and waits for
+      // that as it closes.
+      time.elapse(Duration.zero);
       PreferencesStore.debugReset();
     }
   });

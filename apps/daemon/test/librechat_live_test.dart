@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatApiServiceProvider;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show speechOfModelId;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
     show ServerSpeechSource;
 import 'package:conduit_core/utils/debug_logger.dart';

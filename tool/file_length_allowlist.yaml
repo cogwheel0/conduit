@@ -27,7 +27,7 @@ files:
   desktop/crates/app/src/views/approvals.rs: 2827
   desktop/crates/app/src/views/calendar/mod.rs: 1867
   desktop/crates/app/src/views/channels/mod.rs: 1569
-  desktop/crates/app/src/views/chat/blocks.rs: 2261
+  desktop/crates/app/src/views/chat/blocks.rs: 2233
   desktop/crates/app/src/views/chat/composer.rs: 7442
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
   desktop/crates/app/src/views/chat/rows.rs: 4307
@@ -81,7 +81,7 @@ files:
   lib/features/settings/pages/hermes_settings_pages.dart: 2997
   lib/features/settings/pages/personal_connection_settings_pages.dart: 1519
   lib/features/settings/pages/scheduled_task_settings_pages.dart: 2523
-  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2085
+  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2076
   lib/features/settings/pages/workspace_model_settings_pages.dart: 1697
   lib/features/settings/pages/workspace_prompt_settings_pages.dart: 1600
   lib/features/settings/pages/workspace_tool_settings_pages.dart: 1706
@@ -105,7 +105,7 @@ files:
   packages/conduit_core/lib/features/direct_connections/providers/direct_connection_providers.dart: 2875
   packages/conduit_core/lib/features/direct_connections/services/direct_chat_bridge.dart: 1656
   packages/conduit_core/lib/features/direct_connections/services/openai_compatible_adapter.dart: 3357
-  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4934
+  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4924
   packages/conduit_core/lib/features/hermes/services/hermes_api_service.dart: 2295
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_api_service.dart: 1550
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_live_runtime.dart: 1760
@@ -146,7 +146,6 @@ files:
   packages/conduit_core/test/sync/outbox_drainer_test.dart: 1585
   packages/conduit_core/test/sync/pull_sync_test.dart: 3165
   packages/conduit_core/test/sync/push_sync_test.dart: 3919
-  packages/conduit_protocol/lib/src/chats.dart: 1754
   packages/conduit_protocol/lib/src/methods.dart: 2120
   packages/conduit_protocol/lib/src/specs.dart: 3916
   packages/conduit_protocol/test/src/protocol_fixtures.dart: 6350

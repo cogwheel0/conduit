@@ -466,6 +466,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     this,
     fills: () => widget.fillAvailableHeight,
   );
+  final _taps = PageTaps();
 
   InAppWebViewController? _controller;
   final Set<HeadlessInAppWebView> _popupWebViews = {};
@@ -995,6 +996,16 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     });
   }
 
+  /// Brings a part of the page [top] below its own into view, for a link that was
+  /// tapped just now. The number is the page's word.
+  void _showPart(Object? top, int requestId) {
+    if (!mounted || requestId != _loadRequestId || !_taps.take()) return;
+    final page = context.findRenderObject();
+    if (top is! num || !top.isFinite || page is! RenderBox) return;
+    final inPage = Offset(0, top.clamp(0, page.size.height).toDouble());
+    PagePartNotification(page.localToGlobal(inPage).dy).dispatch(context);
+  }
+
   /// Waits for the next heights of a page that settles or moves.
   Timer? _heightTimer;
 
@@ -1099,17 +1110,18 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           ...tailscalePageScripts(
             _hasHosts ? Uri.parse(widget.hosts.first) : _resolvedRemoteUri,
           ),
-        if (widget.offline) ...[
-          if (!widget.anySite) heldNetworkScript(),
+        if (widget.offline && !widget.anySite) heldNetworkScript(),
+        if (webEmbedLinksScript(
+              held: widget.offline,
+              android: defaultTargetPlatform == TargetPlatform.android,
+            )
+            case final script?)
           UserScript(
-            source: defaultTargetPlatform == TargetPlatform.android
-                ? webEmbedBlockedLinksScriptForAndroid
-                : webEmbedBlockedLinksScript,
+            source: script,
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
             forMainFrameOnly: false,
             allowedOriginRules: const {'*'},
           ),
-        ],
       ]),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
@@ -1150,6 +1162,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       onWebViewCreated: (controller) {
         if (!widget.fillAvailableHeight) {
           _touches.listen(controller);
+          controller.addJavaScriptHandler(
+            handlerName: kWebEmbedPartHandler,
+            callback: (List<dynamic> arguments) =>
+                _showPart(arguments.firstOrNull, requestId),
+          );
           controller.addJavaScriptHandler(
             handlerName: kWebEmbedHeightHandler,
             callback: (_) => _heightChanged(controller, requestId),
@@ -1206,18 +1223,23 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     final webView = Stack(
       children: [
         Positioned.fill(
-          child: HorizontalGestureExclusion(
-            excludePrioritizedGestures: true,
-            child: widget.offline
-                ? HeldWebViewTurn(
-                    key: ValueKey<int>(requestId),
-                    onTurn: () => _failUnlessLoading(requestId),
-                    builder: (_, loading) => page(() {
-                      _startTimer?.cancel();
-                      loading();
-                    }),
-                  )
-                : page(),
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _taps.down,
+            onPointerUp: _taps.up,
+            child: HorizontalGestureExclusion(
+              excludePrioritizedGestures: true,
+              child: widget.offline
+                  ? HeldWebViewTurn(
+                      key: ValueKey<int>(requestId),
+                      onTurn: () => _failUnlessLoading(requestId),
+                      builder: (_, loading) => page(() {
+                        _startTimer?.cancel();
+                        loading();
+                      }),
+                    )
+                  : page(),
+            ),
           ),
         ),
         if (_isLoading)

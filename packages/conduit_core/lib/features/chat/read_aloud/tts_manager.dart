@@ -481,13 +481,13 @@ class TtsManager {
     bool seekable = false,
     TtsVoiceSample? sample,
   }) async {
-    if (text.trim().isEmpty) {
-      return null;
-    }
+    if (text.trim().isEmpty) return null;
+    // The one named for this text; another may be by the time it is said.
+    final speech = _serverSpeech;
     final request = ++_readingRequests;
 
     // Cancel any existing session
-    await stop();
+    await _stopSession();
 
     // Ensure TTS is initialized
     await _ensureTtsInitialized();
@@ -495,7 +495,7 @@ class TtsManager {
     if (request != _readingRequests) return null;
 
     // Determine whether to use server or device TTS
-    final shouldUseServer = useServer ?? _shouldUseServer();
+    final shouldUseServer = useServer ?? _shouldUseServer(speech);
 
     // Split text into chunks
     final chunks = splitTextForSpeech(text, seekable: seekable);
@@ -510,7 +510,7 @@ class TtsManager {
       chunks: chunks,
       useServerTts: shouldUseServer,
       seekable: seekable,
-      serverSpeech: shouldUseServer ? _serverSpeech : null,
+      serverSpeech: shouldUseServer ? speech : null,
       sample: sample,
     );
     _activeSession = session;
@@ -579,7 +579,7 @@ class TtsManager {
     bool? useServer,
     bool again = false,
   }) async {
-    final last = again ? _streamedBy : null;
+    final (last, named) = (again ? _streamedBy : null, _serverSpeech);
     if (again &&
         (last == null ||
             last.useServer && last.speech?.canSynthesize != true)) {
@@ -587,16 +587,17 @@ class TtsManager {
     }
     _streamedBy = last;
     final request = ++_readingRequests;
-    await stop();
+    await _stopSession();
     await _ensureTtsInitialized();
     // Asked for again meanwhile: the later request plays, not this one.
     if (request != _readingRequests) return null;
 
-    final shouldUseServer = last?.useServer ?? useServer ?? _shouldUseServer();
+    final shouldUseServer =
+        last?.useServer ?? useServer ?? _shouldUseServer(named);
     final speech = last != null
         ? last.speech
         : shouldUseServer
-        ? _serverSpeech
+        ? named
         : null;
     _sessionCounter++;
     final session = TtsPlaybackSession._(
@@ -1069,7 +1070,13 @@ class TtsManager {
   }
 
   /// Stops the current playback.
-  Future<void> stop() async {
+  Future<void> stop() {
+    // Nor does one start that still waits for the reading before it.
+    _readingRequests++;
+    return _stopSession();
+  }
+
+  Future<void> _stopSession() async {
     final session = _activeSession;
     if (session == null) return;
 
@@ -1612,7 +1619,7 @@ class TtsManager {
   // ===========================================================================
 
   Future<void> _startServerPlayback(TtsPlaybackSession session) async {
-    if (!serverAvailable) {
+    if (session.serverSpeech?.canSynthesize != true) {
       throw StateError('Server TTS is not available');
     }
 
@@ -2080,15 +2087,9 @@ class TtsManager {
   // Private: Helpers
   // ===========================================================================
 
-  bool _shouldUseServer() {
-    if (_config.preferServer && serverAvailable) {
-      return true;
-    }
-    if (_deviceEngineAvailable) {
-      return false;
-    }
-    return serverAvailable;
-  }
+  bool _shouldUseServer(ServerSpeechProvider? speech) =>
+      speech?.canSynthesize == true &&
+      (_config.preferServer || !_deviceEngineAvailable);
 
   void _resetPlaybackState() {
     _currentChunkIndex = -1;

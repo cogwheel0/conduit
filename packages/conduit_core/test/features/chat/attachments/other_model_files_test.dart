@@ -11,8 +11,12 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show markHermesFile;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
@@ -171,13 +175,9 @@ Conversation _chat(
 /// A chat with a Direct model, kept on this device.
 final _onDevice = _chat('direct-chat', storage: ChatStorageKind.directLocal);
 
-/// A picture added to the box for a Direct model.
-FileUploadState _directPicture() =>
-    _file('chart.png', _picture)
-      ..attachedFor = const AttachedFor(AttachmentDestination.device);
-
-final class _Tray extends AttachedFilesNotifier {
-  void put(List<FileUploadState> files) => state = files;
+/// The box, with a way to put a finished file in it.
+final class _Box extends AttachedFilesNotifier {
+  void addFinished(FileUploadState file) => state = [...state, file];
 }
 
 /// An Open WebUI chat with [messages], and what is stored for it.
@@ -233,7 +233,7 @@ _openWebUi(
       activeConversationProvider.overrideWith(
         () => _Active(_chat(chatId, messages: messages)),
       ),
-      attachedFilesProvider.overrideWith(_Tray.new),
+      attachedFilesProvider.overrideWith(_Box.new),
       for (final chat in [_chat(chatId, messages: messages), _onDevice])
         loadConversationProvider(conversationScopedId(chat))
             .overrideWith((_) async => chat),
@@ -325,124 +325,78 @@ void main() {
   // A picture's id is its data, which any server takes: one added for a model
   // on this device stood in the box of the chat opened next, and went to that
   // chat's server.
-  group('a picture added for a Direct model', () {
-    Future<void> open(ProviderContainer container, Conversation chat) async {
-      await container.read(_selection.notifier).select(chat);
-      check(container.read(activeConversationProvider)?.id).equals(chat.id);
-    }
-
-    Future<void> send(ProviderContainer container, {bool compare = false}) =>
-        compare
-        ? durableCompareSend(
-            container,
-            'What does it show?',
-            [_picture],
-            models: const [_server, _other],
-          )
-        : durableSend(container, 'What does it show?', [_picture]);
-
-    for (final (way, compare) in [('message', false), ('comparison', true)]) {
-      test('in another chat goes with no $way to a server', () async {
-        final rig = await _openWebUi('synthetic-chat');
-        final container = rig.container;
-        await open(container, _onDevice);
-        final tray = container.read(attachedFilesProvider.notifier) as _Tray;
-        tray.put([_directPicture()]);
-
-        await open(container, _chat('synthetic-chat'));
-        await _refused(send(container, compare: compare), 'chart.png');
-
-        check(container.read(chatMessagesProvider)).isEmpty();
-        check(await _storedFiles(rig.db)).isEmpty();
-      });
-    }
-
-    test('that was still being read as its chat was left is refused', () async {
+  for (final model in ['Direct', 'Hermes']) {
+    test('a picture added for a $model model goes with no message of the chat '
+        'opened next, and is back in its own', () async {
       final rig = await _openWebUi('synthetic-chat');
       final container = rig.container;
-      await open(container, _onDevice);
-      final done = _directPicture();
-      (container.read(attachedFilesProvider.notifier) as _Tray)
-        .put([
-          FileUploadState(
-            file: done.file,
-            fileName: done.fileName,
-            fileSize: done.fileSize,
-            progress: 0,
-            status: FileUploadStatus.pending,
-          ),
-        ]);
+      Future<void> open(Conversation chat) async {
+        await container.read(_selection.notifier).select(chat);
+        check(container.read(activeConversationProvider)?.id).equals(chat.id);
+      }
 
-      await open(container, _chat('synthetic-chat'));
-      container
-          .read(attachedFilesProvider.notifier)
-          .updateFileState(done.file.path, done);
-      await _refused(send(container), 'chart.png');
-      check(await _storedFiles(rig.db)).isEmpty();
-    });
+      await open(_onDevice);
+      final picture = _file('chart.png', _picture)
+        ..attachedFor = AttachedFor(
+          model == 'Direct'
+              ? AttachmentDestination.device
+              : AttachmentDestination.hermes,
+        );
+      (container.read(attachedFilesProvider.notifier) as _Box).addFinished(
+        model == 'Hermes' ? markHermesFile(picture) : picture,
+      );
 
-    test('goes with no message of the new chat begun next', () async {
-      final rig = await _openWebUi('synthetic-chat');
-      final container = rig.container;
-      (container.read(attachedFilesProvider.notifier) as _Tray).put([
-        _directPicture(),
+      await open(_chat('synthetic-chat'));
+      final taken = container.read(composerTraySendProvider)().files;
+      check(taken).isEmpty();
+      await durableSend(container, 'What is new?', [
+        for (final file in taken) file.fileId!,
       ]);
+      check(rig.bodies.map(jsonEncode)).not(
+        (it) => it.any((body) => body.contains('data:image')),
+      );
+      check(await _storedFiles(rig.db)).deepEquals([[]]);
 
+      await open(_onDevice);
+      check(container.read(attachedFilesProvider)).deepEquals([picture]);
+    });
+  }
+
+  // A call started over New Chat makes a chat of its own.
+  for (final spoken in [false, true]) {
+    test('a file still in the box as a ${spoken ? 'spoken' : 'typed'} message '
+        'makes a chat ${spoken ? 'stays in New Chat' : 'goes along'}', () async {
+      final rig = await _openWebUi('synthetic-chat');
+      final container = rig.container;
       container.read(activeConversationProvider.notifier).clear();
-      await _refused(send(container), 'chart.png');
-      check(await _storedFiles(rig.db)).isEmpty();
+      final box = container.read(attachedFilesProvider.notifier) as _Box
+        ..addFinished(_file('next.txt', 'file-2'));
+      container
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'packing', displayName: 'Packing list');
+
+      spoken
+          ? await container.read(chatVoiceSendProvider)(
+              container,
+              'Which gate?',
+              isVoiceMode: true,
+            )
+          : await durableSend(container, 'Which gate?', null);
+
+      check(container.read(activeConversationProvider)).isNotNull();
+      check(container.read(attachedFilesProvider)).length.equals(spoken ? 0 : 1);
+      check(box.everywhere.single.fileId).equals('file-2');
+      // The typed one took the note along, the spoken one nothing.
+      check(container.read(contextAttachmentsProvider)).isEmpty();
+      container.read(activeConversationProvider.notifier).clear();
+      check(container.read(contextAttachmentsProvider))
+          .length
+          .equals(spoken ? 1 : 0);
+      check((await _storedFiles(rig.db)).single! as List)
+          .length
+          .equals(spoken ? 0 : 1);
     });
-
-    // The model was changed in the chat by the person, who sees the picture.
-    for (final away in [false, true]) {
-      test(
-        'still goes in its own chat${away ? ', left and opened again' : ''}',
-        () async {
-          final rig = await _openWebUi('synthetic-chat');
-          final container = rig.container;
-          (container.read(attachedFilesProvider.notifier) as _Tray).put([
-            _directPicture(),
-          ]);
-          if (away) {
-            await open(container, _onDevice);
-            await open(container, _chat('synthetic-chat'));
-          }
-
-          await send(container);
-
-          final files = (await _storedFiles(rig.db)).single! as List;
-          check((files.single as Map)['url']).equals(_picture);
-        },
-      );
-    }
-
-    test('in another chat refuses an edit that takes it, and nothing is cut',
-        () async {
-      final asked = [
-        _answered.first.copyWith(attachmentIds: [_picture], files: null),
-        _answered.last,
-      ];
-      final rig = await _openWebUi('synthetic-chat', messages: asked);
-      final container = rig.container;
-      await open(container, _onDevice);
-      (container.read(attachedFilesProvider.notifier) as _Tray).put([
-        _directPicture(),
-      ]);
-      await open(container, _chat('synthetic-chat', messages: asked));
-
-      await _refused(
-        resendEditedUserMessage(
-          container,
-          messageId: 'user-1',
-          newText: 'And now?',
-        ),
-        'chart.png',
-        reason: FileRefusalReason.notSentWithEdit,
-      );
-      check(container.read(chatMessagesProvider).map((m) => m.id))
-          .deepEquals(['user-1', 'assistant-1']);
-    });
-  });
+  }
 
   test('a file is on no server by where it was sent, or by its id', () {
     for (final (file, onNone) in [

@@ -26,10 +26,20 @@ final class GatedTerminalServer {
   List<String> live = <String>[];
   String? refuses;
 
+  /// The account's shells of other sessions, by session. A server before
+  /// 0.18.7 doesn't list them, nor what runs in any.
+  Map<String, String> elsewhere = <String, String>{};
+  bool sessions = true;
+
+  /// The chats asked for by id, and those that are gone.
+  final List<String> chatsAsked = <String>[];
+  Set<String> goneChats = <String>{};
+
   /// The sessions a list of shells was asked for, and the shells joined,
   /// with whether as one that went on.
   final List<String?> listed = <String?>[];
   final List<(String, bool)> joined = <(String, bool)>[];
+  final List<Object?> joinedAs = <Object?>[];
   final List<String> ended = <String>[];
 
   /// Holds the answers to it until completed.
@@ -144,6 +154,7 @@ final class GatedTerminalServer {
         final frame = jsonDecode(message) as Map<String, dynamic>;
         if (frame['type'] != 'auth') return;
         joined.add((id, frame['resume'] == true));
+        joinedAs.add(frame['chat_id']);
         if (id == refuses) return unawaited(ws.close(4009, 'in use'));
         void say(int start, int end, String text) {
           if (frame['resume'] == true) {
@@ -157,6 +168,32 @@ final class GatedTerminalServer {
       });
       return;
     }
+    const ends = '/api/v1/terminals/box/sessions/shell/';
+    if (request.method == 'DELETE' && path.startsWith(ends)) {
+      ended.add('elsewhere: ${Uri.decodeComponent(path.substring(ends.length))}');
+      response.write('{}');
+      await response.close();
+      return;
+    }
+    if (path.startsWith('/api/v1/chats/')) {
+      final id = path.substring('/api/v1/chats/'.length);
+      chatsAsked.add(id);
+      if (goneChats.contains(id)) {
+        // As Open WebUI 0.14.3 says it.
+        response
+          ..statusCode = HttpStatus.unauthorized
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'detail': "We could not find what you're looking for :/",
+            }),
+          );
+      } else {
+        response.statusCode = HttpStatus.serviceUnavailable;
+      }
+      await response.close();
+      return;
+    }
     if (request.method == 'DELETE' && path.startsWith('$shells/')) {
       ended.add(path.substring(shells.length + 1));
       live.remove(ended.last);
@@ -164,13 +201,16 @@ final class GatedTerminalServer {
       await response.close();
       return;
     }
-    if (request.method == 'GET' && path == '/api/v1/terminals/box/sessions') {
+    if (request.method == 'GET' &&
+        sessions &&
+        path == '/api/v1/terminals/box/sessions') {
       response.headers.contentType = ContentType.json;
       response.write(
         jsonEncode(<Map<String, Object?>>[
           {'kind': 'command', 'id': 's-1', 'command': 'not a shell'},
           {'kind': 'shell', 'id': 's-2', 'command': 'vim'},
-          {'kind': 'shell', 'id': "another chat's", 'command': 'top'},
+          for (final MapEntry(key: chat, value: id) in elsewhere.entries)
+            {'kind': 'shell', 'id': id, 'chat_id': chat, 'command': 'top'},
         ]),
       );
       await response.close();

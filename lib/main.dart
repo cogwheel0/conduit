@@ -120,7 +120,7 @@ import 'features/chat/voice_mode/chat_voice_audio_session_coordinator.dart';
 import 'features/chat/voice_mode/chat_voice_mode_controller.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
-    show composerTrayCaptureProvider, composerTraySendProvider;
+    show composerTraySendProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         chatWakelockCoordinatorProvider,
@@ -182,7 +182,7 @@ import 'shared/services/navigation_service.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'core/services/media_upload_controller.dart'
-    show captureComposerTray, captureSentComposerTray;
+    show captureSentComposerTray;
 
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
@@ -645,10 +645,6 @@ void main() {
                   ref.read(uiRequestPortProvider),
                   modelName,
                 ),
-          ),
-          composerTrayCaptureProvider.overrideWith(
-            (ref) =>
-                () => captureComposerTray(ref),
           ),
           composerTraySendProvider.overrideWith(
             (ref) =>

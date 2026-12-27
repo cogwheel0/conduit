@@ -11,6 +11,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
 import '../services/terminal_service.dart';
+import '../services/terminal_shell_list.dart';
 import 'terminal_browser_controller.dart';
 import 'terminal_change_notifier.dart';
 import 'terminal_context_controller.dart';
@@ -245,10 +246,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
     final at = _sessionController.connection;
     final bool goesOn;
     try {
-      goesOn = (await page.service.liveShells(
-        page.server,
-        sessionScopeId: page.scope,
-      )).any((shell) => shell.id == left);
+      goesOn = await _scopeOf(page, left) != null;
     } on Object {
       return;
     }
@@ -283,15 +281,29 @@ final class TerminalCoordinator<S extends TerminalScreen>
     return page == shellsPage && await _contextController.connect(shellId: id);
   }
 
-  /// Ends the shell [id] of [page], if the server still lists it there.
+  /// The shells that run on [page]'s server: its own, and the account's others.
+  Future<List<TerminalListedShell>> listShells(TerminalShellsPage page) =>
+      listTerminalShells(
+        _read,
+        page.service,
+        page.server,
+        sessionScopeId: page.scope,
+      );
+
+  Future<String?> _scopeOf(TerminalShellsPage page, String id) =>
+      page.service.scopeOfShell(page.server, id, sessionScopeId: page.scope);
+
+  /// Ends the shell [id], if the server still lists it for the account.
   Future<void> endShell(TerminalShellsPage page, String id) async {
     if (page != shellsPage) return;
-    final live = await page.service.liveShells(
+    final scope = await _scopeOf(page, id);
+    if (page != shellsPage || scope == null) return;
+    await page.service.endShell(
       page.server,
+      id,
       sessionScopeId: page.scope,
+      elsewhere: scope != page.scope,
     );
-    if (page != shellsPage || !live.any((shell) => shell.id == id)) return;
-    await page.service.endShell(page.server, id, sessionScopeId: page.scope);
   }
 
   Future<void> reloadBrowser() => _contextController.reloadBrowser();

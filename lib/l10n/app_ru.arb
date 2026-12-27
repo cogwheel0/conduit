@@ -189,7 +189,6 @@
   "apiUnavailable": "Служба API недоступна",
   "unableToLoadImage": "Не удалось загрузить изображение",
   "notAnImageFile": "Не является файлом изображения: {fileName}",
-  "failedToLoadImage": "Не удалось загрузить изображение: {error}",
   "invalidDataUrl": "Неверный формат data URL",
   "failedToDecodeImage": "Не удалось декодировать изображение",
   "invalidImageFormat": "Неверный формат изображения",
@@ -233,6 +232,8 @@
   "enterChatName": "Введите имя чата",
   "failedToRenameChat": "Не удалось переименовать чат",
   "failedToUpdateArchive": "Не удалось обновить архив",
+  "markAllAsRead": "Отметить все как прочитанные",
+  "hermesMarkAllReadPartly": "{count, plural, one{Не удалось отметить {count} чат как прочитанный.} few{Не удалось отметить {count} чата как прочитанные.} many{Не удалось отметить {count} чатов как прочитанные.} other{Не удалось отметить {count} чата как прочитанные.}}",
   "markAsRead": "Отметить как прочитанный",
   "markAsUnread": "Отметить как непрочитанный",
   "failedToMarkChatUnread": "Не удалось отметить чат как непрочитанный",
@@ -869,15 +870,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -960,6 +952,8 @@
   "voiceInputUnavailable": "Голосовой ввод недоступен",
   "failedToStartDictation": "Не удалось начать диктовку",
   "noteNotFound": "Заметка не найдена",
+  "noteNotOnDevice": "Этой заметки ещё нет на этом устройстве. Подключитесь, чтобы открыть её.",
+  "madeItemCanvas": "Холст",
   "untitled": "Без названия",
   "today": "Сегодня",
   "yesterday": "Вчера",
@@ -1184,6 +1178,9 @@
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
+  "noteSaveFailed": "Не удалось сохранить заметку. Ваш текст всё ещё здесь. Не закрывайте заметку и повторите попытку.",
+  "noteRefreshFailed": "Не удалось обновить заметку.",
+  "noteFileRemoveFailed": "Не удалось убрать файл.",
   "playAudio": "Воспроизвести аудио",
   "removeFile": "Удалить файл",
   "audioFileType": "Аудио",
@@ -1355,6 +1352,11 @@
   "terminalShells": "Оболочки",
   "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
   "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
+  "terminalShellsOtherChats": "В других чатах",
+  "terminalShellAnotherChat": "Другой чат",
+  "terminalShellDeletedChat": "Удалённый чат",
+  "terminalShellNoChat": "Без чата",
+  "terminalShellElsewhere": "В другом месте",
   "terminalShellsFailed": "Не удалось получить список запущенных оболочек.",
   "terminalShellUnnamed": "Оболочка",
   "terminalShellStarted": "Запущена: {when}",
@@ -4602,6 +4604,11 @@
   "queuedDraftStopFailed": "Не удалось остановить текущий ответ. Ваше сообщение по-прежнему в очереди.",
   "queuedDraftRemoved": "Удалено из очереди",
   "queuedDraftUndo": "Отменить",
+  "chatExportIncludeThinking": "Включить рассуждения в расшифровку",
+  "chatExportNoBackup": "Для чатов этого типа нельзя сделать резервную копию.",
+  "chatExportHermesBackupDescription": "Все сообщения сеанса в том виде, в каком их сохраняет Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Недоступно для чатов Hermes.",
+  "chatExportHermesNoFile": "Этот сервер Hermes не может экспортировать чаты. Desktop Gateway может.",
   "chatExportPreparing": "Подготовка экспорта…",
   "chatStopResponseFailed": "Не удалось остановить этот ответ.",
   "calendarStartsAt": "Начало в {time}",
@@ -4898,6 +4905,8 @@
   "libreChatInvalidAddress": "Введите адрес сервера, например chat.example.com.",
   "libreChatUnreachable": "Не удалось подключиться к серверу. Проверьте адрес и подключение.",
   "libreChatNotLibreChat": "Это не сервер LibreChat. Проверьте адрес.",
+  "libreChatRoutingNotSavedUnreachable": "Не изменено: с этой настройкой не удалось подключиться к серверу. Проверьте подключение.",
+  "libreChatRoutingNotSavedNotLibreChat": "Не изменено: с этой настройкой по этому адресу не отвечает ни один сервер LibreChat.",
   "libreChatIsOpenWebUi": "Это сервер Open WebUI. Добавьте его на вкладке Open WebUI.",
   "libreChatPasswordSignInOff": "Этот сервер разрешает вход только через единый вход (SSO).",
   "libreChatGoogleUnsupported": "Google не разрешает входить внутри приложений. Используйте другой способ входа.",
@@ -5646,6 +5655,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Срок этого вопроса истёк до того, как вы ответили.",
   "personalConnectionsMovedToTether": "Теперь этот сервер получает личные инструменты и терминалы с ваших устройств через Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6041,6 +6051,7 @@
   "commandLost": "Связь с командой потеряна",
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "queuedNeedsHttps": "Этот сервер принимает сообщения только по своему адресу https.",
   "serverTakesHttpsOnly": "Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
@@ -6061,5 +6072,36 @@
   "earlierMessagesMessage": "{model} работает на сервере {server}. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате.",
   "earlierMessagesStaysTemporary": "Чат останется временным.",
   "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве.",
-  "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его."
+  "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его.",
+  "mermaidPreviewTitle": "Предпросмотр Mermaid",
+  "mermaidPreviewOpen": "Открыть предпросмотр Mermaid",
+  "mermaidPreviewClose": "Закрыть предпросмотр Mermaid",
+  "mermaidDiagramInteractive": "Интерактивная диаграмма Mermaid",
+  "mermaidRenderFailed": "Не удалось нарисовать эту диаграмму Mermaid.",
+  "mermaidPanZoomLock": "Заблокировать перемещение и масштаб",
+  "mermaidPanZoomEnable": "Включить перемещение и масштаб",
+  "mermaidPanUp": "Сдвинуть вверх",
+  "mermaidPanDown": "Сдвинуть вниз",
+  "mermaidPanLeft": "Сдвинуть влево",
+  "mermaidPanRight": "Сдвинуть вправо",
+  "mermaidZoomOut": "Уменьшить",
+  "mermaidResetPosition": "Сбросить положение диаграммы",
+  "chartRenderFailed": "Не удалось нарисовать этот график: {error}",
+  "pdfFirstPagePreview": "Предпросмотр первой страницы: {title}",
+  "pdfOpen": "Открыть PDF: {title}",
+  "pdfLoadFailed": "Не удалось загрузить PDF: {title}",
+  "pdfLoading": "Загрузка PDF: {title}",
+  "pdfPagePosition": "Страница {page} из {count}",
+  "pdfNoPages": "Нет страниц для показа.",
+  "hermesDashboardHeadersUnsupported": "Вход в панель не может отправлять пользовательские заголовки на этом устройстве. Используйте встроенный PKCE или удалите заголовки.",
+  "ttsVoicePersonal": "Личный голос",
+  "ttsVoiceNovelty": "Шуточный",
+  "applePccNeedsNewerIos": "Для Apple Private Cloud Compute нужны iOS 27 и подходящее устройство.",
+  "applePccNotInBuild": "Apple Private Cloud Compute недоступен в этой версии Conduit.",
+  "applePccNotReady": "Apple Private Cloud Compute ещё не готов на этом устройстве.",
+  "appleOnDeviceNeedsNewerIos": "Для Apple On-Device нужны iOS 26 и устройство с Apple Intelligence.",
+  "appleIntelligenceUnsupported": "Это устройство не поддерживает Apple Intelligence.",
+  "appleIntelligenceOff": "Включите Apple Intelligence, чтобы использовать Apple On-Device.",
+  "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова.",
+  "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."
 }

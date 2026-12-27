@@ -5,6 +5,8 @@ import 'dart:isolate';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:mermaid_core/mermaid_core.dart' as mermaid;
 
+import 'mermaid_scene.dart';
+
 /// Lays out one diagram, or throws [RpcError]: what [DiagramsService] runs,
 /// in an isolate it may kill.
 typedef DiagramLayout = Future<DiagramSceneDto> Function(DiagramQuery query);
@@ -129,12 +131,11 @@ final class DiagramsService {
   /// [code] laid out and flattened to what a host draws, in order. Throws
   /// what the engine throws, and `tooLarge` past [maxOps].
   static DiagramSceneDto layOut(String code, {required bool dark}) {
-    final scene = mermaid.Mermaid(
+    final scene = layOutMermaid(
+      code,
       measurer: const mermaid.ApproximateTextMeasurer(),
-      theme: dark
-          ? mermaid.MermaidTheme.darkTheme
-          : mermaid.MermaidTheme.defaultTheme,
-    ).render(code);
+      dark: dark,
+    );
     final size = scene.size;
     if (size.width > maxSide ||
         size.height > maxSide ||

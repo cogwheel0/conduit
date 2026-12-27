@@ -6,6 +6,7 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
@@ -290,7 +291,16 @@ void main() {
     check(linked.covered).isTrue();
 
     var composerBuilds = 0;
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [
+        attachedFilesProvider.overrideWith(
+          () => AttachedFilesNotifier(followsChats: false),
+        ),
+        contextAttachmentsProvider.overrideWith(
+          () => ContextAttachmentsNotifier(followsChats: false),
+        ),
+      ],
+    );
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(

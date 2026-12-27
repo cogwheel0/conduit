@@ -297,7 +297,7 @@ void main() {
       l10n: l10n,
       scope: scope,
     );
-    expect(first, startsWith(l10n.failedToLoadImage('').trim()));
+    expect(first, l10n.unableToLoadImage);
     final second = await debugLoadImageAttachmentError(
       attachmentId: '/images/user1/f1.png',
       workerManager: workerManager,

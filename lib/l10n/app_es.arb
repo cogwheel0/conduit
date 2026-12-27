@@ -183,7 +183,6 @@
   "apiUnavailable": "Servicio de API no disponible",
   "unableToLoadImage": "No se puede cargar la imagen",
   "notAnImageFile": "No es un archivo de imagen: {fileName}",
-  "failedToLoadImage": "No se pudo cargar la imagen: {error}",
   "invalidDataUrl": "Formato de URL de datos inválido",
   "failedToDecodeImage": "No se pudo decodificar la imagen",
   "invalidImageFormat": "Formato de imagen inválido",
@@ -227,6 +226,8 @@
   "enterChatName": "Ingresa nombre de conversación",
   "failedToRenameChat": "No se pudo renombrar la conversación",
   "failedToUpdateArchive": "No se pudo actualizar el archivo",
+  "markAllAsRead": "Marcar todo como leído",
+  "hermesMarkAllReadPartly": "{count, plural, =1{No se pudo marcar 1 chat como leído.} other{No se pudieron marcar {count} chats como leídos.}}",
   "markAsRead": "Marcar como leída",
   "markAsUnread": "Marcar como no leída",
   "failedToMarkChatUnread": "No se pudo marcar la conversación como no leída",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +946,8 @@
   "voiceInputUnavailable": "Entrada de voz no disponible",
   "failedToStartDictation": "Error al iniciar el dictado",
   "noteNotFound": "Nota no encontrada",
+  "noteNotOnDevice": "Esta nota aún no está en este dispositivo. Conéctate para abrirla.",
+  "madeItemCanvas": "Lienzo",
   "untitled": "Sin título",
   "today": "Hoy",
   "yesterday": "Ayer",
@@ -1179,6 +1173,9 @@
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",
+  "noteSaveFailed": "No se pudo guardar esta nota. Tu texto sigue aquí. Mantén la nota abierta e inténtalo de nuevo.",
+  "noteRefreshFailed": "No se pudo actualizar la nota.",
+  "noteFileRemoveFailed": "No se pudo quitar el archivo.",
   "playAudio": "Reproducir audio",
   "removeFile": "Eliminar archivo",
   "audioFileType": "Audio",
@@ -1342,6 +1339,11 @@
   "terminalShells": "Shells",
   "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
   "terminalShellsNone": "No hay ninguna shell en ejecución para esta página.",
+  "terminalShellsOtherChats": "En otros chats",
+  "terminalShellAnotherChat": "Otro chat",
+  "terminalShellDeletedChat": "Chat eliminado",
+  "terminalShellNoChat": "Sin chat",
+  "terminalShellElsewhere": "En otro lugar",
   "terminalShellsFailed": "No se han podido mostrar las shells en ejecución.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Iniciada: {when}",
@@ -4565,6 +4567,11 @@
   "queuedDraftStopFailed": "No se pudo detener la respuesta actual. Tu mensaje sigue en cola.",
   "queuedDraftRemoved": "Quitado de la cola",
   "queuedDraftUndo": "Deshacer",
+  "chatExportIncludeThinking": "Incluir el razonamiento en la transcripción",
+  "chatExportNoBackup": "No se puede hacer copia de seguridad de este tipo de chat.",
+  "chatExportHermesBackupDescription": "Todos los mensajes de la sesión, como los guarda Hermes Desktop.",
+  "chatExportHermesNoTranscript": "No disponible para los chats de Hermes.",
+  "chatExportHermesNoFile": "Este servidor de Hermes no puede exportar chats. Un Desktop Gateway sí puede.",
   "chatExportPreparing": "Preparando la exportación…",
   "chatStopResponseFailed": "No se pudo detener esta respuesta.",
   "calendarStartsAt": "Empieza: {time}",
@@ -4861,6 +4868,8 @@
   "libreChatInvalidAddress": "Introduce la dirección de un servidor, como chat.example.com.",
   "libreChatUnreachable": "No se pudo conectar con el servidor. Comprueba la dirección y tu conexión.",
   "libreChatNotLibreChat": "Este servidor no es LibreChat. Comprueba la dirección.",
+  "libreChatRoutingNotSavedUnreachable": "Sin cambios: no se pudo conectar con el servidor con este ajuste. Comprueba tu conexión.",
+  "libreChatRoutingNotSavedNotLibreChat": "Sin cambios: con este ajuste, ningún servidor LibreChat responde en esta dirección.",
   "libreChatIsOpenWebUi": "Este es un servidor Open WebUI. Añádelo desde la pestaña Open WebUI.",
   "libreChatPasswordSignInOff": "Este servidor solo permite el inicio de sesión único (SSO).",
   "libreChatGoogleUnsupported": "Google no permite iniciar sesión dentro de apps. Usa otro método para iniciar sesión.",
@@ -5609,6 +5618,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Esta pregunta caducó antes de que respondieras.",
   "personalConnectionsMovedToTether": "Este servidor ahora obtiene las herramientas y los terminales personales de tus dispositivos a través de Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6004,6 +6014,7 @@
   "commandLost": "Comando perdido",
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
+  "queuedNeedsHttps": "Este servidor solo acepta mensajes en su dirección https.",
   "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
@@ -6024,5 +6035,36 @@
   "earlierMessagesMessage": "{model} se ejecuta en {server}. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat.",
   "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
   "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo.",
-  "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo."
+  "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo.",
+  "mermaidPreviewTitle": "Vista previa de Mermaid",
+  "mermaidPreviewOpen": "Abrir vista previa de Mermaid",
+  "mermaidPreviewClose": "Cerrar vista previa de Mermaid",
+  "mermaidDiagramInteractive": "Diagrama de Mermaid interactivo",
+  "mermaidRenderFailed": "No se pudo dibujar este diagrama de Mermaid.",
+  "mermaidPanZoomLock": "Bloquear desplazamiento y zoom",
+  "mermaidPanZoomEnable": "Activar desplazamiento y zoom",
+  "mermaidPanUp": "Desplazar hacia arriba",
+  "mermaidPanDown": "Desplazar hacia abajo",
+  "mermaidPanLeft": "Desplazar a la izquierda",
+  "mermaidPanRight": "Desplazar a la derecha",
+  "mermaidZoomOut": "Reducir",
+  "mermaidResetPosition": "Restablecer posición del diagrama",
+  "chartRenderFailed": "No se pudo dibujar este gráfico: {error}",
+  "pdfFirstPagePreview": "Vista previa de la primera página: {title}",
+  "pdfOpen": "Abrir PDF: {title}",
+  "pdfLoadFailed": "No se pudo cargar el PDF: {title}",
+  "pdfLoading": "Cargando PDF: {title}",
+  "pdfPagePosition": "Página {page} de {count}",
+  "pdfNoPages": "No hay páginas para mostrar.",
+  "hermesDashboardHeadersUnsupported": "El inicio de sesión del panel no puede enviar encabezados personalizados en este dispositivo. Usa PKCE nativo o quita los encabezados.",
+  "ttsVoicePersonal": "Voz personal",
+  "ttsVoiceNovelty": "Divertida",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute requiere iOS 27 y un dispositivo compatible.",
+  "applePccNotInBuild": "Apple Private Cloud Compute no está disponible en esta versión de Conduit.",
+  "applePccNotReady": "Apple Private Cloud Compute aún no está listo en este dispositivo.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device requiere iOS 26 y un dispositivo con Apple Intelligence.",
+  "appleIntelligenceUnsupported": "Este dispositivo no es compatible con Apple Intelligence.",
+  "appleIntelligenceOff": "Activa Apple Intelligence para usar Apple On-Device.",
+  "appleOnDeviceNotReady": "El modelo en el dispositivo de Apple aún se está descargando o todavía no está listo.",
+  "serverTakesFilesHttpsOnly": "Este servidor solo acepta archivos en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones."
 }

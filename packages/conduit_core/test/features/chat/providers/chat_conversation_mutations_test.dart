@@ -40,6 +40,7 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -48,6 +49,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -399,6 +401,16 @@ ChatMessage _message(String id, String content) => ChatMessage(
   role: 'assistant',
   content: content,
   timestamp: DateTime.utc(2026, 3, 1),
+);
+
+final _pdf = FileInfo(
+  id: 'file-1',
+  filename: 'week.pdf',
+  originalFilename: 'week.pdf',
+  size: 3,
+  mimeType: 'application/pdf',
+  createdAt: DateTime(2026),
+  updatedAt: DateTime(2026),
 );
 
 void main() {
@@ -799,9 +811,12 @@ void main() {
           container
               .read(chatMessagesProvider.notifier)
               .setMessages(open.messages);
+          final box = container.read(attachedFilesProvider.notifier)
+            ..addRemoteFile(_pdf);
 
           await deleteConversation(container, selection);
 
+          expect(box.everywhere, isEmpty);
           expect(api.deleteCalls, ['chat-s']);
           expect(listed(container), isEmpty);
           await waitUntil(
@@ -828,6 +843,8 @@ void main() {
         container
             .read(activeConversationProvider.notifier)
             .set(_conversation('chat-s', storage: ChatStorageKind.openWebUi));
+        final box = container.read(attachedFilesProvider.notifier)
+          ..addRemoteFile(_pdf);
 
         final deleting = deleteConversation(container, 'chat-s');
         await api.callStarted!.future;
@@ -843,6 +860,8 @@ void main() {
         api.gate!.complete();
         await deleting;
 
+        // The files left in the deleted one are gone with it.
+        expect(box.everywhere, isEmpty);
         expect(container.read(activeConversationProvider)?.id, 'chat-t');
         expect(container.read(chatMessagesProvider), hasLength(1));
       });
@@ -2013,7 +2032,7 @@ void main() {
 
       final all = markAllConversationsRead(container);
       await before.markAllArrived.future;
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
       check(container.read(apiServiceProvider)).identicalTo(after);
       final unread = markConversationUnread(
         container,
@@ -2055,7 +2074,7 @@ void main() {
         _openWebUiScoped('dated'),
       );
       await pumpEventQueue();
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
       check(container.read(apiServiceProvider)).identicalTo(after);
       check(before.isDisposed).isTrue();
 

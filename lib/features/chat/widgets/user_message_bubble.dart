@@ -15,7 +15,6 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -43,6 +42,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../providers/unsent_edits_provider.dart';
+import '../../notes/utils/note_from_chat.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
 import 'earlier_messages_question.dart';
@@ -890,7 +890,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             ? null
             : () {
                 ConduitHaptics.selectionClick();
-                NavigationService.router.go('/notes/$noteId');
+                openNoteFromChat(noteId);
               },
         child: Container(
           padding: const EdgeInsets.all(Spacing.md),

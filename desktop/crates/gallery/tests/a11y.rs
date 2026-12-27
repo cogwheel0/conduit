@@ -9,10 +9,16 @@
 #![cfg(target_os = "macos")]
 
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
+/// One window at a time: a second takes the front, and what a menu offers is
+/// asked of the window in front.
+static IN_FRONT: Mutex<()> = Mutex::new(());
+
 fn run(screen: &str) -> Value {
+    let _in_front = IN_FRONT.lock().unwrap_or_else(PoisonError::into_inner);
     let out = Command::new(env!("CARGO_BIN_EXE_conduit-gallery"))
         .args(["--a11y", screen])
         .output()

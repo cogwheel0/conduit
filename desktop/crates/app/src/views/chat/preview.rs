@@ -800,7 +800,7 @@ pub fn save_code(
         let Ok(Ok(Some(path))) = asked.await else {
             return;
         };
-        let result = match std::fs::write(&path, code) {
+        let result = match crate::stores::files::save_bytes_marked(code.as_bytes(), &path) {
             Ok(()) => false,
             Err(e) => {
                 log::warn!("preview: save to {}: {e}", path.display());

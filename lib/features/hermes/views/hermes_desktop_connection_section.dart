@@ -73,7 +73,9 @@ class _HermesDesktopConnectionSectionState
         ),
       );
   List<String> _profiles = const [];
-  String? _profilesError;
+
+  /// Why there are none, worded as it is drawn: the language can change.
+  String Function(AppLocalizations l10n)? _profilesError;
   bool _profilesLoading = false;
   String? _lastOrigin;
   String? _lastProfileIdentity;
@@ -141,7 +143,7 @@ class _HermesDesktopConnectionSectionState
         if (!mounted) return;
         setState(() {
           _profilesLoading = false;
-          _profilesError = 'Enter the Hermes server URL first.';
+          _profilesError = (l10n) => l10n.hermesProfilesNeedUrl;
         });
         return;
       // Listing profiles sends the draft's credentials, which go unencrypted
@@ -151,8 +153,7 @@ class _HermesDesktopConnectionSectionState
         setState(() {
           _profiles = const [];
           _profilesLoading = false;
-          _profilesError =
-              'Test the connection, then refresh the profile list.';
+          _profilesError = (l10n) => l10n.hermesProfilesNeedTest;
         });
         return;
       case _:
@@ -222,7 +223,7 @@ class _HermesDesktopConnectionSectionState
       setState(() {
         _profiles = profiles;
         _profilesError = profiles.isEmpty
-            ? 'No Hermes profiles were returned.'
+            ? (l10n) => l10n.hermesProfilesNone
             : null;
       });
     } catch (_) {
@@ -230,7 +231,7 @@ class _HermesDesktopConnectionSectionState
       final current = _controller.buildDraft(widget.savedConfig()).config;
       if (epoch == _profileEpoch && _profileIdentity(current) == identity) {
         setState(() {
-          _profilesError = 'Sign in, then refresh the profile list.';
+          _profilesError = (l10n) => l10n.hermesProfilesNeedSignIn;
         });
       }
     } finally {
@@ -266,6 +267,7 @@ class _HermesDesktopConnectionSectionState
   }
 
   Future<void> _signInNative() async {
+    var failed = AppLocalizations.of(context)!.hermesNativeSignInFailed;
     if (!await widget.prepareSignIn()) return;
     final saved = ref.read(hermesConfigProvider);
     if (saved.mode != HermesBackendMode.desktopGateway) return;
@@ -289,9 +291,10 @@ class _HermesDesktopConnectionSectionState
         scope: 'hermes/desktop/auth',
         data: {'errorType': error.runtimeType.toString()},
       );
-      _controller.reportFailure(
-        'Hermes sign-in failed or was cancelled. Check that native PKCE is enabled and try again.',
-      );
+      if (mounted) {
+        failed = AppLocalizations.of(context)!.hermesNativeSignInFailed;
+      }
+      _controller.reportFailure(failed);
     }
   }
 
@@ -330,7 +333,7 @@ class _HermesDesktopConnectionSectionState
         ],
         InsetGroupedSection(
           title: l10n.hermesProfile,
-          footer: _profilesError,
+          footer: _profilesError?.call(l10n),
           flat: !PlatformInfo.isIOS,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
@@ -12,10 +13,17 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/persistence/hive_boxes.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -106,7 +114,8 @@ void main() {
     });
     await pumpCard(tester, server, storage);
 
-    expect(find.text(l10n.serverTakesHttpsOnly), findsOne);
+    // The button is there: nothing sends the user to Settings.
+    expect(find.text(l10n.queuedNeedsHttps), findsOne);
     expect(find.text(l10n.retry), findsNothing);
     expect(find.text(l10n.cancel), findsOne);
 
@@ -118,6 +127,55 @@ void main() {
     expect(find.text(l10n.errorMessage), findsOne);
     // It can be tried again.
     expect(find.text(l10n.serverHttpsOfferAccept), findsOne);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('Use https has the server used at its https address from then '
+      'on', (tester) async {
+    final server = _server.copyWith(url: 'http://chat.example');
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _OpenWebUi();
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final workers = WorkerManager(maxConcurrentTasks: 1);
+    addTearDown(workers.dispose);
+    Future<Box<dynamic>> box(String name) =>
+        Hive.openBox<dynamic>(name, bytes: Uint8List(0));
+    final storage = OptimizedStorageService(
+      secureStorage: InMemorySecureKeyValueStore(),
+      boxes: HiveBoxes(
+        preferences: await box(HiveBoxNames.preferences),
+        caches: await box(HiveBoxNames.caches),
+        attachmentQueue: await box(HiveBoxNames.attachmentQueue),
+        metadata: await box(HiveBoxNames.metadata),
+      ),
+      workerManager: workers,
+    );
+    addTearDown(Hive.close);
+    await storage.saveServerConfigs([server]);
+    await storage.setActiveServerId(server.id);
+    final saved = (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    await storage.editServerEndpoints(
+      saved.id,
+      (endpoints) => [
+        ...endpoints,
+        OpenWebUiEndpoint(id: 'https', url: 'https://chat.example'),
+      ],
+    );
+    Future<String> inUse() async =>
+        (await storage.getServerConfigsStrict()).single.url;
+    check(await inUse()).equals(server.url);
+
+    await pumpCard(tester, server, storage);
+    await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() async {});
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    check(await inUse()).equals('https://chat.example');
+    expect(find.text(l10n.errorMessage), findsNothing);
     await tester.pump(const Duration(seconds: 10));
   });
 
@@ -242,4 +300,14 @@ final class _OtherPort extends InMemoryHttp {
   @override
   String? redirectOf(Uri url) =>
       url.isScheme('http') ? 'https://chat.example:8443${url.path}' : null;
+}
+
+/// Open WebUI at each address.
+final class _OpenWebUi extends InMemoryHttp {
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
+    status: HttpStatus.ok,
+    type: 'application/json',
+    body: '{"status":true,"version":"0.14.2","features":{}}',
+  );
 }

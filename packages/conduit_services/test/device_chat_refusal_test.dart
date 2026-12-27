@@ -168,7 +168,16 @@ void main() {
       ),
     );
     await running;
-    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And neap tides?'));
+    // A name picked goes to a Direct model as it reads.
+    turns.queueAdd(
+      QueueAdd(
+        chatId: first.chatId,
+        text: 'And neap tides?',
+        mentions: const [
+          ComposerMentionDto(start: 4, end: 14, id: 'n', label: 'neap tides'),
+        ],
+      ),
+    );
     await direct.remove(saved.connections.single.id);
     provider.release('tide');
     await refusals['model']!.future;

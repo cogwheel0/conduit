@@ -960,16 +960,6 @@
       }
     }
   },
-  "failedToLoadImage": "Nie udało się wczytać obrazu: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Nieprawidłowy format adresu data URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -1183,6 +1173,9 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Oznacz wszystkie jako przeczytane",
+  "hermesMarkAllReadPartly": "{count, plural, one{Nie udało się oznaczyć {count} czatu jako przeczytanego.} other{Nie udało się oznaczyć {count} czatów jako przeczytanych.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {
@@ -2480,6 +2473,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3006,6 +3007,18 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "Nie można zapisać tej notatki. Twój tekst nadal tu jest. Pozostaw notatkę otwartą i spróbuj ponownie.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Nie można odświeżyć notatki.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Nie można usunąć pliku.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
+  },
   "playAudio": "Odtwórz audio",
   "@playAudio": {
     "description": "Tooltip for audio play button."
@@ -3397,6 +3410,11 @@
   "terminalShells": "Powłoki",
   "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
   "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
+  "terminalShellsOtherChats": "W innych czatach",
+  "terminalShellAnotherChat": "Inny czat",
+  "terminalShellDeletedChat": "Usunięty czat",
+  "terminalShellNoChat": "Brak czatu",
+  "terminalShellElsewhere": "Gdzie indziej",
   "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
   "terminalShellUnnamed": "Powłoka",
   "terminalShellStarted": "Uruchomiono: {when}",
@@ -8431,6 +8449,11 @@
   "queuedDraftStopFailed": "Nie udało się zatrzymać bieżącej odpowiedzi. Twoja wiadomość nadal czeka w kolejce.",
   "queuedDraftRemoved": "Usunięto z kolejki",
   "queuedDraftUndo": "Cofnij",
+  "chatExportIncludeThinking": "Dołącz myślenie do transkrypcji",
+  "chatExportNoBackup": "Dla tego rodzaju czatu nie można utworzyć kopii zapasowej.",
+  "chatExportHermesBackupDescription": "Wszystkie wiadomości sesji, tak jak zapisuje je Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Niedostępne dla czatów Hermes.",
+  "chatExportHermesNoFile": "Ten serwer Hermes nie może eksportować czatów. Desktop Gateway może.",
   "chatExportPreparing": "Przygotowywanie eksportu…",
   "chatStopResponseFailed": "Nie udało się zatrzymać tej odpowiedzi.",
   "calendarStartsAt": "Początek: {time}",
@@ -9145,6 +9168,8 @@
   "libreChatInvalidAddress": "Wpisz adres serwera, np. chat.example.com.",
   "libreChatUnreachable": "Nie udało się połączyć z serwerem. Sprawdź adres i połączenie.",
   "libreChatNotLibreChat": "Ten serwer to nie LibreChat. Sprawdź adres.",
+  "libreChatRoutingNotSavedUnreachable": "Nie zmieniono: z tym ustawieniem nie udało się połączyć z serwerem. Sprawdź połączenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nie zmieniono: z tym ustawieniem pod tym adresem nie odpowiada żaden serwer LibreChat.",
   "libreChatIsOpenWebUi": "To serwer Open WebUI. Dodaj go na karcie Open WebUI.",
   "libreChatPasswordSignInOff": "Ten serwer pozwala logować się tylko przez jednokrotne logowanie (SSO).",
   "libreChatGoogleUnsupported": "Google nie pozwala logować się wewnątrz aplikacji. Zaloguj się w inny sposób.",
@@ -10422,6 +10447,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "To pytanie wygasło, zanim na nie odpowiedziano.",
   "personalConnectionsMovedToTether": "Ten serwer pobiera teraz osobiste narzędzia i terminale z Twoich urządzeń przez Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -11092,6 +11118,7 @@
   "commandLost": "Utracono połączenie z poleceniem",
   "commandNoOutput": "Brak wyjścia",
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
+  "queuedNeedsHttps": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https.",
   "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
@@ -11150,5 +11177,84 @@
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "mermaidPreviewTitle": "Podgląd Mermaid",
+  "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
+  "mermaidPreviewClose": "Zamknij podgląd Mermaid",
+  "mermaidDiagramInteractive": "Interaktywny diagram Mermaid",
+  "mermaidRenderFailed": "Nie udało się narysować tego diagramu Mermaid.",
+  "mermaidPanZoomLock": "Zablokuj przesuwanie i powiększanie",
+  "mermaidPanZoomEnable": "Włącz przesuwanie i powiększanie",
+  "mermaidPanUp": "Przesuń w górę",
+  "mermaidPanDown": "Przesuń w dół",
+  "mermaidPanLeft": "Przesuń w lewo",
+  "mermaidPanRight": "Przesuń w prawo",
+  "mermaidZoomOut": "Pomniejsz",
+  "mermaidResetPosition": "Przywróć położenie diagramu",
+  "chartRenderFailed": "Nie udało się narysować tego wykresu: {error}",
+  "@chartRenderFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfFirstPagePreview": "Podgląd pierwszej strony: {title}",
+  "@pdfFirstPagePreview": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfOpen": "Otwórz PDF: {title}",
+  "@pdfOpen": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoadFailed": "Nie udało się wczytać PDF: {title}",
+  "@pdfLoadFailed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoading": "Wczytywanie PDF: {title}",
+  "@pdfLoading": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPagePosition": "Strona {page} z {count}",
+  "@pdfPagePosition": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNoPages": "Brak stron do wyświetlenia.",
+  "hermesDashboardHeadersUnsupported": "Logowanie do panelu nie może wysyłać własnych nagłówków na tym urządzeniu. Użyj natywnego PKCE lub usuń nagłówki.",
+  "ttsVoicePersonal": "Głos osobisty",
+  "ttsVoiceNovelty": "Zabawny",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute wymaga systemu iOS 27 i obsługiwanego urządzenia.",
+  "applePccNotInBuild": "Apple Private Cloud Compute nie jest dostępne w tej wersji Conduit.",
+  "applePccNotReady": "Usługa Apple Private Cloud Compute nie jest jeszcze gotowa na tym urządzeniu.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device wymaga systemu iOS 26 i urządzenia z Apple Intelligence.",
+  "appleIntelligenceUnsupported": "To urządzenie nie obsługuje Apple Intelligence.",
+  "appleIntelligenceOff": "Włącz Apple Intelligence, aby używać Apple On-Device.",
+  "appleOnDeviceNotReady": "Model Apple na urządzeniu wciąż się pobiera lub nie jest jeszcze gotowy.",
+  "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
+  "@serverTakesFilesHttpsOnly": {
+    "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
   }
 }

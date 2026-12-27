@@ -516,7 +516,8 @@ class ConduitButton extends StatelessWidget {
       final l10n = AppLocalizations.of(context);
       semanticLabel = '${l10n?.loadingContent ?? 'Loading'}: $text';
     } else if (isDestructive) {
-      semanticLabel = 'Warning: $text';
+      final l10n = AppLocalizations.of(context);
+      semanticLabel = '${l10n?.alertWarning ?? 'Warning'}: $text';
     }
 
     return Semantics(
@@ -553,9 +554,7 @@ class ConduitButton extends StatelessWidget {
                       onPressed: isEnabled ? onPressed : null,
                       // A label that already reads as in progress
                       // ("Stopping…") keeps its one ellipsis.
-                      label: isLoading && !text.endsWith('…')
-                          ? '$text…'
-                          : text,
+                      label: isLoading && !text.endsWith('…') ? '$text…' : text,
                       sfSymbol: nativeSymbol == null
                           ? null
                           : SFSymbol(

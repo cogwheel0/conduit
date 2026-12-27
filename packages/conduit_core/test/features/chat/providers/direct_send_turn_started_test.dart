@@ -44,9 +44,12 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+part 'direct_send_changed_meanwhile_cases.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -69,6 +72,7 @@ base class _WaitingAdapter implements DirectProviderAdapter {
       StreamController<DirectStreamEvent>();
   Completer<void> done = Completer<void>();
   final requests = <DirectCompletionRequest>[];
+  final addresses = <String>[];
   var runs = 0;
 
   /// Completes when the current reply is asked for.
@@ -101,6 +105,7 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   ) {
     runs++;
     requests.add(request);
+    addresses.add(profile.baseUrl);
     if (!asked.isCompleted) asked.complete();
     return DirectCompletionRun(
       id: 'run-$runs',
@@ -279,6 +284,16 @@ bool _answering(ProviderContainer container, Conversation chat) =>
     conversationIsAmong(chat, container.read(answeringChatIdsProvider));
 
 void main() {
+  // Many short apps follow each other here, each with stores of its own.
+  late bool warned;
+  setUpAll(() {
+    warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
+
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
@@ -315,6 +330,8 @@ void main() {
     check(steps).deepEquals(['placeholder', 'started']);
     check(_answering(container, chat)).isFalse();
   });
+
+  group('while it is prepared,', _changedMeanwhileCases);
 
   ({
     ProviderContainer container,

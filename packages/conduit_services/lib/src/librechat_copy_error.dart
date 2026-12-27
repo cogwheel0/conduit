@@ -13,6 +13,6 @@ RpcError libreChatCopyError(LibreChatApiException error) {
         ? ConduitErrorCodes.connectionFailed
         : ConduitErrorCodes.serverError,
     args: <String, String>{'detail': said},
-    debugMessage: 'the chat could not be duplicated: $said',
+    debugMessage: 'the chat could not be copied: $said',
   );
 }

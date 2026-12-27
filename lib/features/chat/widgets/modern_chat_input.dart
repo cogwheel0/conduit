@@ -22,6 +22,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show composerSpeechProvider;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -45,6 +47,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 
 import '../../notes/providers/notes_providers.dart';
+import '../../notes/utils/note_from_chat.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
@@ -86,7 +89,6 @@ import 'package:conduit_core/models/toggle_filter.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
-import '../../../shared/services/navigation_service.dart';
 import '../../../core/services/media_upload_controller.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 
@@ -618,6 +620,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   static const double _composerControlSize = TouchTarget.minimum;
   static const double _composerPrimaryVisualSize = 32;
   static const double _composerActionRowBottomInset = 0;
+
+  /// What a text field keeps free at the end of a line for its cursor
+  /// (`RenderEditable`: the cursor's width and a gap of 1).
+  static const double _composerCursorRoom = 3;
   static const double _composerTrailingAccessoryInset =
       Spacing.xs + Spacing.xxs;
   static int _nextGeneratedInsertionTargetId = 0;
@@ -824,6 +830,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       previous,
       next,
     ) {
+      // Its files leave with the words: worked out while those are still here.
+      ref.read(attachedFilesProvider);
       if (previous != null &&
           previous != next &&
           (_isRecording || _startingVoice)) {
@@ -916,7 +924,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   VoiceInputService get _voiceInputService {
     final VoiceInputService service =
-        _voiceService ?? ref.read(voiceInputServiceProvider);
+        _voiceService ?? ref.read(composerVoiceInputServiceProvider);
     _voiceService = service;
     return service;
   }
@@ -1252,16 +1260,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
-  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
-  /// none, the text as shown -- a mention made before switching to it would
-  /// reach LibreChat as markup.
-  String _outgoingText() {
-    final model = ref.read(selectedModelProvider);
-    return (model != null && isLibreChatModel(model)
-            ? _controller.text
-            : _controller.toWireFormat())
-        .trim();
-  }
+  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
+  /// backend does not read it ([mentionsGoAsMarkup]).
+  String _outgoingText() =>
+      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+              ? _controller.toWireFormat()
+              : _controller.text)
+          .trim();
 
   void _sendMessage() {
     if (_startingVoice || _isTranscribing || _isRecoveringRecording) return;
@@ -1321,15 +1326,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
 
-    final wireText = _outgoingText();
-
     final post = widget.onPostDraft;
     if (post != null) {
-      unawaited(_postDraft(wireText, post));
+      // A channel is Open WebUI's, whichever model is selected.
+      unawaited(_postDraft(_controller.toWireFormat().trim(), post));
       return;
     }
 
-    widget.onSendMessage(wireText);
+    widget.onSendMessage(_outgoingText());
     _controller.clearMentions();
     _controller.clear();
     _focusNode.unfocus();
@@ -2090,7 +2094,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       maxLines: 4,
     );
     try {
-      painter.layout(maxWidth: _compactTextFieldWidth);
+      painter.layout(
+        maxWidth: math.max(0, _compactTextFieldWidth - _composerCursorRoom),
+      );
       final lineCount = painter.didExceedMaxLines
           ? 4
           : painter.computeLineMetrics().length;
@@ -6330,6 +6336,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         return;
       }
       // Centralized permission + start
+      final speech = ref.read(composerSpeechProvider)();
       final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
         await _voiceInputService.endComposer(recording.sink);
@@ -6365,7 +6372,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             },
             onError: (Object error) async {
               run.noteFailure();
-              final saved = await recording.noteFailure(error);
+              final saved = await recording.noteFailure(error, server: speech);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;
@@ -6629,7 +6636,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _controller.clear();
     _hidePromptOverlay();
     ConduitHaptics.success();
-    NavigationService.router.go('/notes/${note.id}');
+    openNoteFromChat(note.id);
   }
 }
 

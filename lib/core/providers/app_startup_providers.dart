@@ -17,6 +17,7 @@ export 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/local_conversation_loader.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
@@ -40,13 +41,11 @@ import '../services/image_attachment_cache_service.dart';
 import '../services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/api_service.dart';
-
 import 'package:conduit_core/models/conversation.dart';
 
 import '../services/background_streaming_handler.dart';
 
 import 'package:conduit_core/services/socket_service.dart';
-
 import 'package:conduit_core/services/connectivity_service.dart';
 
 import '../../platform/share_receiver_service.dart';
@@ -96,7 +95,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     // boundary synchronously. The broader cleanup below may need to await
     // attachment retirement and must not leave the departing account's
     // composer context or knowledge results visible in that interval.
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     clearKnowledgeCaches();
     // Capture the departing composer's exact state objects and upload
     // generations synchronously. Authentication can complete again before the
@@ -144,7 +143,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
       return;
     }
     ref.read(conversationSelectionProvider.notifier).cancel();
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
         .captureAttachmentOwnership();
@@ -169,7 +168,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   // boundary: everything the departing account owned goes now.
   ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
     if (previous == null || previous == next) return;
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     clearKnowledgeCaches();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
@@ -875,15 +874,6 @@ class AppStartupFlow extends _$AppStartupFlow {
         .clearQueuedForcedRefresh();
   }
 
-  void _applyCurrentAuthTokenToApi(ApiService api) {
-    final authToken = ref.read(authTokenProvider3);
-    if (authToken == null || authToken.isEmpty) {
-      return;
-    }
-    api.updateAuthToken(authToken);
-    DebugLogger.auth('StartupFlow: Applied auth token to API');
-  }
-
   Duration _defaultModelPreloadDelay() {
     final latency = ref.read(connectivityServiceProvider).lastLatencyMs;
     final delayMs = latency < 0
@@ -1161,7 +1151,6 @@ class AppStartupFlow extends _$AppStartupFlow {
     }
 
     _ensureSocketAttached();
-    _applyCurrentAuthTokenToApi(api);
     _warmApiConnection(api);
     // Activate the active-chats sync (global chat:active handler + initial bulk
     // fetch) so the sidebar generating spinner is correct app-wide, including
@@ -1223,6 +1212,7 @@ class AppStartupFlow extends _$AppStartupFlow {
     // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
+    _keepAlive(hermesShownSessionsReadProvider);
 
     // The LibreChat chats its server says are answering, which the Chats
     // list spins: replies from another device or from before a relaunch.

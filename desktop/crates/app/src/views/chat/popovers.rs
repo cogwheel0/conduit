@@ -4,8 +4,9 @@
 //!
 //! The usage figures are mobile's `UsageStatsModal`'s, in its order: how
 //! full the context window was, generation, prompt processing, reasoning
-//! and total tokens, then the durations. The numbers are the core's
-//! (`UsageSummary`, through the daemon); this only words them.
+//! and total tokens, the durations, then the speed Hermes reports of
+//! itself. The numbers are the core's (`UsageSummary`, through the daemon);
+//! this only words them.
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
@@ -138,6 +139,13 @@ pub fn usage_lines(u: &ChatUsageDto, l10n: &L10n) -> Vec<UsageLine> {
             None,
         );
     }
+    if let Some(rate) = u.hermes_recent_calls_per_second {
+        add(
+            l10n.usage_hermes_recent_speed(),
+            l10n.usage_tokens_per_second(&fixed(rate, 1)),
+            None,
+        );
+    }
     lines
 }
 
@@ -153,6 +161,7 @@ pub fn has_usage(u: Option<&ChatUsageDto>) -> bool {
             || u.total_seconds.is_some()
             || u.queue_seconds.is_some()
             || u.load_seconds.is_some()
+            || u.hermes_recent_calls_per_second.is_some()
             // The context window alone is a row too.
             || (u.context_tokens.is_some() && u.context_length.is_some_and(|l| l > 0))
     })
@@ -521,6 +530,22 @@ mod tests {
             ..empty
         };
         assert!(has_usage(Some(&window_only)));
+    }
+
+    #[test]
+    fn hermes_own_speed_has_a_line_of_its_own() {
+        let lines = usage_lines(
+            &ChatUsageDto {
+                generation_per_second: None,
+                hermes_recent_calls_per_second: Some(41.5),
+                ..usage()
+            },
+            &L10n::new("en"),
+        );
+        assert_eq!(lines[1].value, "120 tokens", "no speed of this answer");
+        let last = lines.last().unwrap();
+        assert_eq!(last.label, "Hermes Speed (Last Model Calls)");
+        assert_eq!(last.value, "41.5 t/s");
     }
 
     #[test]

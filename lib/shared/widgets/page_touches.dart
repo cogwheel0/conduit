@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/web_embed/web_embed_touches.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -9,6 +10,37 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 /// Sent up from a page as the person opens it, before it grows.
 class PageOpenedNotification extends Notification {
   const PageOpenedNotification();
+}
+
+/// Sent up from a page when a tapped link of its own leads to a part of it that
+/// stands at [globalTop], which only what scrolls around the page can show.
+class PagePartNotification extends Notification {
+  const PagePartNotification(this.globalTop);
+
+  final double globalTop;
+}
+
+/// Whether a finger has just tapped a page, as the app saw it: a page can claim
+/// one, but not make one.
+final class PageTaps {
+  Offset? _down;
+  DateTime? _at;
+
+  void down(PointerDownEvent event) => _down = event.position;
+
+  void up(PointerUpEvent event) {
+    final down = _down;
+    if (down == null || (event.position - down).distance > kTouchSlop) return;
+    _at = clock.now();
+  }
+
+  /// Whether there was one a moment ago. It counts once.
+  bool take() {
+    final at = _at;
+    _at = null;
+    return at != null &&
+        clock.now().difference(at) < const Duration(seconds: 2);
+  }
 }
 
 /// Shares the touches on a web view between its page and what scrolls around

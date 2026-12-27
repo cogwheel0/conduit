@@ -169,12 +169,16 @@ pub struct AccessPrincipalQuery {
     pub query: String,
 }
 
-/// Reply to `access.principals`.
+/// Reply to `access.principals`. Users and groups are looked up apart: the
+/// kinds (`user`, `group`) whose lookup didn't reach the server are in
+/// `notReached`, beside what the other one found.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessPrincipals {
     #[serde(default)]
     pub items: Vec<AccessPrincipal>,
+    #[serde(default)]
+    pub not_reached: Vec<String>,
 }
 
 /// Who an account is, as the account list shows it: the name, email and
@@ -4295,6 +4299,10 @@ pub enum CallCommandKind {
     /// Stop listen `CallCommand.listen` and drop what it heard.
     #[serde(rename = "stopListen")]
     StopListen,
+    /// Stop listen `CallCommand.listen` at a mute, and still report the words
+    /// said in it, then its end. Another listen may begin before they come.
+    #[serde(rename = "finishListen")]
+    FinishListen,
     /// Open the realtime audio: the microphone and the speaker on one
     /// echo-cancelled engine, over `WS` `CallCommand.path`. Answered once
     /// the audio runs, or with why it cannot.
@@ -6286,6 +6294,11 @@ pub struct ChatMessageDto {
     /// message.
     #[serde(default)]
     pub held: bool,
+    /// This answer asked the person something, and its time ran out on this
+    /// device before they answered. Known to this device only, and kept here
+    /// with the answer. It can be set while the answer is still being written.
+    #[serde(default)]
+    pub question_ran_out: bool,
     /// Open WebUI's summary of the messages before this one: the chat was
     /// compacted here, and requests send the summary in their place. Plain
     /// text written by the model; null where the chat was not compacted.
@@ -6885,266 +6898,6 @@ pub struct ChatCurrent {
     /// answer to the same message in the same role, or nothing changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative_to: Option<String>,
-}
-
-/// Params for `chats.folder`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderRef {
-    pub folder_id: String,
-}
-
-/// An automation that files its chats in a folder (Open WebUI's folder
-/// page), whoever made it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderAutomationDto {
-    pub id: String,
-    pub name: String,
-    /// Who made it.
-    #[serde(default)]
-    pub user_name: String,
-    /// It runs on its schedule (not paused).
-    #[serde(default = "default_folder_automation_dto_active")]
-    pub active: bool,
-    /// When it last ran, in epoch milliseconds, and how that run ended
-    /// (`success`, `error`, ...).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_run_at: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_run_status: Option<String>,
-    /// When it runs next, in epoch milliseconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_run_at: Option<i64>,
-    /// This account made it, so may edit it.
-    #[serde(default)]
-    pub can_edit: bool,
-}
-
-fn default_folder_automation_dto_active() -> bool {
-    true
-}
-
-/// Someone who owns or wrote in a folder's chats, and in how many.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderParticipantDto {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub count: i64,
-    /// The signed-in account.
-    #[serde(default)]
-    pub you: bool,
-}
-
-/// A tag on a folder's chats, and on how many.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderTagCountDto {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub count: i64,
-}
-
-/// Reply to `folders.overview`: what a folder's page shows beside its
-/// settings. A list the server does not offer (an older server, automations
-/// turned off or not allowed) is empty and its flag false.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderOverview {
-    pub folder_id: String,
-    #[serde(default)]
-    pub automations_available: bool,
-    #[serde(default)]
-    pub automations: Vec<FolderAutomationDto>,
-    #[serde(default)]
-    pub participants_available: bool,
-    #[serde(default)]
-    pub participants: Vec<FolderParticipantDto>,
-    #[serde(default)]
-    pub tags_available: bool,
-    #[serde(default)]
-    pub tags: Vec<FolderTagCountDto>,
-}
-
-/// One of the icons a folder may take.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderIconChoice {
-    /// The shortcode alias the folder saves.
-    pub alias: String,
-    /// What it draws as.
-    pub emoji: String,
-}
-
-/// A model a folder may start its chats on.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderModelChoice {
-    pub id: String,
-    pub name: String,
-}
-
-/// One item of a folder's project knowledge.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderKnowledgeItem {
-    /// `collection`, `file` or `note`.
-    #[serde(default = "default_folder_knowledge_item_type")]
-    pub r#type: String,
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    /// The server says the file is gone.
-    #[serde(default)]
-    pub missing: bool,
-}
-
-fn default_folder_knowledge_item_type() -> String {
-    "file".to_owned()
-}
-
-/// Settings returned by `folders.get` and `folders.update`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderSettings {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// Applied by the server to every chat in the folder.
-    #[serde(default)]
-    pub system_prompt: String,
-    /// The models new chats in the folder start on, in slot order.
-    #[serde(default)]
-    pub model_ids: Vec<String>,
-    /// Knowledge applied to every chat in the folder.
-    #[serde(default)]
-    pub knowledge: Vec<FolderKnowledgeItem>,
-    /// Owned by another user and shared with this account.
-    #[serde(default)]
-    pub shared: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_name: Option<String>,
-    /// The name and icon may be changed (the account owns the folder).
-    #[serde(default)]
-    pub can_rename: bool,
-    /// The owner or a writer can change the models and knowledge.
-    #[serde(default)]
-    pub can_write: bool,
-    /// System prompts also require the account's chat permission.
-    #[serde(default)]
-    pub can_edit_system_prompt: bool,
-    /// Its access may be changed (Share Folder).
-    #[serde(default)]
-    pub can_share: bool,
-    #[serde(default)]
-    pub icon_choices: Vec<FolderIconChoice>,
-    /// Only server models can be folder defaults.
-    #[serde(default)]
-    pub model_choices: Vec<FolderModelChoice>,
-}
-
-/// Params for `folders.update`: what changed; a null field stays as it is.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderUpdate {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// An empty alias clears the icon.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub system_prompt: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_ids: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub knowledge: Option<Vec<FolderKnowledgeItem>>,
-}
-
-/// Reply to `folders.draftModel`: what a new chat in the folder starts on.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderDraftModel {
-    pub folder_id: String,
-    /// Available slots in order. Use the first or the account default if empty.
-    #[serde(default)]
-    pub model_ids: Vec<String>,
-    /// The folder saved models, but the server offers none of them.
-    #[serde(default)]
-    pub missing: bool,
-    /// Start a stored draft with both slots, even with Advanced off.
-    #[serde(default)]
-    pub compare: bool,
-    /// Warn that some saved slots could not be used, even if two remain.
-    #[serde(default)]
-    pub comparison_fallback: bool,
-}
-
-/// Reply to `chats.folder`: every conversation in a folder, newest first.
-///
-/// All of them, rather than the part of the sidebar's list that happens to
-/// be loaded: a folder page that stops at the sidebar's page size would
-/// look complete and not be. The account's own chats come from the local
-/// database; other users' chats in a folder shared with the account, or
-/// written into one of its own by a user with a write grant, come from the
-/// server, as a phone lists them, and are `ChatSummary.readOnly`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderContents {
-    pub folder: FolderSummary,
-    #[serde(default)]
-    pub chats: Vec<ChatSummary>,
-}
-
-/// Params for `folders.create`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateFolder {
-    pub name: String,
-    /// The folder it goes in, or null for the top level. Another user's
-    /// folder takes one only with a write grant
-    /// (`FolderSummary.canWrite`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_id: Option<String>,
-}
-
-/// Reply to `folders.create`: the folder as the server made it, and the
-/// list afterwards (which holds it).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderCreated {
-    pub folder: FolderSummary,
-    pub list: ChatList,
-}
-
-/// Params for `folders.rename`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RenameFolder {
-    pub id: String,
-    pub name: String,
-}
-
-/// Params for `folders.move`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MoveFolder {
-    pub id: String,
-    /// Another of the account's own folders, or null for the top level.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_id: Option<String>,
-}
-
-/// Params for `folders.setExpanded`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetFolderExpanded {
-    pub id: String,
-    pub expanded: bool,
 }
 
 /// Params for `chats.setSystemPrompt`.
@@ -8379,9 +8132,9 @@ pub enum MentionKind {
     Unknown,
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerMentionDto {
@@ -9649,6 +9402,266 @@ pub struct FileLinkTarget {
     /// opens as any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<ChatFileDto>,
+}
+
+/// Params for `chats.folder`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRef {
+    pub folder_id: String,
+}
+
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderAutomationDto {
+    pub id: String,
+    pub name: String,
+    /// Who made it.
+    #[serde(default)]
+    pub user_name: String,
+    /// It runs on its schedule (not paused).
+    #[serde(default = "default_folder_automation_dto_active")]
+    pub active: bool,
+    /// When it last ran, in epoch milliseconds, and how that run ended
+    /// (`success`, `error`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_status: Option<String>,
+    /// When it runs next, in epoch milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<i64>,
+    /// This account made it, so may edit it.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
+fn default_folder_automation_dto_active() -> bool {
+    true
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderParticipantDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub count: i64,
+    /// The signed-in account.
+    #[serde(default)]
+    pub you: bool,
+}
+
+/// A tag on a folder's chats, and on how many.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTagCountDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub count: i64,
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderOverview {
+    pub folder_id: String,
+    #[serde(default)]
+    pub automations_available: bool,
+    #[serde(default)]
+    pub automations: Vec<FolderAutomationDto>,
+    #[serde(default)]
+    pub participants_available: bool,
+    #[serde(default)]
+    pub participants: Vec<FolderParticipantDto>,
+    #[serde(default)]
+    pub tags_available: bool,
+    #[serde(default)]
+    pub tags: Vec<FolderTagCountDto>,
+}
+
+/// One of the icons a folder may take.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderIconChoice {
+    /// The shortcode alias the folder saves.
+    pub alias: String,
+    /// What it draws as.
+    pub emoji: String,
+}
+
+/// A model a folder may start its chats on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderModelChoice {
+    pub id: String,
+    pub name: String,
+}
+
+/// One item of a folder's project knowledge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderKnowledgeItem {
+    /// `collection`, `file` or `note`.
+    #[serde(default = "default_folder_knowledge_item_type")]
+    pub r#type: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// The server says the file is gone.
+    #[serde(default)]
+    pub missing: bool,
+}
+
+fn default_folder_knowledge_item_type() -> String {
+    "file".to_owned()
+}
+
+/// Settings returned by `folders.get` and `folders.update`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSettings {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Applied by the server to every chat in the folder.
+    #[serde(default)]
+    pub system_prompt: String,
+    /// The models new chats in the folder start on, in slot order.
+    #[serde(default)]
+    pub model_ids: Vec<String>,
+    /// Knowledge applied to every chat in the folder.
+    #[serde(default)]
+    pub knowledge: Vec<FolderKnowledgeItem>,
+    /// Owned by another user and shared with this account.
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    /// The name and icon may be changed (the account owns the folder).
+    #[serde(default)]
+    pub can_rename: bool,
+    /// The owner or a writer can change the models and knowledge.
+    #[serde(default)]
+    pub can_write: bool,
+    /// System prompts also require the account's chat permission.
+    #[serde(default)]
+    pub can_edit_system_prompt: bool,
+    /// Its access may be changed (Share Folder).
+    #[serde(default)]
+    pub can_share: bool,
+    #[serde(default)]
+    pub icon_choices: Vec<FolderIconChoice>,
+    /// Only server models can be folder defaults.
+    #[serde(default)]
+    pub model_choices: Vec<FolderModelChoice>,
+}
+
+/// Params for `folders.update`: what changed; a null field stays as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderUpdate {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// An empty alias clears the icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knowledge: Option<Vec<FolderKnowledgeItem>>,
+}
+
+/// Reply to `folders.draftModel`: what a new chat in the folder starts on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderDraftModel {
+    pub folder_id: String,
+    /// Available slots in order. Use the first or the account default if empty.
+    #[serde(default)]
+    pub model_ids: Vec<String>,
+    /// The folder saved models, but the server offers none of them.
+    #[serde(default)]
+    pub missing: bool,
+    /// Start a stored draft with both slots, even with Advanced off.
+    #[serde(default)]
+    pub compare: bool,
+    /// Warn that some saved slots could not be used, even if two remain.
+    #[serde(default)]
+    pub comparison_fallback: bool,
+}
+
+/// Reply to `chats.folder`: every conversation in a folder, newest first.
+///
+/// All of them, rather than the part of the sidebar's list that happens to
+/// be loaded: a folder page that stops at the sidebar's page size would
+/// look complete and not be. The account's own chats come from the local
+/// database; other users' chats in a folder shared with the account, or
+/// written into one of its own by a user with a write grant, come from the
+/// server, as a phone lists them, and are `ChatSummary.readOnly`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderContents {
+    pub folder: FolderSummary,
+    #[serde(default)]
+    pub chats: Vec<ChatSummary>,
+}
+
+/// Params for `folders.create`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateFolder {
+    pub name: String,
+    /// The folder it goes in, or null for the top level. Another user's
+    /// folder takes one only with a write grant
+    /// (`FolderSummary.canWrite`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+/// Reply to `folders.create`: the folder as the server made it, and the
+/// list afterwards (which holds it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCreated {
+    pub folder: FolderSummary,
+    pub list: ChatList,
+}
+
+/// Params for `folders.rename`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameFolder {
+    pub id: String,
+    pub name: String,
+}
+
+/// Params for `folders.move`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveFolder {
+    pub id: String,
+    /// Another of the account's own folders, or null for the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+/// Params for `folders.setExpanded`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFolderExpanded {
+    pub id: String,
+    pub expanded: bool,
 }
 
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
@@ -16067,7 +16080,8 @@ fn default_draft_stored() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     pub text: String,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
@@ -19531,6 +19545,30 @@ pub struct TerminalPorts {
     pub ports: Vec<TerminalPort>,
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerminalShellChat {
+    /// A saved chat, with its title where the core has it.
+    #[serde(rename = "saved")]
+    Saved,
+    /// Gone from the server, which lets nobody join its shells: one can only be
+    /// ended.
+    #[serde(rename = "deleted")]
+    Deleted,
+    #[serde(rename = "temporary")]
+    Temporary,
+    /// None: a terminal page beside no chat.
+    #[serde(rename = "none")]
+    None,
+    /// A channel, a folder, or a chat of another backend.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// A shell that runs on the terminal's server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19544,10 +19582,19 @@ pub struct TerminalShellDto {
     /// Whether the handle's page shows it.
     #[serde(default)]
     pub shown: bool,
+    /// The chat it was made in, as the server names it, that chat's title and
+    /// what it is. All null for a shell of the handle's own page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_kind: Option<TerminalShellChat>,
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without `TerminalAttached.listsShells`.
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others (`TerminalShellDto.chatKind`), each newest first. Empty
+/// without `TerminalAttached.listsShells`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalShells {
@@ -19708,7 +19755,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent `text` as it is.
     #[serde(default)]
     pub mentions: Vec<ComposerMentionDto>,
     /// Open WebUI toggle filters chosen in the + menu.
@@ -34152,7 +34200,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf65d01ccefe1, // dto AccessGrantDto
     0xa2e8a45554be, // dto AccessPrincipal
     0xc4d3394e9cdc, // dto AccessPrincipalQuery
-    0x0728594b89ed, // dto AccessPrincipals
+    0x5535f85f0f11, // dto AccessPrincipals
     0xd82194a89a74, // dto AccessRef
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
@@ -34351,7 +34399,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x494600030f61, // dto ChatMessageDto
+    0x79b8889b4584, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
@@ -34909,7 +34957,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
-    0x5d1611dafdfd, // dto TerminalShellDto
+    0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef
     0x678e5298f17e, // dto TerminalShells
     0xc9168315765a, // dto TerminalWatch
@@ -35047,7 +35095,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd28f4463ed6b, // enum ArtifactKindDto
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
-    0x663c207125f9, // enum CallCommandKind
+    0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
@@ -35153,6 +35201,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen
+    0xb3fe5f2a162e, // enum TerminalShellChat
     0xef61374b838d, // enum TwoStepStage
     0x1e0baae83962, // enum UiInputType
     0x13603b5c6006, // enum UiRequestKind

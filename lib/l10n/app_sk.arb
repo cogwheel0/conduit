@@ -728,16 +728,6 @@
       }
     }
   },
-  "failedToLoadImage": "Obrázok sa nepodarilo načítať: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Neplatný formát dátovej URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -951,6 +941,8 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Označiť všetko ako prečítané",
+  "hermesMarkAllReadPartly": "{count, plural, one{{count} chat sa nepodarilo označiť ako prečítaný.} few{{count} chaty sa nepodarilo označiť ako prečítané.} other{{count} chatov sa nepodarilo označiť ako prečítané.}}",
   "markAsRead": "Označiť ako prečítaný",
   "markAsUnread": "Označiť ako neprečítaný",
   "@markAsUnread": {
@@ -2185,6 +2177,8 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Táto poznámka v tomto zariadení ešte nie je. Otvorte ju po pripojení.",
+  "madeItemCanvas": "Plátno",
   "untitled": "Bez názvu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -2689,6 +2683,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "Poznámku sa nepodarilo uložiť. Váš text je stále tu. Nechajte poznámku otvorenú a skúste to znova.",
+  "noteRefreshFailed": "Poznámku sa nepodarilo obnoviť.",
+  "noteFileRemoveFailed": "Súbor sa nepodarilo odstrániť.",
   "playAudio": "Prehrať zvuk",
   "@playAudio": {
     "description": "Tooltip for audio play button."
@@ -3060,6 +3057,11 @@
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
   "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
+  "terminalShellsOtherChats": "V iných chatoch",
+  "terminalShellAnotherChat": "Iný chat",
+  "terminalShellDeletedChat": "Odstránený chat",
+  "terminalShellNoChat": "Žiadny chat",
+  "terminalShellElsewhere": "Inde",
   "terminalShellsFailed": "Spustené shelly sa nepodarilo zobraziť.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Spustený: {when}",
@@ -6705,6 +6707,11 @@
   "queuedDraftStopFailed": "Aktuálnu odpoveď sa nepodarilo zastaviť. Vaša správa je stále vo fronte.",
   "queuedDraftRemoved": "Odstránené z fronty",
   "queuedDraftUndo": "Späť",
+  "chatExportIncludeThinking": "Zahrnúť uvažovanie do prepisu",
+  "chatExportNoBackup": "Tento typ chatu nemožno zálohovať.",
+  "chatExportHermesBackupDescription": "Všetky správy relácie, ako ich ukladá Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Pre chaty Hermes nie je k dispozícii.",
+  "chatExportHermesNoFile": "Tento server Hermes nedokáže exportovať chaty. Desktop Gateway áno.",
   "chatExportPreparing": "Pripravuje sa export…",
   "chatStopResponseFailed": "Túto odpoveď sa nepodarilo zastaviť.",
   "calendarStartsAt": "Začiatok {time}",
@@ -7001,6 +7008,8 @@
   "libreChatInvalidAddress": "Zadajte adresu servera, napríklad chat.example.com.",
   "libreChatUnreachable": "Server sa nepodarilo kontaktovať. Skontrolujte adresu a pripojenie.",
   "libreChatNotLibreChat": "Tento server nie je LibreChat. Skontrolujte adresu.",
+  "libreChatRoutingNotSavedUnreachable": "Nezmenené: s týmto nastavením sa server nepodarilo kontaktovať. Skontrolujte pripojenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nezmenené: s týmto nastavením na tejto adrese neodpovedá žiadny server LibreChat.",
   "libreChatIsOpenWebUi": "Toto je server Open WebUI. Pridajte ho na karte Open WebUI.",
   "libreChatPasswordSignInOff": "Tento server povoľuje iba jednotné prihlásenie (SSO).",
   "libreChatGoogleUnsupported": "Google nepovoľuje prihlásenie v aplikáciách. Prihláste sa iným spôsobom.",
@@ -7749,6 +7758,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Platnosť tejto otázky vypršala skôr, ako ste odpovedali.",
   "personalConnectionsMovedToTether": "Tento server teraz preberá osobné nástroje a terminály z vašich zariadení cez Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -8144,6 +8154,7 @@
   "commandLost": "Spojenie s príkazom stratené",
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
+  "queuedNeedsHttps": "Tento server prijíma správy len na svojej adrese https.",
   "serverTakesHttpsOnly": "Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
@@ -8164,5 +8175,36 @@
   "earlierMessagesMessage": "{model} beží na serveri {server}. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo.",
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
-  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite."
+  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
+  "mermaidPreviewTitle": "Ukážka Mermaid",
+  "mermaidPreviewOpen": "Otvoriť ukážku Mermaid",
+  "mermaidPreviewClose": "Zavrieť ukážku Mermaid",
+  "mermaidDiagramInteractive": "Interaktívny diagram Mermaid",
+  "mermaidRenderFailed": "Tento diagram Mermaid sa nepodarilo vykresliť.",
+  "mermaidPanZoomLock": "Uzamknúť posúvanie a približovanie",
+  "mermaidPanZoomEnable": "Povoliť posúvanie a približovanie",
+  "mermaidPanUp": "Posunúť nahor",
+  "mermaidPanDown": "Posunúť nadol",
+  "mermaidPanLeft": "Posunúť doľava",
+  "mermaidPanRight": "Posunúť doprava",
+  "mermaidZoomOut": "Oddialiť",
+  "mermaidResetPosition": "Obnoviť polohu diagramu",
+  "chartRenderFailed": "Tento graf sa nepodarilo vykresliť: {error}",
+  "pdfFirstPagePreview": "Ukážka prvej strany: {title}",
+  "pdfOpen": "Otvoriť PDF: {title}",
+  "pdfLoadFailed": "PDF sa nepodarilo načítať: {title}",
+  "pdfLoading": "Načítava sa PDF: {title}",
+  "pdfPagePosition": "Strana {page} z {count}",
+  "pdfNoPages": "Žiadne strany na zobrazenie.",
+  "hermesDashboardHeadersUnsupported": "Prihlásenie do nástenky na tomto zariadení nemôže posielať vlastné hlavičky. Použite natívne PKCE alebo hlavičky odstráňte.",
+  "ttsVoicePersonal": "Osobný hlas",
+  "ttsVoiceNovelty": "Zábavný",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute vyžaduje iOS 27 a podporované zariadenie.",
+  "applePccNotInBuild": "Apple Private Cloud Compute nie je v tejto verzii Conduitu k dispozícii.",
+  "applePccNotReady": "Apple Private Cloud Compute na tomto zariadení ešte nie je pripravený.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device vyžaduje iOS 26 a zariadenie s Apple Intelligence.",
+  "appleIntelligenceUnsupported": "Toto zariadenie nepodporuje Apple Intelligence.",
+  "appleIntelligenceOff": "Ak chcete používať Apple On-Device, zapnite Apple Intelligence.",
+  "appleOnDeviceNotReady": "Model Apple v zariadení sa ešte sťahuje alebo ešte nie je pripravený.",
+  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
 }

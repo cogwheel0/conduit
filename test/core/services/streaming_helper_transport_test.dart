@@ -3,10 +3,9 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/flutter_ui_requests.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
-import 'package:conduit/shared/theme/app_theme.dart';
-import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -460,8 +459,9 @@ ActiveChatStream _attach({
   void Function(
     String type,
     Map<String, dynamic> data,
-    void Function(dynamic response) acknowledge,
-  )?
+    void Function(dynamic response) acknowledge, {
+    String? messageId,
+  })?
   onInteractivePrompt,
   UiRequestPort uiRequests = const NullUiRequestPort(),
   DateTime Function() clock = DateTime.now,
@@ -854,7 +854,7 @@ void main() {
         ),
         log: _CallbackLog(),
         socketService: _MockSocketService(registrar),
-        onInteractivePrompt: (type, _, _) => asked.add(type),
+        onInteractivePrompt: (type, _, _, {messageId}) => asked.add(type),
       );
       addTearDown(stream.disposeWatchdog);
       for (final message in ['msg-2', 'msg-1']) {
@@ -876,7 +876,7 @@ void main() {
     });
 
     test(
-      'a form or question naming the server id bound to the answer reaches it',
+      'a form or question naming the server id bound to the answer reaches it with that',
       () async {
         final asked = <String>[];
         final registrar = FakeSocketInjector();
@@ -888,7 +888,7 @@ void main() {
           ),
           log: _CallbackLog(),
           socketService: _MockSocketService(registrar),
-          onInteractivePrompt: (type, _, _) => asked.add(type),
+          onInteractivePrompt: (type, _, _, {messageId}) => asked.add('$type of $messageId'),
         );
         addTearDown(stream.disposeWatchdog);
         // The server names the answer by its own id from its first chunk on.
@@ -917,7 +917,7 @@ void main() {
           // As the socket's buffer replays it. A form is the one held then.
           if (type != types.first) registrar.emitRawChatEvent(request, acknowledge: (_) {});
         }
-        check(asked).deepEquals(types);
+        check(asked).deepEquals([for (final type in types) '$type of server-msg-1']);
       },
     );
 
@@ -1006,7 +1006,8 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               navigatorKey: NavigationService.navigatorKey,
-              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
               home: const Scaffold(),
             ),
           );

@@ -24,6 +24,9 @@ final class CallWindow {
   /// test says).
   void Function(CallCommand command)? onWebRtcStart;
   final stopped = <int>[];
+
+  /// The listens finished for a mute; a test says what was heard in them.
+  final finished = <int>[];
   final spoken = <String>[];
   final events = <String>[];
   bool permissionAsked = false;
@@ -89,6 +92,8 @@ final class CallWindow {
         listens.add(c);
       case CallCommandKind.stopListen:
         stopped.add(c.listen);
+      case CallCommandKind.finishListen:
+        finished.add(c.listen);
       case CallCommandKind.audioStart:
         final open = onAudioStart;
         if (open != null) {

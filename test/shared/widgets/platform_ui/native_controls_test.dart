@@ -523,10 +523,10 @@ void main() {
     await tester.pump();
     expect(controller.value.storage, orderedEquals(initial.storage));
     expect(
-      action('Lock pan and zoom').style,
+      action('Lock Pan and Zoom').style,
       AdaptiveButtonStyle.prominentGlass,
     );
-    action('Lock pan and zoom').onPressed!();
+    action('Lock Pan and Zoom').onPressed!();
     await tester.pump();
     expect(
       tester
@@ -534,7 +534,7 @@ void main() {
           .panEnabled,
       isFalse,
     );
-    expect(action('Enable pan and zoom').style, AdaptiveButtonStyle.glass);
+    expect(action('Enable Pan and Zoom').style, AdaptiveButtonStyle.glass);
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

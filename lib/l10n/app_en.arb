@@ -1020,16 +1020,6 @@
       }
     }
   },
-  "failedToLoadImage": "Failed to load image: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Invalid data URL format",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -1246,6 +1236,10 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Mark All as Read",
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
   "@markAsRead": {
     "description": "Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread."
@@ -2710,6 +2704,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Canvas",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Untitled",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3248,6 +3250,18 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "This note couldn't be saved. Your text is still here. Keep the note open and try again.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Couldn't refresh the note.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Couldn't remove the file.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
+  },
   "playAudio": "Play Audio",
   "@playAudio": {
     "description": "Tooltip for audio play button."
@@ -3761,6 +3775,26 @@
   "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
+  },
+  "terminalShellsOtherChats": "In Other Chats",
+  "@terminalShellsOtherChats": {
+    "description": "Title over the terminal shells that were started in other chats than the page's, in the list of running shells. Title Case."
+  },
+  "terminalShellAnotherChat": "Another Chat",
+  "@terminalShellAnotherChat": {
+    "description": "Under a running shell of another chat whose title this device doesn't have. Title Case."
+  },
+  "terminalShellDeletedChat": "Deleted Chat",
+  "@terminalShellDeletedChat": {
+    "description": "Under a running shell whose chat was deleted. Title Case."
+  },
+  "terminalShellNoChat": "No Chat",
+  "@terminalShellNoChat": {
+    "description": "Under a running shell that was started on a terminal page beside no chat. Title Case."
+  },
+  "terminalShellElsewhere": "Elsewhere",
+  "@terminalShellElsewhere": {
+    "description": "Under a running shell that was started neither in a chat nor on a terminal page, but in a channel or a folder, say. Title Case."
   },
   "terminalShellsFailed": "Unable to list the running shells.",
   "@terminalShellsFailed": {
@@ -9823,6 +9857,26 @@
   "@queuedDraftUndo": {
     "description": "Action on the notice after a queued message was removed. Puts the message back in the queue where it was."
   },
+  "chatExportIncludeThinking": "Include Thinking in Transcript",
+  "@chatExportIncludeThinking": {
+    "description": "Switch in the export sheet: on, the readable transcript also has what the model wrote while it was thinking, before each answer."
+  },
+  "chatExportNoBackup": "This kind of chat can't be backed up.",
+  "@chatExportNoBackup": {
+    "description": "Under the dimmed Backup row of the export sheet, for a chat with a Direct, Apple or LibreChat model. Chats on an Open WebUI server and those of a Hermes Desktop Gateway can be backed up."
+  },
+  "chatExportHermesBackupDescription": "Every message of the session, as Hermes Desktop saves it.",
+  "@chatExportHermesBackupDescription": {
+    "description": "Under the Backup row of the export sheet for a Hermes chat: the file holds every message of the session, in the format Hermes's own desktop app writes."
+  },
+  "chatExportHermesNoTranscript": "Not available for Hermes chats.",
+  "@chatExportHermesNoTranscript": {
+    "description": "Under the dimmed Transcript row of the export sheet, for a Hermes chat."
+  },
+  "chatExportHermesNoFile": "This Hermes server can't export chats. A Desktop Gateway can.",
+  "@chatExportHermesNoFile": {
+    "description": "Under the dimmed Backup row of the export sheet, for a Hermes chat whose server is not reached through a Desktop Gateway (Hermes's product name; the same words as hermesDesktopGateway)."
+  },
   "chatExportPreparing": "Preparing export…",
   "@chatExportPreparing": {
     "description": "Progress shown while a chat export is being prepared from the server."
@@ -10423,7 +10477,7 @@
   },
   "accountsAddressInUse": "In use",
   "@accountsAddressInUse": {
-    "description": "Badge on the address of an Open WebUI server that the app is connected through right now."
+    "description": "Badge on the address of an Open WebUI server that the app is connected through right now. Also read out by a screen reader for the check mark of the model in use, in the list the composer shows for @."
   },
   "accountsAddressName": "Name (Optional)",
   "@accountsAddressName": {
@@ -11031,6 +11085,14 @@
   "libreChatNotLibreChat": "This server isn't LibreChat. Check the address.",
   "@libreChatNotLibreChat": {
     "description": "Shown when the address answered but is not a LibreChat server."
+  },
+  "libreChatRoutingNotSavedUnreachable": "Not changed: the server couldn't be reached with this setting. Check your connection.",
+  "@libreChatRoutingNotSavedUnreachable": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as the server did not answer that way. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
+  },
+  "libreChatRoutingNotSavedNotLibreChat": "Not changed: with this setting, no LibreChat server answers at this address.",
+  "@libreChatRoutingNotSavedNotLibreChat": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as what answered that way is no LibreChat server. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
   },
   "libreChatIsOpenWebUi": "This is an Open WebUI server. Add it on the Open WebUI tab.",
   "@libreChatIsOpenWebUi": {
@@ -13358,6 +13420,10 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "This question ran out before you answered.",
+  "@chatQuestionRanOut": {
+    "description": "Quiet line under an answer whose tool asked the person something (a yes or no, a text or a set of questions) that nobody answered in time (two minutes, say). The question is the tool's, not the person's, and can no longer be answered."
+  },
   "personalConnectionsMovedToTether": "This server now takes personal tools and terminals from your devices through Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -14481,6 +14547,10 @@
   "@tailscaleAlwaysNotConnected": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
   },
+  "queuedNeedsHttps": "This server only takes messages at its https address.",
+  "@queuedNeedsHttps": {
+    "description": "Why a message waits, on its card above the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
+  },
   "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesHttpsOnly": {
     "description": "Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case."
@@ -14587,5 +14657,162 @@
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "mermaidPreviewTitle": "Mermaid Preview",
+  "@mermaidPreviewTitle": {
+    "description": "Title of the sheet that shows a Mermaid diagram full size."
+  },
+  "mermaidPreviewOpen": "Open Mermaid Preview",
+  "@mermaidPreviewOpen": {
+    "description": "Accessibility label of the button that opens a Mermaid diagram full size."
+  },
+  "mermaidPreviewClose": "Close Mermaid Preview",
+  "@mermaidPreviewClose": {
+    "description": "Accessibility label of the button that closes a full-size Mermaid diagram."
+  },
+  "mermaidDiagramInteractive": "Interactive Mermaid diagram",
+  "@mermaidDiagramInteractive": {
+    "description": "Accessibility label of a full-size Mermaid diagram that can be moved and zoomed."
+  },
+  "mermaidRenderFailed": "Couldn't draw this Mermaid diagram.",
+  "@mermaidRenderFailed": {
+    "description": "Shown in place of a Mermaid diagram that could not be drawn."
+  },
+  "mermaidPanZoomLock": "Lock Pan and Zoom",
+  "@mermaidPanZoomLock": {
+    "description": "Accessibility label of the button that keeps a full-size diagram from moving and zooming under a finger."
+  },
+  "mermaidPanZoomEnable": "Enable Pan and Zoom",
+  "@mermaidPanZoomEnable": {
+    "description": "Accessibility label of the button that lets a full-size diagram move and zoom under a finger again."
+  },
+  "mermaidPanUp": "Pan Up",
+  "@mermaidPanUp": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram up."
+  },
+  "mermaidPanDown": "Pan Down",
+  "@mermaidPanDown": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram down."
+  },
+  "mermaidPanLeft": "Pan Left",
+  "@mermaidPanLeft": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram left."
+  },
+  "mermaidPanRight": "Pan Right",
+  "@mermaidPanRight": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram right."
+  },
+  "mermaidZoomOut": "Zoom Out",
+  "@mermaidZoomOut": {
+    "description": "Accessibility label of the button that makes a full-size diagram smaller."
+  },
+  "mermaidResetPosition": "Reset Diagram Position",
+  "@mermaidResetPosition": {
+    "description": "Accessibility label of the button that puts a full-size diagram back where it opened."
+  },
+  "chartRenderFailed": "Couldn't draw this chart: {error}",
+  "@chartRenderFailed": {
+    "description": "Shown in place of a chart whose code failed; error is what the code reported.",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfFirstPagePreview": "Preview of first page: {title}",
+  "@pdfFirstPagePreview": {
+    "description": "Accessibility label of the picture of a PDF's first page.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfOpen": "Open PDF: {title}",
+  "@pdfOpen": {
+    "description": "Accessibility label of a PDF card that opens the whole document.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoadFailed": "Couldn't load PDF: {title}",
+  "@pdfLoadFailed": {
+    "description": "Accessibility label of a PDF card whose document could not be loaded.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoading": "Loading PDF: {title}",
+  "@pdfLoading": {
+    "description": "Accessibility label of a PDF card while its document loads.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPagePosition": "Page {page} of {count}",
+  "@pdfPagePosition": {
+    "description": "Accessibility label of a page in an open PDF.",
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNoPages": "No pages to display.",
+  "@pdfNoPages": {
+    "description": "Shown when an opened PDF has no pages."
+  },
+  "hermesDashboardHeadersUnsupported": "Dashboard sign-in can't send custom headers on this device. Use native PKCE, or remove the headers.",
+  "@hermesDashboardHeadersUnsupported": {
+    "description": "Shown in place of the Hermes dashboard sign-in when the connection has custom request headers this device cannot send with it."
+  },
+  "ttsVoicePersonal": "Personal Voice",
+  "@ttsVoicePersonal": {
+    "description": "Badge in the Playback Voice picker on a voice the user made of their own with Apple's Personal Voice."
+  },
+  "ttsVoiceNovelty": "Novelty",
+  "@ttsVoiceNovelty": {
+    "description": "Badge in the Playback Voice picker on one of the system's joke voices."
+  },
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute needs iOS 27 and an eligible device.",
+  "@applePccNeedsNewerIos": {
+    "description": "Why Apple Private Cloud Compute cannot be used: iOS is too old or the device cannot run it."
+  },
+  "applePccNotInBuild": "Apple Private Cloud Compute isn't available in this version of Conduit.",
+  "@applePccNotInBuild": {
+    "description": "Why Apple Private Cloud Compute cannot be used: this build of the app does not have it."
+  },
+  "applePccNotReady": "Apple Private Cloud Compute isn't ready on this device yet.",
+  "@applePccNotReady": {
+    "description": "Why Apple Private Cloud Compute cannot be used right now: the system has not set it up yet."
+  },
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device needs iOS 26 and a device with Apple Intelligence.",
+  "@appleOnDeviceNeedsNewerIos": {
+    "description": "Why Apple On-Device cannot be used: iOS is too old or the device has no Apple Intelligence."
+  },
+  "appleIntelligenceUnsupported": "This device can't run Apple Intelligence.",
+  "@appleIntelligenceUnsupported": {
+    "description": "Why Apple On-Device cannot be used: the device cannot run Apple Intelligence."
+  },
+  "appleIntelligenceOff": "Turn on Apple Intelligence to use Apple On-Device.",
+  "@appleIntelligenceOff": {
+    "description": "Why Apple On-Device cannot be used: Apple Intelligence is switched off in the system's settings."
+  },
+  "appleOnDeviceNotReady": "Apple's on-device model is still downloading or isn't ready yet.",
+  "@appleOnDeviceNotReady": {
+    "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
+  },
+  "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesFilesHttpsOnly": {
+    "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
   }
 }

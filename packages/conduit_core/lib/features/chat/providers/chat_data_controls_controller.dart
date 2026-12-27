@@ -66,6 +66,48 @@ final chatExportAvailableProvider = Provider<bool>((ref) {
       false;
 });
 
+/// What the open chat can be saved as.
+enum ChatExportOffer {
+  /// Nothing, and Export is not offered: no chat, a temporary one or a
+  /// share's link, which are kept nowhere, or an account that may not.
+  none,
+
+  /// Open WebUI's: a backup, or a readable file.
+  openWebUi,
+
+  /// A readable file: a Direct or Apple model's chat, kept on this device,
+  /// or a LibreChat one. A backup is a file for Open WebUI.
+  readable,
+
+  /// The file Hermes's Desktop Gateway makes of the session.
+  hermesBackup,
+
+  /// None from this Hermes server, which is said: only a gateway makes one.
+  hermesNone,
+}
+
+/// The open chat's [ChatExportOffer].
+final chatExportOfferProvider = Provider<ChatExportOffer>((ref) {
+  if (ref.watch(chatExportAvailableProvider)) return ChatExportOffer.openWebUi;
+  final conversation = ref.watch(activeConversationProvider);
+  if (hasReadableExport(conversation)) return ChatExportOffer.readable;
+  final session = isNativeHermesConversation(conversation)
+      ? conversation!.metadata['hermesSessionId']?.toString() ?? ''
+      : '';
+  if (session.isEmpty) return ChatExportOffer.none;
+  return switch (ref.watch(hermesApiServiceProvider)) {
+    null => ChatExportOffer.none,
+    HermesDesktopApiService() => ChatExportOffer.hermesBackup,
+    _ => ChatExportOffer.hermesNone,
+  };
+});
+
+/// Whether [conversation] is saved as a readable file from its stored copy
+/// ([exportReadableChat]).
+bool hasReadableExport(Conversation? conversation) =>
+    isDirectLocalConversation(conversation) ||
+    isLibreChatConversation(conversation);
+
 /// The account a data-controls surface was opened for.
 ///
 /// The notifiers outlive account switches and the [ApiService] can stay the
@@ -249,9 +291,81 @@ Future<String> exportOpenWebUiChatTranscript(
   dynamic ref, {
   required Conversation conversation,
   ChatMutationOwnerToken? owner,
+  bool thinking = true,
 }) => _exportOpenWebUiChat(ref, conversation, owner, (service, id) {
-  return service.exportChatTranscript(id);
+  return service.exportChatTranscript(id, thinking: thinking);
 });
+
+/// [conversation] as a person reads it ([writeChatTranscript]), from its
+/// complete stored copy: a chat [hasReadableExport] names. Throws
+/// [ChatBranchException] without one, and once the account it is kept for
+/// is no longer the one in use.
+Future<String> exportReadableChat(
+  dynamic ref, {
+  required Conversation conversation,
+  bool thinking = true,
+}) async {
+  final requireOwner = captureChatExportOwner(ref, conversation);
+  final stored = hasReadableExport(conversation)
+      ? await readStoredConversation(
+          ref,
+          ChatStorageIdentity(
+            rawId: conversation.id,
+            storage: chatStorageKindOf(conversation),
+          ).scopedId,
+        )
+      : null;
+  requireOwner();
+  if (stored == null) {
+    throw const ChatBranchException(ChatBranchFailure.unavailable);
+  }
+  final models = (ref.read(modelsProvider) as AsyncValue<List<Model>>).value;
+  final lookup = chatModelLookup(
+    models,
+    directModelRegistry:
+        ref.read(directModelRegistryProvider) as DirectModelRegistry,
+  );
+  return writeChatTranscript(
+    title: stored.title,
+    messages: stored.messages,
+    thinking: thinking,
+    libreChat: isLibreChatConversation(conversation),
+    modelName: (model, storedName) {
+      // One no longer listed goes by its provider's name for it, never by the
+      // id made here.
+      final id = lookup?[model] == null
+          ? DirectModelId.decode(model ?? '')?.remoteModelId ?? model
+          : model;
+      final made = id?.startsWith(kLibreChatModelIdPrefix) ?? false;
+      return chatModelPresentation(
+        rawModel: made && lookup?[id] == null ? null : id,
+        fallbackModelName: storedName,
+        models: models,
+        modelLookup: lookup,
+      ).displayName;
+    },
+  );
+}
+
+/// Captures whose [conversation] is, for a file to be made of it. What it
+/// gives throws [ChatBranchException] once another account is in use there:
+/// run it right before the file is handed over. A chat kept on this device
+/// is nobody else's.
+void Function() captureChatExportOwner(dynamic ref, Conversation conversation) {
+  if (isDirectLocalConversation(conversation)) return () {};
+  if (isLibreChatConversation(conversation)) {
+    String? account() =>
+        (ref.read(activeLibreChatAccountProvider) as LibreChatAccount?)?.id;
+    final owner = account();
+    return () {
+      if (owner == null || account() != owner) {
+        throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+      }
+    };
+  }
+  final owner = captureChatMutationOwner(ref, conversation);
+  return () => requireOpenWebUiChatExportOwner(ref, owner);
+}
 
 Future<T> _exportOpenWebUiChat<T>(
   dynamic ref,
@@ -329,6 +443,9 @@ void applyChatBulkOutcome(
   ChatBulkOutcome outcome,
 ) {
   if (!chatDataControlsOwnerIsCurrent(ref, owner)) return;
+  outcome.removedChatIds.forEach(
+    _readProvider(ref, draftBoxesProvider).forgetSelection,
+  );
   final active = _readProvider(ref, activeConversationProvider);
   if (active != null &&
       !isDirectLocalConversation(active) &&

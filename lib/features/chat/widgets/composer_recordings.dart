@@ -5,7 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
     show ComposerRecordingFailure, ComposerRecordingFailureNote;
-import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart'
     show LocalTranscriptionUnavailable;
@@ -55,7 +55,7 @@ final recordingLocalUnavailableProvider =
       ),
     );
 
-enum _RecordingError { export, transcription, discard, capture }
+enum _RecordingError { export, transcription, needsHttps, discard, capture }
 
 /// Recoverable audio is part of the unsent draft, never chat history. Keying
 /// this widget by its owner also retires pending transcription UI when
@@ -130,6 +130,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       kind: switch (newest.value.kind) {
         ComposerRecordingFailure.capture => _RecordingError.capture,
         ComposerRecordingFailure.transcription => _RecordingError.transcription,
+        ComposerRecordingFailure.needsHttps => _RecordingError.needsHttps,
       },
     );
   }
@@ -222,7 +223,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   Future<void> _transcribe(String id, {required bool onDevice}) async {
     if (_busy != null || !_ownsInput) return;
     final generation = ++_transcriptionGeneration;
-    final speech = ref.read(serverSpeechProviderProvider);
+    final speech = ref.read(composerSpeechProvider)();
     final language = SettingsService.normalizeSttLanguageCode(
       ref.read(appSettingsProvider).sttLanguageCode,
     );
@@ -408,6 +409,8 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                                 l10n.recordingExportFailed,
                               _RecordingError.transcription =>
                                 l10n.recordingTranscriptionFailed,
+                              _RecordingError.needsHttps =>
+                                l10n.serverTakesFilesHttpsOnly,
                               _RecordingError.discard =>
                                 l10n.recordingDiscardFailed,
                               _RecordingError.capture =>

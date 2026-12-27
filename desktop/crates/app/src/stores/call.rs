@@ -213,6 +213,9 @@ pub struct CallStore {
     /// Ticks the clock while a call is on.
     _ticker: Option<gpui_kit::Task<()>>,
     _ears: Vec<Subscription>,
+    /// The ears of listens a mute ended, by listen, until what was said in
+    /// them is words. The next listen has ears of its own meanwhile.
+    finishing: Vec<(i64, Entity<DictationStore>, Subscription)>,
     /// For the E2E pass: listens asked for, words reported, the audio.
     pub listens: usize,
     pub said: Vec<String>,
@@ -231,19 +234,7 @@ impl EventEmitter<CallChanged> for CallStore {}
 
 impl CallStore {
     pub fn new(rpc: Rpc, connection: Entity<ConnectionStore>, cx: &mut Context<Self>) -> Self {
-        let ears = {
-            let connection = connection.clone();
-            cx.new(|cx| DictationStore::for_call(connection, cx))
-        };
-        let subscriptions = vec![
-            cx.subscribe(&ears, |this, _, event: &DictationEvent, cx| {
-                this.on_ears(event, cx);
-            }),
-            cx.observe(&ears, |this, ears, cx| {
-                let level = ears.read(cx).level;
-                this.report_level(level, cx);
-            }),
-        ];
+        let (ears, subscriptions) = open_ears(&connection, cx);
         Self {
             rpc,
             connection,
@@ -262,6 +253,7 @@ impl CallStore {
             last_level: None,
             _ticker: None,
             _ears: subscriptions,
+            finishing: vec![],
             listens: 0,
             said: vec![],
             audio: Arc::new(AudioCounters::default()),
@@ -554,6 +546,7 @@ impl CallStore {
             }
             // Over: the ears and the audio go with it.
             self.stop_listening(cx);
+            self.finishing.clear();
             self.realtime = None;
             self.close_peer();
             crate::voice::call_audio::end();
@@ -611,6 +604,15 @@ impl CallStore {
                     .is_some_and(|l| l.listen == command.listen)
                 {
                     self.stop_listening(cx);
+                }
+            }
+            CallCommandKind::FinishListen => {
+                if self
+                    .listen
+                    .as_ref()
+                    .is_some_and(|l| l.listen == command.listen)
+                {
+                    self.finish_listening(cx);
                 }
             }
             CallCommandKind::AudioStart => self.start_audio(command, cx),
@@ -677,6 +679,65 @@ impl CallStore {
         }
     }
 
+    /// A mute: the microphone closes, and what was said still becomes words.
+    fn finish_listening(&mut self, cx: &mut Context<Self>) {
+        let Some(Listen { listen, .. }) = self.listen.take() else {
+            return;
+        };
+        let (fresh, subscriptions) = open_ears(&self.connection, cx);
+        fresh.update(cx, |e, _| e.set_input(self.input.clone()));
+        self._ears = subscriptions;
+        let ears = std::mem::replace(&mut self.ears, fresh);
+        if !ears.read(cx).is_active() {
+            // Between two utterances: nothing was being said.
+            return self.send_ended(listen, None, cx);
+        }
+        let last = cx.subscribe(&ears, move |this, ears, event: &DictationEvent, cx| {
+            this.on_last_words(listen, &ears, event, cx);
+        });
+        self.finishing.push((listen, ears.clone(), last));
+        ears.update(cx, |e, cx| e.finish(cx));
+    }
+
+    fn on_last_words(
+        &mut self,
+        listen: i64,
+        ears: &Entity<DictationStore>,
+        event: &DictationEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            DictationEvent::Text { text, done: true } => {
+                self.said.push(text.clone());
+                let words = ears.read(cx).words_report(listen, text, true);
+                self.send(words, cx);
+            }
+            DictationEvent::Ended { .. } => {
+                self.finishing.retain(|(l, ..)| *l != listen);
+                let failure = ears.read(cx).notice.as_ref().and_then(failure_of);
+                self.send_ended(listen, failure, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Listen `listen` is over: by itself, or for `failure`.
+    fn send_ended(&self, listen: i64, failure: Option<CallListenFailure>, cx: &mut Context<Self>) {
+        let kind = match failure {
+            Some(_) => CallReportKind::Failed,
+            None => CallReportKind::Ended,
+        };
+        self.send(
+            CallReport {
+                kind: Some(kind),
+                listen,
+                failure,
+                ..Default::default()
+            },
+            cx,
+        );
+    }
+
     fn on_ears(&mut self, event: &DictationEvent, cx: &mut Context<Self>) {
         let Some(listen) = self.listen.as_ref() else {
             return;
@@ -697,15 +758,7 @@ impl CallStore {
                     // Listening cannot go on: the call says why.
                     self.failure = Some(failure);
                     self.listen = None;
-                    self.send(
-                        CallReport {
-                            kind: Some(CallReportKind::Failed),
-                            listen: id,
-                            failure: Some(failure),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
+                    self.send_ended(id, Some(failure), cx);
                     cx.notify();
                     return;
                 }
@@ -717,14 +770,7 @@ impl CallStore {
                     return;
                 }
                 self.listen = None;
-                self.send(
-                    CallReport {
-                        kind: Some(CallReportKind::Ended),
-                        listen: id,
-                        ..Default::default()
-                    },
-                    cx,
-                );
+                self.send_ended(id, None, cx);
             }
             DictationEvent::Heard | DictationEvent::Transcribed(_) => {}
         }
@@ -1260,6 +1306,25 @@ async fn report(rpc: &Rpc, report: CallReport) {
 /// Whether `phase` is a call that is on.
 pub fn is_active(phase: CallPhase) -> bool {
     !matches!(phase, CallPhase::Idle | CallPhase::Ended | CallPhase::Error)
+}
+
+/// Ears for the call, and what it hears of them.
+fn open_ears(
+    connection: &Entity<ConnectionStore>,
+    cx: &mut Context<CallStore>,
+) -> (Entity<DictationStore>, Vec<Subscription>) {
+    let connection = connection.clone();
+    let ears = cx.new(|cx| DictationStore::for_call(connection, cx));
+    let subscriptions = vec![
+        cx.subscribe(&ears, |this, _, event: &DictationEvent, cx| {
+            this.on_ears(event, cx);
+        }),
+        cx.observe(&ears, |this, ears, cx| {
+            let level = ears.read(cx).level;
+            this.report_level(level, cx);
+        }),
+    ];
+    (ears, subscriptions)
 }
 
 /// Whether `phase` is of a call past its start, which can still be refused.

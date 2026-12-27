@@ -124,6 +124,33 @@ enum Phase {
     Fading,
 }
 
+/// Calls `changed` whenever another day has begun.
+pub fn watch_day<T: 'static>(
+    cx: &mut Context<T>,
+    changed: impl Fn(&mut T, &mut Context<T>) + 'static,
+) -> Task<()> {
+    // Looked at every few minutes, as a timer set for midnight stands
+    // still while the computer sleeps.
+    cx.spawn(async move |this: WeakEntity<T>, cx: &mut AsyncApp| {
+        let mut today = Local::now().date_naive();
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_secs(120))
+                .await;
+            let now = Local::now().date_naive();
+            let new = std::mem::replace(&mut today, now) != now;
+            let told = this.update(cx, |this, cx| {
+                if new {
+                    changed(this, cx);
+                }
+            });
+            if told.is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// Another day began: what is worded against today is built again.
 pub struct DayChanged;
 
@@ -144,26 +171,9 @@ impl EventEmitter<DayChanged> for StuckDay {}
 
 impl StuckDay {
     pub fn new(list: ListState, cx: &mut Context<Self>) -> Self {
-        // Looked at every few minutes, as a timer set for midnight stands
-        // still while the computer sleeps.
-        let watch = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut today = Local::now().date_naive();
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(120))
-                    .await;
-                let now = Local::now().date_naive();
-                let changed = std::mem::replace(&mut today, now) != now;
-                let told = this.update(cx, |_, cx| {
-                    if changed {
-                        cx.emit(DayChanged);
-                        cx.notify();
-                    }
-                });
-                if told.is_err() {
-                    break;
-                }
-            }
+        let watch = watch_day(cx, |_, cx| {
+            cx.emit(DayChanged);
+            cx.notify();
         });
         Self {
             list,

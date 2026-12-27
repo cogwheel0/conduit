@@ -3,8 +3,6 @@
 // with it: the bytes, a data URL, a document's text. So a file attached for
 // a Hermes model goes only into a Hermes chat of its own. The phone, the
 // desktop daemon's services and the composers all ask here.
-import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
-    show isPictureOfAnotherChat, refuseOtherModelFiles;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix;
@@ -66,8 +64,7 @@ bool isHermesFile(FileUploadState state) => _hermesFiles[state] == true;
 
 /// Refuses a message whose files would reach a chat stored on a server
 /// from a Hermes model: any file in a message to Hermes outside its own
-/// chats, and a file prepared for Hermes in a message to another model. Nor
-/// does Hermes get a picture added in another chat for a model on this device.
+/// chats, and a file prepared for Hermes in a message to another model.
 /// [toHermes] is false for a comparison, which never runs on Hermes.
 void ensureHermesFilesStayInHermesChats({
   required bool toHermes,
@@ -81,11 +78,6 @@ void ensureHermesFilesStayInHermesChats({
     if (!hermesFilesAllowedInChat(chatId)) {
       throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
     }
-    refuseOtherModelFiles(
-      ids,
-      taken: (id) => !isPictureOfAnotherChat(id, states),
-      states: states,
-    );
     return;
   }
   if (states.any(

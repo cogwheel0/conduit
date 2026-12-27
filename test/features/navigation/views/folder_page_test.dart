@@ -17,6 +17,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
     show WorkspacePagedResponse;
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -908,6 +909,9 @@ void main() {
         modelPicked: false,
         extraOverrides: [
           defaultModelProvider.overrideWith((ref) => defaultModel.future),
+          messagesOnTheirWayProvider.overrideWithValue(
+            MessagesOnTheirWay(pause: (_) => Completer<void>().future),
+          ),
           openWebUiAuthSessionEpochProvider.overrideWith(
             (ref) => ref.watch(_epochProvider),
           ),
@@ -921,6 +925,8 @@ void main() {
         find.byType(ModernChatInput),
       );
       final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
+      // The session does not end under it, waiting though it is.
+      expect(container.read(messagesOnTheirWayProvider).sent, isNotNull);
       change(container);
       defaultModel.complete(const Model(id: 'model-1', name: 'Model 1'));
       await tester.pump(const Duration(seconds: 1));

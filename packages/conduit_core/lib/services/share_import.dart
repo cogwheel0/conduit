@@ -583,7 +583,7 @@ final class ShareImport {
       if (!(shouldUsePreparedComposer || _openedFor == share) ||
           attachments.isNotEmpty &&
               ref.read(activeConversationProvider) != null) {
-        startNewChat(ref, fromOutside: true);
+        startNewChat(ref);
       }
       _openedFor = share;
 

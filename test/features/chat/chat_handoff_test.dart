@@ -101,8 +101,10 @@ void main() {
     expect(container.read(activeConversationProvider), isNull);
     expect(container.read(chatMessagesProvider), isEmpty);
     expect(container.read(selectedModelProvider), _coder);
-    // Its file is on the server the new chat uses too: nothing vanishes.
-    expect(container.read(attachedFilesProvider).single.fileId, 'file-1');
+    // Its file waits with the chat it was added in, as its words do.
+    final box = container.read(attachedFilesProvider.notifier);
+    expect(container.read(attachedFilesProvider), isEmpty);
+    expect(box.everywhere.single.fileId, 'file-1');
   });
 
   testWidgets(

@@ -79,6 +79,12 @@ final class _Host implements VoiceModeInput, VoiceAudioSessionPort {
   }
 
   @override
+  ({Future<void> closed, Future<String> words}) finishListening() {
+    calls.add('finish');
+    return (closed: stopListening(), words: Future.value('two herons'));
+  }
+
+  @override
   Future<void> beginResponseWaitCapture({String? callKitCallId}) async {
     final wait = ++_waits;
     await _point('wait');
@@ -131,6 +137,11 @@ final class _Call implements MicrophoneCall {
 
   @override
   void heard(VoiceTranscriptEvent event) => said.add(event.text);
+  @override
+  var keepsLastWords = false;
+  Future<String>? lastWords;
+  @override
+  void saidLast(Future<String> words) => lastWords = words;
   @override
   void loudness(int intensity) {}
   @override
@@ -378,6 +389,45 @@ void main() {
       ..hold(SystemHold.interruption)
       ..giveBack(SystemHold.interruption);
     check(facts.period).not((it) => it.equals(period));
+  });
+
+  for (final (from, muted, kept) in [
+    (MicrophoneWish.listening, true, true),
+    (MicrophoneWish.listening, false, false),
+    (MicrophoneWish.bargeIn, true, false),
+  ]) {
+    test('closing from ${from.name}, ${muted ? '' : 'not '}for a mute alone, '
+        'keeps ${kept ? '' : 'no '}last words', () async {
+      final (:host, :call, :microphone) = _microphone();
+      call.wish = from;
+      await microphone.look();
+      call
+        ..keepsLastWords = muted
+        ..wish = MicrophoneWish.closed;
+      await microphone.look();
+      check(host.open).isFalse();
+      check(host.calls.contains('finish')).equals(kept);
+      check(await call.lastWords).equals(kept ? 'two herons' : null);
+    });
+  }
+
+  test('a mute as a listen under a reply goes on after it keeps last words',
+      () async {
+    final (:host, :call, :microphone) = _microphone();
+    call.wish = MicrophoneWish.bargeIn;
+    await microphone.look();
+    host.holdAt = 0;
+    call.wish = MicrophoneWish.listening;
+    unawaited(microphone.look());
+    await pumpEventQueue();
+    check(host.heldStep).equals('listening mode');
+
+    call
+      ..keepsLastWords = true
+      ..wish = MicrophoneWish.closed;
+    await microphone.look();
+    check(await call.lastWords).equals('two herons');
+    check(host.open).isFalse();
   });
 
   test('a pause while a listen opens does not wait for it', () async {

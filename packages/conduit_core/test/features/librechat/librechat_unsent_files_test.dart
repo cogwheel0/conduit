@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -148,6 +150,23 @@ final class _Bench {
     await media.upload(filePath: file.path, fileName: 'Packing list.txt');
   }
 
+  static Conversation chat(String id) => withChatStorageProvenance(
+    Conversation(
+      id: id,
+      title: 'Synthetic',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    ),
+    ChatStorageKind.libreChat,
+  );
+
+  void open(String id) {
+    final chat = _Bench.chat(id);
+    container.read(draftBoxesProvider).opening(chat);
+    container.read(activeConversationProvider.notifier).set(chat);
+    container.read(attachedFilesProvider);
+  }
+
   Future<void> settle() => pumpEventQueue();
 }
 
@@ -281,18 +300,14 @@ void main() {
     ),
     (
       'another chat is opened',
-      (b) => b.container
-          .read(activeConversationProvider.notifier)
-          .set(
-            Conversation(
-              id: 'other',
-              title: 'Other',
-              createdAt: DateTime(2026),
-              updatedAt: DateTime(2026),
-            ),
-          ),
+      (b) => b.open('other'),
     ),
-    ('the tray is cleared for a folder', (b) => b.media.clearAttachments()),
+    (
+      'the account changes',
+      (b) => b.media.retireAttachmentOwnership(
+        b.media.captureAttachmentOwnership(),
+      ),
+    ),
     (
       'its message waits in the queue, is taken out, and comes back',
       (b) {
@@ -326,6 +341,70 @@ void main() {
       expect(bench.deletes, isEmpty);
     });
   }
+
+  for (final deleted in [false, true]) {
+    test('left with its chat it stays there, and goes once '
+        '${deleted ? 'that chat is deleted' : 'it is taken out back in it'}',
+        () async {
+      final bench = await _bench();
+      bench.open('packing');
+      await bench.attach();
+      bench.open('other');
+      await bench.settle();
+      expect(bench.container.read(attachedFilesProvider), isEmpty);
+      expect(bench.deletes, isEmpty);
+
+      if (deleted) {
+        bench.container.read(draftBoxesProvider).forget(conversationScopedId(_Bench.chat('packing')));
+      } else {
+        bench.open('packing');
+        await bench.media.removeAttachment(bench.file.path);
+      }
+      await bench.settle();
+      expect(bench.deletes, [
+        [_first],
+      ]);
+    });
+  }
+
+  test('the same file in two chats: only the copy of the one it is taken out '
+      'of is deleted', () async {
+    final bench = await _bench();
+    bench.open('packing');
+    await bench.attach();
+    bench.open('other');
+    await bench.attach();
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.settle();
+    expect(bench.deletes, [
+      [('srv-2', '/uploads/user1/srv-2.txt')],
+    ]);
+
+    // Its file is still there to be sent, or tried again.
+    expect(await bench.file.exists(), isTrue);
+    bench.open('packing');
+    expect(bench.container.read(attachedFilesProvider).single.fileId, 'srv-1');
+  });
+
+  test('the same file in two chats: taken out of one while its upload runs, '
+      'that upload is given up', () async {
+    final bench = await _bench();
+    bench.open('packing');
+    await bench.attach();
+    bench.open('other');
+    final held = bench.held = Completer<void>();
+    bench.arrived = Completer<void>();
+    final upload = bench.attach().catchError((Object _) {});
+    await bench.arrived.future;
+    await bench.media.removeAttachment(bench.file.path);
+    await upload;
+    held.complete();
+    await bench.settle();
+    expect(bench.deletes, [
+      [('srv-2', '/uploads/user1/srv-2.txt')],
+    ]);
+    expect(await bench.file.exists(), isTrue);
+  });
 
   test('it stays there when a send may have used it: taken out while the send '
       'runs, or after one whose end nobody heard', () async {

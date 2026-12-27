@@ -183,7 +183,6 @@
   "apiUnavailable": "API-service niet beschikbaar",
   "unableToLoadImage": "Kan afbeelding niet laden",
   "notAnImageFile": "Geen afbeeldingsbestand: {fileName}",
-  "failedToLoadImage": "Kan afbeelding niet laden: {error}",
   "invalidDataUrl": "Ongeldig data-URL-formaat",
   "failedToDecodeImage": "Kan afbeelding niet decoderen",
   "invalidImageFormat": "Ongeldig afbeeldingsformaat",
@@ -227,6 +226,8 @@
   "enterChatName": "Chatnaam invoeren",
   "failedToRenameChat": "Kan chat niet hernoemen",
   "failedToUpdateArchive": "Kan archief niet bijwerken",
+  "markAllAsRead": "Alles als gelezen markeren",
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat kon niet als gelezen worden gemarkeerd.} other{{count} chats konden niet als gelezen worden gemarkeerd.}}",
   "markAsRead": "Markeren als gelezen",
   "markAsUnread": "Markeren als ongelezen",
   "failedToMarkChatUnread": "Kan chat niet als ongelezen markeren",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +946,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",
@@ -1178,6 +1172,9 @@
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
+  "noteSaveFailed": "Kan deze notitie niet opslaan. Je tekst staat hier nog. Houd de notitie open en probeer het opnieuw.",
+  "noteRefreshFailed": "Kan de notitie niet vernieuwen.",
+  "noteFileRemoveFailed": "Kan het bestand niet verwijderen.",
   "playAudio": "Audio afspelen",
   "removeFile": "Bestand verwijderen",
   "audioFileType": "Audio",
@@ -1341,6 +1338,11 @@
   "terminalShells": "Shells",
   "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
   "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
+  "terminalShellsOtherChats": "In andere chats",
+  "terminalShellAnotherChat": "Een andere chat",
+  "terminalShellDeletedChat": "Verwijderde chat",
+  "terminalShellNoChat": "Geen chat",
+  "terminalShellElsewhere": "Elders",
   "terminalShellsFailed": "De actieve shells kunnen niet worden weergegeven.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Gestart: {when}",
@@ -4564,6 +4566,11 @@
   "queuedDraftStopFailed": "Kon het huidige antwoord niet stoppen. Je bericht staat nog in de wachtrij.",
   "queuedDraftRemoved": "Uit de wachtrij verwijderd",
   "queuedDraftUndo": "Ongedaan maken",
+  "chatExportIncludeThinking": "Redeneren opnemen in transcript",
+  "chatExportNoBackup": "Van dit soort chats kan geen back-up worden gemaakt.",
+  "chatExportHermesBackupDescription": "Alle berichten van de sessie, zoals Hermes Desktop ze bewaart.",
+  "chatExportHermesNoTranscript": "Niet beschikbaar voor Hermes-chats.",
+  "chatExportHermesNoFile": "Deze Hermes-server kan geen chats exporteren. Een Desktop Gateway kan dat wel.",
   "chatExportPreparing": "Export voorbereiden…",
   "chatStopResponseFailed": "Kon dit antwoord niet stoppen.",
   "calendarStartsAt": "Begint om {time}",
@@ -4860,6 +4867,8 @@
   "libreChatInvalidAddress": "Voer een serveradres in, zoals chat.example.com.",
   "libreChatUnreachable": "Kan de server niet bereiken. Controleer het adres en je verbinding.",
   "libreChatNotLibreChat": "Deze server is geen LibreChat-server. Controleer het adres.",
+  "libreChatRoutingNotSavedUnreachable": "Niet gewijzigd: de server is met deze instelling niet bereikbaar. Controleer je verbinding.",
+  "libreChatRoutingNotSavedNotLibreChat": "Niet gewijzigd: met deze instelling antwoordt er op dit adres geen LibreChat-server.",
   "libreChatIsOpenWebUi": "Dit is een Open WebUI-server. Voeg hem toe via het tabblad Open WebUI.",
   "libreChatPasswordSignInOff": "Deze server staat alleen inloggen via single sign-on toe.",
   "libreChatGoogleUnsupported": "Google staat inloggen binnen apps niet toe. Log op een andere manier in.",
@@ -5608,6 +5617,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Deze vraag is verlopen voordat je antwoordde.",
   "personalConnectionsMovedToTether": "Deze server haalt persoonlijke hulpmiddelen en terminals nu via Tether van je apparaten.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6003,6 +6013,7 @@
   "commandLost": "Opdracht kwijt",
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "queuedNeedsHttps": "Deze server neemt berichten alleen aan op zijn https-adres.",
   "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
@@ -6023,5 +6034,36 @@
   "earlierMessagesMessage": "{model} draait op {server}. Om hier verder te gaan, wordt alles wat tot nu toe in deze chat is gezegd daarheen verzonden.",
   "earlierMessagesStaysTemporary": "De chat blijft tijdelijk.",
   "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat.",
-  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan."
+  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan.",
+  "mermaidPreviewTitle": "Mermaid-voorbeeld",
+  "mermaidPreviewOpen": "Mermaid-voorbeeld openen",
+  "mermaidPreviewClose": "Mermaid-voorbeeld sluiten",
+  "mermaidDiagramInteractive": "Interactief Mermaid-diagram",
+  "mermaidRenderFailed": "Dit Mermaid-diagram kon niet worden getekend.",
+  "mermaidPanZoomLock": "Verschuiven en zoomen vergrendelen",
+  "mermaidPanZoomEnable": "Verschuiven en zoomen inschakelen",
+  "mermaidPanUp": "Omhoog verschuiven",
+  "mermaidPanDown": "Omlaag verschuiven",
+  "mermaidPanLeft": "Naar links verschuiven",
+  "mermaidPanRight": "Naar rechts verschuiven",
+  "mermaidZoomOut": "Uitzoomen",
+  "mermaidResetPosition": "Diagrampositie herstellen",
+  "chartRenderFailed": "Deze grafiek kon niet worden getekend: {error}",
+  "pdfFirstPagePreview": "Voorbeeld van eerste pagina: {title}",
+  "pdfOpen": "PDF openen: {title}",
+  "pdfLoadFailed": "PDF kon niet worden geladen: {title}",
+  "pdfLoading": "PDF laden: {title}",
+  "pdfPagePosition": "Pagina {page} van {count}",
+  "pdfNoPages": "Geen pagina's om weer te geven.",
+  "hermesDashboardHeadersUnsupported": "Dashboard-aanmelding kan op dit apparaat geen eigen headers versturen. Gebruik native PKCE of verwijder de headers.",
+  "ttsVoicePersonal": "Persoonlijke stem",
+  "ttsVoiceNovelty": "Grappig",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute vereist iOS 27 en een geschikt apparaat.",
+  "applePccNotInBuild": "Apple Private Cloud Compute is niet beschikbaar in deze versie van Conduit.",
+  "applePccNotReady": "Apple Private Cloud Compute is nog niet klaar op dit apparaat.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device vereist iOS 26 en een apparaat met Apple Intelligence.",
+  "appleIntelligenceUnsupported": "Dit apparaat ondersteunt Apple Intelligence niet.",
+  "appleIntelligenceOff": "Zet Apple Intelligence aan om Apple On-Device te gebruiken.",
+  "appleOnDeviceNotReady": "Het on-device-model van Apple wordt nog gedownload of is nog niet klaar.",
+  "serverTakesFilesHttpsOnly": "Deze server neemt bestanden alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen."
 }

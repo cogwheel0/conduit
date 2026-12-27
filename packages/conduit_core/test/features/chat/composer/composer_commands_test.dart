@@ -222,14 +222,17 @@ void main() {
       when(() => api.searchKnowledgeBases(query: any(named: 'query')))
           .thenAnswer((_) async => const []);
       await check(found()).throws<StateError>();
-      DioException refusal(int status) {
+      DioException refusal(
+        int status, [
+        Object body = const {'detail': '401 Unauthorized'},
+      ]) {
         final request = RequestOptions(path: '/api/v1/knowledge/search/files');
         return DioException(
           requestOptions: request,
           response: Response(
             requestOptions: request,
             statusCode: status,
-            data: const {'detail': '401 Unauthorized'},
+            data: body,
           ),
         );
       }
@@ -246,6 +249,10 @@ void main() {
             .thenThrow(refusal(status));
         check(await found()).equals(0);
       }
+      // A sign-in proxy's refusal says nothing of the account's rights.
+      when(() => api.searchKnowledgeFiles(query: any(named: 'query')))
+          .thenThrow(refusal(403, '<html>Sign in to continue</html>'));
+      await check(found()).throws<DioException>();
       sessionEnded = true;
       when(() => api.searchKnowledgeFiles(query: any(named: 'query')))
           .thenThrow(refusal(401));
