@@ -94,10 +94,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     final seenEventOrder = Queue<String>();
     var activeRuntimeId = binding.runtimeId;
     var promptAcknowledged = false;
+    var promptUnsure = false;
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
       promptAccepted: () => promptAcknowledged,
+      promptUnsure: () => promptUnsure && !promptAcknowledged,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
@@ -955,6 +957,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       await _detachStaged(binding.runtimeId, stagedPaths);
       if (freshSession) _freshSessionIds.add(storedId);
+      promptUnsure = unsure;
       finish(
         error: HermesRunError(
           error.toString(),
