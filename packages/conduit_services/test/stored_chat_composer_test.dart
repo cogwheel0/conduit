@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -64,6 +66,10 @@ void main() {
     addTearDown(services.dispose);
     addTearDown(services.closeTransports);
     services.attach(app);
+    // Compare Models is an Advanced feature.
+    await app
+        .read(appSettingsProvider.notifier)
+        .setAdvancedFeaturesEnabled(true);
     final models = await app.read(modelsProvider.future);
     await app.read(userPermissionsProvider.future);
     final over = Completer<void>();

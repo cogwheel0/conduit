@@ -1,4 +1,4 @@
-//! The files a stored chat's + menu offers, from the services' own answers.
+//! What a stored chat's + menu offers, from the services' own answers.
 
 use super::*;
 use crate::l10n::ActiveL10n as _;
@@ -54,6 +54,12 @@ fn a_stored_chat_offers_its_models_files(cx: &mut TestAppContext) {
         let row = (format!("{label}\u{2026}"), false);
         assert!(rows.contains(&row), "no {row:?} in {rows:?}");
     }
+    // Off until there is something to ask.
+    let compare = (
+        format!("{}\u{2026}", l10n.chat_compare_models_action()),
+        true,
+    );
+    assert!(rows.contains(&compare), "no {compare:?} in {rows:?}");
     // Dropped and pasted files, and a picture from a phone, go by where the
     // message's files go.
     assert!(pane.read_with(vcx, |p, cx| p.composer_store.read(cx).takes_files()));

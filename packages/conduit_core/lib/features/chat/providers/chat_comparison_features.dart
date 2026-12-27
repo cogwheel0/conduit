@@ -1,5 +1,70 @@
 part of 'chat_providers.dart';
 
+/// A folder draft can use a different model from the open chat.
+final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
+  (ref, model) =>
+      ref.watch(apiServiceProvider) != null &&
+      ref.watch(appDatabaseProvider) != null &&
+      ref.watch(isAuthenticatedProvider2) &&
+      ref.watch(openWebUiComparisonSwitchedOnProvider) &&
+      !ref.watch(reviewerModeProvider) &&
+      _comparisonTakes(ref.watch, model),
+);
+
+/// Whether a comparison is not for [chat], or the new one when null, which is
+/// [temporary] or as the app's switch has it: its answers are kept side by side
+/// in a stored chat.
+bool _comparisonWouldBeTemporary(
+  T Function<T>(ProviderListenable<T>) read,
+  Conversation? chat, {
+  bool? temporary,
+}) => chat == null
+    ? temporary ?? _newChatIsTemporary(read)
+    : isTemporaryChat(chat.id);
+
+final comparisonRuntimeAvailableProvider = Provider<bool>(
+  (ref) => _comparisonAvailable(
+    ref.watch,
+    model: ref.watch(selectedModelProvider),
+    chat: ref.watch(activeConversationProvider),
+  ),
+);
+
+bool _comparisonAvailable(
+  T Function<T>(ProviderListenable<T>) read, {
+  required Model? model,
+  required Conversation? chat,
+  bool? temporary,
+}) =>
+    model != null &&
+    !_comparisonWouldBeTemporary(read, chat, temporary: temporary) &&
+    (chat == null || conversationUsesOpenWebUiStorage(chat)) &&
+    read(_comparisonModelAvailable(model));
+
+/// [comparisonCommandAvailableProvider] for [chat] with [model], whatever the
+/// app shows; for a new chat when null, [temporary] or not.
+bool comparisonCommandAvailableFor(
+  T Function<T>(ProviderListenable<T>) read, {
+  required Model? model,
+  required Conversation? chat,
+  bool? temporary,
+}) =>
+    read(appSettingsProvider).advancedFeaturesEnabled &&
+    !conversationUsesTerminalAgent(model, chat) &&
+    _comparisonAvailable(read, model: model, chat: chat, temporary: temporary);
+
+/// Advanced gates only the manual command: a pair saved before still compares.
+final comparisonCommandAvailableProvider = Provider<bool>((ref) {
+  if (!ref.watch(
+    appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
+  )) {
+    return false;
+  }
+  // Open WebUI answers a coding agent only in a chat it has to itself.
+  if (ref.watch(activeChatUsesTerminalAgentProvider)) return false;
+  return ref.watch(comparisonRuntimeAvailableProvider);
+});
+
 /// [comparisonFeatures] of [models] for [chat], as the account in use has them;
 /// for a new chat when null, whose own settings are [newChatParams], or those of
 /// the app's new chat. None of a selection the send refuses for its models.
