@@ -77,6 +77,9 @@ void main() {
   late EventBus events;
   late String account;
 
+  /// While set, the outbox sends nothing until it completes.
+  Completer<void>? holdOutbox;
+
   /// Completes once a session's end waits for a message on its way.
   Completer<void>? endWaits;
 
@@ -88,9 +91,10 @@ void main() {
     addTearDown(() => temporary.deleteSync(recursive: true));
     locks = _Locks();
     clock = StepClock();
-    endWaits = null;
+    endWaits = holdOutbox = null;
     runtime = await startTestCore(
       temporary,
+      outboxDrainGate: () => holdOutbox?.future ?? Future.value(),
       overrides: [
         chatLocksProvider.overrideWithValue(locks),
         syncEngineProvider.overrideWith(() => engine = _Engine()),
@@ -465,10 +469,9 @@ void main() {
     // Signed out, no chat is read: the sign-in page is up.
     check(await chats.get(accepted.chatId)).isNull();
 
-    final made = owui.chats.holdNewChats = Completer<void>();
-    addTearDown(() {
-      if (!made.isCompleted) made.complete();
-    });
+    // Read before the message is on its way: then its answer is being written.
+    final outbox = holdOutbox = Completer<void>();
+    addTearDown(outbox.complete);
     await signIn('ada');
     await openedFor('user-ada');
     final waiting = (await chats.get(accepted.chatId))!.messages.last;
