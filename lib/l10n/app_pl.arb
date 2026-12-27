@@ -790,6 +790,7 @@
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
   "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceNeedsNewerAndroid": "Wymaga systemu Android 12 lub nowszego",
   "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
   "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
