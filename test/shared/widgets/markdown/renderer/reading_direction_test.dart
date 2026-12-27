@@ -153,6 +153,76 @@ void main() {
     expect(_of(tester, 'واحد').rightToLeft, isTrue);
   });
 
+  testWidgets('a column of a table has one edge, whatever its cells hold: the '
+      "table's own start, or the side the column names", (tester) async {
+    /// Where the words of each line stand. A space at a line's end hangs over.
+    Iterable<Rect> lines(String text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText && widget.text.toPlainText().contains(text),
+        ),
+      );
+      final at = paragraph.localToGlobal(Offset.zero);
+      final lines = <double, Rect>{};
+      for (final word in RegExp(
+        r'\S+',
+      ).allMatches(paragraph.text.toPlainText())) {
+        for (final box in paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: word.start, extentOffset: word.end),
+        )) {
+          final rect = box.toRect().shift(at);
+          lines[rect.top] = lines[rect.top]?.expandToInclude(rect) ?? rect;
+        }
+      }
+      return lines.values;
+    }
+
+    final long = List.filled(30, 'harbour').join(' ');
+    for (final (rule, side) in const [
+      ('---', 'start'),
+      (':---', 'left'),
+      ('---:', 'right'),
+      (':---:', 'center'),
+    ]) {
+      for (final (head, cells, rightToLeft) in [
+        ('المكان', ['Pier', 'الرصيف', if (side == 'start') long], true),
+        ('Place', ['الرصيف', 'Pier'], false),
+      ]) {
+        await _answer(
+          tester,
+          '| $head | $head 2 |\n| $rule | --- |\n'
+          '${[for (final cell in cells) '| $cell | 1 |'].join('\n')}',
+        );
+        double edge(Rect line) => switch (side) {
+          'center' => line.center.dx,
+          'left' => line.left,
+          'right' => line.right,
+          _ => rightToLeft ? line.right : line.left,
+        };
+        final header = edge(
+          tester.getRect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is RichText && widget.text.toPlainText() == head,
+            ),
+          ),
+        );
+        for (final cell in cells) {
+          for (final line in lines(cell)) {
+            expect(
+              edge(line),
+              moreOrLessEquals(header, epsilon: 1),
+              reason: '$rule, $cell under $head',
+            );
+          }
+        }
+        expect(_of(tester, 'Pier').rightToLeft, isFalse);
+        expect(_of(tester, 'الرصيف').rightToLeft, isTrue);
+      }
+    }
+  });
+
   testWidgets('code stays left to right, whatever is around it', (
     tester,
   ) async {

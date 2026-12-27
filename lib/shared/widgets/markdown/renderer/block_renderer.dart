@@ -1298,17 +1298,19 @@ class BlockRenderer {
   }) {
     final cellStyle = isHeader ? style.tableHeader : style.tableCell;
     final children = cell.children;
-    final text = _directed(
-      [cell],
-      children.isNotEmpty
+    final text = DirectedBlock(
+      rightToLeft: nodesReadRightToLeft([cell]),
+      inCell: true,
+      child: children.isNotEmpty
           ? MarkdownText(
               inlineRenderer.render(children, parentStyle: cellStyle),
             )
           : Text(cell.textContent, style: cellStyle),
     );
     final alignment = switch (cell.attributes['align']) {
-      'center' => AlignmentDirectional.topCenter,
-      'right' => AlignmentDirectional.topEnd,
+      'left' => Alignment.topLeft,
+      'center' => Alignment.topCenter,
+      'right' => Alignment.topRight,
       _ => null,
     };
     return alignment == null ? text : Align(alignment: alignment, child: text);

@@ -60,16 +60,19 @@ class DirectedDocument extends StatelessWidget {
 }
 
 /// A block of a message in the direction its own text has, unless the setting
-/// names one for all. It starts at that side of the page.
+/// names one for all. It starts at that side of the page; [inCell], a table's
+/// cell, where the others of its column do.
 class DirectedBlock extends StatelessWidget {
   const DirectedBlock({
     super.key,
     required this.rightToLeft,
+    this.inCell = false,
     required this.child,
   });
 
   /// Null when the text doesn't say: it reads as what is around it.
   final bool? rightToLeft;
+  final bool inCell;
   final Widget child;
 
   @override
@@ -82,11 +85,14 @@ class DirectedBlock extends StatelessWidget {
     }
     return Directionality(
       textDirection: rightToLeft! ? TextDirection.rtl : TextDirection.ltr,
-      child: Align(
-        alignment: AlignmentDirectional.topStart,
-        heightFactor: 1,
-        child: child,
-      ),
+      child: inCell
+          // The end of its own direction is the start of the table's.
+          ? DefaultTextStyle.merge(textAlign: TextAlign.end, child: child)
+          : Align(
+              alignment: AlignmentDirectional.topStart,
+              heightFactor: 1,
+              child: child,
+            ),
     );
   }
 }
