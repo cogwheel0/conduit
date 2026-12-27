@@ -341,7 +341,8 @@ pub(super) fn posted(identifier: &str, cx: &mut App) {
 
 /// macOS allows the app no notifications, so none came for the alert
 /// `identifier`. A banner that shows for its chat still stands for the chat's
-/// questions.
+/// questions. A notification from before they were turned off goes: nothing
+/// would take it away any more.
 #[cfg(target_os = "macos")]
 pub(super) fn refused(identifier: &str, cx: &mut App) {
     let banner = cx.try_global::<AppState>().is_some_and(|state| {
@@ -350,8 +351,8 @@ pub(super) fn refused(identifier: &str, cx: &mut App) {
             .iter()
             .any(|t| t.about.as_deref() == Some(identifier))
     });
-    if !banner {
-        (cx.default_global::<WaitingQuestions>().0).refused(identifier);
+    if !banner && (cx.default_global::<WaitingQuestions>().0).refused(identifier) {
+        withdraw(identifier, cx);
     }
 }
 
