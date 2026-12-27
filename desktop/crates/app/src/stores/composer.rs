@@ -56,6 +56,7 @@ mod model_lines;
 mod new_chat;
 mod owed;
 mod pins;
+mod search;
 mod settings;
 pub use aside::RequestTicket;
 pub use model_lines::{match_models, model_description, picker_row_line};
