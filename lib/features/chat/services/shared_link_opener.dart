@@ -6,8 +6,14 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
+import 'package:conduit_core/features/channels/utils/channel_link_target.dart'
+    show openWebUiServerInCharge;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show ChatLink, OwnChatLink, parseChatLink;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,51 +41,98 @@ Future<bool> openLinkedChat(
   ChatLink link, {
   required String scope,
 }) async {
+  final opening = await _open(context, (chats) => chats.selectLink(link));
+  if (opening == SharedLinkOpening.noAccount) return false;
+  // The row the link was tapped in can be gone by now.
+  final page = context.mounted ? context : NavigationService.context;
+  if (page == null || !page.mounted) return true;
+  final own = link is OwnChatLink;
+  if (opening == SharedLinkOpening.otherAccount) {
+    final l10n = AppLocalizations.of(page)!;
+    final browser = await ThemedDialogs.confirm(
+      page,
+      title: own
+          ? l10n.chatLinkOtherAccountTitle
+          : l10n.sharedLinkOtherAccountTitle,
+      message: l10n.sharedLinkOtherAccountMessage(link.server.host),
+      confirmText: l10n.videoOpenInBrowser,
+    );
+    if (browser) await launchExternalLink('${link.url}', scope: scope);
+    return true;
+  }
+  _sayWhyNot(
+    page,
+    opening,
+    server: link.server.host,
+    own: own,
+    retry: (page) => openLinkedChat(page, link, scope: scope),
+  );
+  return true;
+}
+
+/// [openLinkedChat] for a chat's id alone (`conduit://chat/{id}`): one of the
+/// account in charge, or one kept on this device.
+Future<void> openChatById(BuildContext context, String chatId) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final opening = await _open(context, (chats) => chats.selectById(chatId));
+  final page = context.mounted ? context : NavigationService.context;
+  if (page == null || !page.mounted) return;
+  final server =
+      container.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? container.read(activeLibreChatAccountProvider)?.server.baseUrl
+      : openWebUiServerInCharge(container)?.url;
+  _sayWhyNot(
+    page,
+    opening,
+    server: Uri.tryParse(server ?? '')?.host ?? '',
+    own: true,
+    retry: (page) => openChatById(page, chatId),
+  );
+}
+
+/// What came of [select], with the chat page shown once it opened a chat.
+Future<SharedLinkOpening> _open(
+  BuildContext context,
+  Future<SharedLinkOpening> Function(ConversationSelectionController) select,
+) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final selection = container.read(conversationSelectionProvider.notifier);
   final stopWatching = NavigationService.watchLeaving(selection.cancelShared);
   final SharedLinkOpening opening;
   try {
-    opening = await selection.selectLink(link);
+    opening = await select(selection);
   } finally {
     stopWatching();
   }
-  if (opening == SharedLinkOpening.noAccount) return false;
   if (opening == SharedLinkOpening.opened) {
     NavigationService.router.go(Routes.chat);
-    return true;
   }
-  if (opening == SharedLinkOpening.canceled) return true;
-  // The row the link was tapped in can be gone by now.
-  final page = context.mounted ? context : NavigationService.context;
-  if (page == null || !page.mounted) return true;
-  final l10n = AppLocalizations.of(page)!;
-  final server = link.server.host;
-  final own = link is OwnChatLink;
-  void say(String message, {bool retry = false}) => AdaptiveSnackBar.show(
+  return opening;
+}
+
+/// Says why a chat of [server]'s did not open, [own] or a shared one. Nothing
+/// for one that opened, or that gave way to another page.
+void _sayWhyNot(
+  BuildContext page,
+  SharedLinkOpening opening, {
+  required String server,
+  required bool own,
+  required Future<void> Function(BuildContext page) retry,
+}) {
+  late final l10n = AppLocalizations.of(page)!;
+  void say(String message, {bool again = false}) => AdaptiveSnackBar.show(
     page,
     message: message,
     type: AdaptiveSnackBarType.error,
-    action: retry ? l10n.retry : null,
-    onActionPressed: retry
+    action: again ? l10n.retry : null,
+    onActionPressed: again
         ? () {
-            final again = NavigationService.context;
-            if (again == null) return;
-            unawaited(openLinkedChat(again, link, scope: scope));
+            final page = NavigationService.context;
+            if (page != null) unawaited(retry(page));
           }
         : null,
   );
   switch (opening) {
-    case SharedLinkOpening.otherAccount:
-      final browser = await ThemedDialogs.confirm(
-        page,
-        title: own
-            ? l10n.chatLinkOtherAccountTitle
-            : l10n.sharedLinkOtherAccountTitle,
-        message: l10n.sharedLinkOtherAccountMessage(server),
-        confirmText: l10n.videoOpenInBrowser,
-      );
-      if (browser) await launchExternalLink('${link.url}', scope: scope);
     case SharedLinkOpening.unavailable:
       say(own ? l10n.chatLinkUnavailable : l10n.sharedLinkUnavailable);
     case SharedLinkOpening.signedOut:
@@ -89,13 +142,13 @@ Future<bool> openLinkedChat(
         own
             ? l10n.chatLinkNotOnDevice(server)
             : l10n.answerErrorUnreachable(server),
-        retry: true,
+        again: true,
       );
     case SharedLinkOpening.failed:
-      say(l10n.errorMessage, retry: true);
+      say(l10n.errorMessage, again: true);
     case SharedLinkOpening.opened ||
         SharedLinkOpening.canceled ||
-        SharedLinkOpening.noAccount:
+        SharedLinkOpening.noAccount ||
+        SharedLinkOpening.otherAccount:
   }
-  return true;
 }
