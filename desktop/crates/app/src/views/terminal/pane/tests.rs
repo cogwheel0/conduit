@@ -321,6 +321,9 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         started_at_ms: None,
         program: None,
         shown,
+        chat_id: None,
+        chat_title: None,
+        chat_kind: None,
     };
     let listed = |shells: Vec<TerminalShellDto>| TerminalShells { shells };
     let daemon = FakeDaemon::new();

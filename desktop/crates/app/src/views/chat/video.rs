@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::inline_web::{InlineWebView, inline_web};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::files::{FileRef, stage_file};
+use crate::stores::files::{FileRef, save_marked, stage_file};
 
 /// A video tile's height while it plays.
 const PLAYER_HEIGHT: f32 = 300.;
@@ -77,7 +77,8 @@ impl VideoState {
             let Ok(Ok(Some(path))) = asked.await else {
                 return;
             };
-            let failed = std::fs::copy(&from, &path).is_err();
+            let copied = cx.background_spawn(async move { save_marked(&from, &path) });
+            let failed = copied.await.is_err();
             let _ = this.update(cx, |s: &mut Self, cx| {
                 s.save_failed = failed;
                 cx.notify();

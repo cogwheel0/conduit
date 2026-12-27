@@ -78,9 +78,16 @@ final _plainContentUnescape = HtmlUnescape();
 // whitespace belonging to the answer, such as the indentation of a leading
 // indented code block. That is why this deliberately does NOT share
 // stripRenderedSemanticDetails.
-final _plainWrapperDetailsPattern = RegExp(
-  r'''<details\b(?=[^>]*\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["'])[\s\S]*?</details>\n?''',
-);
+final _plainWrapperDetails = [
+  MarkupBlock(
+    RegExp(r'<details\b'),
+    hasAttributes: false,
+    holding: RegExp(
+      r'''\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["']''',
+    ),
+    closing: RegExp(r'</details>\n?'),
+  ),
+];
 
 /// Append-only text storage for transport streams.
 ///
@@ -540,8 +547,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   void Function(
     String type,
     Map<String, dynamic> data,
-    void Function(dynamic response) acknowledge,
-  )?
+    void Function(dynamic response) acknowledge, {
+
+    /// The answer it names, which may be another of a comparison, or the
+    /// server's id of this one.
+    String? messageId,
+  })?
   onInteractivePrompt,
 
   /// Asks the user when the server interrupts a stream for a confirmation or
@@ -929,7 +940,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   String initialPlainStreamingContent(String content) {
     var plain = content;
     if (plain.contains('<details')) {
-      plain = plain.replaceAll(_plainWrapperDetailsPattern, '');
+      plain = withoutBlocks(plain, _plainWrapperDetails);
     }
     return plain.contains('&') ? _plainContentUnescape.convert(plain) : plain;
   }
@@ -4042,7 +4053,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               'error': 'Invalid user input request.',
             });
           } else if (onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             ack(const <String, dynamic>{
               'error': 'User input is not available.',
@@ -4060,7 +4076,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           final map = _asStringMap(payload);
           SocketService.markInteractionTaken(ev);
           if (map != null && onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             ack(const <String, dynamic>{'action': 'cancel'});
           }
@@ -4083,7 +4104,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           final map = _asStringMap(payload);
           if (map != null) {
             if (onInteractivePrompt != null) {
-              onInteractivePrompt(type.toString(), map, ack);
+              onInteractivePrompt(
+                type.toString(),
+                map,
+                ack,
+                messageId: messageId,
+              );
             } else {
               () async {
                 final text = openWebUiConfirmationText(map);
@@ -4114,7 +4140,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           if (map == null) {
             ack(false);
           } else if (onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             unawaited(
               askOpenWebUiInput(

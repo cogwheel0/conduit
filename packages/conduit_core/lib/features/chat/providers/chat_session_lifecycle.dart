@@ -53,39 +53,9 @@ List<String> selectedFilterIdsForModel(dynamic ref, Model model) {
       .toList(growable: false);
 }
 
-bool _newChatMeetsHermes(dynamic ref, Model? next) {
-  final current = ref.read(selectedModelProvider) as Model?;
-  return (next != null && isHermesModel(next)) ||
-      (current != null && isHermesModel(current));
-}
-
-/// [restoreDefaultModel] for a new chat. When the default it picks is
-/// Hermes, the web pages, notes and knowledge the box held as the chat began
-/// go; any added while it was chosen stay with the new chat.
-Future<void> restoreDefaultModelForNewChat(dynamic ref) async {
-  final previousContext =
-      ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
-  await restoreDefaultModel(ref);
-  if (ref is Ref && !ref.mounted) return;
-  final selected = ref.read(selectedModelProvider) as Model?;
-  if (selected != null && isHermesModel(selected)) {
-    ref.read(contextAttachmentsProvider.notifier).removeTaken(previousContext);
-  }
-}
-
 /// Start a new chat (unified function for both "New Chat" button and home screen)
-///
-/// [fromOutside]: a share, a Shortcut, a handoff, a widget or the like opens
-/// it. The user didn't leave the draft then, so its web pages, notes and
-/// knowledge stay over the message box, but for Hermes.
-void startNewChat(
-  dynamic ref, {
-  Model? modelForNewConversation,
-  bool fromOutside = false,
-}) {
+void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
   (ref.read(launchHoldProvider) as LaunchHold).end();
-  final keepsContext =
-      fromOutside && !_newChatMeetsHermes(ref, modelForNewConversation);
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
   clearSelectedFiltersForConversationBoundary(ref);
@@ -95,9 +65,6 @@ void startNewChat(
 
   // Clear messages
   ref.read(chatMessagesProvider.notifier).clearMessages();
-
-  // Clear context attachments (web pages, YouTube, knowledge base docs)
-  if (!keepsContext) ref.read(contextAttachmentsProvider.notifier).clear();
 
   // Clear any pending folder selection
   ref.read(pendingFolderIdProvider.notifier).clear();
@@ -112,7 +79,7 @@ void startNewChat(
         .set(modelForNewConversation, allowHidden: true);
   } else {
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModelForNewChat(ref);
+    restoreDefaultModel(ref);
   }
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();
@@ -129,7 +96,6 @@ Future<void> startNewHermesChat(dynamic ref) async {
 
   ref.read(activeConversationProvider.notifier).clear();
   ref.read(chatMessagesProvider.notifier).clearMessages();
-  ref.read(contextAttachmentsProvider.notifier).clear();
   ref.read(pendingFolderIdProvider.notifier).clear();
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();

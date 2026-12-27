@@ -152,6 +152,39 @@ void main() {
     });
   }
 
+  for (final chosen in TtsEngine.values) {
+    test('an answer whose account goes while the reading before it stops is '
+        'read by nobody, with ${chosen.name} chosen', () async {
+      final c = settings(chosen);
+      await speech(c).readAloud(
+        messageId: 'first',
+        text: text,
+        chatId: 'chat',
+        owner: _Owner(() => server),
+      );
+      final said = [...server.voices, ...engine.voices];
+      final owner = _Owner(() => server);
+      final stopping = engine.cancelGate = Completer<void>();
+      final reading = speech(c).readAloud(
+        messageId: 'second',
+        text: text,
+        chatId: 'chat',
+        owner: owner,
+      );
+      await engine.cancelAsked.future;
+      owner.current = false;
+      stopping.complete();
+      await reading;
+
+      final state = c.read(textToSpeechControllerProvider);
+      check(state.activeMessageId).equals('second');
+      check(state.status).equals(TtsPlaybackStatus.error);
+      check(state.errorMessage).equals('The account changed');
+      check([...server.voices, ...engine.voices]).deepEquals(said);
+      check(manager.isPlaying).isFalse();
+    });
+  }
+
   test('a reading by the answer\'s own server can be paused, though neither '
       'the device nor the selected model has a voice', () async {
     engine.missing = true;
@@ -394,8 +427,20 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
 
   @override
   Future<bool> isAvailable() async => !missing;
+
+  /// Holds the next stop of a reading.
+  Completer<void>? cancelGate;
+  final cancelAsked = Completer<void>();
+
   @override
-  Future<bool> cancelSynthesis() async => true;
+  Future<bool> cancelSynthesis() async {
+    if (cancelGate case final gate?) {
+      if (!cancelAsked.isCompleted) cancelAsked.complete();
+      await gate.future;
+    }
+    return true;
+  }
+
   @override
   Future<bool> stop() async => true;
 

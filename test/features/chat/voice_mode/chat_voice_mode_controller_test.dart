@@ -95,8 +95,9 @@ void main() {
   // Widgets, quick actions, Siri, CarPlay and Android's assistant all start a
   // call this way. It sends what it hears, with the pages and notes over the
   // message box, while that is out of sight.
-  fakeTimeTest('a call from outside listens only once what was added to a '
-      'draft is gone', () async {
+  // What it says takes nothing of that draft (`other_model_files_test.dart`).
+  fakeTimeTest('a call from outside leaves what was added to a draft in New '
+      'Chat', () async {
     final container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(),
@@ -122,7 +123,7 @@ void main() {
 
     check(container.read(chatVoiceModeControllerProvider).phase)
         .equals(ChatVoiceModePhase.listening);
-    check(container.read(contextAttachmentsProvider)).isEmpty();
+    check(container.read(contextAttachmentsProvider)).length.equals(1);
     await container.read(chatVoiceModeControllerProvider.notifier).stop();
   });
 

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/file_refusal_text.dart' show fileNotSentText;
 import '../../../shared/widgets/conduit_components.dart';
 
 /// Why a channel could not be read or posted to: the connection, or
@@ -20,6 +21,17 @@ String channelFailureText(
 ) => channelUnreachable(error, online: ref.read(isOnlineProvider))
     ? l10n.unableToConnectServer
     : otherwise;
+
+/// Why files were not sent to a channel.
+String channelFileFailureText(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  Object error,
+) => fileNotSentText(
+  l10n,
+  error,
+  channelFailureText(ref, l10n, error, l10n.channelSendError),
+);
 
 /// Channel [channelId] as far as this session knows it: the open channel when
 /// it is this one, else its row in the channel list. The open channel stays

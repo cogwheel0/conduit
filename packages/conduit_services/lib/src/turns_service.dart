@@ -1346,11 +1346,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'files held for Hermes go only to a Hermes chat',
       );
     }
-    // `@` users and channels and `$` skills, in Open WebUI's wire format.
-    final text = composerWireText(request.text, request.mentions).trim();
     // Files alone are a message, as Open WebUI's composer, the phone and
     // Hermes Desktop send them.
-    if (text.isEmpty &&
+    if (request.text.trim().isEmpty &&
         request.fileIds.isEmpty &&
         (request.shownTray?.isEmpty ?? true)) {
       throw const RpcError(
@@ -1368,6 +1366,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       mayLeave: !request.openChat,
     );
     account.require('the model was read');
+    // `@` users and channels and `$` skills, as the model's backend reads them.
+    final text = composerWireText(
+      request.text,
+      request.mentions,
+      model: model,
+    ).trim();
     final hermes = isHermesModel(model);
     // Files held for a Hermes gateway go to a Hermes agent's turn and
     // nowhere else: not to Open WebUI or any other model, nor compared.
@@ -3601,7 +3605,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// it, or as the next message. The core's busy-turn controller, in the
   /// chat's scope.
   Future<SteerResult> steer(SteerTurn request) async {
-    final text = composerWireText(request.text, request.mentions).trim();
+    // Hermes reads no Open WebUI markup: `mentions` stay the names typed.
+    final text = request.text.trim();
     if (text.isEmpty) return const SteerResult(accepted: false);
     // Not taken: the window gives the words back.
     final sessionId = hermesSessionOf(request.chatId);

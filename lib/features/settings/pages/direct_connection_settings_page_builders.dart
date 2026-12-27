@@ -27,6 +27,7 @@ import '../../direct_connections/controllers/direct_connection_editor_form.dart'
 import '../../direct_connections/controllers/direct_connection_editor_messages.dart';
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
 import '../../direct_connections/controllers/direct_mcp_server_editor.dart';
+import '../../direct_connections/widgets/apple_unavailable_text.dart';
 import 'direct_connection_page_ids.dart';
 import 'tailscale_routing_options.dart';
 
@@ -219,7 +220,11 @@ String _appleAvailability(
   PlatformPccStatus status,
 ) {
   if (status.availability != PlatformPccAvailability.available) {
-    return status.message ?? _appleUnavailable(l10n, model);
+    return appleUnavailableText(
+      l10n,
+      status,
+      onDevice: model == directAppleOnDevice,
+    );
   }
   return switch (status.quotaStatus) {
     PlatformPccQuotaStatus.approachingLimit => l10n.applePccQuotaApproaching,

@@ -57,6 +57,7 @@ export 'src/notes_service.dart';
 export 'src/ports/open_url.dart';
 export 'src/ports/ui_requests.dart';
 export 'src/rpc_session.dart';
+export 'src/mermaid_scene.dart';
 export 'src/models_service.dart';
 export 'src/servers_service.dart';
 export 'src/settings_pages_service.dart';

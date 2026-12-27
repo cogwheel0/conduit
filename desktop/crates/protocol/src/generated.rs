@@ -4299,6 +4299,10 @@ pub enum CallCommandKind {
     /// Stop listen `CallCommand.listen` and drop what it heard.
     #[serde(rename = "stopListen")]
     StopListen,
+    /// Stop listen `CallCommand.listen` at a mute, and still report the words
+    /// said in it, then its end. Another listen may begin before they come.
+    #[serde(rename = "finishListen")]
+    FinishListen,
     /// Open the realtime audio: the microphone and the speaker on one
     /// echo-cancelled engine, over `WS` `CallCommand.path`. Answered once
     /// the audio runs, or with why it cannot.
@@ -8128,9 +8132,9 @@ pub enum MentionKind {
     Unknown,
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerMentionDto {
@@ -16076,7 +16080,8 @@ fn default_draft_stored() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     pub text: String,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
@@ -19548,6 +19553,30 @@ pub struct TerminalPorts {
     pub ports: Vec<TerminalPort>,
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerminalShellChat {
+    /// A saved chat, with its title where the core has it.
+    #[serde(rename = "saved")]
+    Saved,
+    /// Gone from the server, which lets nobody join its shells: one can only be
+    /// ended.
+    #[serde(rename = "deleted")]
+    Deleted,
+    #[serde(rename = "temporary")]
+    Temporary,
+    /// None: a terminal page beside no chat.
+    #[serde(rename = "none")]
+    None,
+    /// A channel, a folder, or a chat of another backend.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// A shell that runs on the terminal's server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19561,10 +19590,19 @@ pub struct TerminalShellDto {
     /// Whether the handle's page shows it.
     #[serde(default)]
     pub shown: bool,
+    /// The chat it was made in, as the server names it, that chat's title and
+    /// what it is. All null for a shell of the handle's own page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_kind: Option<TerminalShellChat>,
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without `TerminalAttached.listsShells`.
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others (`TerminalShellDto.chatKind`), each newest first. Empty
+/// without `TerminalAttached.listsShells`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalShells {
@@ -19725,7 +19763,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent `text` as it is.
     #[serde(default)]
     pub mentions: Vec<ComposerMentionDto>,
     /// Open WebUI toggle filters chosen in the + menu.
@@ -34926,7 +34965,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
-    0x5d1611dafdfd, // dto TerminalShellDto
+    0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef
     0x678e5298f17e, // dto TerminalShells
     0xc9168315765a, // dto TerminalWatch
@@ -35064,7 +35103,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd28f4463ed6b, // enum ArtifactKindDto
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
-    0x663c207125f9, // enum CallCommandKind
+    0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
@@ -35170,6 +35209,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen
+    0xb3fe5f2a162e, // enum TerminalShellChat
     0xef61374b838d, // enum TwoStepStage
     0x1e0baae83962, // enum UiInputType
     0x13603b5c6006, // enum UiRequestKind

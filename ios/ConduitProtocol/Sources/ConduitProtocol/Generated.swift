@@ -9547,6 +9547,9 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
   case listen
   /// Stop listen [CallCommand.listen] and drop what it heard.
   case stopListen
+  /// Stop listen [CallCommand.listen] at a mute, and still report the words
+  /// said in it, then its end. Another listen may begin before they come.
+  case finishListen
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.
@@ -9566,6 +9569,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case "permission": self = .permission
     case "listen": self = .listen
     case "stopListen": self = .stopListen
+    case "finishListen": self = .finishListen
     case "audioStart": self = .audioStart
     case "audioStop": self = .audioStop
     case "webRtcStart": self = .webRtcStart
@@ -9579,6 +9583,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case .permission: return "permission"
     case .listen: return "listen"
     case .stopListen: return "stopListen"
+    case .finishListen: return "finishListen"
     case .audioStart: return "audioStart"
     case .audioStop: return "audioStop"
     case .webRtcStart: return "webRtcStart"
@@ -18654,9 +18659,9 @@ public enum MentionKind: Codable, Hashable, Sendable {
   }
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 public struct ComposerMentionDto: Codable, Equatable, Sendable {
   /// UTF-16 offsets into the message text, [end] exclusive.
   public var start: Int
@@ -38273,7 +38278,8 @@ public struct Draft: Codable, Equatable, Sendable {
 /// One message queued behind a running answer.
 public struct QueuedDraftDto: Codable, Equatable, Sendable {
   public var id: String
-  /// The text as it will be sent (mentions in Open WebUI's wire format).
+  /// The text as it will be sent (mentions in Open WebUI's wire format, for
+  /// a model on its server).
   public var text: String
   public var files: [ChatFileDto]
   public var context: [ContextAttachmentDto]
@@ -45985,6 +45991,54 @@ public struct TerminalPorts: Codable, Equatable, Sendable {
   }
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+public enum TerminalShellChat: Codable, Hashable, Sendable {
+  /// A saved chat, with its title where the core has it.
+  case saved
+  /// Gone from the server, which lets nobody join its shells: one can only be
+  /// ended.
+  case deleted
+  case temporary
+  /// None: a terminal page beside no chat.
+  case none
+  /// A channel, a folder, or a chat of another backend.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "saved": self = .saved
+    case "deleted": self = .deleted
+    case "temporary": self = .temporary
+    case "none": self = .none
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .saved: return "saved"
+    case .deleted: return "deleted"
+    case .temporary: return "temporary"
+    case .none: return "none"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 /// A shell that runs on the terminal's server.
 public struct TerminalShellDto: Codable, Equatable, Sendable {
   public var id: String
@@ -45993,17 +46047,28 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
   public var program: String?
   /// Whether the handle's page shows it.
   public var shown: Bool
+  /// The chat it was made in, as the server names it, that chat's title and
+  /// what it is. All null for a shell of the handle's own page.
+  public var chatId: String?
+  public var chatTitle: String?
+  public var chatKind: TerminalShellChat?
 
   public init(
     id: String,
     startedAtMs: Int? = nil,
     program: String? = nil,
-    shown: Bool = false
+    shown: Bool = false,
+    chatId: String? = nil,
+    chatTitle: String? = nil,
+    chatKind: TerminalShellChat? = nil
   ) {
     self.id = id
     self.startedAtMs = startedAtMs
     self.program = program
     self.shown = shown
+    self.chatId = chatId
+    self.chatTitle = chatTitle
+    self.chatKind = chatKind
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -46011,6 +46076,9 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     case startedAtMs
     case program
     case shown
+    case chatId
+    case chatTitle
+    case chatKind
   }
 
   public init(from decoder: Decoder) throws {
@@ -46019,6 +46087,9 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     self.startedAtMs = try container.decodeIfPresent(Int.self, forKey: .startedAtMs)
     self.program = try container.decodeIfPresent(String.self, forKey: .program)
     self.shown = try container.decodeIfPresent(Bool.self, forKey: .shown) ?? false
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.chatTitle = try container.decodeIfPresent(String.self, forKey: .chatTitle)
+    self.chatKind = try container.decodeIfPresent(TerminalShellChat.self, forKey: .chatKind)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -46027,11 +46098,15 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.startedAtMs, forKey: .startedAtMs)
     try container.encodeIfPresent(self.program, forKey: .program)
     try container.encode(self.shown, forKey: .shown)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.chatTitle, forKey: .chatTitle)
+    try container.encodeIfPresent(self.chatKind, forKey: .chatKind)
   }
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without [TerminalAttached.listsShells].
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others ([TerminalShellDto.chatKind]), each newest first. Empty
+/// without [TerminalAttached.listsShells].
 public struct TerminalShells: Codable, Equatable, Sendable {
   public var shells: [TerminalShellDto]
 
@@ -46416,7 +46491,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// Refused as [knowledge] is for a model that takes none.
   public var context: [ContextAttachmentDto]
   /// `@` users and channels and `$` skills in [text], which the daemon
-  /// writes in Open WebUI's wire format.
+  /// writes in Open WebUI's wire format for a model on its server. Any other
+  /// is sent [text] as it is.
   public var mentions: [ComposerMentionDto]
   /// Open WebUI toggle filters chosen in the + menu.
   public var filterIds: [String]
@@ -60580,7 +60656,7 @@ let wireEntries: [UInt64] = [
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto
   0x3b1cba052c34, // dto TerminalServers
-  0x5d1611dafdfd, // dto TerminalShellDto
+  0x6b7f387783df, // dto TerminalShellDto
   0x479ab655e0a5, // dto TerminalShellRef
   0x678e5298f17e, // dto TerminalShells
   0xc9168315765a, // dto TerminalWatch
@@ -60718,7 +60794,7 @@ let wireEntries: [UInt64] = [
   0xd28f4463ed6b, // enum ArtifactKindDto
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
-  0x663c207125f9, // enum CallCommandKind
+  0x6a4daabd1943, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
   0x062555aec0f6, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
@@ -60824,6 +60900,7 @@ let wireEntries: [UInt64] = [
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
+  0xb3fe5f2a162e, // enum TerminalShellChat
   0xef61374b838d, // enum TwoStepStage
   0x1e0baae83962, // enum UiInputType
   0x13603b5c6006, // enum UiRequestKind
