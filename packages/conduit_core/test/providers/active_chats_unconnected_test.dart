@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show newTemporaryChatId;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
@@ -175,9 +177,10 @@ void main() {
     });
   });
 
-  for (final (status, kept) in [(404, false), (500, true)]) {
-    test('a chat refused with $status keeps no other from being asked '
-        'for', () {
+  // 404 is a proxy's, or that of a server without the route.
+  for (final status in [404, 500]) {
+    test('a chat refused with $status keeps its mark, and no other from being '
+        'asked for', () {
       onFakeTime(() async {
         final app = await answering();
         app.chats.setActive('c2');
@@ -185,15 +188,15 @@ void main() {
           ..refused['c1'] = status
           ..running = {'c2'};
         await pass(4);
-        check(app.marked()).deepEquals({if (kept) 'c1', 'c2'});
+        check(app.marked()).deepEquals({'c1', 'c2'});
         // It is asked for as soon as before.
         api.running = {};
         await pass(4);
-        check(app.marked()).deepEquals({if (kept) 'c1'});
+        check(app.marked()).deepEquals({'c1'});
         // Alone, it is asked for ever less often.
         final asked = api.asked.length;
         await pass(60);
-        check(api.asked.length - asked).isLessThan(kept ? 8 : 1);
+        check(api.asked.length - asked).isLessThan(8);
       });
     });
   }
@@ -210,14 +213,22 @@ void main() {
     });
   });
 
-  test('a chat with an id of this device is not asked for', () {
+  test('a temporary chat is asked for by its session\'s id, one that is not on '
+      'the server yet is not', () {
     onFakeTime(() async {
       final app = await answering();
-      app.chats.setActive('local:t1');
+      final temporary = newTemporaryChatId('session-1');
+      app.chats
+        ..setActive('local:0b7e3a52-55c1-4c1e-8f0a-2f6f1f6f9d11')
+        ..setActive(temporary);
+      api.running = {temporary};
+      await pass(4);
+      check(app.marked()).contains(temporary);
       api.running = {};
       await pass(20);
-      check(api.asked).deepEquals(['c1']);
-      check(app.marked()).deepEquals({'local:t1'});
+      check(api.asked.toSet()).deepEquals({'c1', temporary});
+      check(app.marked())
+          .deepEquals({'local:0b7e3a52-55c1-4c1e-8f0a-2f6f1f6f9d11'});
     });
   });
 

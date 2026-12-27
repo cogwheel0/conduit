@@ -124,12 +124,12 @@ final class DraftsService {
     );
     Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
     try {
+      var account = asked;
       if (settled) {
         await _signInSettled(inTime);
         // Its sign-in was still to come: another session is no other account.
-        _checkAccount(asked, signedIn: false);
+        account = _checkAccount(asked, settling: true);
       }
-      final account = settled ? _account() : asked;
       if (settled) {
         await inTime(accountStoreForRead(_container) ?? Future<void>.value());
       } else {
@@ -235,14 +235,18 @@ final class DraftsService {
     );
   }
 
-  /// Throws once another account has the chats than [before], or, unless it
-  /// was not [signedIn] yet, another session of it.
-  void _checkAccount(_Account before, {bool signedIn = true}) {
+  /// The account that has the chats now. Throws once that is another than
+  /// [before], or another session of it. While it is [settling], its session may
+  /// be another, and none may be known for a moment, as on the way to another
+  /// one: it is still held to the one known [before].
+  _Account _checkAccount(_Account before, {bool settling = false}) {
     final now = _account();
     if (now.kind == before.kind &&
-        (now.id == before.id || now.id == null || before.id == null) &&
-        (!signedIn || identical(now.session, before.session))) {
-      return;
+        (now.id == before.id ||
+            before.id == null ||
+            settling && now.id == null) &&
+        (settling || identical(now.session, before.session))) {
+      return (kind: now.kind, id: now.id ?? before.id, session: now.session);
     }
     throw const RpcError(
       code: ConduitErrorCodes.sessionExpired,

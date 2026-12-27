@@ -467,18 +467,19 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       final chats = ref.read(activeChatIdsProvider.notifier);
       var (answered, failed) = (false, false);
       for (final id in ref.read(activeChatIdsProvider)) {
-        // The server knows no such chat, though it may be answering.
-        if (isTemporaryChat(id)) continue;
+        // One not made on the server yet, of which it can say nothing. A
+        // temporary chat it knows by its session.
+        if (isTemporaryChat(id) && temporaryChatSessionOf(id) == null) continue;
         final token = chats.activationToken(id);
         bool? runs;
         var reached = true;
         try {
           runs = (await api.getTaskIdsByChat(id)).isNotEmpty;
         } catch (error) {
+          // Never that it has no such chat: it says then that nothing runs.
           final status = error is DioException
               ? error.response?.statusCode
               : null;
-          if (status == 404) runs = false;
           reached = status != null && !const {502, 503, 504}.contains(status);
         }
         if (!ref.mounted || !identical(timer, _askAgain)) return;

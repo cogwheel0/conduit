@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -19,8 +20,22 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+/// The account's storage, on its way until [_open] is over.
+class _Opening extends OpenWebUiAccountStorageIsolation {
+  _Opening(this._open);
+  final Future<void> _open;
+  @override
+  void build() {}
+  @override
+  Future<bool?> opened({required Duration atMost}) async {
+    await _open;
+    return true;
+  }
+}
 
 typedef _Ask = Future<Object> Function(DraftsService drafts);
 
@@ -55,7 +70,8 @@ void main() {
     AppDatabase? Function(Ref ref)? libreChatStorage,
     AuthNavigationState Function(Ref ref)? libreChatSignIn,
     LibreChatAccount? Function(Ref ref)? libreChatAccount,
-    ServerConfig Function(Ref ref)? server,
+    Future<ServerConfig> Function(Ref ref)? server,
+    List<Override> also = const [],
   }) {
     final epoch = Object();
     final container = ProviderContainer(
@@ -85,7 +101,8 @@ void main() {
                   : AuthNavigationState.authenticated,
         ),
         activeServerProvider.overrideWith(
-          (ref) async => accountDb == null ? null : server?.call(ref) ?? marsh,
+          (ref) async =>
+              accountDb == null ? null : await server?.call(ref) ?? marsh,
         ),
         currentUserProvider2.overrideWith(user ?? (_) => null),
         primaryAccountKindProvider.overrideWithValue(
@@ -93,6 +110,7 @@ void main() {
               ? PrimaryAccountKind.openWebUi
               : PrimaryAccountKind.libreChat,
         ),
+        ...also,
       ],
     );
     addTearDown(container.dispose);
@@ -351,7 +369,7 @@ void main() {
     var signIn = AuthNavigationState.loading;
     final (:container, :drafts) = start(
       accountDb: second,
-      server: (_) => server,
+      server: (_) async => server,
       session: (_) => epoch,
       signIn: (_) => signIn,
     );
@@ -364,6 +382,52 @@ void main() {
     container
       ..invalidate(openWebUiAuthSessionEpochProvider)
       ..invalidate(authNavigationStateProvider);
+    await refused;
+    check(await words(drafts)).equals('Not for the first account');
+  });
+
+  test("is not the next account's that is known only after a moment of "
+      'none', () async {
+    final second = database();
+    await kept(second, 'new:', 'Not for the first account');
+    var server = Future.value(marsh);
+    AppDatabase? opened;
+    var (epoch, signIn) = (Object(), AuthNavigationState.loading);
+    final isolation = Completer<void>();
+    final (:container, :drafts) = start(
+      accountDb: second,
+      server: (_) => server,
+      storage: (_) => opened,
+      session: (_) => epoch,
+      signIn: (_) => signIn,
+      also: [
+        isAuthenticatedProvider2.overrideWith((_) => true),
+        openWebUiAccountStorageIsolationProvider.overrideWith(
+          () => _Opening(isolation.future),
+        ),
+      ],
+    );
+    container.read(openWebUiAccountStorageIsolationProvider);
+    await container.read(activeServerProvider.future);
+    final refused = check(words(drafts)).throws<RpcError>(
+      (error) => error
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
+    );
+    // On the way to the other one: its session is there, nobody is known.
+    final next = Completer<ServerConfig>();
+    server = next.future;
+    (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
+    container
+      ..invalidate(activeServerProvider)
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authNavigationStateProvider);
+    await pumpEventQueue();
+    next.complete(marsh.copyWith(id: 'fen'));
+    await container.read(activeServerProvider.future);
+    opened = second;
+    container.invalidate(appDatabaseProvider);
+    isolation.complete();
     await refused;
     check(await words(drafts)).equals('Not for the first account');
   });
