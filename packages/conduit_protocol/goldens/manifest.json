@@ -405,6 +405,8 @@
   "fetchUrl": "FetchUrl",
   "fetchedUrl": "FetchedUrl",
   "fetchedUrlError": "FetchedUrl",
+  "fileLinkRef": "FileLinkRef",
+  "fileLinkTarget": "FileLinkTarget",
   "folderAutomationDto": "FolderAutomationDto",
   "folderContents": "FolderContents",
   "folderCreated": "FolderCreated",

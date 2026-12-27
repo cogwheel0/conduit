@@ -619,6 +619,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'archivedVisibility': ArchivedVisibility.fromJson,
       'uploadedFile': UploadedFile.fromJson,
       'heldFileIds': HeldFileIds.fromJson,
+      'fileLinkRef': FileLinkRef.fromJson,
+      'fileLinkTarget': FileLinkTarget.fromJson,
       'composerOptionsDirect': ComposerOptions.fromJson,
       'composerOptionsRefusedFiles': ComposerOptions.fromJson,
       'attachmentRouteDto': AttachmentRouteDto.fromJson,

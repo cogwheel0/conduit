@@ -4,6 +4,9 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/services/linked_file.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
@@ -14,6 +17,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/image_compression.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
@@ -205,6 +209,46 @@ final class FilesService {
           },
         },
     ];
+  }
+
+  /// What a clicked link opens here ([readLinkedFile]); no file for a link
+  /// that opens as any other.
+  Future<FileLinkTarget> resolveLink(FileLinkRef link) async {
+    final LinkedFile? file;
+    try {
+      file = await readLinkedFile(
+        _container,
+        link.url,
+        accountId: link.accountId,
+      );
+    } on LinkedFileUnavailableException catch (error) {
+      throw RpcError(code: ConduitErrorCodes.notFound, debugMessage: '$error');
+    } on OpenWebUiAccountChangedException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: const <String, String>{'reason': 'account'},
+        debugMessage: '$error',
+      );
+    } on DioException catch (error) {
+      throw RpcError(
+        code: error.response == null
+            ? ConduitErrorCodes.connectionFailed
+            : ConduitErrorCodes.serverError,
+        debugMessage:
+            'the linked file was not read: '
+            '${error.response?.statusCode ?? error.type.name}',
+      );
+    }
+    return FileLinkTarget(
+      file: file == null
+          ? null
+          : ChatFileDto(
+              id: file.id,
+              name: file.name,
+              image: file.image,
+              contentType: file.type,
+            ),
+    );
   }
 
   /// A file on the active server, for `GET /files/{server}/{file}`.

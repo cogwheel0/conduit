@@ -1586,6 +1586,22 @@ const Map<String, String> protocolGoldens = <String, String>{
   "path": "/home/demo/tides.html"
 }''',
 
+  'fileLinkRef': r'''
+{
+  "url": "/api/v1/files/file-2/content",
+  "accountId": "garden"
+}''',
+
+  'fileLinkTarget': r'''
+{
+  "file": {
+    "id": "file-2",
+    "name": "Tide table.pdf",
+    "image": false,
+    "contentType": "application/pdf"
+  }
+}''',
+
   'chatUsage': r'''
 {
   "generationPerSecond": 42.5,
