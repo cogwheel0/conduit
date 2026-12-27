@@ -35,6 +35,8 @@ import '../features/navigation/providers/sidebar_providers.dart';
 import '../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart';
+import 'package:conduit_core/voice/voice_session.dart'
+    show ChatVoiceModeError;
 
 part 'app_intents_service.g.dart';
 
@@ -854,9 +856,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       final l10n = phoneLocalizations();
       return {
         'success': false,
-        'error': error is VoiceCallStartException
+        // Another reason than the app's own is a server's, in its language.
+        'error':
+            error is VoiceCallStartException &&
+                (error.refusal != null ||
+                    error.kind != ChatVoiceModeError.message)
             ? voiceCallStartErrorText(l10n, error)
-            : l10n.errorMessage,
+            : l10n.appIntentUnableStartVoiceCall,
       };
     }
   }

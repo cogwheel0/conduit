@@ -45,6 +45,7 @@ const Map<String, String> iosAppStrings = {
   // What an App Intent answers (ConduitAppIntents.swift,
   // AppIntentBridge.swift).
   'appIntent.appNotReady': 'appIntentAppNotReady',
+  'appIntent.failed': 'appIntentFailed',
   'appIntent.onlyImagesSupported': 'appIntentOnlyImagesSupported',
   'appIntent.imageTooLarge': 'appIntentImageTooLarge',
   'appIntent.openingChat': 'appIntentOpeningChat',

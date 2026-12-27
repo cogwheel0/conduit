@@ -73,7 +73,21 @@ void main() {
           VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
           phone.voiceCallSignInRequired,
         ),
-        (StateError('App not ready'), phone.errorMessage),
+        (
+          const VoiceCallStartException(
+            kind: ChatVoiceModeError.message,
+            message: 'Für dieses Modell gibt es keine Anrufe.',
+          ),
+          phone.appIntentUnableStartVoiceCall,
+        ),
+        (
+          const VoiceCallStartException(
+            kind: ChatVoiceModeError.timeout,
+            message: 'TimeoutException',
+          ),
+          phone.voiceCallStartTimeout,
+        ),
+        (StateError('App not ready'), phone.appIntentUnableStartVoiceCall),
       ];
       for (final (index, (error, text)) in cases.indexed) {
         final container = _buildContainer(

@@ -261,7 +261,8 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
     @discardableResult
     func resolveNotDispatched(_ reason: StaticString) -> Bool {
         guard resolve(Self.failurePayload(
-            dispatchState: appIntentNativeDispatchNotDispatched
+            dispatchState: appIntentNativeDispatchNotDispatched,
+            reached: false
         )) else { return false }
         Self.log.error("Not sent: \(reason.description, privacy: .public)")
         return true
@@ -317,14 +318,17 @@ final class AppIntentInvocationCompletion: @unchecked Sendable {
     }
 
     private static func failurePayload(
-        dispatchState: String
+        dispatchState: String,
+        reached: Bool = true
     ) -> [String: Any] {
-        payload(
-            [
-                "success": false,
-                "error": appLocalized("appIntent.appNotReady", "App not ready"),
-            ],
-            dispatchState: dispatchState
+        var failure: [String: Any] = ["success": false]
+        failure["error"] = appLocalized(
+            "appIntent.failed",
+            "Conduit couldn't do that. Try again."
         )
+        if !reached {
+            failure["error"] = appLocalized("appIntent.appNotReady", "App not ready")
+        }
+        return payload(failure, dispatchState: dispatchState)
     }
 }

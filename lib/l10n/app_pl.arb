@@ -10089,7 +10089,7 @@
       }
     }
   },
-  "appIntentPhraseStartChat": "Rozpocznij nowy czat w {applicationName}",
+  "appIntentPhraseStartChat": "Rozpocznij nowy czat w aplikacji {applicationName}",
   "@appIntentPhraseStartChat": {
     "placeholders": {
       "applicationName": {
@@ -10097,7 +10097,7 @@
       }
     }
   },
-  "appIntentPhraseOpenComposer": "Otwórz pole wiadomości w {applicationName}",
+  "appIntentPhraseOpenComposer": "Otwórz pole wiadomości w aplikacji {applicationName}",
   "@appIntentPhraseOpenComposer": {
     "placeholders": {
       "applicationName": {
@@ -10105,7 +10105,7 @@
       }
     }
   },
-  "appIntentPhraseStartVoiceCall": "Rozpocznij połączenie głosowe w {applicationName}",
+  "appIntentPhraseStartVoiceCall": "Rozpocznij połączenie głosowe w aplikacji {applicationName}",
   "@appIntentPhraseStartVoiceCall": {
     "placeholders": {
       "applicationName": {
@@ -10113,7 +10113,7 @@
       }
     }
   },
-  "appIntentPhraseCall": "Zadzwoń do {applicationName}",
+  "appIntentPhraseCall": "Zadzwoń do aplikacji {applicationName}",
   "@appIntentPhraseCall": {
     "placeholders": {
       "applicationName": {
@@ -10121,7 +10121,7 @@
       }
     }
   },
-  "appIntentPhraseVoiceChat": "Rozpocznij czat głosowy w {applicationName}",
+  "appIntentPhraseVoiceChat": "Rozpocznij czat głosowy w aplikacji {applicationName}",
   "@appIntentPhraseVoiceChat": {
     "placeholders": {
       "applicationName": {
@@ -10129,7 +10129,7 @@
       }
     }
   },
-  "appIntentPhraseSendText": "Wyślij tekst do {applicationName}",
+  "appIntentPhraseSendText": "Wyślij tekst do aplikacji {applicationName}",
   "@appIntentPhraseSendText": {
     "placeholders": {
       "applicationName": {
@@ -10137,7 +10137,7 @@
       }
     }
   },
-  "appIntentPhraseShareText": "Udostępnij tekst w {applicationName}",
+  "appIntentPhraseShareText": "Udostępnij tekst w aplikacji {applicationName}",
   "@appIntentPhraseShareText": {
     "placeholders": {
       "applicationName": {
@@ -10145,7 +10145,7 @@
       }
     }
   },
-  "appIntentPhraseSummarizeText": "Podsumuj to w {applicationName}",
+  "appIntentPhraseSummarizeText": "Podsumuj to w aplikacji {applicationName}",
   "@appIntentPhraseSummarizeText": {
     "placeholders": {
       "applicationName": {
@@ -10153,7 +10153,7 @@
       }
     }
   },
-  "appIntentPhraseSummarizeLink": "Podsumuj link w {applicationName}",
+  "appIntentPhraseSummarizeLink": "Podsumuj link w aplikacji {applicationName}",
   "@appIntentPhraseSummarizeLink": {
     "placeholders": {
       "applicationName": {
@@ -10161,7 +10161,7 @@
       }
     }
   },
-  "appIntentPhraseAnalyzeLink": "Przeanalizuj link w {applicationName}",
+  "appIntentPhraseAnalyzeLink": "Przeanalizuj link w aplikacji {applicationName}",
   "@appIntentPhraseAnalyzeLink": {
     "placeholders": {
       "applicationName": {
@@ -10169,7 +10169,7 @@
       }
     }
   },
-  "appIntentPhraseSendLink": "Wyślij link do {applicationName}",
+  "appIntentPhraseSendLink": "Wyślij link do aplikacji {applicationName}",
   "@appIntentPhraseSendLink": {
     "placeholders": {
       "applicationName": {
@@ -10177,7 +10177,7 @@
       }
     }
   },
-  "appIntentPhraseSendImage": "Wyślij obraz do {applicationName}",
+  "appIntentPhraseSendImage": "Wyślij obraz do aplikacji {applicationName}",
   "@appIntentPhraseSendImage": {
     "placeholders": {
       "applicationName": {
@@ -10185,7 +10185,7 @@
       }
     }
   },
-  "appIntentPhraseAnalyzeImage": "Przeanalizuj obraz w {applicationName}",
+  "appIntentPhraseAnalyzeImage": "Przeanalizuj obraz w aplikacji {applicationName}",
   "@appIntentPhraseAnalyzeImage": {
     "placeholders": {
       "applicationName": {
@@ -10193,7 +10193,7 @@
       }
     }
   },
-  "appIntentPhraseSharePhoto": "Udostępnij zdjęcie w {applicationName}",
+  "appIntentPhraseSharePhoto": "Udostępnij zdjęcie w aplikacji {applicationName}",
   "@appIntentPhraseSharePhoto": {
     "placeholders": {
       "applicationName": {

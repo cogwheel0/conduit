@@ -4274,7 +4274,7 @@ class RunnerTests: XCTestCase {
 
     let response = await responseTask.value
     XCTAssertEqual(response["success"] as? Bool, false)
-    let said = appLocalized("appIntent.appNotReady", "App not ready")
+    let said = appLocalized("appIntent.failed", "")
     XCTAssertEqual(response["error"] as? String, said)
     XCTAssertEqual(
       response[appIntentNativeDispatchStateKey] as? String,
