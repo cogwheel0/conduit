@@ -125,13 +125,14 @@ final class _HermesRunProjection {
     final asked = shown.lastIndexWhere((next) => next.role == 'user', reply);
     if (asked < 0) return;
     final question = this.question = _asAsked(shown[asked]);
-    for (final earlier in shown.take(asked)) {
+    for (final (index, earlier) in shown.take(asked).indexed) {
       final row = hermesChatMessageRowId(earlier) ?? 0;
       if (row > lastRowBefore) {
         lastRowBefore = row;
         askedSinceRow = 0;
       } else if (row == 0 &&
           earlier.role == 'user' &&
+          !hermesUserTurnNeverSent(shown, index) &&
           hermesSameQuestion(earlier, question)) {
         askedSinceRow++;
       }

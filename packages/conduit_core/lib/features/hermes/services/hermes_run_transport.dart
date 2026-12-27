@@ -2011,15 +2011,7 @@ void _handleEvent(
               sensitiveValues: sensitiveValues,
             );
       final details = <ChatStatusItem>[
-        ?hermesToolDetailItem(
-          'Arguments',
-          arguments,
-          sanitize: (raw) => sanitizeHermesProviderErrorMessage(
-            raw,
-            sensitiveValues: sensitiveValues,
-            maxCharacters: 2048,
-          ),
-        ),
+        ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
         ?hermesToolDetailItem(
           failed ? 'Error' : 'Result',
           result,

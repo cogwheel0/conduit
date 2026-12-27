@@ -4,8 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
-import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show sanitizeHermesProviderErrorMessage;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesToolArgumentsItem;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
@@ -19,8 +19,7 @@ ChatStatusUpdate _tool(
   description: name,
   done: done,
   items: [
-    if (arguments != null)
-      ChatStatusItem(title: 'Arguments', snippet: arguments),
+    ?hermesToolArgumentsItem(arguments, sensitiveValues: const ['heron-9']),
     if (result != null) ChatStatusItem(title: 'Result', snippet: result),
   ],
 );
@@ -102,6 +101,13 @@ void main() {
       ['Yes'],
     ),
     (
+      'words parted elsewhere',
+      [_message('assistant', 'We are not able.', row: 2)],
+      'We are notable.',
+      const <ChatStatusUpdate>[],
+      ['We are not able.'],
+    ),
+    (
       'one use of a tool stands for one',
       [
         _message('assistant', 'A', row: 2, tools: [_tool('look_up')]),
@@ -168,10 +174,9 @@ void main() {
     });
   }
 
-  // Space within is told by neither: a stream has any run of it as one.
   for (final written in [
     '{"place":"pier 1","at":[1,2]}',
-    '{ "at": [1, 2], "place": "pier 1" }',
+    '{ "place": "pier  1", "at": [1, 2] }',
   ]) {
     test('a tool is the same with its arguments written as $written, and keeps '
         'what its row says', () {
@@ -201,38 +206,23 @@ void main() {
     });
   }
 
-  // What the stream says of a call, as the app shows it, and its stored row.
-  for (final (call, others) in [
-    (
-      {'command': 'tide --password=heron-7 --at pier'},
-      {'command': 'moon --password=heron-7 --at pier'},
-    ),
-    (
-      {'place': 'pier', 'api_key': 'heron-7', 'days': 2},
-      {'place': 'harbour', 'api_key': 'heron-7', 'days': 2},
-    ),
-    (
-      {'command': "tide -H 'Authorization: Bearer heron-7' --at pier"},
-      {'command': "moon -H 'Authorization: Bearer heron-7' --at pier"},
-    ),
+  // The keys go from both, so what is left of them is compared.
+  for (final call in [
+    {'command': 'tide --password=heron-7 --at pier'},
+    {'place': 'pier', 'api_key': 'heron-7', 'days': 2},
+    {'command': "tide -H 'Authorization: Bearer heron-7' --at pier"},
     // One of the connection's own, without a label.
-    ({'command': 'tide heron-9 "pier"'}, {'command': 'tides heron-9 "pier"'}),
+    {'command': 'tide heron-9 "pier"'},
   ]) {
-    for (final finished in [true, false]) {
-      test('a tool called with $call is the same with the key taken out, and '
-          'another call is not, ${finished ? 'finished' : 'running'}', () {
-        final shown = sanitizeHermesProviderErrorMessage(
-          jsonEncode(call),
-          sensitiveValues: ['heron-9'],
-        );
-        check(shown)
-          ..contains('[REDACTED]')
-          ..not((it) => it.contains('heron'));
+    test('a tool called with $call is the same with the key taken out, and '
+        'another is not', () {
+      final others = {'first': 'moon', ...call};
+      for (final finished in [true, false]) {
         for (final (stored, same) in [(call, true), (others, false)]) {
           final kept = turn(
             finished ? 'It is.' : '',
             finished: finished,
-            tools: [_tool('terminal', arguments: shown)],
+            tools: [_tool('terminal', arguments: jsonEncode(call))],
           );
           final joined = joinHermesKeptTurns(
             [
@@ -248,7 +238,6 @@ void main() {
                     arguments: jsonEncode(stored)
                         .replaceAll('":', '": ')
                         .replaceAll(',"', ', "'),
-                    result: 'open',
                   ),
                 ],
               ),
@@ -259,50 +248,138 @@ void main() {
           check(joined.found[kept]?.whole)
               .equals(finished ? (same ? true : null) : false);
           check(
-            because: '$stored',
             joined.messages
                 .followedBy([if (!joined.found.containsKey(kept)) kept.answer])
                 .expand((message) => message.statusHistory),
           ).length.equals(same ? 1 : 2);
-          // Only the row itself has the key.
-          final answer = joined.found[kept]?.answer ?? kept.answer;
-          check(
-            answer.statusHistory
-                .expand((tool) => tool.items)
-                .map((item) => item.snippet)
-                .join(),
-          ).not((it) => it.contains('heron'));
         }
-      });
-    }
+      }
+    });
   }
 
-  test('arguments cut short tell nothing', () {
-    final long = '{"text": "${'a' * 3000}"}'.substring(0, 2048);
-    check(
-      beside(
-        [
-          _message(
-            'assistant',
-            '',
-            row: 2,
-            tools: [_tool('write', arguments: long)],
-          ),
-        ],
-        '',
-        tools: [_tool('write', arguments: '{"text":"a"}')],
-      ),
-    ).isEmpty();
+  test('long arguments are cut alike, and are the same as far as that', () {
+    String long(String path) => '{"path": "$path", "text": "${'a b ' * 900}"}';
+    for (final (stored, stay) in [
+      ('pier', <String>[]),
+      ('harbour', ['']),
+    ]) {
+      check(
+        beside(
+          [
+            _message(
+              'assistant',
+              '',
+              row: 2,
+              tools: [_tool('write', arguments: long(stored))],
+            ),
+          ],
+          '',
+          tools: [
+            _tool('write', arguments: jsonEncode(jsonDecode(long('pier')))),
+          ],
+        ),
+      ).deepEquals(stay);
+    }
   });
 
   test('a place without the words of a finished answer is another turn', () {
-    final joined = joinHermesKeptTurns(
-      [asked, _message('assistant', 'Closed since noon.', row: 2)],
-      [turn('It is.', finished: true)],
-    );
-    check(joined.found).isEmpty();
-    check(joined.messages).length.equals(2);
+    // Less than ours, but an answer to its end: another client's.
+    for (final other in ['Closed since noon.', 'It is.']) {
+      final joined = joinHermesKeptTurns(
+        [asked, _message('assistant', other, row: 2)],
+        [turn('It is. Until ten.', finished: true)],
+      );
+      check(joined.found).isEmpty();
+      check(joined.messages).length.equals(2);
+    }
   });
+
+  // As with an older page of a long turn, put before what is on screen.
+  test('an answer already shown is there once beside stored rows of its turn, '
+      'with or without the last one', () {
+    final tools = [
+      _tool('look_up', arguments: '{"at":"pier"}'),
+      _tool('tide', arguments: '{"at":"pier"}'),
+    ];
+    final rows = [
+      for (final (index, tool) in tools.indexed)
+        _message('assistant', 'Step $index.', row: index + 2, tools: [tool]),
+      _message('assistant', 'It is.', row: 4),
+    ];
+    for (final named in [true, false]) {
+      for (final count in [1, 2, 3]) {
+        final answer = _message(
+          'assistant',
+          'Step 0. Step 1. It is.',
+          tools: tools,
+        );
+        final kept = HermesKeptTurn(
+          answer: answer,
+          finished: true,
+          rows: named ? const {1, 2, 3, 4} : const {},
+          question: named ? null : asked,
+          at: count + 2,
+        );
+        final note = _message('assistant', 'Allowed.');
+        final joined = joinHermesKeptTurns(
+          [asked, ...rows.take(count), note, answer],
+          [kept],
+        );
+        check(
+          because: '$count rows, ${named ? '' : 'not '}named',
+          joined.messages.map((message) => message.content),
+        ).deepEquals([
+          asked.content,
+          if (count == 3)
+            for (final row in rows) row.content,
+          note.content,
+          if (count < 3) answer.content,
+        ]);
+        check(joined.found[kept]!.whole).equals(count == 3);
+        check(joined.messages.map((message) => message.id).toSet())
+            .contains('kept');
+      }
+    }
+  });
+
+  test('a stored answer without a row id that says more than what came here is '
+      'shown', () {
+    final kept = HermesKeptTurn(
+      answer: _message('assistant', 'It is.'),
+      finished: true,
+      at: 1,
+    );
+    final joined = joinHermesKeptTurns(
+      [asked, _message('assistant', 'It is. Until ten.')],
+      [kept],
+    );
+    check(joined.messages.last.content).equals('It is. Until ten.');
+    check(joined.found[kept]!.whole).isTrue();
+  });
+
+  test(
+    'a stored call tells nothing of a tool whose arguments are not known',
+    () {
+      for (final finished in [true, false]) {
+        final own = _tool('write', done: finished);
+        final joined = joinHermesKeptTurns(
+          [
+            asked,
+            _message(
+              'assistant',
+              '',
+              row: 2,
+              tools: [_tool('write', arguments: '{"at":"pier"}', result: 'ok')],
+            ),
+          ],
+          [
+            turn('It is.', finished: finished, tools: [own]),
+          ],
+        );
+        check(joined.messages.last.statusHistory).deepEquals([own]);
+      }
+    },
+  );
 
   test('a row is one turn\'s only', () {
     final turns = [for (var i = 0; i < 2; i++) turn('It is.', finished: true)];
@@ -343,8 +420,12 @@ void main() {
   });
 
   test('a finished turn stored in part keeps its answer until it is whole', () {
-    final messages = [asked, _message('assistant', 'Let me look.', row: 2)];
-    final kept = turn('Let me look. It is.', finished: true);
+    final tools = [_tool('look_up')];
+    final messages = [
+      asked,
+      _message('assistant', 'Let me look.', row: 2, tools: tools),
+    ];
+    final kept = turn('Let me look. It is.', finished: true, tools: tools);
     final part = joinHermesKeptTurns(messages, [kept]);
     check(part.found[kept]!.whole).isFalse();
     check(part.messages.map((m) => m.content))

@@ -48,14 +48,44 @@ int? hermesChatMessageRowId(ChatMessage message) {
 
 final Expando<bool> _trustedLocalDocumentDescriptors = Expando<bool>();
 
+const String kHermesToolArgumentsTitle = 'Arguments';
+
+/// What a tool was called with, [value] as the stream or the stored row has it:
+/// the same text from both, as they are told apart by it. Redacted of
+/// [sensitiveValues] and labelled keys.
+ChatStatusItem? hermesToolArgumentsItem(
+  Object? value, {
+  Iterable<String> sensitiveValues = const <String>[],
+}) {
+  var arguments = value;
+  if (value is String) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map || decoded is List) arguments = decoded;
+    } on FormatException {
+      // Text of the tool's own.
+    }
+  }
+  return hermesToolDetailItem(
+    kHermesToolArgumentsTitle,
+    arguments,
+    sanitize: (raw) => sanitizeProviderErrorMessage(
+      raw,
+      fallback: '',
+      sensitiveValues: sensitiveValues,
+      maxCharacters: 2048,
+    ),
+  );
+}
+
 ChatStatusItem? hermesToolDetailItem(
   String title,
   Object? value, {
-  String Function(String)? sanitize,
+  required String? Function(String) sanitize,
 }) {
   if (value == null) return null;
   final raw = value is String ? value : jsonEncode(value);
-  final safe = sanitize?.call(raw) ?? _persistedHermesToolDetail(raw);
+  final safe = sanitize(raw);
   if (safe == null || safe.trim().isEmpty) return null;
   return ChatStatusItem(
     title: title,
@@ -134,8 +164,8 @@ List<ChatMessage> restoreHermesDesktopRunningMessage(
 /// Tolerant of the shape variations across Hermes versions: content may be a
 /// plain string or an array of typed text/image parts. System rows are skipped;
 /// persisted tool rows are folded into status history on the assistant row
-/// that requested them. An edit's stored diff is redacted of
-/// [sensitiveValues] (the connection's secrets), as a live one is. The row
+/// that requested them. Their arguments, results and diffs are redacted of
+/// [sensitiveValues] (the connection's secrets), as live ones are. The row
 /// Hermes writes to close a failed turn comes back as that turn's error
 /// card, its text checked against [sensitiveValues] too.
 List<ChatMessage> hermesMessagesToChatMessages(
@@ -202,6 +232,7 @@ List<ChatMessage> hermesMessagesToChatMessages(
             item,
             messageIndex: messages.length,
             pendingTools: pendingTools,
+            sensitiveValues: sensitiveValues,
           )
         : const <ChatStatusUpdate>[];
     if (content.isEmpty && files.isEmpty && statusHistory.isEmpty) continue;
@@ -297,6 +328,7 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
   Map<String, dynamic> item, {
   required int messageIndex,
   required Map<String, ({int messageIndex, int statusIndex})> pendingTools,
+  required Iterable<String> sensitiveValues,
 }) {
   final rawCalls = item['tool_calls'] ?? item['toolCalls'];
   if (rawCalls is! List) return const <ChatStatusUpdate>[];
@@ -315,7 +347,6 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
     final arguments = function is Map
         ? function['arguments']
         : rawCall['arguments'] ?? rawCall['args'];
-    final safeArguments = _persistedHermesToolDetail(arguments);
     final statusIndex = statuses.length;
     statuses.add(
       ChatStatusUpdate(
@@ -323,9 +354,9 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
         description: safeName,
         done: false,
         occurredAt: occurredAt,
-        items: safeArguments == null
-            ? const []
-            : [hermesToolDetailItem('Arguments', safeArguments)!],
+        items: [
+          ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
+        ],
       ),
     );
     final callId = validateHermesOpaqueIdentifier(
@@ -357,10 +388,14 @@ String _persistedHermesToolAction(String raw, String safeName) {
   return 'hermes_tool_opaque';
 }
 
-String? _persistedHermesToolDetail(Object? value) {
-  if (value == null) return null;
-  final text = value is String ? value : jsonEncode(value);
-  final safe = text.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '�');
+/// [text], a stored result, redacted as a live one is, but with its lines.
+String? _persistedHermesToolDetail(String text, Iterable<String> secrets) {
+  final redacted = redactSecretsAndCredentialLabels(
+    text,
+    sensitiveValues: secrets,
+  );
+  if (redacted == null) return null;
+  final safe = redacted.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '�');
   if (safe.trim().isEmpty) return null;
   return String.fromCharCodes(safe.runes.take(2048));
 }
@@ -442,9 +477,6 @@ void _completePersistedHermesTool(
   final message = messages[pending.messageIndex];
   if (pending.statusIndex >= message.statusHistory.length) return;
   final statuses = List<ChatStatusUpdate>.from(message.statusHistory);
-  final result = _persistedHermesToolDetail(
-    item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
-  );
   // Hermes 0.23 stores the diff with the row's display metadata; earlier
   // rows carried it at the top level.
   final rawDiff =
@@ -454,8 +486,11 @@ void _completePersistedHermesTool(
       : null;
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
-    if (result != null)
-      hermesToolDetailItem(item['error'] != null ? 'Error' : 'Result', result)!,
+    ?hermesToolDetailItem(
+      item['error'] != null ? 'Error' : 'Result',
+      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
+      sanitize: (raw) => _persistedHermesToolDetail(raw, sensitiveValues),
+    ),
     if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),
   ];
   statuses[pending.statusIndex] = statuses[pending.statusIndex].copyWith(

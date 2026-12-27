@@ -870,6 +870,36 @@ void main() {
     check(report.totals.costEstimated).isFalse();
     check(report.canCompact).isFalse();
   });
+
+  test('a tool tells its arguments and result as JSON, also at its end', () async {
+    final gateway = _Gateway();
+    final service = _service(gateway);
+    final stream = await service.streamDesktopResponse(
+      HermesChatInput.text('Any tide?'),
+      sessionId: 'stored-1',
+      options: const HermesDesktopSessionOptions(),
+    );
+    final events = stream.events.toList();
+    await _settle();
+    final call = <String, dynamic>{
+      'name': 'terminal',
+      'args': {'command': 'echo a b'},
+    };
+    gateway
+      ..emit('message.start', const {})
+      ..emit('tool.start', call)
+      ..emit('tool.complete', {
+        ...call,
+        'result': {'output': 'a b'},
+      })
+      ..emit('message.complete', const {'text': 'Done.'})
+      ..emit('session.info', const {'running': false});
+    final tools = (await events).whereType<HermesToolProgress>();
+    check(tools.map((tool) => (tool.arguments, tool.result))).deepEquals([
+      ('{"command":"echo a b"}', null),
+      ('{"command":"echo a b"}', '{"output":"a b"}'),
+    ]);
+  });
 }
 
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}

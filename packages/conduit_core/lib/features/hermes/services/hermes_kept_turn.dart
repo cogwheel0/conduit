@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:collection/collection.dart';
 
 import '../../../models/chat_message.dart';
@@ -61,13 +59,15 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
     ...turns.where((turn) => turn.rows.isNotEmpty),
     ...turns.where((turn) => turn.rows.isEmpty),
   ]) {
-    if (turn.at case final at?
-        when turn.finished && _isShown(messages[at], turn.answer)) {
-      found[turn] = (answer: turn.answer, whole: false);
+    final shownAt = _shownAt(messages, turn);
+    final (:held, :whole) = _find(messages, turn);
+    if (held.isEmpty || held.any(taken.contains)) {
+      if (shownAt != null) {
+        shown[shownAt] = [turn.answer];
+        found[turn] = (answer: turn.answer, whole: false);
+      }
       continue;
     }
-    final (:held, :whole) = _find(messages, turn);
-    if (held.isEmpty || held.any(taken.contains)) continue;
     taken.addAll(held);
     final rows = [for (final index in held) messages[index]];
     final (:repeated, :answer) = _repeat(turn, rows);
@@ -78,6 +78,7 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
         // One that says less may have failed here alone.
         failure: repeated.length == rows.length,
       );
+      if (shownAt != null) shown[shownAt] = const [];
       for (final (place, index) in held.indexed) {
         shown[index] = [stored[place]];
       }
@@ -89,9 +90,10 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
       shown[index] = [
         if (!repeated.contains(place))
           row.id == answer.id ? row.copyWith(id: '${row.id}-stored') : row,
-        if (index == held.last) answer,
+        if (index == held.last && shownAt == null) answer,
       ];
     }
+    if (shownAt != null) shown[shownAt] = [answer];
     found[turn] = (answer: answer, whole: false);
   }
   if (found.isEmpty) return (messages: messages, found: found);
@@ -104,16 +106,18 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
   );
 }
 
-/// Whether [message] is [answer] itself, as it was shown before, and no row of
-/// Hermes's: that says nothing of what is stored.
-bool _isShown(ChatMessage message, ChatMessage answer) =>
-    hermesChatMessageRowId(message) == null &&
-    message.content == answer.content &&
-    message.error == answer.error &&
-    const ListEquality<ChatStatusUpdate>().equals(
-      message.statusHistory,
-      answer.statusHistory,
-    );
+/// Where [messages] has the answer of [turn] as it was shown before, and no row
+/// of Hermes's: it says nothing of what is stored, and stays in its place until
+/// the turn is stored whole. A row without an id says something else, if it
+/// can be told at all.
+int? _shownAt(List<ChatMessage> messages, HermesKeptTurn turn) {
+  final at = turn.at;
+  return at != null &&
+          hermesChatMessageRowId(messages[at]) == null &&
+          (!turn.finished || messages[at].content == turn.answer.content)
+      ? at
+      : null;
+}
 
 /// The indices in [messages] of the rows of [turn], and whether they are the
 /// whole of it.
@@ -172,7 +176,14 @@ bool _isShown(ChatMessage message, ChatMessage answer) =>
   final there = as(_answerAround(messages, place + 1, turn));
   if (there.held.isEmpty || there.whole) return there;
   final rows = [for (final index in there.held) messages[index]];
-  return _repeat(turn, rows).repeated.length == rows.length ? there : none;
+  // A row without a tool is an answer's end. Where ours goes on after it, that
+  // is another client's answer to the same question.
+  final ends =
+      rows.last.statusHistory.any(_isTool) ||
+      _Words(turn.answer.content).endsWith(rows.last.content);
+  return ends && _repeat(turn, rows).repeated.length == rows.length
+      ? there
+      : none;
 }
 
 /// The rows of the answer that [index] is in, up to the questions around it.
@@ -189,7 +200,7 @@ List<int> _answerAround(
   }
   return [
     for (var i = start; i < messages.length && messages[i].role != 'user'; i++)
-      if (i == turn.at ||
+      if (i == turn.at && i != _shownAt(messages, turn) ||
           messages[i].role == 'assistant' &&
               messages[i].metadata?['archivedVariant'] != true &&
               (hermesChatMessageRowId(messages[i]) != null ||
@@ -352,67 +363,33 @@ bool _isTool(ChatStatusUpdate status) =>
 bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
   if (a.action != b.action) return false;
   final (one, other) = (_arguments(a), _arguments(b));
-  return one == null ||
-      other == null ||
-      const DeepCollectionEquality().equals(one, other) ||
-      _beginsAs(one, other) ||
-      _beginsAs(other, one);
+  return one == null || other == null || one == other;
 }
 
-/// Whether [other] begins as [shown] does, up to where a password or key was
-/// taken out of [shown] for being shown: what follows there says nothing, as
-/// more than the key can be gone. A row has it all.
-bool _beginsAs(Object shown, Object other) {
-  String written(Object arguments) =>
-      arguments is String ? arguments : jsonEncode(arguments);
-  final said = written(shown);
-  final end = said.indexOf(_redacted);
-  if (end < 0) return false;
-  // `key="…` is shown as `key: `.
-  const between = r'''[\s:="'\\]''';
-  final before = said.substring(0, end);
-  final told = before.replaceFirst(RegExp('$between+\$'), '');
-  return written(
-    other,
-  ).startsWith(RegExp(RegExp.escape(told) + (told == before ? '' : between)));
-}
-
-/// What [tool] was called with, read from its JSON; text that is none stands
-/// for itself. Null where it isn't told, or was cut short.
-Object? _arguments(ChatStatusUpdate tool) {
-  final text = tool.items
-      .where((item) => item.title == 'Arguments')
-      .firstOrNull
-      ?.snippet;
-  if (text == null || text.length >= 2048) return null;
-  // A stream has any run of space as one.
-  final said = text.replaceAll(_space, ' ');
-  try {
-    return jsonDecode(said);
-  } on FormatException {
-    return said;
-  }
-}
+/// What [tool] was called with ([hermesToolArgumentsItem]), null where it isn't
+/// told.
+String? _arguments(ChatStatusUpdate tool) => tool.items
+    .where((item) => item.title == kHermesToolArgumentsTitle)
+    .firstOrNull
+    ?.snippet;
 
 /// [tool] with the details [first] has, or those it lacks itself and [more]
 /// has, and done if it [ended] there. What a failed one says is an error to its
-/// stream and can be a result to its row: only one of the two is taken. What
-/// [tool] has redacted stays so.
+/// stream and can be a result to its row: only one of the two is taken. Nothing
+/// is where it isn't known that both were called with the same.
 ChatStatusUpdate _withDetails(
   ChatStatusUpdate tool, {
   ChatStatusUpdate? first,
   ChatStatusUpdate? more,
   required bool ended,
 }) {
+  final done = tool.done == true || ended;
+  if (_arguments(tool) == null || _arguments(first ?? more!) == null) {
+    return tool.copyWith(done: done);
+  }
   String? kind(ChatStatusItem item) =>
       item.title == 'Error' ? 'Result' : item.title;
-  final redacted = {
-    for (final item in tool.items)
-      if (item.snippet?.contains(_redacted) ?? false) kind(item): item,
-  };
-  final own = [
-    for (final item in first?.items ?? tool.items) redacted[kind(item)] ?? item,
-  ];
+  final own = first?.items ?? tool.items;
   final others = first == null ? more!.items : tool.items;
   final kinds = own.map(kind).toSet();
   return tool.copyWith(
@@ -421,12 +398,9 @@ ChatStatusUpdate _withDetails(
       for (final item in others)
         if (!kinds.contains(kind(item))) item,
     ],
-    done: tool.done == true || ended,
+    done: done,
   );
 }
-
-/// What stands for a password or key in what is shown of a stream.
-const _redacted = '[REDACTED]';
 
 bool _hasFile(ChatMessage message, Map<String, dynamic> file) =>
     (message.files ?? const <Map<String, dynamic>>[]).any(
@@ -438,52 +412,39 @@ bool _hasFile(ChatMessage message, Map<String, dynamic> file) =>
 final _space = RegExp(r'\s+');
 final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
-/// A text to find others in, whatever space is between their words.
+/// A text to find others in, any space between their words being alike.
 final class _Words {
-  _Words(String text) {
-    final bare = StringBuffer();
-    for (final part in _space.allMatches(text)) {
-      _add(bare, text, part.start);
-      _read = part.end;
-    }
-    _add(bare, text, text.length);
-    _bare = bare.toString();
-  }
+  _Words(String text) : _text = _spaced(text);
 
-  late final String _bare;
-  int _read = 0;
+  final String _text;
 
-  /// Where a word begins after space.
-  final _starts = <int>{};
+  static String _spaced(String text) => text.trim().replaceAll(_space, ' ');
 
-  void _add(StringBuffer bare, String text, int end) {
-    if (_read >= end) return;
-    _starts.add(bare.length);
-    bare.write(text.substring(_read, end));
-  }
+  int get length => _text.length;
 
-  int get length => _bare.length;
+  String from(int start) => _text.substring(start);
 
-  String from(int start) => _bare.substring(start);
+  bool endsWith(String text) => _text.endsWith(_spaced(text));
 
   /// Where [text] ends in this one, looked for from [from] on, or only
   /// [rightThere]; null where it isn't, or only within longer words.
   int? after(String text, int from, {bool rightThere = false}) {
-    final bare = text.replaceAll(_space, '');
-    if (bare.isEmpty) return from;
+    final wanted = _spaced(text);
+    if (wanted.isEmpty) return from;
     bool cuts(int at) =>
         at > 0 &&
-        at < _bare.length &&
-        !_starts.contains(at) &&
-        _letter.hasMatch(_bare[at - 1]) &&
-        _letter.hasMatch(_bare[at]);
+        at < _text.length &&
+        _letter.hasMatch(_text[at - 1]) &&
+        _letter.hasMatch(_text[at]);
     for (
-      var at = _bare.indexOf(bare, from);
+      var at = _text.indexOf(wanted, from);
       at >= 0;
-      at = _bare.indexOf(bare, at + 1)
+      at = _text.indexOf(wanted, at + 1)
     ) {
-      if (rightThere && at > from) return null;
-      if (!cuts(at) && !cuts(at + bare.length)) return at + bare.length;
+      if (rightThere && _text.substring(from, at).trim().isNotEmpty) {
+        return null;
+      }
+      if (!cuts(at) && !cuts(at + wanted.length)) return at + wanted.length;
     }
     return null;
   }

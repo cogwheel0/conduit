@@ -1247,26 +1247,6 @@ void main() {
     ]);
   });
 
-  test('a tool tells its arguments and result as JSON, also at its end', () async {
-    final turn = await _streamTurn((harness) {
-      harness.event('runtime-race', 'message.start');
-      final call = {
-        'name': 'terminal',
-        'args': {'command': 'echo a b'},
-      };
-      harness.event('runtime-race', 'tool.start', call);
-      call['result'] = {'output': 'a b'};
-      harness.event('runtime-race', 'tool.complete', call);
-      harness.event('runtime-race', 'message.complete', {'text': 'Done.'});
-      harness.sessionInfo('runtime-race', running: false);
-    });
-    final tools = turn.events.whereType<HermesToolProgress>();
-    check(tools.map((tool) => (tool.arguments, tool.result))).deepEquals([
-      ('{"command":"echo a b"}', null),
-      ('{"command":"echo a b"}', '{"output":"a b"}'),
-    ]);
-  });
-
   test('a forwarded prompt ends at message.complete', () async {
     final turn = await _streamTurn(
       submitResult: {

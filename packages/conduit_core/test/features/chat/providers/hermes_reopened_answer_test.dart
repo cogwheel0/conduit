@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show kHermesModelSwitchKeptKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -77,7 +79,12 @@ const _toolStarts = HermesToolProgress(
   arguments: '{"place":"pier"}',
   done: false,
 );
-const _toolEnds = HermesToolProgress(toolName: 'look_up', done: true);
+const _toolEnds = HermesToolProgress(
+  toolName: 'look_up',
+  arguments: '{"place":"pier"}',
+  done: true,
+);
+const _toolEndsBare = HermesToolProgress(toolName: 'look_up', done: true);
 
 /// The rows Hermes stores for a question, one tool call and the answer, from
 /// row [first]; the last [without] of them not stored yet.
@@ -235,18 +242,28 @@ void main() {
   List<ChatMessage> read(List<Map<String, dynamic>> rows) =>
       hermesMessagesToChatMessages(rows, modelId: 'hermes');
 
-  /// Leaves the chat for another and opens it again on [rows].
-  void openAgain(List<Map<String, dynamic>> rows) {
+  /// Leaves the chat for another and opens it again on [messages].
+  void openAgainOn(List<ChatMessage> messages) {
     final active = container.read(activeConversationProvider.notifier);
     active.set(chat('elsewhere', const []));
-    active.set(chat('session-1', read(rows)));
+    active.set(chat('session-1', messages));
   }
+
+  void openAgain(List<Map<String, dynamic>> rows) => openAgainOn(read(rows));
 
   /// What the chat shows: each message's words, and how many tools ran.
   List<String> shown() => [
     for (final message in container.read(chatMessagesProvider))
       '${message.role}: ${message.content} '
           '(${message.statusHistory.where((s) => s.action?.startsWith('hermes_tool_') ?? false).length})',
+  ];
+
+  /// What each tool shown says of itself.
+  List<List<String?>> details() => [
+    for (final message in container.read(chatMessagesProvider))
+      for (final status in message.statusHistory)
+        if (status.action?.startsWith('hermes_tool_') ?? false)
+          [for (final item in status.items) item.snippet],
   ];
 
   const live = [_toolStarts, _toolEnds, HermesTokenDelta(_said)];
@@ -492,14 +509,6 @@ void main() {
     check(shown()).deepEquals(asStored);
   });
 
-  /// What each tool shown says of itself.
-  List<List<String?>> details() => [
-    for (final message in container.read(chatMessagesProvider))
-      for (final status in message.statusHistory)
-        if (status.action?.startsWith('hermes_tool_') ?? false)
-          [for (final item in status.items) item.snippet],
-  ];
-
   for (final ends in [true, false]) {
     test("a stored tool's result is there, in an answer "
         '${ends ? 'that ended' : 'still written'}', () async {
@@ -510,7 +519,7 @@ void main() {
       ], ends: ends);
       openAgain(_rows(10, without: 1));
       check(details()).deepEquals([
-        ['{"place": "pier"}', 'open'],
+        ['{"place":"pier"}', 'open'],
       ]);
       check(container.read(chatMessagesProvider)).length.equals(2);
     });
@@ -581,6 +590,133 @@ void main() {
       ..has((it) => it.content, 'content').equals(_said)
       ..has((it) => it.id, 'id').equals(kept.id)
       ..has((it) => it.error, 'error').isNull();
+  });
+
+  test('an answer on screen gets back what it cost, and is kept until it is '
+      'stored', () async {
+    await ask([
+      ...live,
+      const HermesTurnUsage(inputTokens: 7, outputTokens: 3),
+    ]);
+    final messages = container.read(chatMessagesProvider);
+    final answer = messages.last;
+    check(answer.usage).isNotNull();
+    container.read(chatMessagesProvider.notifier).setMessages([
+      messages.first,
+      answer.copyWith(usage: null),
+    ]);
+    check(container.read(chatMessagesProvider).last.usage)
+        .isNotNull()
+        .deepEquals(answer.usage!);
+    openAgain(const []);
+    check(shown()).deepEquals([once.last]);
+  });
+
+  test('a password or key hidden while a tool ran stays hidden once it is '
+      'stored', () async {
+    for (final receipt in [true, false]) {
+      openApp();
+      const call = '{"command":"tide --password=heron-7","secret":"heron-8"}';
+      const result = '{"token": "Bearer heron-9", "tide": "low"}';
+      await ask([
+        for (final done in [false, true])
+          HermesToolProgress(
+            toolName: 'look_up',
+            arguments: call,
+            result: done ? result : null,
+            done: done,
+          ),
+        const HermesTokenDelta(_said),
+        if (receipt) _receipt(10),
+      ]);
+      check('${details()}').not((it) => it.contains('heron'));
+      final rows = _rows(10);
+      ((rows[1]['tool_calls'] as List).single as Map)['function'] = {
+        'name': 'look_up',
+        'arguments': call.replaceAll(':"', ': "'),
+      };
+      rows[2]['content'] = result;
+      for (var again = 0; again < 2; again++) {
+        openAgain(rows);
+        check(shown()).deepEquals(asStored);
+        check('${details()}')
+          ..not((it) => it.contains('heron'))
+          ..contains('[REDACTED]')
+          ..contains('low');
+      }
+    }
+  });
+
+  test('a question never sent does not count towards the place of one that '
+      'was', () async {
+    final said = ChatMessage(
+      id: 'unsent',
+      role: 'user',
+      content: _asked,
+      timestamp: DateTime.utc(2026, 12, 27),
+    );
+    container.read(chatMessagesProvider.notifier).setMessages([
+      said,
+      said.copyWith(
+        id: 'note',
+        role: 'assistant',
+        content: 'The model stays.',
+        metadata: const {kHermesModelSwitchKeptKey: true},
+      ),
+    ]);
+    await ask(live);
+    openAgain(_rows(10));
+    check(shown()).deepEquals(asStored);
+  });
+
+  test('a long answer opened on the page of its last steps has each step once '
+      'when the page before is loaded', () async {
+    for (final without in [0, 1]) {
+      openApp();
+      await ask([
+        for (final place in ['pier', 'harbour']) ...[
+          HermesTokenDelta('To the $place. '),
+          for (final done in [false, true])
+            HermesToolProgress(
+              toolName: 'look_up',
+              arguments: '{"place":"$place"}',
+              done: done,
+            ),
+        ],
+        const HermesTokenDelta(_said),
+        HermesPromptStored.of(10, const {
+          'user_row_id': 10,
+          'row_ids': [10, 11, 12, 13, 14, 15],
+        }),
+      ]);
+      final rows = [
+        ..._rows(10, step: 'To the pier.').take(3),
+        ..._rows(12, step: 'To the harbour.', place: 'harbour').sublist(1, 3),
+        {'id': 15, 'role': 'assistant', 'content': _said},
+      ];
+      final whole = read(rows.sublist(0, rows.length - without));
+      final page = [
+        for (final message in whole)
+          if ((hermesChatMessageRowId(message) ?? 0) > 12) message,
+      ];
+      openAgainOn(page);
+      container.read(chatMessagesProvider.notifier).setMessages([
+        for (final message in whole)
+          if ((hermesChatMessageRowId(message) ?? 0) <= 12) message,
+        ...container.read(chatMessagesProvider),
+      ]);
+      final all = container
+          .read(chatMessagesProvider)
+          .map((message) => message.content)
+          .join(' ');
+      for (final words in ['To the pier.', 'To the harbour.', _said]) {
+        check(
+          because: 'without $without: ${shown()}',
+          words.allMatches(all),
+        ).length.equals(1);
+      }
+      check(details()).length.equals(2);
+    }
   });
 
   test('a question kept to find its answer counts towards what is kept, but '
@@ -708,7 +844,7 @@ void main() {
                   check(because: where, times(steps)).equals(turns);
                   check(because: where, details()).deepEquals([
                     for (var turn = 0; turn < turns; turn++)
-                      ['{"place": "pier"}', 'open'],
+                      ['{"place":"pier"}', 'open'],
                   ]);
                   check(because: where, times(_said)).equals(
                     turns - 1 + (said == _said && state != 'running' ? 1 : 0),
@@ -748,6 +884,7 @@ void main() {
   ]) {
     for (final (next, events) in <(String, List<HermesRunEvent>)>[
       ('the end of the tool', const [_toolEnds]),
+      ('its end alone', const [_toolEndsBare]),
       (
         'its end with all it has to say',
         const [
@@ -791,7 +928,11 @@ void main() {
             arguments: '{"place":"harbour"}',
             done: false,
           ),
-          _toolEnds,
+          HermesToolProgress(
+            toolName: 'look_up',
+            arguments: '{"place":"harbour"}',
+            done: true,
+          ),
         ],
       ),
       (
@@ -875,8 +1016,8 @@ void main() {
           ]);
           check(details()).deepEquals([
             for (var call = 0; call < 1 + missed; call++)
-              ['{"place": "pier"}', 'open'],
-            if (more.isNotEmpty) ['{"place": "harbour"}', 'open'],
+              ['{"place":"pier"}', 'open'],
+            if (more.isNotEmpty) ['{"place":"harbour"}', 'open'],
           ]);
         }
       });
