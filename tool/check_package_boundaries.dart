@@ -128,6 +128,7 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/ConduitBridgeHost.swift',
   'ios/Runner/ConduitCarPlayBridge.swift',
   'ios/Runner/ConduitCarPlaySceneDelegate.swift',
+  'ios/Runner/ConduitLinkBridge.swift',
   'ios/Runner/ConduitPlatformApis.g.swift',
   'ios/Runner/CookieBridge.swift',
   'ios/Runner/FlutterHostChannel.swift',

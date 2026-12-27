@@ -268,6 +268,31 @@ Conversation _chatIn(ChatStorageKind storage, [String id = 'reeds']) =>
       storage,
     );
 
+/// Says who each reply was begun for.
+final class _SpeakerTts extends _FakeTextToSpeechService {
+  final speakers = <String?>[];
+  final fed = Completer<void>();
+
+  @override
+  Future<void> startStreamingTts({bool again = false, Object? speaker}) {
+    final Enum? source = (speaker as dynamic)?.source;
+    speakers.add(source?.name);
+    return super.startStreamingTts(again: again, speaker: speaker);
+  }
+
+  @override
+  Future<void> feedStreamingText(String accumulatedText) {
+    if (!fed.isCompleted) fed.complete();
+    return super.feedStreamingText(accumulatedText);
+  }
+
+  @override
+  Future<void> finishStreamingTts({String? finalText}) {
+    if (!fed.isCompleted) fed.complete();
+    return super.finishStreamingTts(finalText: finalText);
+  }
+}
+
 void _accountCases() {
   _earlierMessagesCases();
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
@@ -414,6 +439,84 @@ void _accountCases() {
     check(call.listens).isTrue();
     call.libreChat.end();
     await call.checkEnded();
+  });
+
+  test('a reply is spoken by the service of the model that writes it, though '
+      'another was chosen as the words went out', () async {
+    final hermes = hermesDesktopModel(
+      modelId: 'gull',
+      name: 'Gull',
+      provider: 'synthetic',
+    );
+    final gateway = HermesDesktopApiService(
+      config: const HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+      ),
+    );
+    addTearDown(gateway.close);
+    final input = _FakeVoiceInputService();
+    final tts = _SpeakerTts();
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        reviewerModeProvider.overrideWithValue(true),
+        apiServiceProvider.overrideWithValue(
+          ApiService(
+            serverConfig: _AgreedCall._server,
+            workerManager: WorkerManager(),
+          ),
+        ),
+        hermesApiServiceProvider.overrideWithValue(gateway),
+        modelsProvider.overrideWith(() => _FixedModels([_model, hermes])),
+        selectedModelProvider.overrideWithValue(_model),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        voiceModeInputProvider.overrideWithValue(input),
+        voiceModeSpeechProvider.overrideWithValue(tts),
+        chatVoiceSendProvider.overrideWithValue((
+          ref,
+          text, {
+          toolIds,
+          contextAttachments,
+          isVoiceMode = false,
+          voice,
+          onAssistantPlaceholderCreated,
+          agreed,
+        }) async {
+          final ChatMessagesNotifier page = ref.read(
+            chatMessagesProvider.notifier,
+          );
+          page.addMessage(
+            ChatMessage(
+              id: 'reply',
+              role: 'assistant',
+              content: 'Two gulls.',
+              timestamp: DateTime(2026),
+              model: hermes.id,
+            ),
+          );
+        }),
+        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+          _FakeChatVoiceBackgroundCoordinator(),
+        ),
+        voiceAudioSessionProvider.overrideWithValue(
+          _FakeChatVoiceAudioSessionCoordinator(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(modelsProvider.future);
+    final call = container.read(chatVoiceModeControllerProvider.notifier);
+    await call.start(startNewConversation: false);
+    await input.completeCurrent('What flies there?', close: false);
+    await tts.fed.future;
+    check(tts.speakers).deepEquals(['openWebUi', 'hermes']);
+    await call.stop();
   });
 
   test('a renewed token leaves the call on', () async {

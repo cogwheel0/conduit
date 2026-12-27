@@ -91,7 +91,11 @@ void main() {
       l10n.tailscaleAlwaysNotSavedNotConnected,
       isEmpty,
     ),
-    (ServerTailscaleRouting.never, l10n.libreChatUnreachable, isNotEmpty),
+    (
+      ServerTailscaleRouting.never,
+      l10n.libreChatRoutingNotSavedUnreachable,
+      isNotEmpty,
+    ),
   ]) {
     test("the check before a server's ${routing.name} is saved", () async {
       final store = LibreChatRegistryStore(InMemorySecureKeyValueStore());

@@ -1,3 +1,6 @@
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageIdentity, ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -53,6 +56,13 @@ void remapRouteSync(Ref ref) {
   final sub = ref.read(syncEngineProvider.notifier).remapEvents.listen((event) {
     if (event.entityKind == 'chat') {
       applyChatRemapToActiveConversation(ref, event);
+      String scoped(String rawId) => ChatStorageIdentity(
+        rawId: rawId,
+        storage: ChatStorageKind.openWebUi,
+      ).scopedId;
+      ref
+          .read(draftBoxesProvider)
+          .moved(scoped(event.fromId), scoped(event.toId));
       // A folder read just before has the server's row beside the local one.
       ref.read(conversationsProvider.notifier).refreshFolderConversations();
     } else if (event.entityKind == 'folder') {

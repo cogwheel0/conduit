@@ -688,6 +688,50 @@ void main() {
     check(container.read(apiServiceProvider)).identicalTo(before);
   });
 
+  test('a save as the same server is read again goes out at once, and the '
+      'reading still says what the server is', () async {
+    final container = process.container;
+    final from = (await container.read(activeServerProvider.future))!;
+    container.listen(apiServiceProvider, (_, _) {});
+    // Another change to it, saved but not read yet.
+    await device.storage.saveServerConfigs([from.copyWith(name: 'Renamed')]);
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    check(container.read(activeServerProvider).isRefreshing).isTrue();
+    container
+        .read(savedSessionHeadersProvider)
+        .saved(from, const {'Cookie': 'proxy_session=renewed'});
+    check(
+      container.read(apiServiceProvider)?.serverConfig.customHeaders['Cookie'],
+    ).equals('proxy_session=renewed');
+
+    check(
+      (await container.read(activeServerProvider.future))?.name,
+    ).equals('Renamed');
+  });
+
+  test('a save as another account\'s server is read is not shown in its '
+      'place', () async {
+    final container = process.container;
+    final from = (await container.read(activeServerProvider.future))!;
+    container.listen(apiServiceProvider, (_, _) {});
+    await device.storage.saveServerConfigs([
+      from,
+      const ServerConfig(id: 'b', name: 'B', url: 'http://127.0.0.1:1'),
+    ]);
+    await device.storage.setActiveServerId('b');
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    check(container.read(activeServerProvider).isRefreshing).isTrue();
+    final next = container.read(activeServerProvider.future);
+    container
+        .read(savedSessionHeadersProvider)
+        .saved(from, const {'Cookie': 'proxy_session=renewed'});
+    check((await next)?.id).equals('b');
+  });
+
   test('what another sign-in writes over cookies just saved is what goes out '
       'from then on', () async {
     final container = process.container;

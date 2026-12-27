@@ -206,14 +206,14 @@ void main() {
                   'by the server and voice it began with'}', () async {
       final mill = _Server()..pending['Ferry at noon.'] = Completer();
       final harbour = _Server();
-      final service = TextToSpeechService(serverSpeech: mill);
+      final service = TextToSpeechService();
       addTearDown(service.dispose);
       await service.initialize(engine: TtsEngine.server, serverVoice: 'oak');
       late final ChatVoiceSpeech speech;
       final facts = MicrophoneFacts(() => unawaited(speech.look()));
       final lost = <Object>[];
       speech = ChatVoiceSpeech(service, facts, (error, _) => lost.add(error));
-      await service.startStreamingTts();
+      await service.startStreamingTts(speaker: mill);
       speech.open();
       unawaited(speech.say('Ferry at noon.', whole: true));
       await pumpEventQueue();
@@ -234,6 +234,29 @@ void main() {
       ]);
       check(lost).length.equals(gone ? 1 : 0);
     });
+  }
+
+  for (final streaming in [false, true]) {
+    test(
+      '${streaming ? 'a call\'s reply' : 'a reading'} goes to the server '
+      'named as it began, though another is named while it gets ready',
+      () async {
+        final mill = _Server();
+        final harbour = _Server();
+        manager.setServerSpeech(mill);
+        final begun = streaming
+            ? manager.startStreaming(useServer: true)
+            : manager.speak('Ferry at noon.', useServer: true);
+        manager.setServerSpeech(harbour);
+        await begun;
+        if (streaming) {
+          await manager.finishStreaming(finalText: 'Ferry at noon.');
+        }
+        await pumpEventQueue();
+        check(mill.said.map((said) => said.$1)).deepEquals(['Ferry at noon.']);
+        check(harbour.said).isEmpty();
+      },
+    );
   }
 
   test('a streaming reading whose first clip cannot be kept fails, and says '

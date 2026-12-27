@@ -30,6 +30,8 @@ unic-langid = "0.9"
 url = "2"
 # Word and character steps in the note editor (GPUI Kit uses the same).
 unicode-segmentation = "1"
+# Letters without their accents, for a search (the formulas' parser has it).
+unicode-normalization = "0.1"
 log = "0.4"
 tokio = { version = "1.54", features = ["sync", "rt", "macros"] }
 base64 = "0.22"

@@ -14,7 +14,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show LibreChatAccountChangedException;
+    show LibreChatAccountChangedException, LibreChatChatUnavailableException;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException, LibreChatSessionExpiredException;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
@@ -270,8 +272,54 @@ class ConversationSelectionController
     }
     return switch (link) {
       chat.SharedChatLink() => _openShared(link),
-      chat.OwnChatLink(:final chatId) => _openOwn(chatId),
+      chat.OwnChatLink(:final chatId) => _openOwn(
+        chatId,
+        ChatStorageKind.openWebUi,
+      ),
     };
+  }
+
+  /// Opens the chat under [chatId], from a link that names no server
+  /// (`conduit://chat/{id}`): a chat of the account in charge as [selectLink]
+  /// opens one, else one kept on this device alone. Never
+  /// [SharedLinkOpening.noAccount] or [SharedLinkOpening.otherAccount].
+  Future<SharedLinkOpening> selectById(String chatId) async {
+    final asked = ++_sharedAsked;
+    final before = state.generation;
+    final storage = await _storageOf(chatId);
+    if (!ref.mounted || asked != _sharedAsked || state.generation != before) {
+      return SharedLinkOpening.canceled;
+    }
+    return storage == null
+        ? SharedLinkOpening.unavailable
+        : _openOwn(chatId, storage);
+  }
+
+  /// Where the chat under [chatId] is read from, or null when it is not on
+  /// this device and no server can be asked for it.
+  Future<ChatStorageKind?> _storageOf(String chatId) async {
+    final libreChat =
+        ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+    if (!libreChat) {
+      // As in [chat.chatLinkAccount]: chat is ready before the server is read.
+      try {
+        await ref.read(activeServerProvider.future);
+      } catch (_) {
+        // Unread, it leaves no client either.
+      }
+      if (!ref.mounted) return null;
+    }
+    final account = libreChat
+        ? ChatStorageKind.libreChat
+        : ChatStorageKind.openWebUi;
+    final stored = ref.read(chatDatabaseRepositoryProvider);
+    for (final storage in [account, ChatStorageKind.directLocal]) {
+      if (await stored.resolveChat(chatId, preferred: storage) != null) {
+        return storage;
+      }
+    }
+    if (!ref.mounted || !chat.isLinkedChatId(chatId)) return null;
+    return libreChat || ref.read(apiServiceProvider) != null ? account : null;
   }
 
   Future<SharedLinkOpening> _openShared(chat.SharedChatLink link) async {
@@ -326,10 +374,10 @@ class ConversationSelectionController
       if (identical(_superseded, cancellation)) _superseded = null;
     }
     // The share goes on in a chat the account may write in: that chat.
-    return _openOwn(own!);
+    return _openOwn(own!, ChatStorageKind.openWebUi);
   }
 
-  Future<SharedLinkOpening> _openOwn(String id) async {
+  Future<SharedLinkOpening> _openOwn(String id, ChatStorageKind storage) async {
     final summary = withChatStorageProvenance(
       Conversation(
         id: id,
@@ -337,7 +385,7 @@ class ConversationSelectionController
         createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       ),
-      ChatStorageKind.openWebUi,
+      storage,
     );
     // Read again, the chat on screen would lose what is not stored yet.
     if (isSameStoredConversation(
@@ -357,15 +405,19 @@ class ConversationSelectionController
     };
   }
 
-  SharedLinkOpening _whyNot(Object? error) {
-    if (error is! DioException) return SharedLinkOpening.failed;
-    return switch (chat.sharedChatRefusal(error)) {
+  SharedLinkOpening _whyNot(Object? error) => switch (error) {
+    DioException() => switch (chat.sharedChatRefusal(error)) {
       chat.SharedChatRefusal.unavailable => SharedLinkOpening.unavailable,
       chat.SharedChatRefusal.signedOut => SharedLinkOpening.signedOut,
       null when error.response == null => SharedLinkOpening.offline,
       null => SharedLinkOpening.failed,
-    };
-  }
+    },
+    LibreChatChatUnavailableException() ||
+    LibreChatApiException(statusCode: 404) => SharedLinkOpening.unavailable,
+    LibreChatSessionExpiredException() => SharedLinkOpening.signedOut,
+    LibreChatApiException(unanswered: _?) => SharedLinkOpening.offline,
+    _ => SharedLinkOpening.failed,
+  };
 
   Future<ConversationSelectionResult> _selectLocal(
     Conversation summary, {
@@ -708,14 +760,12 @@ class ConversationSelectionController
     Conversation full, {
     required String scopedId,
   }) {
+    ref.read(draftBoxesProvider).opening(full);
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
     final outgoing = ref.read(activeConversationProvider);
     if (!isSameStoredConversation(outgoing, summary)) {
       chat.clearSelectedFiltersForConversationBoundary(ref);
       ref.read(contextAttachmentsProvider.notifier).clear();
-      ref
-          .read(attachedFilesProvider.notifier)
-          .chatChanged(from: outgoing?.id, to: summary.id);
       if (outgoing != null) {
         markConversationRead(ref, conversationScopedId(outgoing));
       }

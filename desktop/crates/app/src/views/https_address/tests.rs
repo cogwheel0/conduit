@@ -89,7 +89,8 @@ fn a_server_typed_with_http_is_offered_its_https_address(cx: &mut TestAppContext
 }
 
 /// A password's fields give way to the notice for the way of signing in it is
-/// about, asked for again once a sign-in failed, and are back at https.
+/// about, asked for again once a sign-in failed or the connection is back, and
+/// are back at https.
 #[gpui_kit::test]
 fn a_password_is_only_asked_for_where_it_can_be_used(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
@@ -137,6 +138,14 @@ fn a_password_is_only_asked_for_where_it_can_be_used(cx: &mut TestAppContext) {
     };
     sign_in(vcx);
     assert_eq!(needed(vcx).as_deref(), Some(HTTPS));
+    let asked = || daemon.calls::<methods::ServersSignInHttps>().len();
+    let known = asked();
+    stores.connection.update(vcx, |c, cx| {
+        c.set_online(false, cx);
+        c.set_online(true, cx);
+    });
+    assert_eq!(needed(vcx).as_deref(), Some(HTTPS));
+    assert_eq!(asked(), known, "what is known isn't asked again");
     view.read_with(vcx, |v, cx| assert!(!v.ready(cx)));
     view.update(vcx, |v, cx| v.set_method(Method::Ldap, cx));
     assert_eq!(needed(vcx), None);
@@ -172,4 +181,35 @@ fn a_password_is_only_asked_for_where_it_can_be_used(cx: &mut TestAppContext) {
     assert_eq!(moves[2]["accountId"], "a");
     assert_eq!(moves[2]["address"], HTTPS);
     view.read_with(vcx, |v, _| assert!(!v.busy && v.error.is_none()));
+}
+
+/// A server that couldn't be reached as the page opened is asked again once the
+/// connection is back, by the way of signing in shown.
+#[gpui_kit::test]
+fn where_a_password_goes_is_asked_again_with_the_connection_back(cx: &mut TestAppContext) {
+    for failed in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ServersSignInHttps>(move |_| match failed {
+            true => Err(conduit_daemon::protocol::error("rpc.internal", "no answer")),
+            false => Ok(json!({})),
+        });
+        let (stores, _temp) = stores(&daemon, cx);
+        let mut accounts = list(vec![account("a", "Avery", true, false)]);
+        accounts.accounts[0].connection.url = HTTP.into();
+        stores.accounts.update(cx, |a, cx| a.adopt(accounts, cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(view.read_with(vcx, |v, cx| v.https_needed(cx)), None);
+
+        daemon.on::<methods::ServersSignInHttps>(|_| Ok(json!({"address": HTTPS})));
+        stores.connection.update(vcx, |c, cx| {
+            c.set_online(false, cx);
+            c.set_online(true, cx);
+        });
+        vcx.run_until_parked();
+        let needed = view.read_with(vcx, |v, cx| v.https_needed(cx));
+        assert_eq!(needed.as_deref(), Some(HTTPS), "failed: {failed}");
+        assert_eq!(daemon.calls::<methods::ServersSignInHttps>().len(), 2);
+    }
 }

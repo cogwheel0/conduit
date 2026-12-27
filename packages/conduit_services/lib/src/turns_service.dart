@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
-import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -1309,10 +1309,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // ---------------------------------------------------------------------------
 
   /// Runs [turn] as a message on its way until it is told as sent, so that the
-  /// session does not end under it ([MessagesOnTheirWay]).
+  /// session does not end under it ([onItsWay]).
   Future<SendTurnAccepted> _onItsWay(
     Future<SendTurnAccepted> Function() turn,
-  ) => _container.read(messagesOnTheirWayProvider).during(turn);
+  ) => onItsWay(_container, turn);
 
   Future<SendTurnAccepted> send(SendTurn request) =>
       _onItsWay(() => _send(request));
@@ -2115,6 +2115,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         claim?.end();
         _release(session);
       }
+    } on RpcError {
+      // Stopped is what it is told, whatever else ran in the chat by then.
+      requireGoing();
+      rethrow;
     } finally {
       _continueAsks.removeWhere((_, value) => identical(value, ask));
     }
@@ -3695,7 +3699,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
     start,
-  }) async {
+    // The core's own too, as a call's words.
+  }) => _onItsWay(() async {
     final earlier = session.admitting;
     final admitted = Completer<void>();
     session.admitting = admitted.future;
@@ -3740,7 +3745,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.admitting = null;
       }
     }
-  }
+  });
 
   Future<SendTurnAccepted> _runAdmitted(
     _ChatSession session, {

@@ -4,6 +4,7 @@ use conduit_daemon::http::TranscribeFor;
 
 use super::*;
 use crate::stores::accounts::AccountsStore;
+use crate::stores::files::save_marked;
 
 /// Whether `opened`, the account a file was uploaded for, is the one in use. A
 /// change of accounts under way is waited for: it can be about another one.
@@ -102,9 +103,13 @@ impl NotePane {
                 return;
             };
             let result = match staged.await {
-                Ok(path) => std::fs::copy(&path, &target)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string()),
+                Ok(path) => {
+                    cx.background_executor()
+                        .spawn(
+                            async move { save_marked(&path, &target).map_err(|e| e.to_string()) },
+                        )
+                        .await
+                }
                 Err(e) => Err(e),
             };
             if let Err(e) = result {

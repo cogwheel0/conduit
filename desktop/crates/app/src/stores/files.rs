@@ -340,6 +340,22 @@ fn write_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// [`write_whole`], marked: a file that can't be is an error, and not opened.
+fn write_marked(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_whole(target, bytes)?;
+    mark_downloaded(target).map_err(|e| e.to_string())
+}
+
+/// Copies `from` to `target`, where the user saves it, and marks it.
+pub fn save_marked(from: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, target)?;
+    // A disk that keeps no such mark still gets the file the user asked for.
+    if let Err(e) = mark_downloaded(target) {
+        log::warn!("a saved file was not marked as downloaded: {e}");
+    }
+    Ok(())
+}
+
 /// Marks the file at `path` as downloaded, as a browser does, so that the
 /// system asks before it runs one. Linux has no such mark.
 pub fn mark_downloaded(path: &Path) -> std::io::Result<()> {
@@ -397,8 +413,8 @@ pub fn stage_bytes(bytes: Vec<u8>, key: &str, name: &str, cx: &App) -> Result<Pa
     Ok(path)
 }
 
-/// Downloads `file` into the staging directory and opens it. Resolves with
-/// where it was saved.
+/// Downloads `file` into the staging directory, marked as downloaded, and
+/// opens it. Resolves with where it was saved.
 pub fn open_attachment(
     file: FileRef,
     name: &str,
@@ -414,24 +430,7 @@ pub fn open_attachment(
         let (bytes, _) = fetch(http, file).await?;
         let target = path.clone();
         cx.background_executor()
-            .spawn(async move {
-                if let Some(dir) = target.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                // Written beside it, then moved into place: a viewer still
-                // reading an earlier open never sees a half-written file.
-                static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let part = target.with_file_name(format!(
-                    ".{}.{n}.part",
-                    target
-                        .file_name()
-                        .and_then(|f| f.to_str())
-                        .unwrap_or("file")
-                ));
-                std::fs::write(&part, bytes).map_err(|e| e.to_string())?;
-                std::fs::rename(&part, &target).map_err(|e| e.to_string())
-            })
+            .spawn(async move { write_marked(&target, &bytes) })
             .await?;
         match how {
             OpenWith::DefaultApp => {
@@ -479,6 +478,31 @@ mod tests {
             Some(ImageFormat::Svg)
         );
         assert_eq!(image_format("application/pdf", b"%PDF-1.7"), None);
+    }
+
+    /// A file opened in its app, and one saved where the user says.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_file_from_a_server_is_marked_as_downloaded() {
+        let temp = crate::temp_dir_for_test();
+        let opened = temp.path().join("open").join("tides.command");
+        let saved = temp.path().join("tides.command");
+        write_marked(&opened, b"echo tides").unwrap();
+        std::fs::write(temp.path().join("staged"), "echo tides").unwrap();
+        save_marked(&temp.path().join("staged"), &saved).unwrap();
+        for file in [opened, saved] {
+            assert_eq!(std::fs::read(&file).unwrap(), b"echo tides");
+            let mark = std::process::Command::new("/usr/bin/xattr")
+                .args(["-p", "com.apple.quarantine"])
+                .arg(&file)
+                .output()
+                .unwrap();
+            let mark = String::from_utf8(mark.stdout).unwrap();
+            assert!(
+                mark.starts_with("0081;") && mark.contains(";Conduit;"),
+                "{mark}"
+            );
+        }
     }
 
     #[test]

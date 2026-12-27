@@ -24,12 +24,16 @@ final class SavedSessionHeaders {
 
   /// [server] was saved with [headers] in place of its session headers: every
   /// new request goes out with them from here on. Where the active server is
-  /// being read again, or is another by now, that reading says what it is.
+  /// being read again, that reading still says what it is.
   void saved(ServerConfig server, Map<String, String> headers) {
     final container = _ref.container;
     final now = container.read(activeServerProvider);
     final shown = now.value;
-    if (!now.isLoading &&
+    // Read again with its client still in use, unless for another account.
+    final readAgain =
+        now.isRefreshing &&
+        PreferencesStore.getString(PreferenceKeys.activeServerId) == server.id;
+    if ((!now.isLoading || readAgain) &&
         shown != null &&
         shown.id == server.id &&
         OpenWebUiEndpoint.fromConfig(
@@ -43,6 +47,7 @@ final class SavedSessionHeaders {
       // Built here and now: a later build is for another reason.
       ..read(activeServerProvider);
     _server = null;
+    if (readAgain) container.invalidate(activeServerProvider);
   }
 }
 
