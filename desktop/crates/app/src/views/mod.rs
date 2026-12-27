@@ -38,6 +38,7 @@ pub mod hermes_work_sheet;
 pub mod image_viewer;
 #[cfg(all(test, target_os = "macos"))]
 mod left_sign_in_tests;
+mod librechat_address;
 pub mod librechat_sign_in;
 #[cfg(test)]
 mod link_entries_tests;
