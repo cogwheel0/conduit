@@ -2,19 +2,20 @@ part of 'modern_chat_input.dart';
 
 /// What the app's keyboard shortcuts do in this message box.
 extension _ComposerKeyActions on _ModernChatInputState {
-  VoidCallback _takeKeyboardShortcuts() => ref.read(composerKeysProvider).add((
-    onScreen: () =>
-        mounted &&
-        !_isDeactivated &&
-        TickerMode.valuesOf(context).enabled &&
-        (ModalRoute.of(context)?.isCurrent ?? true),
-    focus: () {
-      ref.read(composerAutofocusEnabledProvider.notifier).set(true);
-      _ensureFocusedIfEnabled();
-    },
-    dictate: _dictateFromKeyboard,
-    call: _callFromKeyboard,
-  ));
+  ComposerKeysPlace _takeKeyboardShortcuts() =>
+      ref.read(composerKeysProvider).add((
+        onScreen: () =>
+            mounted &&
+            !_isDeactivated &&
+            TickerMode.valuesOf(context).enabled &&
+            (ModalRoute.of(context)?.isCurrent ?? true),
+        focus: () {
+          ref.read(composerAutofocusEnabledProvider.notifier).set(true);
+          _ensureFocusedIfEnabled();
+        },
+        dictate: _dictateFromKeyboard,
+        call: _callFromKeyboard,
+      ));
 
   /// Starts or stops dictation, as the microphone does.
   void _dictateFromKeyboard() {
@@ -35,6 +36,8 @@ extension _ComposerKeyActions on _ModernChatInputState {
         widget.enabled &&
         !_isRecording &&
         !_startingVoice &&
+        !_isTranscribing &&
+        !_isRecoveringRecording &&
         widget.onVoiceCall != null &&
         composerBusyActions(
           _busyFacts(ref.read),

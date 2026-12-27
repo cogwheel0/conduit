@@ -473,12 +473,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   final ClipboardAttachmentService _clipboardService =
       ClipboardAttachmentService();
 
-  late final VoidCallback _leaveKeyboardShortcuts;
+  late final ComposerKeysPlace _keyboardShortcuts;
 
   @override
   void initState() {
     super.initState();
-    _leaveKeyboardShortcuts = _takeKeyboardShortcuts();
+    _keyboardShortcuts = _takeKeyboardShortcuts();
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
@@ -591,6 +591,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
+      if (hasFocus) _keyboardShortcuts.used();
       if (hasFocus != _hasComposerFocus) {
         setState(() {
           _hasComposerFocus = hasFocus;
@@ -656,7 +657,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
     }
-    _leaveKeyboardShortcuts();
+    _keyboardShortcuts.leave();
     _controller.removeListener(_tellNativePageDraft);
     _insertions.hideComposer(_shownTargetId, _holdsText);
     unawaited(_draftBinding?.dispose());

@@ -153,12 +153,12 @@ class _Chat extends ConsumerStatefulWidget {
 }
 
 class _ChatState extends ConsumerState<_Chat> {
-  late final VoidCallback _leave;
+  late final ComposerKeysPlace _place;
 
   @override
   void initState() {
     super.initState();
-    _leave = ref.read(composerKeysProvider).add((
+    _place = ref.read(composerKeysProvider).add((
       onScreen: () => mounted,
       focus: widget.box.requestFocus,
       dictate: () => widget.done.add('dictate'),
@@ -168,7 +168,7 @@ class _ChatState extends ConsumerState<_Chat> {
 
   @override
   void dispose() {
-    _leave();
+    _place.leave();
     super.dispose();
   }
 
