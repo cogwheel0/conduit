@@ -186,7 +186,7 @@ class PromptSuggestionOverlay extends ConsumerWidget {
   }
 }
 
-/// Placeholder shown when the prompt list is loading, empty, or errored.
+/// Placeholder shown when the prompt list is loading or empty.
 class _PromptOverlayPlaceholder extends StatelessWidget {
   const _PromptOverlayPlaceholder({required this.leading, this.message});
 

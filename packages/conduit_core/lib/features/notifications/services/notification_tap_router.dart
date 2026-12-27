@@ -601,8 +601,11 @@ class NotificationTapRouter {
     while (true) {
       if (!_libreChatInUse(accountId)) return false;
       if (_ref.read(libreChatDatabaseProvider) != null) return true;
-      if (_ref.read(libreChatSessionProvider).asData?.value
-          is LibreChatNeedsSignIn) {
+      // Not while it is read again, as after a sign-in.
+      if (_ref.read(libreChatSessionProvider) case AsyncData(
+        value: LibreChatNeedsSignIn(),
+        isLoading: false,
+      )) {
         return false;
       }
       if (clock.now().isAfter(deadline)) return false;
