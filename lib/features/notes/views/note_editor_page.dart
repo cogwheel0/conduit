@@ -842,9 +842,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return;
         }
         if (noteServerNotReached(e)) return _showNoNote(reached: false);
+        final gone =
+            e is DioException && e.response?.statusCode == 404 ||
+            await noteDeletedHere(ref.read(appDatabaseProvider), widget.noteId);
+        if (!mounted) return;
         setState(() {
           _isLoading = false;
-          _loadFailed = e is! DioException || e.response?.statusCode != 404;
+          _loadFailed = !gone;
         });
       }
     }

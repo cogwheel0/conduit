@@ -131,6 +131,19 @@ bool noteServerNotReached(Object error) {
       : (status == 404 || status >= 500) && !isOpenWebUiError(error.response);
 }
 
+/// Note [id] as this device has it, all of its text, for the account [userId]
+/// that may read it; null for none.
+Future<Note?> noteStoredHere(
+  AppDatabase? db,
+  String id, {
+  required String? userId,
+}) async {
+  if (db == null || userId == null || userId.isEmpty) return null;
+  final now = await db.notesDao.resolveNoteRemapTarget(id);
+  final row = await db.notesDao.getNoteForUser(now, userId: userId);
+  return row == null ? null : _noteFromRow(row);
+}
+
 /// Whether note [id] was deleted on this device, which its server may not know
 /// yet.
 Future<bool> noteDeletedHere(AppDatabase? db, String id) async =>

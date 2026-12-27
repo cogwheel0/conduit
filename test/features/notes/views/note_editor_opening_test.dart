@@ -193,31 +193,31 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a note deleted on this device is not found, with its server '
-      'reached or not', (tester) async {
-    await db
-        .into(db.notes)
-        .insert(
-          NotesCompanion.insert(
-            id: _tides,
-            title: 'Tide times',
-            createdAt: 1,
-            updatedAt: 1,
-            deleted: const Value(true),
-          ),
-        );
-    api.fails = _failure(status: 502, body: 'Bad gateway');
-    for (final online in [false, true]) {
-      container.read(_online.notifier).now = online;
+  for (final (how, failure) in [
+    ('offline', null),
+    ('not reached', _failure(status: 502, body: 'Bad gateway')),
+    ('failing', _failure(status: 500, body: const {'detail': 'Failed'})),
+  ]) {
+    testWidgets('a note deleted on this device is not found, its server '
+        '$how', (tester) async {
+      await db
+          .into(db.notes)
+          .insert(
+            NotesCompanion.insert(
+              id: _tides,
+              title: 'Tide times',
+              createdAt: 1,
+              updatedAt: 1,
+              deleted: const Value(true),
+            ),
+          );
+      api.fails = failure;
+      container.read(_online.notifier).now = failure != null;
       final l10n = await open(tester);
-      expect(
-        find.text(l10n.noteNotFound),
-        findsOneWidget,
-        reason: 'online: $online',
-      );
+      expect(find.text(l10n.noteNotFound), findsOneWidget);
       await close(tester);
-    }
-  });
+    });
+  }
 
   testWidgets('only a server that was not reached leaves it open whether the '
       'note is there', (tester) async {
