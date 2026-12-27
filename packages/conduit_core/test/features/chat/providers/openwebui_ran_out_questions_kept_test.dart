@@ -18,7 +18,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// That an answer's question ran out is kept on this device, as long as the
-/// answer is, and is no part of the chat.
+/// chat is, and is no part of it.
 void main() {
   late AppDatabase db;
   final epoch = Object();
@@ -146,9 +146,6 @@ void main() {
             .read(openWebUiRanOutQuestionsProvider.notifier)
             .known('chat-1'),
       ).isEmpty();
-      // Nor does it stay for the other's answer.
-      await db.chatsDao.deleteMessagesHere('copy-1', ['a1'], shown: {'a1'});
-      check(await shown(running)).isEmpty();
     },
   );
 
@@ -170,7 +167,7 @@ void main() {
         serverUpdatedAt: 2,
       );
       if (late) await note(running, 'local:c1', 'a7');
-      check(await shown(running)).deepEquals({of('chat-7', 'a7')});
+      check((await shown(running)).has('chat-7', 'a7')).isTrue();
       check(await shown(app())).deepEquals({of('chat-7', 'a7')});
     });
   }
@@ -181,11 +178,17 @@ void main() {
     () async {
       final gone = AppDatabase(NativeDatabase.memory());
       await store(gone, 'chat-1', ['a1']);
-      final running = app(gone);
+      AppDatabase? current = gone;
+      final running = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWith((ref) => current)],
+      )..listen(openWebUiRanOutQuestionsProvider, (_, _) {});
+      addTearDown(running.dispose);
       final noted = note(running, 'chat-1', 'a1');
       await gone.close();
       await noted;
       await note(running, 'chat-1', 'a2');
+      current = db;
+      running.invalidate(appDatabaseProvider);
       check(await shown(running)).isEmpty();
       check(
         await running
@@ -214,47 +217,39 @@ void main() {
     check(await chat()).equals(before);
   });
 
-  for (final (how, act) in [
-    (
-      'with its answer',
-      () => db.chatsDao.settleHeldTurn(
-        'chat-1',
-        questionId: null,
-        assistantMessageIds: ['a1'],
-      ),
-    ),
-    (
-      'as the person deletes the answer',
-      () => db.chatsDao.deleteMessagesHere('chat-1', ['a1'], shown: {'a1'}),
-    ),
-    (
-      'as the person writes the answer anew',
-      () async => check(
-        await db.chatsDao.saveAnswerTextWithOutbox(
-          'chat-1',
-          'a1',
-          text: 'The lock closes at nine.',
-          updatedAt: 2,
-        ),
-      ).equals(AnswerTextSave.saved),
-    ),
-  ]) {
-    test('goes $how, on screen too', () async {
-      final running = app();
-      await note(running, 'chat-1', 'a1');
-      await note(running, 'chat-1', 'a2');
-      check(await shown(running)).length.equals(2);
-      await act();
-      check(await kept()).deepEquals({of('chat-1', 'a2')});
-      check(await shown(running)).deepEquals({of('chat-1', 'a2')});
-    });
-  }
-
-  test('goes with its chat', () async {
+  test('stays while its chat is stored, whatever becomes of its answer or '
+      'another', () async {
     final running = app();
+    // Streams still: no row holds it.
+    await note(running, 'chat-1', 'a9');
     await note(running, 'chat-1', 'a1');
+    await db.chatsDao.deleteMessagesHere('chat-1', ['a2'], shown: {'a2'});
+    check(
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'chat-1',
+        'a1',
+        text: 'The lock closes at nine.',
+        updatedAt: 2,
+      ),
+    ).equals(AnswerTextSave.saved);
+    final both = {of('chat-1', 'a1'), of('chat-1', 'a9')};
+    check(await shown(running)).deepEquals(both);
+    check(await shown(app())).deepEquals(both);
+  });
+
+  test('is gone after a restart with its chat', () async {
+    await note(app(), 'chat-1', 'a1');
     await db.chatsDao.purgeReconciledChat('chat-1');
+    check(await shown(app())).isEmpty();
     check(await kept()).isEmpty();
-    check(await shown(running)).isEmpty();
+  });
+
+  test('is known as soon as it is noted', () async {
+    final questions = app().read(openWebUiRanOutQuestionsProvider.notifier);
+    for (final chat in ['local:t1', 'chat-1']) {
+      final noted = questions.note(chat, 'a1');
+      check(await questions.known(chat)).deepEquals({'a1'});
+      await noted;
+    }
   });
 }

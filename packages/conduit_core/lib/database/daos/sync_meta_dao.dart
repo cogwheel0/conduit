@@ -116,7 +116,8 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
 
   /// Names an answer whose question ran out on this device, by its chat: a copy
   /// of a chat has answers of the same ids. The value is the answer's id. Only
-  /// here: no message, export or request is made of these rows.
+  /// here: no message, export or request is made of these rows. They stay as
+  /// they are while their chat is stored, and mean nothing without the answer.
   static const String _ranOutPrefix = 'question_ran_out:';
   static String _ranOutKey(String chatId, String answerId) =>
       '$_ranOutPrefix$chatId/$answerId';
@@ -145,17 +146,13 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
         return false;
       });
 
-  Future<void> dropRanOutQuestion(String chatId, String answerId) => (delete(
-    syncMeta,
-  )..where((t) => t.key.equals(_ranOutKey(chatId, answerId)))).go();
-
   /// Chat [from] is stored as [to] from now on.
   Future<void> remapRanOutQuestions(String from, String to) async {
     final rows = await (select(
       syncMeta,
     )..where((t) => _keyFrom(t, _ranOutKey(from, '')))).get();
     for (final row in rows) {
-      await dropRanOutQuestion(from, row.value);
+      await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
       await setValue(_ranOutKey(to, row.value), row.value);
     }
   }
@@ -184,13 +181,12 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
       row.value,
   };
 
-  Future<void> dropRanOutQuestionsOfGoneAnswers() => customUpdate(
-    // By the key's index and the messages' own: it is asked as those change.
+  /// An answer that isn't stored is no reason to: it may still be written.
+  Future<void> dropRanOutQuestionsOfGoneChats() => customUpdate(
     "DELETE FROM sync_meta WHERE key >= '$_ranOutPrefix' "
-    "AND key < 'question_ran_out;' AND NOT EXISTS (SELECT 1 FROM messages "
-    'WHERE chat_id = substr(key, ${_ranOutPrefix.length + 1}, '
-    'length(key) - ${_ranOutPrefix.length + 1} - length(value)) '
-    'AND id = value)',
+    "AND key < 'question_ran_out;' AND NOT EXISTS (SELECT 1 FROM chats "
+    'WHERE id = substr(key, ${_ranOutPrefix.length + 1}, '
+    'length(key) - ${_ranOutPrefix.length + 1} - length(value)))',
     updates: {syncMeta},
     updateKind: UpdateKind.delete,
   );
