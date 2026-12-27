@@ -2638,6 +2638,7 @@ impl ChatStore {
         }
         match result {
             Ok(page) => {
+                self.older_known(&page.messages);
                 self.remote_has_older = page.has_older;
                 if let Some(detail) = &mut self.detail {
                     detail.has_older = page.has_older;

@@ -104,6 +104,24 @@ impl ChatStore {
         Some((sent, self.before_pending(), self.remote_has_older))
     }
 
+    /// `page` is about to join the stored messages from above: what in it is
+    /// older than the send on its way did not come after that. The page can
+    /// bring the first message there was again, or the new question itself.
+    pub(super) fn older_known(&mut self, page: &[ChatMessageDto]) {
+        let Some(sent_ms) = self.pending.as_ref().map(|p| p.sent_ms) else {
+            return;
+        };
+        let held: HashSet<&str> = self.messages().iter().map(|m| m.id.as_str()).collect();
+        let older: Vec<String> = page
+            .iter()
+            .filter(|m| m.timestamp_ms < sent_ms && !held.contains(m.id.as_str()))
+            .map(|m| m.id.clone())
+            .collect();
+        if let Some(known) = &mut self.sent.known {
+            known.extend(older);
+        }
+    }
+
     /// Where the stored messages begin that came after the send still on its
     /// way, none of them named yet; their end when there are none.
     pub(super) fn unnamed_from(&self) -> usize {
