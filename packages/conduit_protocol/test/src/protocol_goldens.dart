@@ -4005,6 +4005,13 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "s-1",
       "shown": false
+    },
+    {
+      "id": "s-2",
+      "shown": false,
+      "chatId": "chat-1",
+      "chatTitle": "Tide tables",
+      "chatKind": "saved"
     }
   ]
 }''',

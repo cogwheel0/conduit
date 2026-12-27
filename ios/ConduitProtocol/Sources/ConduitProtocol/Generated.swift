@@ -45972,6 +45972,54 @@ public struct TerminalPorts: Codable, Equatable, Sendable {
   }
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+public enum TerminalShellChat: Codable, Hashable, Sendable {
+  /// A saved chat, with its title where the core has it.
+  case saved
+  /// Gone from the server, which lets nobody join its shells: one can only be
+  /// ended.
+  case deleted
+  case temporary
+  /// None: a terminal page beside no chat.
+  case none
+  /// A channel, a folder, or a chat of another backend.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "saved": self = .saved
+    case "deleted": self = .deleted
+    case "temporary": self = .temporary
+    case "none": self = .none
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .saved: return "saved"
+    case .deleted: return "deleted"
+    case .temporary: return "temporary"
+    case .none: return "none"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 /// A shell that runs on the terminal's server.
 public struct TerminalShellDto: Codable, Equatable, Sendable {
   public var id: String
@@ -45980,17 +46028,28 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
   public var program: String?
   /// Whether the handle's page shows it.
   public var shown: Bool
+  /// The chat it was made in, as the server names it, that chat's title and
+  /// what it is. All null for a shell of the handle's own page.
+  public var chatId: String?
+  public var chatTitle: String?
+  public var chatKind: TerminalShellChat?
 
   public init(
     id: String,
     startedAtMs: Int? = nil,
     program: String? = nil,
-    shown: Bool = false
+    shown: Bool = false,
+    chatId: String? = nil,
+    chatTitle: String? = nil,
+    chatKind: TerminalShellChat? = nil
   ) {
     self.id = id
     self.startedAtMs = startedAtMs
     self.program = program
     self.shown = shown
+    self.chatId = chatId
+    self.chatTitle = chatTitle
+    self.chatKind = chatKind
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -45998,6 +46057,9 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     case startedAtMs
     case program
     case shown
+    case chatId
+    case chatTitle
+    case chatKind
   }
 
   public init(from decoder: Decoder) throws {
@@ -46006,6 +46068,9 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     self.startedAtMs = try container.decodeIfPresent(Int.self, forKey: .startedAtMs)
     self.program = try container.decodeIfPresent(String.self, forKey: .program)
     self.shown = try container.decodeIfPresent(Bool.self, forKey: .shown) ?? false
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.chatTitle = try container.decodeIfPresent(String.self, forKey: .chatTitle)
+    self.chatKind = try container.decodeIfPresent(TerminalShellChat.self, forKey: .chatKind)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -46014,11 +46079,15 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.startedAtMs, forKey: .startedAtMs)
     try container.encodeIfPresent(self.program, forKey: .program)
     try container.encode(self.shown, forKey: .shown)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.chatTitle, forKey: .chatTitle)
+    try container.encodeIfPresent(self.chatKind, forKey: .chatKind)
   }
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without [TerminalAttached.listsShells].
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others ([TerminalShellDto.chatKind]), each newest first. Empty
+/// without [TerminalAttached.listsShells].
 public struct TerminalShells: Codable, Equatable, Sendable {
   public var shells: [TerminalShellDto]
 
@@ -60567,7 +60636,7 @@ let wireEntries: [UInt64] = [
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto
   0x3b1cba052c34, // dto TerminalServers
-  0x5d1611dafdfd, // dto TerminalShellDto
+  0x6b7f387783df, // dto TerminalShellDto
   0x479ab655e0a5, // dto TerminalShellRef
   0x678e5298f17e, // dto TerminalShells
   0xc9168315765a, // dto TerminalWatch
@@ -60811,6 +60880,7 @@ let wireEntries: [UInt64] = [
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
+  0xb3fe5f2a162e, // enum TerminalShellChat
   0xef61374b838d, // enum TwoStepStage
   0x1e0baae83962, // enum UiInputType
   0x13603b5c6006, // enum UiRequestKind
