@@ -1470,15 +1470,13 @@ Future<void> _sendMessageInternal(
             pickerReasoningEffort: pickerReasoningEffort,
           );
     requireOpenWebUiPreflightOwner();
-    final conversationMessages = _asServerTakes(ref, history);
-    _insertOpenWebUiSystemMessage(
-      conversationMessages,
+    final legacySystem = activeConversation?.systemPrompt;
+    List<Map<String, dynamic>> requestMessages() => _requestMessagesNow(
+      ref,
+      history,
       chatParams: turnSettings.chatParams,
-      legacyChatSystem: activeConversation?.systemPrompt,
+      legacyChatSystem: legacySystem,
       globalSystem: userSystemPrompt,
-    );
-    final requestMessages = _buildChatCompletionMessages(
-      conversationMessages: conversationMessages,
       isTemporary: isTemporary,
     );
 
@@ -1544,9 +1542,8 @@ Future<void> _sendMessageInternal(
     if (!isTemporary) {
       try {
         final conv = ref.read(activeConversationProvider);
-        // Use the outbound conversationMessages we just built (excludes streaming placeholders)
-        final nonSystemCount = conversationMessages
-            .where((m) => (m['role']?.toString() ?? '') != 'system')
+        final nonSystemCount = history
+            .where((sent) => sent.$1.role != 'system')
             .length;
         shouldGenerateTitle =
             (conv == null) ||
@@ -1583,7 +1580,7 @@ Future<void> _sendMessageInternal(
         now: DateTime.now(),
         turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
-          requestMessages,
+          requestMessages(),
           models: <Model?>[selectedModel],
         ),
       );
@@ -1650,7 +1647,7 @@ Future<void> _sendMessageInternal(
       sendHandle._beginStoring();
       try {
         session = await api.sendMessageSession(
-          messages: requestMessages,
+          messages: requestMessages(),
           model: serverModelId,
           conversationId: submittedOwner?.chatId,
           folderId: folderId,

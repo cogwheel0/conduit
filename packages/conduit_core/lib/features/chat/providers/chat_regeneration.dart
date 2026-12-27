@@ -1436,15 +1436,12 @@ Future<void> regenerateMessage(
       }
     }
 
-    final conversationMessages = _asServerTakes(ref, history);
-    _insertOpenWebUiSystemMessage(
-      conversationMessages,
+    List<Map<String, dynamic>> requestMessages() => _requestMessagesNow(
+      ref,
+      history,
       chatParams: turnSettings.chatParams,
       legacyChatSystem: activeConversation.systemPrompt,
       globalSystem: userSystemPrompt,
-    );
-    final requestMessages = _buildChatCompletionMessages(
-      conversationMessages: conversationMessages,
       isTemporary: isTemporary,
     );
     if (!ownsCurrentPreparationState()) return;
@@ -1601,8 +1598,8 @@ Future<void> regenerateMessage(
     if (!isTemporary) {
       try {
         final conv = ref.read(activeConversationProvider);
-        final nonSystemCount = conversationMessages
-            .where((m) => (m['role']?.toString() ?? '') != 'system')
+        final nonSystemCount = history
+            .where((sent) => sent.$1.role != 'system')
             .length;
         shouldGenerateTitle =
             (conv == null) ||
@@ -1641,7 +1638,7 @@ Future<void> regenerateMessage(
         now: DateTime.now(),
         turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
-          requestMessages,
+          requestMessages(),
           models: <Model?>[selectedModel],
         ),
       );
@@ -1709,7 +1706,7 @@ Future<void> regenerateMessage(
       regenerationPlaceholderForAttempt._beginStoring();
       try {
         session = await api!.sendMessageSession(
-          messages: requestMessages,
+          messages: requestMessages(),
           model: serverModelId,
           conversationId: regenerationOwner.chatId,
           folderId: folderId,

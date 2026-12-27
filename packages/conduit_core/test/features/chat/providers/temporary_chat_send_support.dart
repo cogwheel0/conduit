@@ -759,27 +759,38 @@ void _shortenedChatCases(
     'a regenerated answer': () => regenerateMessage(container, 'Three?', null),
   };
   for (final MapEntry(key: what, value: start) in waits.entries) {
-    test('$what takes no summary along that a delete took while an attachment '
-        'was read', () async {
-      await ask('Three?');
-      container
-          .read(chatMessagesProvider.notifier)
-          .updateMessageById(
-            shown()[2].id,
-            (message) => message.copyWith(attachmentIds: ['file-1']),
-          );
-      server
-        ..tells = null
-        ..held = _Wait.file;
-      final before = server.completions.length;
-      final started = start();
-      await server.asked.future;
-      await deleteChatMessageGroup(container, [shown().first.id]);
-      server.answer.complete();
-      await started;
-      check(server.completions.length).equals(before + 1);
-      check(sent()).isEmpty();
-    });
+    // The folders are among the last it waits for.
+    for (final last in [false, true]) {
+      test('$what takes no summary along that a delete took while '
+          '${last ? 'the folders were' : 'an attachment was'} read', () async {
+        await ask('Three?');
+        final before = server.completions.length;
+        server.tells = null;
+        if (last) {
+          final open = container.read(activeConversationProvider)!;
+          container
+              .read(activeConversationProvider.notifier)
+              .set(open.copyWith(folderId: 'folder-1'));
+          server.holdsFolders = true;
+          container.invalidate(foldersProvider);
+        } else {
+          container
+              .read(chatMessagesProvider.notifier)
+              .updateMessageById(
+                shown()[2].id,
+                (message) => message.copyWith(attachmentIds: ['file-1']),
+              );
+          server.held = _Wait.file;
+        }
+        final started = start();
+        await server.asked.future;
+        await deleteChatMessageGroup(container, [shown().first.id]);
+        server.answer.complete();
+        await started;
+        check(server.completions.length).equals(before + 1);
+        check(sent()).isEmpty();
+      });
+    }
   }
 
   test('a summary inside an answer goes with a question it tells of', () async {
