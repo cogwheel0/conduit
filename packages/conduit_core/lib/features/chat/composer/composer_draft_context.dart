@@ -178,22 +178,20 @@ ComposerDraftContext newChatDraftOfAnyModel(
   );
 }
 
-/// Where drafts for new chats of Hermes models were kept apart: with the Open
-/// WebUI account, and on the device while none was signed in. To be read with
-/// [newChatDraftOfAnyModel], nothing awaited between: both are one account's.
-List<ComposerDraftStore> hermesNewChatDraftStores(ComposerDraftRead read) => [
-  for (final database in {
-    ?read(appDatabaseProvider),
-    read(directLocalDatabaseProvider),
-  })
-    read(_composerDraftStoreProvider(database)),
-];
-
-/// Whether a scope is that of a Hermes model's new chat in the folder of
-/// [draft], a [newChatDraftOfAnyModel].
-bool Function(String scope) hermesNewChatScopesOf(ComposerDraftContext draft) {
+/// Moves what was kept apart for new chats of Hermes models into [draft]
+/// ([newChatDraftOfAnyModel]), below what is there: what its own database has,
+/// and only while [atWrite] doesn't throw. Another database's stays there, as
+/// its other new chats' drafts do.
+Future<void> bringHermesNewChatDrafts(
+  ComposerDraftContext draft, {
+  required void Function() atWrite,
+}) async {
   final folder = draft.scope.substring('new'.length);
-  return (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder);
+  await draft.store?.bring(
+    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    to: draft.scope,
+    atWrite: atWrite,
+  );
 }
 
 String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';

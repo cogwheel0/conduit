@@ -173,91 +173,45 @@ void main() {
     check(left.map((row) => row.scope)).deepEquals(['new:garden']);
   });
 
-  test("of a LibreChat account takes over the ones kept in another account's "
-      'storage, recordings and all', () async {
-    final (from, to) = (database(), database());
-    await kept(from, 'new:', 'Of the other account');
-    await kept(from, 'new:hermes:a:', 'Read the log', recording: 'r1');
-    final (:container, :drafts) = start(accountDb: from, libreChatDb: to);
-    await container.read(activeServerProvider.future);
-
-    check(await words(drafts)).equals('Read the log');
-    check(await recordings(drafts)).deepEquals(['r1']);
-    check(await to.composerRecordingsDao.readPcm('r1')).length.equals(6);
-    check(await from.select(from.composerRecordings).get()).isEmpty();
-    final left = await from.select(from.composerDrafts).get();
-    check(left.map((row) => row.scope)).deepEquals(['new:']);
+  test('has nothing of what another storage keeps, which stays '
+      'there', () async {
+    final (device, first, second) = (database(), database(), database());
+    await kept(device, 'new:hermes:a:', 'Read the log', recording: 'r1');
+    await kept(first, 'new:hermes:a:', 'And the tides');
+    for (final libreChat in [true, false]) {
+      final (:container, :drafts) = start(
+        accountDb: libreChat ? first : second,
+        libreChatDb: libreChat ? second : null,
+        deviceDb: device,
+      );
+      await container.read(activeServerProvider.future);
+      check(await words(drafts)).isEmpty();
+      check(await recordings(drafts)).isEmpty();
+    }
+    // Each is there for its own.
+    check(await words(start(deviceDb: device).drafts)).equals('Read the log');
+    check(await words(start(accountDb: first).drafts)).equals('And the tides');
   });
 
-  test('moved, but not yet gone from where it was, is not brought '
-      'again, whatever became of it', () async {
-    final (from, to) = (database(), database());
-    await kept(from, 'new:hermes:a:', 'Read the log', recording: 'r1');
-    await from.customStatement(
+  test('that cannot be moved stays where it was, and is moved below the new '
+      'words once it can be', () async {
+    final db = database();
+    await kept(db, 'new:hermes:a:', 'Read the log', recording: 'r1');
+    await db.customStatement(
       'CREATE TRIGGER stay BEFORE DELETE ON composer_drafts '
       "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
     );
-    final (:container, :drafts) = start(accountDb: from, libreChatDb: to);
+    final (:container, :drafts) = start(accountDb: db);
     await container.read(activeServerProvider.future);
 
-    check(await words(drafts)).equals('Read the log');
-    check(await recordings(drafts)).deepEquals(['r1']);
-    await drafts.save(const DraftSave(text: 'Read the tide table'));
-    check(await words(drafts)).equals('Read the tide table');
-    await drafts.save(const DraftSave(text: ''));
-    await to.composerRecordingsDao.discard('r1');
     check(await words(drafts)).isEmpty();
     check(await recordings(drafts)).isEmpty();
+    await drafts.save(const DraftSave(text: 'Any herons?'));
+    check(await words(drafts)).equals('Any herons?');
 
-    await from.customStatement('DROP TRIGGER stay');
-    check(await words(drafts)).isEmpty();
-    check(await from.select(from.composerDrafts).get()).isEmpty();
-    check(await from.select(from.composerRecordings).get()).isEmpty();
-  });
-
-  for (final sameStorage in [true, false]) {
-    test('that cannot be moved is read and saved where it was until it can, '
-        '${sameStorage ? 'in one storage' : 'between two'}', () async {
-      final from = database();
-      final to = sameStorage ? from : database();
-      await kept(from, 'new:hermes:a:', 'Read the log');
-      await to.customStatement(
-        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
-        "WHEN new.scope = 'new:' BEGIN SELECT RAISE(ABORT, 'full'); END",
-      );
-      final (:container, :drafts) = start(
-        accountDb: from,
-        libreChatDb: sameStorage ? null : to,
-      );
-      await container.read(activeServerProvider.future);
-
-      check(await words(drafts)).equals('Read the log');
-      await drafts.save(const DraftSave(text: 'Read the log twice'));
-      check(await words(drafts)).equals('Read the log twice');
-
-      await to.customStatement('DROP TRIGGER full');
-      check(await words(drafts)).equals('Read the log twice');
-      final left = await to.select(to.composerDrafts).get();
-      check(left.map((row) => row.scope)).deepEquals(['new:']);
-      await drafts.save(const DraftSave(text: ''));
-      check(await words(drafts)).isEmpty();
-    });
-  }
-
-  test('has what was kept on the device before an account was signed in to, '
-      'too', () async {
-    final (device, db) = (database(), database());
-    await kept(device, 'new:hermes:a:', 'Read the log', recording: 'r1');
-    await kept(device, 'new:', 'Of no account');
-    await kept(db, 'new:hermes:a:', 'And the tides');
-    final (:container, :drafts) = start(accountDb: db, deviceDb: device);
-    await container.read(activeServerProvider.future);
-    for (var i = 0; i < 2; i++) {
-      check(await words(drafts)).equals('And the tides\n\nRead the log');
-      check(await recordings(drafts)).deepEquals(['r1']);
-    }
-    final left = await device.select(device.composerDrafts).get();
-    check(left.map((row) => row.scope)).deepEquals(['new:']);
+    await db.customStatement('DROP TRIGGER stay');
+    check(await words(drafts)).equals('Any herons?\n\nRead the log');
+    check(await recordings(drafts)).deepEquals(['r1']);
   });
 
   test('is read once the sign-in has settled, which is no other '

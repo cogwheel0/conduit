@@ -4,7 +4,6 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -20,14 +19,6 @@ import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
-
-/// A new chat's one draft, [to], and where drafts for Hermes models were kept
-/// [apart], all of the account in use at [epoch].
-typedef _NewChat = ({
-  Object epoch,
-  ComposerDraftContext to,
-  List<ComposerDraftStore> apart,
-});
 
 /// Implements `drafts.*`: the composer's text, kept per chat in the
 /// account's database as mobile keeps it.
@@ -52,26 +43,15 @@ final class DraftsService {
   /// else that is where the app's own composer keeps it.
   final bool _windowsPickModels;
 
-  /// The new chats whose words could not be moved: the place that has them,
-  /// where they are read and saved until they are.
-  final _notMoved = <(ComposerDraftStore?, String), ComposerDraftContext>{};
-
   Future<Draft> get(DraftRef ref) async {
-    final ComposerDraftContext context;
-    if (_windowsPickModels && ref.chatId == null) {
-      final chat = await _newChat(ref.folderId);
-      context = await _bring(chat) ?? chat.to;
-    } else {
-      context = await _context(ref.chatId, ref.folderId);
-    }
+    final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
     return Draft(text: await store.read(context.scope, context.chatId) ?? '');
   }
 
   Future<Draft> save(DraftSave request) async {
-    var context = await _context(request.chatId, request.folderId);
-    context = _notMoved[(context.store, context.scope)] ?? context;
+    final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) return Draft(text: request.text, stored: false);
     try {
@@ -97,52 +77,20 @@ final class DraftsService {
     if (!_windowsPickModels || chatId != null) {
       return _context(chatId, folderId);
     }
-    final chat = await _newChat(folderId);
-    await _bring(chat);
-    return chat.to;
-  }
-
-  /// Brings what was kept apart for Hermes models into [chat]'s one draft. The
-  /// place that has its words where that fails and the draft has none.
-  Future<ComposerDraftContext?> _bring(_NewChat chat) async {
-    final (:epoch, :to, :apart) = chat;
-    final store = to.store;
-    if (store == null) return null;
-    final where = hermesNewChatScopesOf(to);
-    // What is saved meanwhile goes where they are going.
-    _notMoved.remove((store, to.scope));
-    final left = <ComposerDraftStore>[];
-    for (final from in apart) {
-      try {
-        await store.bring(
-          from,
-          where: where,
-          to: to.scope,
-          atWrite: () => _checkAccount(epoch),
-        );
-      } on Object catch (error) {
-        _checkAccount(epoch);
-        left.add(from);
-        DebugLogger.warning(
-          'hermes-drafts-not-moved',
-          scope: 'daemon/drafts',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      }
-    }
-    for (final from in left) {
-      final scope = await store.scopeToBring(from, where: where, to: to.scope);
-      _checkAccount(epoch);
-      if (scope == null) continue;
-      return _notMoved[(store, to.scope)] = (
-        owner: to.owner,
-        scope: scope,
-        chatId: '',
-        store: from,
-        temporary: false,
+    final draft = await _newChat(folderId);
+    void sameAccount() => _checkAccount(draft.owner.session);
+    try {
+      await bringHermesNewChatDrafts(draft, atWrite: sameAccount);
+    } on Object catch (error) {
+      sameAccount();
+      // They stay where they are, and are looked for again next time.
+      DebugLogger.warning(
+        'hermes-drafts-not-moved',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
       );
     }
-    return null;
+    return draft;
   }
 
   /// How long a read waits for the account: nobody can type in its box
@@ -152,7 +100,10 @@ final class DraftsService {
   /// With [settled], once the account in use is known and its storage open.
   /// Before that a draft would be taken for empty, and written over: where it
   /// takes longer than [_settling], this fails.
-  Future<_NewChat> _newChat(String? folderId, {bool settled = true}) async {
+  Future<ComposerDraftContext> _newChat(
+    String? folderId, {
+    bool settled = true,
+  }) async {
     final late = Completer<void>();
     late.future.ignore();
     final limit = Timer(
@@ -169,19 +120,15 @@ final class DraftsService {
         await _serverKnown();
       }
       _checkAccount(epoch);
-      final to = newChatDraftOfAnyModel(_container.read, folderId: folderId);
+      final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (settled &&
-          to.store == null &&
+          draft.store == null &&
           _container.read(openWebUiAccountAvailableProvider) &&
           _container.read(openWebUiDatabaseAccessProvider) !=
               OpenWebUiDatabaseAccessPhase.closed) {
         throw TimeoutException("the account's storage is not open yet");
       }
-      return (
-        epoch: epoch,
-        to: to,
-        apart: hermesNewChatDraftStores(_container.read),
-      );
+      return draft;
     } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
@@ -223,7 +170,7 @@ final class DraftsService {
   }
 
   /// Throws once another account is in use than at [epoch].
-  void _checkAccount(Object epoch) {
+  void _checkAccount(Object? epoch) {
     if (identical(epoch, _container.read(openWebUiAuthSessionEpochProvider))) {
       return;
     }
@@ -239,7 +186,7 @@ final class DraftsService {
   ) async {
     if (_windowsPickModels && chatId == null) {
       // Not waiting for another account: these words are not its own.
-      return (await _newChat(folderId, settled: false)).to;
+      return _newChat(folderId, settled: false);
     }
     // Placed for the account in use when asked: once another one is, the
     // chat id may name one of its chats, whose draft is not this one's.

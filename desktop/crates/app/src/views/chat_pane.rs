@@ -7633,6 +7633,23 @@ mod tests {
             );
         }
 
+        /// Spaces alone give way to the draft, wherever the caret is in them.
+        #[gpui_kit::test]
+        fn a_draft_read_late_takes_the_place_of_spaces(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            first_read_fails(&daemon);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "A"})));
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input("    ");
+            vcx.simulate_keystrokes("left left left left");
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "A");
+        }
+
         /// Left before the draft could be read, what was typed is stored below
         /// it once it can be, though the chat is not opened again.
         #[gpui_kit::test]
