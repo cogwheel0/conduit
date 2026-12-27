@@ -47,5 +47,8 @@ final class _FakeSidebarDrawerController implements SidebarDrawerController {
   void open({double velocity = 0.0}) {}
 
   @override
+  void closeThen(VoidCallback action) => action();
+
+  @override
   void toggle() {}
 }

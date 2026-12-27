@@ -6095,5 +6095,7 @@
   "appleIntelligenceUnsupported": "Cet appareil ne prend pas en charge Apple Intelligence.",
   "appleIntelligenceOff": "Activez Apple Intelligence pour utiliser Apple On-Device.",
   "appleOnDeviceNotReady": "Le modèle sur l'appareil d'Apple est encore en téléchargement ou n'est pas encore prêt.",
-  "serverTakesFilesHttpsOnly": "Ce serveur n'accepte les fichiers qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses."
+  "serverTakesFilesHttpsOnly": "Ce serveur n'accepte les fichiers qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.",
+  "shortcutFocusMessageBox": "Aller au champ de message",
+  "shortcutDictate": "Démarrer ou arrêter la dictée"
 }

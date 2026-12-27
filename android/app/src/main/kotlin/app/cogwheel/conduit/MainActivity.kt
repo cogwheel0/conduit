@@ -16,6 +16,8 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
@@ -600,6 +602,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var methodChannel: MethodChannel? = null
     private val assistantLaunches = AssistantLaunchQueue()
     private val conduitLinks = ConduitLinks()
+    private val keyboardShortcuts = KeyboardShortcuts()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
         get() = PendingShareImportRuntime.isImportInProgress
@@ -650,6 +653,7 @@ class MainActivity : FlutterFragmentActivity() {
         imageGalleryBridge = ImageGalleryBridge(this)
         imageGalleryBridge.setup(flutterEngine)
         userCertificatesBridge = UserCertificatesBridge().also { it.setup(flutterEngine) }
+        keyboardShortcuts.attach(flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.plugins.add(TailscaleNetworksPlugin())
         nativeScreenBridge = NativeScreenBridge()
         nativeScreenBridge.setup(flutterEngine)
@@ -786,6 +790,11 @@ class MainActivity : FlutterFragmentActivity() {
         if (insets.isVisible(WindowInsets.Type.ime())) return false
         flutterView.onApplyWindowInsets(insets)
         return true
+    }
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        keyboardShortcuts.addTo(data, getString(R.string.app_name))
     }
 
     override fun onResume() {

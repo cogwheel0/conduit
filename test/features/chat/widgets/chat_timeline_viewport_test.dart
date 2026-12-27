@@ -4422,7 +4422,7 @@ Widget _viewport({
   );
 }
 
-class _StubDrawerController implements SidebarDrawerController {
+class _StubDrawerController extends Fake implements SidebarDrawerController {
   _StubDrawerController({required this.isOpen});
 
   @override

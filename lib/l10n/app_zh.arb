@@ -6095,5 +6095,7 @@
   "appleIntelligenceUnsupported": "此设备不支持 Apple Intelligence。",
   "appleIntelligenceOff": "请打开 Apple Intelligence 以使用 Apple On-Device。",
   "appleOnDeviceNotReady": "Apple 的设备端模型仍在下载或尚未就绪。",
-  "serverTakesFilesHttpsOnly": "此服务器只在其 https 地址接收文件。请在“设置 › 账户 › 地址”中更改其地址。"
+  "serverTakesFilesHttpsOnly": "此服务器只在其 https 地址接收文件。请在“设置 › 账户 › 地址”中更改其地址。",
+  "shortcutFocusMessageBox": "转到消息框",
+  "shortcutDictate": "开始或停止听写"
 }
