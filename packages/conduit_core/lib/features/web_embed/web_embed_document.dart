@@ -361,25 +361,31 @@ const String webEmbedTextScript = '''
   };
   // Just before the next paint, once for all that came since the last one: no
   // sooner, as a page is not painted while a style sheet of its head is out.
-  let seenUpTo = 0, asked = false;
+  let asked = false;
   const lookSoon = () => {
     if (asked) return;
     asked = true;
-    requestAnimationFrame(() => {
-      asked = false;
-      const size = document.getElementsByTagName('*').length;
-      if (size <= seenUpTo) return;
-      seenUpTo = size;
-      look();
-    });
+    requestAnimationFrame(() => { asked = false; look(); });
   };
-  const lookAgain = () => { seenUpTo = 0; lookSoon(); };
-  const arriving = new MutationObserver(lookSoon);
+  // An element that was not here before, or text where there was none: not one
+  // that moves, nor a clock that writes another time.
+  const known = new WeakSet();
+  const isText = (node) => node.nodeType === 3 && node.data.trim();
+  const arriving = new MutationObserver((records) => {
+    for (const {addedNodes, removedNodes} of records) {
+      for (const node of addedNodes) {
+        if (known.has(node)) continue;
+        known.add(node);
+        if (node.nodeType === 1 ||
+          isText(node) && ![...removedNodes].some(isText)) lookSoon();
+      }
+    }
+  });
   arriving.observe(document, {childList: true, subtree: true});
-  addEventListener('DOMContentLoaded', lookAgain);
+  addEventListener('DOMContentLoaded', lookSoon);
   // Of what the page loads, too: with a style sheet come other colours.
   addEventListener('load', ({target}) => {
-    if (target.localName === 'link') lookAgain();
+    if (target.localName === 'link') lookSoon();
     if (target !== document) return;
     arriving.disconnect();
     look();
