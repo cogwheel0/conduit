@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';

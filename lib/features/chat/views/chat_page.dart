@@ -849,9 +849,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
 
-    // Clear context attachments (web pages, YouTube, knowledge base docs)
-    ref.read(contextAttachmentsProvider.notifier).clear();
-
     // Clear any pending folder selection
     ref.read(pendingFolderIdProvider.notifier).clear();
 
@@ -859,7 +856,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(const {});
 
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModelForNewChat(ref);
+    restoreDefaultModel(ref);
 
     if (_timelineViewportController.hasClients) {
       _timelineViewportController.jumpToLatest();
