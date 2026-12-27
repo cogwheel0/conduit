@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -16,6 +18,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -23,7 +26,10 @@ import 'package:conduit_core/features/librechat/services/librechat_unsent_files.
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show HttpsOnlyOrigins;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
@@ -61,6 +67,15 @@ final class _Adapter implements HttpClientAdapter {
 
   final FakeLibreChatServer server;
 
+  /// Whether an upload gets no answer.
+  bool unanswered = false;
+
+  /// Whether http is sent on to https.
+  bool sendsOn = false;
+
+  /// How many files left for the server.
+  int files = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -68,6 +83,22 @@ final class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     await requestStream?.drain<void>();
+    if (options.data is FormData) files++;
+    if (sendsOn) {
+      return ResponseBody.fromString(
+        '',
+        301,
+        headers: {
+          'location': ['${options.uri.replace(scheme: 'https')}'],
+        },
+      );
+    }
+    if (unanswered && options.data is FormData) {
+      throw DioException.receiveTimeout(
+        timeout: Duration.zero,
+        requestOptions: options,
+      );
+    }
     return server.fetch(options, null, cancelFuture);
   }
 
@@ -119,9 +150,10 @@ final _uploads = Provider(
 
 /// A message box with one file for a LibreChat model, and its server.
 final class _Bench {
-  _Bench(this.container, this.server, this.file);
+  _Bench(this.container, this.server, this.adapter, this.file);
 
   final ProviderContainer container;
+  final _Adapter adapter;
   final FakeLibreChatServer server;
   final File file;
 
@@ -170,10 +202,10 @@ final class _Bench {
   Future<void> settle() => pumpEventQueue();
 }
 
-Future<_Bench> _bench() async {
+Future<_Bench> _bench([LibreChatServer server = _server]) async {
   final fake = FakeLibreChatServer()..addUser();
   final adapter = _Adapter(fake);
-  final auth = LibreChatAuthService(_server, adapter: adapter);
+  final auth = LibreChatAuthService(server, adapter: adapter);
   addTearDown(auth.close);
   final signedIn = await auth.signIn(
     email: 'dev@example.com',
@@ -186,7 +218,7 @@ Future<_Bench> _bench() async {
   );
   addTearDown(handle.dispose);
   final client = LibreChatHttpClient(
-    server: _server,
+    server: server,
     session: handle,
     adapter: adapter,
   );
@@ -212,7 +244,7 @@ Future<_Bench> _bench() async {
   );
   addTearDown(container.dispose);
   container.listen(libreChatUploadedFilesProvider, (_, _) {});
-  final bench = _Bench(container, fake, file);
+  final bench = _Bench(container, fake, adapter, file);
   var uploads = 0;
   fake
     ..on('POST', '/api/files', (request, match) async {
@@ -243,6 +275,45 @@ const _first = ('srv-1', '/uploads/user1/srv-1.txt');
 
 /// A file that is on a LibreChat server for a message, and leaves it.
 void main() {
+  test('one that may be there says so, and goes again only when asked', () async {
+    final bench = await _bench();
+    bench.adapter.unanswered = true;
+    await check(bench.attach()).throws<LibreChatApiException>();
+    final failed = bench.container.read(attachedFilesProvider).single;
+    check(uploadOutcomeUnknown(failed.error)).isTrue();
+    check(failed.retriesUpload).isTrue();
+    bench.adapter.unanswered = false;
+    await bench.media.retryTrayAttachment(failed);
+    check(bench.container.read(attachedFilesProvider).single.fileId)
+        .equals('srv-1');
+  });
+
+  test('one refused for the http address of the server says so, and does not '
+      'leave while that is so', () async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
+    final bench = await _bench(
+      const LibreChatServer(baseUrl: 'http://chat.example.com'),
+    );
+    FileUploadState file() =>
+        bench.container.read(attachedFilesProvider).single;
+    bench.adapter.sendsOn = true;
+    await check(bench.attach()).throws<LibreChatApiException>();
+    for (var press = 0; press < 2; press++) {
+      check(file().error).equals(kHttpsOnlyError);
+      check(file().retriesUpload).isTrue();
+      check(bench.adapter.files).equals(0);
+      await bench.media
+          .retryTrayAttachment(file())
+          .then<void>((_) {}, onError: (Object _) {});
+    }
+
+    bench.adapter.sendsOn = false;
+    await bench.media.retryTrayAttachment(file());
+    check(bench.adapter.files).equals(1);
+    check(file().fileId).equals('srv-1');
+  });
+
   test('taken out before sending, it is deleted there, by what the server '
       'called it', () async {
     final bench = await _bench();

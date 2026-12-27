@@ -109,7 +109,17 @@ void main() {
       (libreChat(415, own), true),
       (libreChat(415, page), false),
       (libreChat(403, own), true),
+      (
+        libreChat(403, {
+          'error': 'Forbidden',
+          'message': 'Insufficient permissions to upload files to this agent',
+        }),
+        true,
+      ),
       (libreChat(403, page), false),
+      // A sign-in proxy that answers in JSON, too.
+      (libreChat(403, {'error': 'authentication required'}), false),
+      (libreChat(403, {'message': 'Forbidden'}), false),
       // A ban ends.
       (libreChat(403, {'message': LibreChatApiException.bannedMessage}), false),
       (const LibreChatApiException(message: 'no', statusCode: 500), false),

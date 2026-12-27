@@ -26,6 +26,23 @@ bool uploadOutcomeUnknown(String? error) =>
         error.startsWith('Upload outcome is indeterminate;') ||
         error.startsWith('Upload was interrupted after it started;'));
 
+/// What a file is stored with that the server refused for good
+/// ([refusedForGood]), with the [reason] it gave ([uploadServerReason]): its
+/// last error, so that both are known after a restart.
+String uploadRefusedError(String? reason) =>
+    reason == null ? _refused : '$_refused: $reason';
+
+const _refused = 'UploadRefused';
+
+/// The refusal in [error], a file's last one, or null when it is no refusal.
+({String? reason})? uploadRefusalIn(String? error) => switch (error) {
+  _refused => (reason: null),
+  final text? when text.startsWith('$_refused: ') => (
+    reason: text.substring(_refused.length + 2),
+  ),
+  _ => null,
+};
+
 /// What an upload failure says about trying again.
 enum UploadFailureKind {
   /// No connection was made, so no byte reached the server: wait for the
@@ -81,7 +98,9 @@ UploadFailureKind classifyUploadFailure(Object error) {
 /// server's own words only: a sign-in proxy in front of it answers 403 too
 /// once its session is over, and the file goes through after the next sign-in.
 /// Open WebUI answers 400 for a kind it doesn't take, and for a disk that
-/// failed it as well, so its words tell those apart.
+/// failed it as well, so its words tell those apart. LibreChat's 403 for an
+/// account that may not upload is known by its words too, as a proxy can answer
+/// in JSON.
 bool refusedForGood(Object error) => switch (error) {
   DioException(:final response?) => switch (response.statusCode) {
     HttpStatus.requestEntityTooLarge => true,
@@ -91,10 +110,12 @@ bool refusedForGood(Object error) => switch (error) {
       _openWebUiReason(response)?.contains('is not allowed') ?? false,
     _ => false,
   },
-  LibreChatApiException(:final statusCode, :final inItsJson) =>
+  LibreChatApiException(:final statusCode, :final inItsJson, :final message) =>
     switch (statusCode) {
       HttpStatus.requestEntityTooLarge => true,
-      HttpStatus.forbidden || HttpStatus.unsupportedMediaType => inItsJson,
+      HttpStatus.unsupportedMediaType => inItsJson,
+      HttpStatus.forbidden =>
+        inItsJson && message.contains('Insufficient permissions'),
       _ => false,
     },
   _ => false,

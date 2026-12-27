@@ -18,6 +18,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show HttpsOnlyOrigins;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -31,6 +33,9 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+/// What a converted picture has in it here.
+const _jpeg = 'the JPEG';
 
 const _server = Model(id: 'server-model', name: 'Server');
 
@@ -58,6 +63,9 @@ final class _Network implements HttpClientAdapter {
   /// The addresses a file went out to.
   final files = <Uri>[];
 
+  /// The name each went out with, and whether as the JPEG made of it.
+  final pictures = <(String?, bool)>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -65,6 +73,7 @@ final class _Network implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final file = options.data is FormData;
+    if (file) files.add(options.uri);
     if (redirects && options.uri.isScheme('http')) {
       return ResponseBody.fromString(
         '',
@@ -76,8 +85,11 @@ final class _Network implements HttpClientAdapter {
     }
     Object answer = 200;
     if (file) {
-      await requestStream?.drain<void>();
-      files.add(options.uri);
+      final sent = await requestStream!.expand((bytes) => bytes).toList();
+      pictures.add((
+        (options.data as FormData).files.single.value.filename,
+        String.fromCharCodes(sent).contains(_jpeg),
+      ));
       answer = uploads.length > 1 ? uploads.removeAt(0) : uploads.single;
     }
     if (answer is! int) {
@@ -102,7 +114,13 @@ final class _Network implements HttpClientAdapter {
 final _coordinator = Provider(
   (ref) => MediaUploadCoordinator(
     ref,
-    convertImage: (_) async => null,
+    convertImage: (path) async {
+      if (!path.endsWith('.heic')) return null;
+      final folder = await Directory.systemTemp.createTemp('conduit_img_');
+      final converted = File('${folder.path}/converted.jpg')
+        ..writeAsStringSync(_jpeg);
+      return converted.path;
+    },
     encodeImage: (_) async => null,
     imageSize: (_) async => null,
     cacheImage: (_, _, _, _) {},
@@ -115,6 +133,8 @@ void main() {
   late Directory folder;
 
   setUp(() async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
     network = _Network();
     folder = await Directory.systemTemp.createTemp('tray_retry_');
     addTearDown(() => folder.delete(recursive: true));
@@ -197,7 +217,7 @@ void main() {
       ),
     ]);
 
-    // Still http: refused again, and still offered.
+    // Still http: the file doesn't leave again, and is still offered.
     await retry(failed);
     check(tray().first.error).equals(kHttpsOnlyError);
     check(network.files).isEmpty();
@@ -278,6 +298,14 @@ void main() {
       await retry(failed);
       check(network.files).length.equals(1);
       check(tray()).deepEquals([failed]);
+
+      // After a restart, too.
+      final row = container.read(attachmentUploadQueueProvider)!.queue.single;
+      container.invalidate(attachmentUploadQueueProvider);
+      final restarted = container.read(attachmentUploadQueueProvider)!;
+      await restarted.ready;
+      check(restarted.wasRefused(row.id)).isTrue();
+      check(restarted.serverReason(row.id)).equals('no');
     });
   }
 
@@ -298,6 +326,18 @@ void main() {
     check(offered(refused)).isTrue();
     await retry(refused);
     check(tray().single.fileId).equals('file-1');
+  });
+
+  test('a converted picture is converted again', () async {
+    network.uploads = [DioExceptionType.receiveTimeout, 200];
+    final failed = await attach('gull.heic');
+    check(failed)
+      ..has((it) => it.fileName, 'fileName').equals('gull.heic')
+      ..has((it) => it.fileSize, 'fileSize').equals('High water'.length);
+    await retry(failed);
+    check(network.pictures)
+        .deepEquals([('gull.jpg', true), ('gull.jpg', true)]);
+    check(tray().single.status).equals(FileUploadStatus.completed);
   });
 
   test('a file taken off meanwhile is not uploaded', () async {

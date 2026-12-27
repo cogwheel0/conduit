@@ -12,6 +12,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -50,7 +52,13 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart'
-    show refusedForGood, uploadServerReason;
+    show
+        UploadFailureKind,
+        classifyUploadFailure,
+        kUploadOutcomeUnknownError,
+        refusedForGood,
+        uploadRefusedError,
+        uploadServerReason;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -802,7 +810,7 @@ class MediaUploadCoordinator {
             progress: existing.progress,
             status: FileUploadStatus.failed,
             fileId: existing.fileId,
-            error: error.toString(),
+            error: _errorKept(error),
             refusal: fileRefusalOf(error),
             refusedForGood: refusedForGood(error),
             serverReason: uploadServerReason(error),
@@ -825,6 +833,20 @@ class MediaUploadCoordinator {
       }
       _tryPrunePathGeneration(filePath, inflight);
     }
+  }
+
+  /// What a file that failed with [error] keeps, as a row of the upload queue
+  /// keeps it. Of those that end here, only LibreChat's asked a server.
+  static String _errorKept(Object error) {
+    if (refusedForGood(error)) {
+      return uploadRefusedError(uploadServerReason(error));
+    }
+    if (error is! LibreChatApiException) return error.toString();
+    return switch (classifyUploadFailure(error)) {
+      UploadFailureKind.indeterminate => kUploadOutcomeUnknownError,
+      UploadFailureKind.needsHttps => kHttpsOnlyError,
+      _ => error.toString(),
+    };
   }
 
   /// Cancels any in-flight upload for [filePath] and performs the share-staging

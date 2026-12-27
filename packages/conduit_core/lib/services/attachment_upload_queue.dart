@@ -515,16 +515,20 @@ class AttachmentUploadQueue {
     return (item: item, inserted: true);
   }
 
-  final _refusedIds = <String>{};
   final _serverReasons = <String, String?>{};
 
   /// Whether the server refused the file of row [id] for good
-  /// ([refusedForGood]), as far as this queue has asked it.
-  bool wasRefused(String id) => _refusedIds.contains(id);
+  /// ([refusedForGood]).
+  bool wasRefused(String id) => _refusalOf(id) != null;
 
   /// What the server said of row [id] when it failed last
-  /// ([uploadServerReason]), as far as this queue has asked it.
-  String? serverReason(String id) => _serverReasons[id];
+  /// ([uploadServerReason]): after a restart only where it refused it for good.
+  String? serverReason(String id) =>
+      _serverReasons[id] ?? _refusalOf(id)?.reason;
+
+  ({String? reason})? _refusalOf(String id) => uploadRefusalIn(
+    _queue.where((item) => item.id == id).firstOrNull?.lastError,
+  );
 
   /// Releases an enqueue held while its caller installs cancellation and UI
   /// ownership. Held rows are durable but cannot start network I/O.
@@ -714,13 +718,14 @@ class AttachmentUploadQueue {
       _consecutiveTransportFailures.remove(item.id);
       final retries = item.retryCount + 1;
       final refused = refusedForGood(e);
-      if (refused) _refusedIds.add(item.id);
       if (refused || retries >= _maxRetries) {
         final failed = item.copyWith(
           status: QueuedAttachmentStatus.failed,
           retryCount: retries,
           nextRetryAt: null,
-          lastError: e.toString(),
+          lastError: refused
+              ? uploadRefusedError(uploadServerReason(e))
+              : e.toString(),
         );
         _update(item.id, failed);
         await _persistTransitionAndNotify(
