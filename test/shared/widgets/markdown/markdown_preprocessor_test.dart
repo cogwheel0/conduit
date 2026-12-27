@@ -653,8 +653,99 @@ after''';
           ConduitMarkdownPreprocessor.sanitize('$fence\n[a]: b\nEnd.'),
         ).equals('$fence\n\nEnd.');
       }
+      // Without a space after it, no list begins, and the text goes on.
+      const text = '--```\nx\n```\n[a]: b\nEnd.';
+      check(ConduitMarkdownPreprocessor.sanitize(text)).equals(text);
     },
   );
+
+  test('a link by reference takes the address of its definition along', () {
+    const table = '\n\n[t]: https://a.example/table';
+    for (final (content, shown, spoken) in [
+      (
+        'See [the *table*][t], [T][] or [ t ].$table',
+        'See [the *table*](https://a.example/table), '
+            '[T](https://a.example/table) or [ t ](https://a.example/table).',
+        'See the *table*, T or t .',
+      ),
+      // The first one counts, and names are compared as Markdown does.
+      (
+        '[a][the  TIDE\n table]\n\n[The tide table]: /1\n[the tide table]: /2',
+        '[a](/1)',
+        'a',
+      ),
+      (
+        '[`f()`] and [g][`f()`]\n\n[`f()`]: /f',
+        '[`f()`](/f) and [g](/f)',
+        null,
+      ),
+      // None of these names one.
+      (
+        '[a][b] [a](t) ![a][t] ![t] \\[t] [^t] `[t]`$table',
+        '[a][b] [a](t) ![a][t] ![t] \\[t] [^t] `[t]`',
+        null,
+      ),
+      (
+        r'$x[t]$ and \(y[t]\)'
+            '$table',
+        r'$x[t]$ and \(y[t]\)',
+        null,
+      ),
+      ('- [x] Done\n\n[x]: /x', '- [x] Done', null),
+      ('```\n[t]\n```$table', '```\n[t]\n```', ''),
+      ('[t\n\n]$table', '[t\n\n]', null),
+      // A link holds no other, and a picture can be one.
+      ('[a [t] b][t]$table', '[a [t](https://a.example/table) b][t](https://a.example/table)', null),
+      (
+        '[![a](/i.png)][t]$table',
+        '[![a](/i.png)](https://a.example/table)',
+        null,
+      ),
+      // What stays is no definition, and a pipe's marker leads nowhere.
+      ('Log:\n[t]: started\n[t] ended', 'Log:\n[t]: started\n[t] ended', null),
+      ('[r:1]\n\n[r:1]: #', '[r:1]', '[r:1]'),
+      // A number is only known to be a source's where it is drawn.
+      (
+        'So [1][2].\n\n[1]: /1\n[2]: /2',
+        'So [[1]](/1)[[2]](/2).',
+        'So [1][2].',
+      ),
+      ('[the table][1]\n\n[1]: /1', '[the table](/1)', 'the table'),
+      // Addresses and titles, as the same link has them inline.
+      ('[a][t]\n\n[t]: javascript:go()', '[a](javascript:go%28%29)', 'a'),
+      ('[a][t]\n\n[t]: file:///etc/hosts', '[a](file:///etc/hosts)', 'a'),
+      (
+        '[a][t]\n\n[t]: <https://a.example/b c>',
+        '[a](https://a.example/b%20c)',
+        'a',
+      ),
+      ('[a][t]\n\n[t]: <', '[a][t]', '[a][t]'),
+      ('[a][t]\n\n[t]: <https://a.example/<b>', '[a][t]', '[a][t]'),
+      ('[a][t]\n\n[t]: /b_(c)_(d "x"', '[a](/b_%28c%29_%28d "x")', 'a'),
+      ("[a][t]\n\n[t]: /b 'say \"hi\"'", "[a](/b 'say \"hi\"')", 'a'),
+      ('[a][t]\n\n[t]: /b (one (two)', r'[a](/b (one \(two))', 'a'),
+      (
+        '| [a][t] |\n|---|\n\n[t]: /b?c|d "e|f"',
+        '| [a](/b?c%7Cd "e\\|f") |\n|---|',
+        null,
+      ),
+    ]) {
+      check(
+        because: content,
+        ConduitMarkdownPreprocessor.normalize(content),
+      ).equals(shown);
+      check(
+        because: content,
+        ConduitMarkdownPreprocessor.sanitizeForClipboard(content),
+      ).equals(shown);
+      if (spoken != null) {
+        check(
+          because: content,
+          ConduitMarkdownPreprocessor.toPlainText(content),
+        ).equals(spoken);
+      }
+    }
+  });
 
   group('ConduitMarkdownPreprocessor.toPlainText', () {
     test('whitespace-only returns empty', () {

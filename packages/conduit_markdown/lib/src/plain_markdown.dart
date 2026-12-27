@@ -13,6 +13,10 @@ final _mathUnescape = HtmlUnescape();
 final _citationPattern = RegExp(
   r'(\[(?:\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\])+',
 );
+// A number that is the words of a link, as `linkByReference` writes it.
+final _linkedNumber = RegExp(
+  r'\[\[(\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\](?=\]\()',
+);
 final _citationGroup = RegExp(r'\[([^\]]+)\]');
 final _citationId = RegExp(r'^(\d+)(?:#.+)?$');
 // An inline link's or image's `(destination "title")` after its `]`: a
@@ -202,8 +206,9 @@ String _escapeProse(String prose) {
   return out.toString();
 }
 
-String _linkCitations(String prose, List<int>? sourceNumbers) {
-  if (!prose.contains('[')) return prose;
+String _linkCitations(String text, List<int>? sourceNumbers) {
+  if (!text.contains('[')) return text;
+  final prose = _citedBeforeLinked(text, sourceNumbers);
   // A link's destination and title and a reference definition are never
   // shown as text, so the mobile renderer finds no citations in them.
   final hidden = <SourceRange>[
@@ -272,6 +277,33 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
       ..write(prose.substring(cursor, start))
       ..write('[${ids.join(',')}](conduit-cite:${places.join(',')})$tail');
     cursor = match.end;
+  }
+  if (cursor == 0) return prose;
+  out.write(prose.substring(cursor));
+  return out.toString();
+}
+
+/// [prose] with a number that both a definition and a source has as the bare
+/// number, which cites the source.
+String _citedBeforeLinked(String prose, List<int>? sourceNumbers) {
+  if (!prose.contains('[[')) return prose;
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final match in _linkedNumber.allMatches(prose)) {
+    final target = _linkDestination.matchAsPrefix(prose, match.end);
+    if (target == null || match.start < cursor) continue;
+    final ids = [
+      for (final part in match[1]!.split(','))
+        ?int.tryParse(_citationId.firstMatch(part.trim())?.group(1) ?? ''),
+    ];
+    if (sourceNumbers != null &&
+        CitationParser.sourceIndices(ids, sourceNumbers) == null) {
+      continue;
+    }
+    out
+      ..write(prose.substring(cursor, match.start))
+      ..write('[${match[1]}]');
+    cursor = target.end;
   }
   if (cursor == 0) return prose;
   out.write(prose.substring(cursor));

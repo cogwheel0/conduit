@@ -3,6 +3,7 @@ import 'package:html_unescape/html_unescape.dart';
 import 'markup_blocks.dart';
 import 'next_in_text.dart';
 import 'reference_definitions.dart';
+import 'reference_links.dart';
 import 'semantic_details.dart';
 
 /// Content preprocessing, sanitization, and transformation for Markdown.
@@ -41,7 +42,7 @@ class ConduitMarkdownPreprocessor {
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
   static final _linkWithTrailingSpaces = RegExp(r'\[[^\]]+\]\([^\)]+\)\s{2,}$');
   static final _linkReferenceDefinition = RegExp(
-    r'^[ ]{0,3}\[[^\]\r\n]+\]:[ \t]*(?:<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+(?:"[^"\r\n]*"|'
+    r'^[ ]{0,3}\[([^\]\r\n]+)\]:[ \t]*(<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+("[^"\r\n]*"|'
     r"'[^'\r\n]*'|\([^)]+\)))?[ \t]*$",
     multiLine: true,
     caseSensitive: false,
@@ -119,7 +120,7 @@ class ConduitMarkdownPreprocessor {
     multiLine: true,
   );
   static final _containersOnly = RegExp(
-    r'^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*$',
+    r'^[ \t]*(?:>[ \t]*|(?:[-*+]|\d{1,9}[.)])[ \t]+)*$',
   );
   static final _fenceStart = RegExp(r'[ ]*(?:`{3,}[^`\n]*\n|~{3})');
 
@@ -174,7 +175,8 @@ class ConduitMarkdownPreprocessor {
 
   /// Normalizes content for Markdown display.
   ///
-  /// - Strips link reference definitions (including OpenAI annotations)
+  /// - Strips link reference definitions (including OpenAI annotations), and
+  ///   gives each link that names one its address
   /// - Fixes common LLM fence issues
   /// - Preserves reasoning blocks for collapsible UI rendering
   static String normalize(String input) {
@@ -182,7 +184,6 @@ class ConduitMarkdownPreprocessor {
 
     var output = input.contains('\r') ? input.replaceAll('\r\n', '\n') : input;
 
-    // Strip link reference definitions using markdown package
     output = _stripLinkReferenceDefinitions(output);
 
     // Fix fence issues
@@ -234,7 +235,7 @@ class ConduitMarkdownPreprocessor {
     if (output.contains('<') && _detailsTagHint.hasMatch(output)) {
       output = _maskCodeAndTransform(
         output,
-        (masked) =>
+        (masked, _) =>
             _dropTruncatedSemanticOpener(_normalizeDetailsOpenTags(masked)),
       );
     }
@@ -243,7 +244,10 @@ class ConduitMarkdownPreprocessor {
     // answer text. Put it on a Markdown block boundary without rewriting
     // literal examples inside code spans or fences.
     if (output.contains('<') && _attachedToolCalls(output).isNotEmpty) {
-      output = _maskCodeAndTransform(output, _detachToolCalls);
+      output = _maskCodeAndTransform(
+        output,
+        (masked, _) => _detachToolCalls(masked),
+      );
     }
 
     return output;
@@ -262,15 +266,21 @@ class ConduitMarkdownPreprocessor {
 
   /// Sanitizes content for clipboard copy or API submission.
   ///
-  /// - Strips link reference definitions (including OpenAI annotations)
+  /// - Strips link reference definitions (including OpenAI annotations), and
+  ///   gives each link that names one its address
   /// - Strips reasoning/thinking blocks
   /// - Normalizes whitespace
-  static String sanitize(String input) {
+  ///
+  /// With [wordsOnly], for speech and previews, such a link is its words.
+  static String sanitize(String input, {bool wordsOnly = false}) {
     if (input.isEmpty) return input;
 
     return input
         .replaceAll('\r\n', '\n')
-        .transform(_stripLinkReferenceDefinitions)
+        .transform(
+          (content) =>
+              _stripLinkReferenceDefinitions(content, wordsOnly: wordsOnly),
+        )
         .transform(
           (content) => _withoutBlocksOutsideCode(content, _reasoningBlocks),
         )
@@ -325,7 +335,7 @@ class ConduitMarkdownPreprocessor {
   static String toPlainText(String input) {
     if (input.trim().isEmpty) return '';
 
-    return sanitize(input)
+    return sanitize(input, wordsOnly: true)
         .transform((text) => withoutBlocks(text, _ttsReasoningDetailsBlocks))
         .transform((text) => withoutBlocks(text, toolCallBlocks))
         .replaceAll(_codeBlock, '') // Remove code blocks
@@ -625,12 +635,17 @@ class ConduitMarkdownPreprocessor {
       input.contains(']:') && _linkReferenceDefinition.hasMatch(input);
 
   /// Strips Markdown link reference definitions outside code spans, but no
-  /// line that only looks like one ([definitionsToHide]).
-  static String _stripLinkReferenceDefinitions(String input) {
+  /// line that only looks like one ([definitionsToHide]). A link that names one
+  /// takes its address along ([linkByReference]).
+  static String _stripLinkReferenceDefinitions(
+    String input, {
+    bool wordsOnly = false,
+  }) {
     if (!hasLinkReferenceDefinitionLine(input)) return input;
 
-    final stripped = _maskCodeAndTransform(input, (content) {
+    final stripped = _maskCodeAndTransform(input, (content, unmask) {
       final kept = StringBuffer();
+      final references = <String, Reference>{};
       var end = 0;
       for (final line in definitionsToHide(
         content,
@@ -638,9 +653,22 @@ class ConduitMarkdownPreprocessor {
       )) {
         kept.write(content.substring(end, line.start));
         end = line.end;
+        // A bare `#` is a pipe's marker and leads nowhere.
+        if (line[2] == '#') continue;
+        final reference = inlineReference(line[2]!, line[3] ?? '');
+        if (reference == null) continue;
+        references.putIfAbsent(
+          referenceName(unmask(line[1]!)),
+          () => reference,
+        );
       }
       kept.write(content.substring(end));
-      return kept.toString();
+      return linkByReference(
+        kept.toString(),
+        references,
+        unmask: unmask,
+        wordsOnly: wordsOnly,
+      );
     });
     return stripped.replaceAll(_multipleNewlines, '\n\n').trim();
   }
@@ -658,7 +686,7 @@ class ConduitMarkdownPreprocessor {
     if (!input.contains('<') && !input.contains('◁')) return input;
     return _maskCodeAndTransform(
       input,
-      (content) => withoutBlocks(content, kinds),
+      (content, _) => withoutBlocks(content, kinds),
     );
   }
 
@@ -698,10 +726,12 @@ class ConduitMarkdownPreprocessor {
   }
 
   /// Masks code spans/fences and restores them after [transform] runs, so the
-  /// transform never rewrites literal examples inside code.
+  /// transform never rewrites literal examples inside code. It gets a function
+  /// that shows the code in a part of its text, too.
   static String _maskCodeAndTransform(
     String input,
-    String Function(String) transform,
+    String Function(String masked, String Function(String part) unmask)
+    transform,
   ) {
     final codeSpans = <String>[];
     var marker = '\u0000conduit-code-span-';
@@ -725,16 +755,17 @@ class ConduitMarkdownPreprocessor {
           );
       return '$marker$index${block ? '\u0001' : ''}\u0000';
     });
-    final transformed = transform(masked);
-    if (codeSpans.isEmpty) return transformed;
     // Restore every placeholder in one pass; a replaceAll per span rescans
     // the whole buffer K times. Placeholders inside removed matches no longer
     // exist, so only code from the retained content is restored.
     final placeholder = RegExp('${RegExp.escape(marker)}(\\d+)\u0001?\u0000');
-    return transformed.replaceAllMapped(placeholder, (match) {
-      final index = int.parse(match[1]!);
-      return index < codeSpans.length ? codeSpans[index] : match[0]!;
-    });
+    String unmask(String part) => codeSpans.isEmpty
+        ? part
+        : part.replaceAllMapped(placeholder, (match) {
+            final index = int.parse(match[1]!);
+            return index < codeSpans.length ? codeSpans[index] : match[0]!;
+          });
+    return unmask(transform(masked, unmask));
   }
 
   /// [dropTruncatedSemanticDetailsOpener] on code-masked content. A tag that
