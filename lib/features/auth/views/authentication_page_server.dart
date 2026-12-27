@@ -115,11 +115,9 @@ extension _SignInServer on _AuthenticationPageState {
 
   Future<void> _keepServerSettings(BackendConfig settings, String id) async {
     try {
-      await ref.read(backendConfigProvider.future);
-      if (!mounted) return;
       await ref
           .read(backendConfigProvider.notifier)
-          .cacheForServer(settings, id);
+          .cacheBeforeSignIn(settings, id);
     } catch (error) {
       DebugLogger.warning(
         'sign-in-server-config-not-kept',

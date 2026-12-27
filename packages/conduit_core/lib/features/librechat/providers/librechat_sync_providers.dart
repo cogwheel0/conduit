@@ -20,6 +20,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/chat_purges.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -121,6 +122,7 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     db: db,
     api: api,
     locks: ref.watch(libreChatChatLocksProvider),
+    clock: ref.watch(syncClockProvider),
     isOnline: () => ref.mounted && ref.read(isOnlineProvider),
     retryGate: OutboxRetryGate(() => ref),
     isGenerating: (conversationId) =>

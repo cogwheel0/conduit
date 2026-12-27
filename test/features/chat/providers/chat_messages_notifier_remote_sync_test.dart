@@ -26,6 +26,8 @@ import 'package:conduit_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 
+import '../../../support/fake_time.dart';
+
 /// Discovery with nothing to report. Run for real, it would prune the
 /// registry to the current direct profiles, which these tests do not model.
 final class _IdleDirectDiscovery extends DirectModelDiscoveryController {
@@ -1026,7 +1028,7 @@ void main() {
       check(container.read(chatMessagesProvider)).deepEquals(refreshedMessages);
     });
 
-    test(
+    fakeTimeTest(
       'refreshes the open conversation when another client updates it',
       () async {
         final timestamp = DateTime.now();
@@ -1340,7 +1342,7 @@ void main() {
       check(container.read(chatMessagesProvider).last.isStreaming).isFalse();
     });
 
-    test(
+    fakeTimeTest(
       'progressively adopts growing server content while resuming',
       () async {
         final timestamp = DateTime.now();
@@ -1390,7 +1392,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'reopening after a chat switch restores the authoritative server branch',
       () async {
         final timestamp = DateTime.now();
@@ -1450,7 +1452,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'socket resume reconciles chunks missed before reattachment',
       () async {
         final timestamp = DateTime.now();
@@ -1513,7 +1515,7 @@ void main() {
       },
     );
 
-    test('resume monitor is armed while a dropped socket reconnects', () async {
+    fakeTimeTest('resume monitor is armed while a dropped socket reconnects', () async {
       final timestamp = DateTime.now();
       final messages = [
         _userMessage('user-1', 'Hi', timestamp),
@@ -1552,7 +1554,7 @@ void main() {
       check(notifier.debugShouldProtectLocalStreamingState).isTrue();
     });
 
-    test('inactive transition wakes a monitor paused in background', () async {
+    fakeTimeTest('inactive transition wakes a monitor paused in background', () async {
       final timestamp = DateTime.now();
       final messages = [
         _userMessage('user-1', 'Hi', timestamp),
@@ -1594,7 +1596,7 @@ void main() {
       notifier.debugCancelRemoteTaskMonitorTimer();
     });
 
-    test(
+    fakeTimeTest(
       'active task poll cannot roll back content already delivered by socket',
       () async {
         final timestamp = DateTime.now();
@@ -1652,7 +1654,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'cold reopen finalizes a persisted stream whose task already ended',
       () async {
         final timestamp = DateTime.now();
@@ -1764,7 +1766,7 @@ void main() {
       notifier.debugCancelRemoteTaskMonitorTimer();
     });
 
-    test(
+    fakeTimeTest(
       'active reopen does not attach deltas when the server branch cannot bind',
       () async {
         final timestamp = DateTime.now();
@@ -1813,7 +1815,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'cold reopen finalizes a foreign assistant id after its task ended',
       () async {
         final timestamp = DateTime.now();
@@ -2146,7 +2148,7 @@ void main() {
       check(container.read(chatMessagesProvider).last.isStreaming).isFalse();
     });
 
-    test('offline reopened tail waits for a second empty task poll before finalizing', () async {
+    fakeTimeTest('offline reopened tail waits for a second empty task poll before finalizing', () async {
       final timestamp = DateTime.now();
       final checkpoint = [
         _userMessage('user-1', 'Hi', timestamp),
@@ -2198,7 +2200,7 @@ void main() {
       check(container.read(chatMessagesProvider).last.isStreaming).isFalse();
     });
 
-    test('answers a server restart cut off are finished once the polled task '
+    fakeTimeTest('answers a server restart cut off are finished once the polled task '
         'ends', () async {
       final timestamp = DateTime.now();
       final opened = [
@@ -2258,7 +2260,7 @@ void main() {
       check(tail.metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
     });
 
-    test('a reopened streaming answer whose final fetch fails keeps streaming '
+    fakeTimeTest('a reopened streaming answer whose final fetch fails keeps streaming '
         'for the monitor to retry', () async {
       final timestamp = DateTime.now();
       final opened = [
@@ -2300,7 +2302,7 @@ void main() {
       check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
     });
 
-    test('a polled answer the final copy names by its server id has its cut '
+    fakeTimeTest('a polled answer the final copy names by its server id has its cut '
         'off answers finished', () async {
       final timestamp = DateTime.now();
       final opened = [
@@ -2353,7 +2355,7 @@ void main() {
       check(tail.metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
     });
 
-    test('a comparison another session started after the poll\'s lookup '
+    fakeTimeTest('a comparison another session started after the poll\'s lookup '
         'keeps running', () async {
       final timestamp = DateTime.now();
       final opened = [
@@ -2428,7 +2430,7 @@ void main() {
       ).isA<List>().deepEquals(['new-1', 'new-2']);
     });
 
-    test(
+    fakeTimeTest(
       'completed task keeps polling until the authoritative body catches up',
       () async {
         final timestamp = DateTime.now();
@@ -2501,7 +2503,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'poll-only reopened snapshots are throttled between full fetches',
       () async {
         final timestamp = DateTime.now();
@@ -2545,7 +2547,7 @@ void main() {
       },
     );
 
-    test(
+    fakeTimeTest(
       'failed protected snapshots still consume the catch-up budget',
       () async {
         final timestamp = DateTime.now();

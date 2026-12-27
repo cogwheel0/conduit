@@ -1394,6 +1394,59 @@ void main() {
       check(deletes).length.equals(2);
     });
 
+    for (final (answer, status, deleted) in [
+      ('says it was done', 200, true),
+      ('refuses it again', 403, false),
+      ('fails', 500, false),
+    ]) {
+      test('a delete whose answer is lost on the socket is repeated over REST, '
+          'which $answer', () async {
+        final gateway = _Authority();
+        gateway.handler = (method, params) {
+          if (method != 'session.mutate') {
+            return gateway.defaults(method, params);
+          }
+          deleteStatus = status;
+          scheduleMicrotask(
+            () => gateway.incoming.addError(StateError('gone')),
+          );
+          return _Authority.silent;
+        };
+        final done = _service(gateway, rest: refusing()).deleteSession('old-1');
+        if (deleted) {
+          await done;
+        } else {
+          await check(done).throws<HermesDesktopRpcException>(
+            (it) => it
+                .has((error) => error.deliveryAmbiguous, 'ambiguous')
+                .isTrue(),
+          );
+        }
+
+        final sent = gateway.calls('session.mutate').single;
+        check([
+          for (final query in deletes) query['request_id'],
+        ]).deepEquals([sent['request_id'], sent['request_id']]);
+      });
+    }
+
+    test('an edit whose answer is lost on the socket fails, and is not '
+        'repeated', () async {
+      final gateway = _Authority();
+      final rest = refusing();
+      gateway.handler = (method, params) {
+        if (method != 'session.mutate') return gateway.defaults(method, params);
+        scheduleMicrotask(() => gateway.incoming.addError(StateError('gone')));
+        return _Authority.silent;
+      };
+      await check(
+        _service(gateway, rest: rest).setSessionFlags('old-1', pinned: true),
+      ).throws<HermesDesktopRpcException>();
+      check(
+        rest.requests.where((it) => it == 'PATCH /api/sessions/old-1'),
+      ).length.equals(1);
+    });
+
     test('refused on the socket too, it fails', () async {
       final gateway = _Authority();
       gateway.handler = (method, params) => method == 'session.mutate'

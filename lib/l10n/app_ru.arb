@@ -4095,7 +4095,7 @@
   "chatForkFailed": "Не удалось создать ветку этого чата. Попробуйте ещё раз.",
   "codeInterpreter": "Интерпретатор кода",
   "codeInterpreterDescription": "Запускайте код на сервере, чтобы анализировать данные и создавать файлы.",
-  "codeInterpreterBrowserEngine": "Этот сервер выполняет код в браузере, а Conduit этого не умеет.",
+  "codeInterpreterBrowserEngine": "Этот сервер выполняет код в веб-браузере, а Conduit этого пока не умеет.",
   "codeInterpreterUnavailable": "Недоступно для этого сервера, учётной записи или модели.",
   "folderProjectSettings": "Настройки проекта",
   "folderProjectSettingsDescription": "Параметры по умолчанию для новых чатов в этой папке. Сервер применяет её знания и системный промпт к каждому чату в ней.",

@@ -8644,8 +8644,8 @@
   "@codeInterpreter": {"description": "Label for the composer action that lets the server run code to answer the next messages."},
   "codeInterpreterDescription": "Run code on the server to analyze data and make files.",
   "@codeInterpreterDescription": {"description": "Subtitle for the Code interpreter composer action explaining that code runs on the server."},
-  "codeInterpreterBrowserEngine": "This server runs code in the browser, which Conduit can't do.",
-  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server asks the client to run code in a browser, which the app cannot do."},
+  "codeInterpreterBrowserEngine": "This server runs code in the web browser, which Conduit can't do yet.",
+  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server leaves running code to the web browser, which the app cannot do yet. Plain words, with no engine's name."},
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
@@ -14066,15 +14066,15 @@
   },
   "contextCompacted": "Context compacted",
   "@contextCompacted": {
-    "description": "Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
+    "description": "Line in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
   },
   "compactingContext": "Compacting context…",
   "@compactingContext": {
-    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
+    "description": "Line inside an answer of an Open WebUI chat while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
   },
   "contextCompactionFailed": "Context compaction failed",
   "@contextCompactionFailed": {
-    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
+    "description": "Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
   },
   "nativeChatPageSources": "{count, plural, one{{count} Source} other{{count} Sources}}",
   "@nativeChatPageSources": {

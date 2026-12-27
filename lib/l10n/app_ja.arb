@@ -5892,7 +5892,7 @@
   "chatForkFailed": "このチャットを分岐できませんでした。もう一度お試しください。",
   "codeInterpreter": "コードインタープリター",
   "codeInterpreterDescription": "サーバー上でコードを実行して、データの分析やファイルの作成ができます。",
-  "codeInterpreterBrowserEngine": "このサーバーはコードをブラウザで実行しますが、Conduit では対応していません。",
+  "codeInterpreterBrowserEngine": "このサーバーはコードをWebブラウザで実行しますが、Conduit はまだ対応していません。",
   "codeInterpreterUnavailable": "このサーバー、アカウント、またはモデルでは使用できません。",
   "folderProjectSettings": "プロジェクト設定",
   "folderProjectSettingsDescription": "このフォルダ内の新しいチャットの既定値です。サーバーは、フォルダ内のすべてのチャットにナレッジとシステムプロンプトを適用します。",

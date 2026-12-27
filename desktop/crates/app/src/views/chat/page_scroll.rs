@@ -63,7 +63,10 @@ impl Scrolls {
             if gesture.owner == Owner::Chat {
                 return false;
             }
-            gesture.owner = Owner::Page(page);
+            // The next page is asked first too.
+            if std::mem::replace(&mut gesture.owner, Owner::Page(page)) != Owner::Page(page) {
+                gesture.first = None;
+            }
             if moves {
                 gesture.first.get_or_insert(at);
             }
@@ -151,16 +154,19 @@ mod macos {
         }
     }
 
+    /// Whether `view` is in a chat, which is then under it.
+    fn in_chat(view: &NSView) -> bool {
+        // SAFETY: AppKit on the main thread.
+        unsafe { view.superview() }.is_some_and(|v| v.downcast::<Clip>().is_ok())
+    }
+
     /// `-[WryWebView scrollWheel:]`.
     unsafe extern "C-unwind" fn scroll_wheel(this: *mut AnyObject, _: Sel, event: *mut NSEvent) {
         // SAFETY: AppKit calls it with a live view and event, on the main
         // thread.
         let (view, event) = unsafe { (&*this.cast::<NSView>(), &*event) };
-        // Only those in a chat have one under them.
-        // SAFETY: as above.
-        let inline = unsafe { view.superview() }.is_some_and(|v| v.downcast::<Clip>().is_ok());
         let moves = event.scrollingDeltaX() != 0. || event.scrollingDeltaY() != 0.;
-        let pages = !inline
+        let pages = !in_chat(view)
             || SCROLLS.with(|s| {
                 let mut scrolls = s.borrow_mut();
                 scrolls.over_page(this as usize, step(event), moves, event.timestamp())
@@ -198,6 +204,10 @@ mod macos {
 
     /// The page of `webview` had no use for `event`.
     pub fn left_over(webview: &WKWebView, event: &NSEvent) {
+        // A page in a window of its own has this delegate too.
+        if !in_chat(webview) {
+            return;
+        }
         let page = std::ptr::from_ref(webview) as usize;
         let chat = SCROLLS.with(|s| s.borrow_mut().left_over(page, event.timestamp()));
         if chat {
@@ -246,6 +256,17 @@ mod tests {
         assert!(scrolls.over_page(TABLE, Step::Alone, true, 2.0));
         assert!(scrolls.left_over(TABLE, 2.0));
         assert!(!scrolls.over_page(TABLE, Step::Alone, true, 2.1));
+    }
+
+    #[test]
+    fn the_next_page_is_asked_first_too() {
+        let mut scrolls = Scrolls::default();
+        assert!(scrolls.over_page(TABLE, Step::Alone, true, 1.0));
+        assert!(scrolls.over_page(2, Step::Alone, true, 1.1));
+        // The one left behind has no more say.
+        assert!(!scrolls.left_over(TABLE, 1.0));
+        assert!(scrolls.left_over(2, 1.1));
+        assert!(!scrolls.over_page(2, Step::Alone, true, 1.2));
     }
 
     #[test]

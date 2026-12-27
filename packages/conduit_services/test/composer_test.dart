@@ -261,6 +261,69 @@ void main() {
     }
   });
 
+  test("the code interpreter is offered by the window's model, whatever the app "
+      'has selected', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'tide',
+        name: 'Tide server',
+        url: 'https://tide.invalid',
+      ),
+      workerManager: WorkerManager(),
+    );
+    api.dio.interceptors.clear();
+    api.dio.httpClientAdapter = _NotFound();
+    const able = core.Model(id: 'heron', name: 'Heron');
+    const plain = core.Model(
+      id: 'pebble',
+      name: 'Pebble',
+      capabilities: {'code_interpreter': false},
+    );
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('token'),
+        currentUserProvider2.overrideWithValue(null),
+        optimizedStorageServiceProvider.overrideWithValue(_KeptTools()),
+        modelsProvider.overrideWithBuild((_, _) => const [able, plain]),
+        userPermissionsProvider.overrideWith(
+          (ref) async => const {
+            'features': {'code_interpreter': true},
+          },
+        ),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => const BackendConfig(
+            serverId: 'tide',
+            enableCodeInterpreter: true,
+            codeInterpreterEngine: 'pyodide',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    for (final selected in [null, able, plain]) {
+      container.read(selectedModelProvider.notifier).set(selected);
+      for (final (shown, offered, why) in [
+        (able, true, 'unsupportedEngine'),
+        (plain, false, 'modelUnsupported'),
+      ]) {
+        final options = await ComposerService(
+          container,
+        ).options(ComposerOptionsQuery(modelId: shown.id));
+        expect(
+          (options.codeInterpreter, options.codeInterpreterBlock),
+          (offered, why),
+          reason: '${shown.id} shown, ${selected?.id} selected',
+        );
+      }
+    }
+  });
+
   test(
     'Send Link says what it could not read, and whether it is a video',
     () async {

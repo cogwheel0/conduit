@@ -4057,7 +4057,7 @@
   "chatForkFailed": "Kon deze chat niet vertakken. Probeer het opnieuw.",
   "codeInterpreter": "Code-interpreter",
   "codeInterpreterDescription": "Voer code uit op de server om gegevens te analyseren en bestanden te maken.",
-  "codeInterpreterBrowserEngine": "Deze server voert code uit in de browser, wat Conduit niet kan.",
+  "codeInterpreterBrowserEngine": "Deze server voert code uit in de webbrowser, wat Conduit nog niet kan.",
   "codeInterpreterUnavailable": "Niet beschikbaar voor deze server, dit account of dit model.",
   "folderProjectSettings": "Projectinstellingen",
   "folderProjectSettingsDescription": "Standaardwaarden voor nieuwe chats in deze map. De server past de kennis en het systeemprompt toe op elke chat erin.",

@@ -34,35 +34,21 @@ final codeInterpreterBlockProvider = Provider<CodeInterpreterBlock?>(
   _codeInterpreterBlock,
 );
 
-CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
-  final api = ref.watch(apiServiceProvider);
-  final model = ref.watch(selectedModelProvider);
-  if (api == null ||
-      model == null ||
-      !ref.watch(isAuthenticatedProvider2) ||
-      isHermesModel(model) ||
-      isLibreChatModel(model) ||
-      hasReservedDirectIdentity(model)) {
-    return CodeInterpreterBlock.notOpenWebUi;
-  }
-  return _evaluateCodeInterpreterSupport(
-    config: settledServerAnswer<BackendConfig?>(
-      ref.watch(backendConfigProvider),
-    ),
-    serverId: api.serverConfig.id,
-    user: ref.watch(currentUserProvider2),
-    permissions: ref.watch(accountPermissionsProvider),
-    model: model,
-    terminalId: ref.watch(selectedTerminalIdProvider),
-  );
-}
+CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) =>
+    codeInterpreterBlockFor(ref.watch, ref.watch(selectedModelProvider));
+
+CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) =>
+    codeInterpreterBlockFor(ref.read, model);
 
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
 /// one selected.
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  final ChatModelRead read = ref.read;
+CodeInterpreterBlock? codeInterpreterBlockFor(
+  ChatModelRead read,
+  Model? model,
+) {
   final api = read(apiServiceProvider);
   if (api == null ||
+      model == null ||
       !read(isAuthenticatedProvider2) ||
       isHermesModel(model) ||
       isLibreChatModel(model) ||
@@ -81,9 +67,9 @@ CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
 
 /// What the composer shows for the interpreter, or null for nothing.
 ///
-/// The action is offered whenever the interpreter is usable. With Advanced on
-/// it also appears, disabled, to explain that a server runs Python in the
-/// browser. A selection already made stays visible so the user can turn it
+/// The action is offered whenever the interpreter is usable. It also appears,
+/// disabled, where the server's browser engine is all that is in the way, to
+/// say so. A selection already made stays visible so the user can turn it
 /// off, and [block] says why it will not run, if it will not. Turns that never
 /// reach an Open WebUI server get no offer.
 typedef CodeInterpreterOffer = ({bool selected, CodeInterpreterBlock? block});
@@ -96,13 +82,15 @@ CodeInterpreterOffer? _codeInterpreterOffer(Ref ref) {
   final selected = ref.watch(codeInterpreterEnabledProvider);
   final block = ref.watch(codeInterpreterBlockProvider);
   if (block == CodeInterpreterBlock.notOpenWebUi) return null;
-  if (selected || block == null) return (selected: selected, block: block);
-  if (block != CodeInterpreterBlock.unsupportedEngine) return null;
-  final advanced = ref.watch(
-    appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
-  );
-  return advanced ? (selected: false, block: block) : null;
+  return selected || offersCodeInterpreter(block)
+      ? (selected: selected, block: block)
+      : null;
 }
+
+/// Whether the action is there with nothing chosen yet, where [block] says
+/// whether the interpreter may run ([CodeInterpreterOffer]).
+bool offersCodeInterpreter(CodeInterpreterBlock? block) =>
+    block == null || block == CodeInterpreterBlock.unsupportedEngine;
 
 /// Why Open WebUI's code interpreter cannot run a turn.
 enum CodeInterpreterBlock {
@@ -117,7 +105,9 @@ enum CodeInterpreterBlock {
   serverDisabled,
 
   /// The server asks the client to run the code (its Pyodide engine). Only the
-  /// server's own Jupyter engine is supported.
+  /// server's own Jupyter engine is supported. Named only when nothing else is
+  /// in the way: another engine would not help an account or a model that may
+  /// not use the interpreter.
   unsupportedEngine,
 
   /// The signed-in account is not allowed to use the interpreter.
@@ -152,7 +142,10 @@ CodeInterpreterBlock? _evaluateCodeInterpreterSupport({
     user: user,
     permissions: permissions,
   );
-  if (serverBlock != null) return serverBlock;
+  if (serverBlock != null &&
+      serverBlock != CodeInterpreterBlock.unsupportedEngine) {
+    return serverBlock;
+  }
 
   if (model == null) return CodeInterpreterBlock.unverified;
   if (_explicitModelCapability(model, 'code_interpreter') == false) {
@@ -162,7 +155,7 @@ CodeInterpreterBlock? _evaluateCodeInterpreterSupport({
       modelSupportsTerminal(model)) {
     return CodeInterpreterBlock.terminalActive;
   }
-  return null;
+  return serverBlock;
 }
 
 /// The half of Open WebUI's rule that holds for every model: the server's
@@ -185,7 +178,6 @@ CodeInterpreterBlock? codeInterpreterServerBlock({
   }
   final engine = config.codeInterpreterEngine;
   if (engine == null) return CodeInterpreterBlock.unverified;
-  if (engine != 'jupyter') return CodeInterpreterBlock.unsupportedEngine;
 
   if (user?.role != 'admin') {
     if (permissions == null) return CodeInterpreterBlock.unverified;
@@ -194,7 +186,7 @@ CodeInterpreterBlock? codeInterpreterServerBlock({
       return CodeInterpreterBlock.noPermission;
     }
   }
-  return null;
+  return engine == 'jupyter' ? null : CodeInterpreterBlock.unsupportedEngine;
 }
 
 /// Whether the signed-in Open WebUI account's server runs the interpreter
@@ -234,8 +226,7 @@ class CodeInterpreterUnavailableException implements Exception {
   String get message => switch (reason) {
     CodeInterpreterBlock.serverDisabled =>
       'The server no longer allows the code interpreter.',
-    CodeInterpreterBlock.unsupportedEngine =>
-      'This server runs code in the browser, which Conduit cannot do.',
+    CodeInterpreterBlock.unsupportedEngine => codeRunsInBrowserMessage,
     CodeInterpreterBlock.noPermission =>
       'Your account can no longer use the code interpreter.',
     CodeInterpreterBlock.modelUnsupported =>

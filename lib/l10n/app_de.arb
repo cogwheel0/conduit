@@ -4058,7 +4058,7 @@
   "chatForkFailed": "Der Chat konnte nicht abgezweigt werden. Versuche es erneut.",
   "codeInterpreter": "Code-Interpreter",
   "codeInterpreterDescription": "Führe Code auf dem Server aus, um Daten zu analysieren und Dateien zu erstellen.",
-  "codeInterpreterBrowserEngine": "Dieser Server führt Code im Browser aus, was Conduit nicht kann.",
+  "codeInterpreterBrowserEngine": "Dieser Server führt Code im Webbrowser aus, was Conduit noch nicht kann.",
   "codeInterpreterUnavailable": "Für diesen Server, dieses Konto oder dieses Modell nicht verfügbar.",
   "folderProjectSettings": "Projekteinstellungen",
   "folderProjectSettingsDescription": "Standardwerte für neue Chats in diesem Ordner. Der Server wendet Wissen und System-Prompt auf jeden Chat darin an.",

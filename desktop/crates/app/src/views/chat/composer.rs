@@ -1556,7 +1556,7 @@ impl ChatComposer {
                 let models = c
                     .models
                     .as_ref()
-                    .map(|m| match_models(query, &m.models, MENU_LIMIT))
+                    .map(|m| match_models(query, &m.models, MENU_LIMIT, l10n))
                     .unwrap_or_default();
                 let grouped = c.options.mentions
                     && (!c.mention_results.users.is_empty()
@@ -2179,6 +2179,7 @@ impl ChatComposer {
             &query,
             picker.more,
             &cx.l10n().model_picker_coding_agents(),
+            cx.l10n(),
         )
     }
 
@@ -2670,16 +2671,25 @@ impl ChatComposer {
             );
         }
         if code_shown {
-            // One that will not run stays visible, off, to say so; one chosen
-            // can always be turned off.
-            let blocked = options.code_interpreter_block.is_some();
+            // One that will not run stays visible, off, with why under it;
+            // one chosen can always be turned off.
+            let block = options.code_interpreter_block.as_deref();
             item(
                 &mut rows,
                 l10n.code_interpreter(),
-                blocked && !code,
+                block.is_some() && !code,
                 Some(code),
                 ComposerMenu::CodeInterpreter,
             );
+            if let Some(block) = block {
+                item(
+                    &mut rows,
+                    code_interpreter_reason(block, &l10n),
+                    true,
+                    None,
+                    ComposerMenu::Heading,
+                );
+            }
         }
         if compare {
             item(
@@ -3271,8 +3281,6 @@ impl ChatComposer {
     }
 }
 
-/// Why a chosen code interpreter will not run, by the core's
-/// `CodeInterpreterBlock` name, in mobile's words.
 /// Dictated `words` after `base`: a space between, as the phone joins them.
 pub fn join_dictated(base: &str, words: &str) -> String {
     let base = base.trim_end();
@@ -3285,6 +3293,8 @@ pub fn join_dictated(base: &str, words: &str) -> String {
     }
 }
 
+/// Why the code interpreter will not run, by the core's
+/// `CodeInterpreterBlock` name, in mobile's words.
 fn code_interpreter_reason(block: &str, l10n: &crate::l10n::L10n) -> String {
     match block {
         "unsupportedEngine" => l10n.code_interpreter_browser_engine(),
@@ -4082,17 +4092,7 @@ impl ChatComposer {
         let on = selected == Some(model.id.as_str());
         let hot = i == picker.highlighted;
         let id = model.id.clone();
-        // Apple's model says where it runs, as on the phone.
-        let apple = crate::stores::composer::is_apple_on_device(model);
-        // A coding agent or a device's model says where it runs, as on the
-        // phone.
-        let provider = if apple {
-            l10n.desktop_apple_on_this_mac()
-        } else if let Some(place) = crate::stores::composer::model_place(model) {
-            place
-        } else {
-            model.connection.clone().unwrap_or_default()
-        };
+        let provider = crate::stores::composer::picker_row_line(model, l10n);
         let spoken = crate::stores::composer::picker_row_name(model);
         let group = SharedString::from(format!("model-row-{}", model.id));
         let pinned = model.pinned;
@@ -4143,7 +4143,7 @@ impl ChatComposer {
                             IconName::Pin
                         } else if model.agent.is_some() {
                             IconName::SquareTerminal
-                        } else if apple {
+                        } else if crate::stores::composer::is_apple_on_device(model) {
                             IconName::Cpu
                         } else {
                             IconName::Sparkles
@@ -5246,6 +5246,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod code_interpreter;
     mod comparison;
     mod menu_keys;
     mod waiting_answer;
