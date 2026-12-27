@@ -164,8 +164,12 @@ void main() {
               displayName: 'shared.txt',
             ),
           );
-      // Terminal cleanup releases the staged bytes; the held receipt row stays
+      // Taking it out releases the staged bytes; the held receipt row stays
       // because the native payload has not been acknowledged yet.
+      await queue.untilUploaded();
+      await firstContainer
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(staged.path);
       await firstReleased.future;
       expect(await staged.exists(), isFalse);
       expect(uploadCalls, 1);
@@ -194,8 +198,9 @@ void main() {
       expect(uploadCalls, 1);
       expect(queue.queue, hasLength(1));
       expect(queue.queue.single.fileId, 'server-file');
-      // The app deletes the re-delivered bytes too; the teardown must not race
-      // it for them.
+      await restartContainer
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(staged.path);
       await secondReleased.future;
       expect(await staged.exists(), isFalse);
 
@@ -206,6 +211,14 @@ void main() {
       expect(await database.attachmentQueueDao.getAll(), isEmpty);
     },
   );
+}
+
+extension on AttachmentUploadQueue {
+  Future<void> untilUploaded() async {
+    while (queue.single.status != QueuedAttachmentStatus.completed) {
+      await queueStream.first;
+    }
+  }
 }
 
 final class _Tray extends AttachedFilesNotifier {

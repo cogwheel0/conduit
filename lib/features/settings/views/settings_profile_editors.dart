@@ -324,7 +324,7 @@ Future<_ProfileEdit?> _editPhoto(
             )
           : await convertImageFileToDataUrl(attachment.file);
     } finally {
-      // Removes only a JPEG the picker made of the photo, never the photo.
+      // The app's own copy of what was picked, whatever it is.
       await cleanupTerminalAttachmentFile(attachment.file.path);
     }
     if (dataUrl == null || dataUrl.isEmpty) {
