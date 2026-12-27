@@ -81,6 +81,8 @@ import '../../direct_connections/views/direct_mcp_content_sheet.dart';
 
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
@@ -726,6 +728,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _showPromptOverlay = false;
   bool _showExpandButton = false;
   bool _expandModalOpen = false;
+  final _readingDirection = ValueNotifier(ChatTextDirection.auto);
   String _currentPromptCommand = '';
   TextRange? _currentPromptRange;
   int _promptSelectionIndex = 0;
@@ -932,6 +935,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   @override
   void dispose() {
+    _readingDirection.dispose();
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
 
@@ -983,6 +987,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final direction = ReadingDirectionScope.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _readingDirection.value = direction;
+    });
     if (!_fallbackPanelWaitingForKeyboard ||
         !_isFallbackAttachmentPanelVisible) {
       return;
@@ -6246,6 +6254,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       builder: (modalContext) => ExpandedTextEditorSheet(
         controller: modalController,
         hint: widget.placeholder,
+        direction: _readingDirection,
         onClose: () {
           FocusScope.of(modalContext).unfocus();
           Navigator.of(modalContext).pop(false);

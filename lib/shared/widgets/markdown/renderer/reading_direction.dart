@@ -136,6 +136,14 @@ bool? nodesReadRightToLeft(Iterable<CompiledMarkdownNode> nodes) {
   return null;
 }
 
+/// The first words of [markdown] without its code, which its direction
+/// doesn't go by.
+String wordsAtTheStartOf(String markdown) =>
+    (markdown.length > 2000 ? markdown.substring(0, 2000) : markdown)
+        .replaceAll(_code, '');
+
+final _code = RegExp(r'(`{3,})[^]*?(?:\1|$)|(`+)[^`][^]*?\2');
+
 final _formula = RegExp(r'LATEX_(?:BLOCK|INLINE)_\d+');
 
 /// A text field whose lines begin where the text in [controller] says.
@@ -214,7 +222,7 @@ class DirectedPlainText extends StatelessWidget {
         !_mayReadRightToLeft.hasMatch(text)) {
       return [(whole, text)];
     }
-    final parts = <(TextDirection, String)>[];
+    final parts = <(TextDirection, StringBuffer)>[];
     var direction = whole;
     for (final line in text.split('\n')) {
       direction = switch (readsRightToLeft(line)) {
@@ -223,12 +231,14 @@ class DirectedPlainText extends StatelessWidget {
         false => TextDirection.ltr,
       };
       if (parts.isNotEmpty && parts.last.$1 == direction) {
-        parts.last = (direction, '${parts.last.$2}\n$line');
+        parts.last.$2
+          ..write('\n')
+          ..write(line);
       } else {
-        parts.add((direction, line));
+        parts.add((direction, StringBuffer(line)));
       }
     }
-    return parts;
+    return [for (final (reads, lines) in parts) (reads, '$lines')];
   }
 }
 
