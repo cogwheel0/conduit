@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show sanitizeHermesProviderErrorMessage;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
@@ -195,6 +199,82 @@ void main() {
       check(joined.messages.last.statusHistory.single.items.last.snippet)
           .equals('open');
     });
+  }
+
+  // What the stream says of a call, as the app shows it, and its stored row.
+  for (final (call, others) in [
+    (
+      {'command': 'tide --password=heron-7 --at pier'},
+      {'command': 'moon --password=heron-7 --at pier'},
+    ),
+    (
+      {'place': 'pier', 'api_key': 'heron-7', 'days': 2},
+      {'place': 'harbour', 'api_key': 'heron-7', 'days': 2},
+    ),
+    (
+      {'command': "tide -H 'Authorization: Bearer heron-7' --at pier"},
+      {'command': "moon -H 'Authorization: Bearer heron-7' --at pier"},
+    ),
+    // One of the connection's own, without a label.
+    ({'command': 'tide heron-9 "pier"'}, {'command': 'tides heron-9 "pier"'}),
+  ]) {
+    for (final finished in [true, false]) {
+      test('a tool called with $call is the same with the key taken out, and '
+          'another call is not, ${finished ? 'finished' : 'running'}', () {
+        final shown = sanitizeHermesProviderErrorMessage(
+          jsonEncode(call),
+          sensitiveValues: ['heron-9'],
+        );
+        check(shown)
+          ..contains('[REDACTED]')
+          ..not((it) => it.contains('heron'));
+        for (final (stored, same) in [(call, true), (others, false)]) {
+          final kept = turn(
+            finished ? 'It is.' : '',
+            finished: finished,
+            tools: [_tool('terminal', arguments: shown)],
+          );
+          final joined = joinHermesKeptTurns(
+            [
+              asked,
+              _message(
+                'assistant',
+                '',
+                row: 2,
+                tools: [
+                  _tool(
+                    'terminal',
+                    // As Hermes writes it.
+                    arguments: jsonEncode(stored)
+                        .replaceAll('":', '": ')
+                        .replaceAll(',"', ', "'),
+                    result: 'open',
+                  ),
+                ],
+              ),
+              if (finished) _message('assistant', 'It is.', row: 3),
+            ],
+            [kept],
+          );
+          check(joined.found[kept]?.whole)
+              .equals(finished ? (same ? true : null) : false);
+          check(
+            because: '$stored',
+            joined.messages
+                .followedBy([if (!joined.found.containsKey(kept)) kept.answer])
+                .expand((message) => message.statusHistory),
+          ).length.equals(same ? 1 : 2);
+          // Only the row itself has the key.
+          final answer = joined.found[kept]?.answer ?? kept.answer;
+          check(
+            answer.statusHistory
+                .expand((tool) => tool.items)
+                .map((item) => item.snippet)
+                .join(),
+          ).not((it) => it.contains('heron'));
+        }
+      });
+    }
   }
 
   test('arguments cut short tell nothing', () {

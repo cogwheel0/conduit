@@ -354,7 +354,27 @@ bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
   final (one, other) = (_arguments(a), _arguments(b));
   return one == null ||
       other == null ||
-      const DeepCollectionEquality().equals(one, other);
+      const DeepCollectionEquality().equals(one, other) ||
+      _beginsAs(one, other) ||
+      _beginsAs(other, one);
+}
+
+/// Whether [other] begins as [shown] does, up to where a password or key was
+/// taken out of [shown] for being shown: what follows there says nothing, as
+/// more than the key can be gone. A row has it all.
+bool _beginsAs(Object shown, Object other) {
+  String written(Object arguments) =>
+      arguments is String ? arguments : jsonEncode(arguments);
+  final said = written(shown);
+  final end = said.indexOf(_redacted);
+  if (end < 0) return false;
+  // `key="…` is shown as `key: `.
+  const between = r'''[\s:="'\\]''';
+  final before = said.substring(0, end);
+  final told = before.replaceFirst(RegExp('$between+\$'), '');
+  return written(
+    other,
+  ).startsWith(RegExp(RegExp.escape(told) + (told == before ? '' : between)));
 }
 
 /// What [tool] was called with, read from its JSON; text that is none stands
@@ -376,17 +396,24 @@ Object? _arguments(ChatStatusUpdate tool) {
 
 /// [tool] with the details [first] has, or those it lacks itself and [more]
 /// has, and done if it [ended] there. What a failed one says is an error to its
-/// stream and can be a result to its row: only one of the two is taken.
+/// stream and can be a result to its row: only one of the two is taken. What
+/// [tool] has redacted stays so.
 ChatStatusUpdate _withDetails(
   ChatStatusUpdate tool, {
   ChatStatusUpdate? first,
   ChatStatusUpdate? more,
   required bool ended,
 }) {
-  final own = first?.items ?? tool.items;
-  final others = first == null ? more!.items : tool.items;
   String? kind(ChatStatusItem item) =>
       item.title == 'Error' ? 'Result' : item.title;
+  final redacted = {
+    for (final item in tool.items)
+      if (item.snippet?.contains(_redacted) ?? false) kind(item): item,
+  };
+  final own = [
+    for (final item in first?.items ?? tool.items) redacted[kind(item)] ?? item,
+  ];
+  final others = first == null ? more!.items : tool.items;
   final kinds = own.map(kind).toSet();
   return tool.copyWith(
     items: [
@@ -397,6 +424,9 @@ ChatStatusUpdate _withDetails(
     done: tool.done == true || ended,
   );
 }
+
+/// What stands for a password or key in what is shown of a stream.
+const _redacted = '[REDACTED]';
 
 bool _hasFile(ChatMessage message, Map<String, dynamic> file) =>
     (message.files ?? const <Map<String, dynamic>>[]).any(
