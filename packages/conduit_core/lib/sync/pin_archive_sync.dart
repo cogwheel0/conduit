@@ -149,27 +149,27 @@ Future<int> syncServerPinsAndArchives({
   /// not next time; a chat the server no longer has leaves nothing to do, and
   /// one that only seems gone leaves it [unsure].
   Future<bool> adopt(String id) async {
-    final Map<String, dynamic>? raw;
+    Map<String, dynamic>? raw;
     try {
       raw = await client.getChatRaw(id);
     } catch (error) {
-      // Open WebUI answers 401 for a chat it no longer has.
-      bool gone;
-      try {
-        gone = !await client.probeChatExists(id);
-      } on ChatSeemsGone {
-        gone = unsure = true;
-      } catch (_) {
-        gone = false;
-      }
       DebugLogger.log(
         'pin-archive-read-failed',
         scope: 'sync/pull',
-        data: {'chatId': id, 'gone': gone},
+        data: {'chatId': id, 'errorType': error.runtimeType.toString()},
       );
-      return gone;
     }
-    if (raw == null) return true;
+    if (raw == null) {
+      // Open WebUI answers 401 for a chat it no longer has. A 404 may be a
+      // proxy's, which the read doesn't tell.
+      try {
+        return !await client.probeChatExists(id);
+      } on ChatSeemsGone {
+        return unsure = true;
+      } catch (_) {
+        return false;
+      }
+    }
     final folderId = raw['folder_id'];
     final ownerId = raw['user_id'];
     return apply(

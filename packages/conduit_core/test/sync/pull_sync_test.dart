@@ -2887,8 +2887,7 @@ void main() {
           .equals(1);
     });
 
-    test('a chat that only seems gone is read for again: by the next pull, '
-        'then less and less often', () async {
+    test('a chat that only seems gone is read again less and less', () async {
       var clock = 0;
       pull = PullSync(
         client: client,
@@ -2900,18 +2899,20 @@ void main() {
       await seedOlderAndNewer(olderArchived: true);
       server.toggleArchive('older');
       client.failChatIds.add('older');
+      client.nullChatIds.add('older');
       client.seemsGoneIds.add('older');
       const min = 60000;
       final asked = <int>[];
-      for (; clock <= 200 * min; clock += min) {
+      for (; clock <= 320 * min; clock += min) {
+        if (clock == 200 * min) client.failChatIds.clear();
         client.chatFetchStarts.clear();
         await pull.run();
         if (client.chatFetchStarts.contains('older')) asked.add(clock ~/ min);
       }
-      check(asked).deepEquals([0, 1, 6, 16, 36, 76, 136, 196]);
-      client.failChatIds.clear();
+      check(asked).deepEquals([0, 1, 6, 16, 36, 76, 136, 196, 256, 316]);
+      client.nullChatIds.clear();
       client.seemsGoneIds.clear();
-      clock = 256 * min;
+      clock = 376 * min;
       await pull.run();
       check((await older()).archived).isFalse();
     });
