@@ -124,8 +124,8 @@ fn the_cores_shared_busy_cases(cx: &mut TestAppContext) {
                 "the field is empty as soon as they are sent",
             ),
             (
-                "a file still uploading holds Return on a Hermes turn",
-                "Steer waits for the file too",
+                "words with a file on a Hermes turn: no words go without their file",
+                "Steer and Send Next are still offered",
             ),
             (
                 "a gateway that reports no running turn: Return sends next, with no Steer",
