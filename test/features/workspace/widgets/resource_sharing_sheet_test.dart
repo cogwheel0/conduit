@@ -421,7 +421,19 @@ void main() {
     final notConfirmed = l10n.resourceSharingNotConfirmed;
     server.unanswered = (request) =>
         request.method == 'POST' ? DioExceptionType.receiveTimeout : null;
-    await openNote(tester);
+    ResourceAccessSnapshot? saved;
+    await pumpOpener(
+      tester,
+      onOpen: (context, ref) async {
+        saved = await ResourceSharingSheet.show(
+          context,
+          ref,
+          kind: ResourceKind.note,
+          resourceId: 'n1',
+        );
+      },
+    );
+    await openSheet(tester);
     await makeBobEditor(tester);
     await tester.tap(find.byKey(const Key('workspace-access-save')));
     await tester.pumpAndSettle();
@@ -454,6 +466,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(bobLevel('Can View'), findsOneWidget);
     expect(find.text(notConfirmed), findsNothing);
+
+    // Who opened it is given what Retry read, not what was there before.
+    await tester.tap(find.byType(SheetCloseButton));
+    await tester.pumpAndSettle();
+    expect(saved?.rawGrants.map((grant) => grant['permission']), ['read']);
   });
 
   testWidgets('a save that never got there names the server, and keeps the '

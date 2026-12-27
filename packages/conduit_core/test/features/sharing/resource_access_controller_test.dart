@@ -16,6 +16,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -302,7 +303,8 @@ void main() {
       (1, null, 422, null),
       (2, DioExceptionType.connectionError, null, notConfirmed),
       (2, null, 500, notConfirmed),
-      (2, null, 403, ResourceAccessFailure.denied),
+      // Refused to read, not to write.
+      (2, null, 403, notConfirmed),
     ]) {
       final it = (because: 'request $request, $type, $status');
       adapter
@@ -334,6 +336,44 @@ void main() {
             .equals(failure);
       }
     }
+  });
+
+  test('a page in place of what the server kept leaves the save open, and '
+      'the next read stores the note\'s access', () async {
+    await db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: 'n1',
+            title: 'Tide log',
+            createdAt: 1,
+            updatedAt: 2,
+            rawExtra: const Value('{"write_access":true}'),
+          ),
+        );
+    adapter.respondWith = [
+      noteDetail(writeAccess: true),
+      {'id': 'n1'},
+      '<html>Sign in</html>',
+      noteDetail(writeAccess: false),
+    ];
+    final controller = openFor(ResourceKind.note, 'n1');
+    final loaded = await controller.load();
+    await check(controller.save(loaded, const [])).throws<
+      ResourceAccessException
+    >(
+      (e) => e
+          .has((x) => x.failure, 'failure')
+          .equals(ResourceAccessFailure.notConfirmed),
+    );
+
+    final stored = db
+        .select(db.notes)
+        .watchSingle()
+        .map((note) => decodeJsonMap(note.rawExtra)['write_access'])
+        .firstWhere((access) => access == false);
+    await controller.load();
+    check(await stored).equals(false);
   });
 
   test('a revoked read is denied, not missing', () async {

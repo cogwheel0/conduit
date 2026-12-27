@@ -17,8 +17,13 @@ enum AdaptiveSnackBarType { info, success, warning, error }
 class AdaptiveSnackBar {
   AdaptiveSnackBar._();
 
-  /// The message on an overlay.
+  /// The message on an overlay, and the overlay.
   static OverlayEntry? _activeEntry;
+  static OverlayState? _activeOverlay;
+
+  /// Android's messages behind that one, which wait their turn as Material's
+  /// own do: one can hold the only Undo.
+  static final List<_QueuedNotice> _queued = [];
 
   /// Shows [message]. What it returns takes the message away again: nothing
   /// happens once it has gone by itself, and nothing for iOS's own toast.
@@ -55,7 +60,9 @@ class AdaptiveSnackBar {
     }
 
     if (!PlatformUiCapabilities.isIOS) {
-      final over = _overPopup(context);
+      // What waits its turn there goes first, also once the popup has closed.
+      final busy = (_activeOverlay?.mounted ?? false) && _activeEntry != null;
+      final over = busy ? _activeOverlay : _overPopup(context);
       final messenger = ScaffoldMessenger.maybeOf(context);
       if (over == null && messenger == null) return _nothing;
       // Only the one on screen can be closed: one still waiting behind
@@ -70,7 +77,7 @@ class AdaptiveSnackBar {
       }
 
       final status = _statusColors(context, type);
-      final snackBar = SnackBar(
+      SnackBar snackBar({VoidCallback? dismiss}) => SnackBar(
         onVisible: () {
           visible = true;
           if (unwanted) close();
@@ -102,18 +109,32 @@ class AdaptiveSnackBar {
                 label: action,
                 textColor: status?.onBase,
                 onPressed: () {
+                  dismiss?.call();
                   onActionPressed?.call();
-                  if (over != null) _removeActiveEntry();
                 },
               ),
       );
       if (over != null) {
-        return _insert(
+        final notice = _QueuedNotice(
           over,
-          (dismiss) => _SnackBarOverPopup(bar: snackBar, onDismiss: dismiss),
+          (dismiss) => _SnackBarOverPopup(
+            bar: snackBar(dismiss: dismiss),
+            onDismiss: dismiss,
+          ),
         );
+        if (!busy) {
+          // The page's own lies under the popup, and would still be there
+          // once that closes.
+          messenger?.hideCurrentSnackBar();
+          _queued.clear();
+        }
+        _queued.add(notice);
+        if (!busy) _showQueued();
+        return () {
+          if (!_queued.remove(notice)) notice.dismiss?.call();
+        };
       }
-      bar = messenger!.showSnackBar(snackBar);
+      bar = messenger!.showSnackBar(snackBar());
       bar.closed.then((_) => gone = true).ignore();
       return close;
     }
@@ -144,13 +165,23 @@ class AdaptiveSnackBar {
     // The active one is the only one there: removed once, before its first
     // frame too.
     void dismiss() {
-      if (identical(_activeEntry, entry)) _removeActiveEntry();
+      if (!identical(_activeEntry, entry)) return;
+      _removeActiveEntry();
+      _showQueued();
     }
 
     entry = OverlayEntry(builder: (_) => build(dismiss));
     _activeEntry = entry;
+    _activeOverlay = overlay;
     overlay.insert(entry);
     return dismiss;
+  }
+
+  static void _showQueued() {
+    if (_queued.isEmpty) return;
+    final next = _queued.removeAt(0);
+    if (!next.overlay.mounted) return _queued.clear();
+    next.dismiss = _insert(next.overlay, next.build);
   }
 
   static void _removeActiveEntry() {
@@ -179,6 +210,7 @@ class AdaptiveSnackBar {
   /// own toast.
   static void clear(BuildContext context) {
     ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    _queued.clear();
     _removeActiveEntry();
   }
 
@@ -209,6 +241,17 @@ class AdaptiveSnackBar {
     if (value == const Duration(seconds: 5)) return CNToastDuration.long;
     return null;
   }
+}
+
+/// A message on Android that waits for its turn on [overlay].
+class _QueuedNotice {
+  _QueuedNotice(this.overlay, this.build);
+
+  final OverlayState overlay;
+  final Widget Function(VoidCallback dismiss) build;
+
+  /// Takes it away, once shown.
+  VoidCallback? dismiss;
 }
 
 /// Material's own [bar], shown without a scaffold.

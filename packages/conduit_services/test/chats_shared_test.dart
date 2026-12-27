@@ -68,6 +68,24 @@ final class _SharedApi extends ApiService {
   @override
   Future<void> deleteSharedConversation(String id) async => throw linkFails;
 
+  /// What choosing who may open a link fails with.
+  Object? audienceFails;
+
+  @override
+  Future<List<Map<String, dynamic>>> getChatAccessGrants(
+    String originalChatId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => const [];
+
+  @override
+  Future<void> updateChatAccessGrants(
+    String originalChatId,
+    List<Map<String, dynamic>> grants, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    if (audienceFails case final error?) throw error;
+  }
+
   /// Each chat as the server holds it, by id; a chat not here is one the
   /// server cannot be reached for.
   final chats = <String, Map<String, dynamic>>{};
@@ -120,6 +138,7 @@ void main() {
     Map<String, Conversation> stored = const {},
     User user = _me,
     Future<Map<String, dynamic>> Function()? permissions,
+    bool signedIn = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -132,8 +151,8 @@ void main() {
         userPermissionsProvider.overrideWith(
           (ref) => permissions?.call() ?? Future.value(const {}),
         ),
-        // No audience is read: that needs a signed-in session.
-        isAuthenticatedProvider2.overrideWithValue(false),
+        // An audience is read by a signed-in session only.
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
         loadConversationProvider.overrideWith((ref, id) async {
           final chat = stored[id];
           if (chat == null) throw StateError('no chat $id');
@@ -339,6 +358,40 @@ void main() {
         expect(share.unavailable, isNull);
       },
     );
+
+    test('says of who may open it whether that may have been saved', () async {
+      for (final (type, reason) in [
+        (DioExceptionType.receiveTimeout, 'notConfirmed'),
+        (DioExceptionType.connectionError, null),
+      ]) {
+        final api = _SharedApi(const [])
+          ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'}
+          ..audienceFails = DioException(
+            requestOptions: RequestOptions(path: '/x', method: 'POST'),
+            type: type,
+          );
+        await expectLater(
+          ChatsService(
+            containerFor(
+              api,
+              stored: {'chat-1': chat('chat-1')},
+              signedIn: true,
+            ),
+          ).share(
+            const ShareChat(
+              id: 'chat-1',
+              publish: false,
+              audience: ShareAudience.public,
+            ),
+          ),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', ConduitErrorCodes.connectionFailed)
+                .having((e) => e.args['reason'], 'reason', reason),
+          ),
+        );
+      }
+    });
 
     test('is none when the server says the link has gone', () async {
       final api = _SharedApi(const [])

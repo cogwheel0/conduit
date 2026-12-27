@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart'
-    show ResourceAccessFailure;
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_clone.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
@@ -21,8 +19,6 @@ import 'package:conduit_core/features/workspace/providers/workspace_providers.da
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit_core/features/workspace/services/workspace_model_avatar_source.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/network/unanswered.dart'
-    show openWebUiChangeMayBeMade;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
@@ -532,36 +528,18 @@ final class WorkspaceService {
   /// Saves who has access, and reads back what the server kept. Not known to
   /// be saved, it says so by the reason a sharing sheet knows.
   Future<WorkspaceDetail> setAccess(WorkspaceAccessEdit edit) =>
-      _guard(() async {
-        var written = false;
-        try {
-          await writeWorkspaceAccess(
-            _container,
-            edit,
-            modelName: () async =>
-                (await _api().getWorkspaceModel(edit.id) ??
-                        (throw _notFound(edit.kind, edit.id)))
-                    .name,
-          );
-          written = true;
-          _announce(edit.kind, edit.id);
-          return await _detail(edit.kind, edit.id);
-        } on DioException catch (error) {
-          // A read before the write leaves nothing open.
-          final open =
-              written ||
-              error.requestOptions.method != 'GET' &&
-                  openWebUiChangeMayBeMade(error);
-          if (!open) rethrow;
-          throw RpcError(
-            code: ConduitErrorCodes.connectionFailed,
-            args: <String, String>{
-              'reason': ResourceAccessFailure.notConfirmed.name,
-            },
-            debugMessage: 'the new access was not confirmed',
-          );
-        }
-      });
+      _guard(
+        () => saveWorkspaceAccess(
+          _container,
+          edit,
+          modelName: () async =>
+              (await _api().getWorkspaceModel(edit.id) ??
+                      (throw _notFound(edit.kind, edit.id)))
+                  .name,
+          written: () => _announce(edit.kind, edit.id),
+          detail: () => _detail(edit.kind, edit.id),
+        ),
+      );
 
   Future<WorkspacePrincipals> principals(WorkspacePrincipalQuery query) =>
       _guard(() async {

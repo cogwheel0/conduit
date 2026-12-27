@@ -107,6 +107,9 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
   ResourceAccessException? _loadFailure;
   Object? _loadError;
 
+  /// A save was not confirmed, and the access has not been read since.
+  bool _unconfirmed = false;
+
   @override
   void initState() {
     super.initState();
@@ -120,6 +123,10 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
     });
     try {
       final snapshot = await widget.controller.load();
+      if (_unconfirmed) {
+        _unconfirmed = false;
+        widget.onSaved?.call(snapshot);
+      }
       if (!mounted) return;
       setState(() => _snapshot = snapshot);
     } on ResourceAccessException catch (error) {
@@ -212,6 +219,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
         message: message,
       );
     } catch (_) {
+      _unconfirmed = true;
       if (mounted) {
         setState(() {
           _snapshot = null;

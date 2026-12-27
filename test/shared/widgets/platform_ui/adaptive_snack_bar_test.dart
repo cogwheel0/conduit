@@ -149,21 +149,75 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('a newer one takes its place, and what each gave takes away '
+    testWidgets('a newer one waits its turn, and what each gave takes away '
         'its own only', (tester) async {
       await open(tester);
       final first = AdaptiveSnackBar.show(popup!, message: 'Not shared');
-      await tester.pumpAndSettle();
       final second = AdaptiveSnackBar.show(popup!, message: 'Shared');
+      final third = AdaptiveSnackBar.show(popup!, message: 'Copied');
       await tester.pumpAndSettle();
-      check(find.text('Not shared').evaluate()).isEmpty();
+      check(seen.evaluate()).isNotEmpty();
+      check(find.text('Shared').evaluate()).isEmpty();
+      second();
       first();
       await tester.pumpAndSettle();
-      check(find.text('Shared').hitTestable().evaluate()).isNotEmpty();
-      second();
-      await tester.pumpAndSettle();
       check(find.text('Shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      first();
+      await tester.pumpAndSettle();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      third();
+      await tester.pumpAndSettle();
+      check(find.text('Copied').evaluate()).isEmpty();
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('one its action shows is not taken away with it', (
+      tester,
+    ) async {
+      await open(tester);
+      AdaptiveSnackBar.show(
+        popup!,
+        message: 'Not shared',
+        action: 'Retry',
+        onActionPressed: () => AdaptiveSnackBar.show(popup!, message: 'Again'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Again').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('never two at a time: the page\'s goes for one over a sheet, '
+        'and one of the page waits for that', (tester) async {
+      await open(tester);
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Saved');
+      await tester.pumpAndSettle();
+      showModalBottomSheet<void>(
+        context: page,
+        builder: (_) => const SizedBox(height: 300),
+      ).ignore();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Not shared');
+      await tester.pumpAndSettle();
+      Navigator.of(page).pop();
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      check(find.text('Saved').evaluate()).isEmpty();
+      check(find.text('Copied').evaluate()).isEmpty();
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('one said as the sheet closes is the page\'s', (tester) async {

@@ -83,23 +83,53 @@ void main() {
       requestOptions: RequestOptions(path: '/x', method: 'POST'),
       type: type,
     );
-    for (final (failure, reason) in [
-      (unanswered(DioExceptionType.receiveTimeout), 'notConfirmed'),
-      (unanswered(DioExceptionType.connectionError), null),
+    final asked = RequestOptions(path: '/x');
+    for (final (failure, read, reason) in [
+      (unanswered(DioExceptionType.receiveTimeout), null, 'notConfirmed'),
+      (unanswered(DioExceptionType.connectionError), null, null),
+      // A proxy's page for an answer.
+      (const FormatException('<html>'), null, 'notConfirmed'),
       // Written, and what it kept can't be read.
-      (null, 'notConfirmed'),
+      (null, null, 'notConfirmed'),
+      (null, const FormatException('<html>'), 'notConfirmed'),
+      (
+        null,
+        DioException.badResponse(
+          statusCode: 403,
+          requestOptions: asked,
+          response: Response(requestOptions: asked, statusCode: 403),
+        ),
+        'notConfirmed',
+      ),
+      (
+        null,
+        DioException.badResponse(
+          statusCode: 401,
+          requestOptions: asked,
+          response: Response(requestOptions: asked, statusCode: 401),
+        ),
+        null,
+      ),
     ]) {
+      final ended = read is DioException && read.response?.statusCode == 401;
       api
         ..accessError = failure
+        ..skillReadError = read
         ..skillReads = [null];
       await expectLater(
         WorkspaceService(c).setAccess(
           const WorkspaceAccessEdit(kind: WorkspaceKind.skills, id: 's1'),
         ),
         throwsA(
-          isA<RpcError>().having((e) => e.args['reason'], 'reason', reason),
+          isA<RpcError>()
+              .having((e) => e.args['reason'], 'reason', reason)
+              .having(
+                (e) => e.code == ConduitErrorCodes.sessionExpired,
+                'the session ended',
+                ended,
+              ),
         ),
-        reason: '$failure',
+        reason: '$failure, $read',
       );
     }
   });
@@ -320,6 +350,7 @@ final class _Api extends ApiService {
   /// What each skill read answers, in turn (the last one from then on):
   /// null is a 404.
   List<WorkspaceSkillDetail?> skillReads = [];
+  Object? skillReadError;
   final clones = <String>[];
   final createdSkills = <WorkspaceSkillForm>[];
 
@@ -368,6 +399,7 @@ final class _Api extends ApiService {
 
   @override
   Future<WorkspaceSkillDetail?> getWorkspaceSkill(String id) async {
+    if (skillReadError case final error?) throw error;
     skillReadCount++;
     // The last answer stays for every read after it.
     final answer = skillReads.length > 1

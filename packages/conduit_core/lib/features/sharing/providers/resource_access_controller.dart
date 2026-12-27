@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -136,11 +138,22 @@ final class ResourceAccessController {
   bool get isCurrent => _isCurrent();
 
   /// Reads the resource's current grants, and for a folder or note the
-  /// caller's write access, from the server.
+  /// caller's write access, from the server. A note's stored row takes them
+  /// too: this may be the first answer after a save that was not confirmed.
   Future<ResourceAccessSnapshot> load() async {
     _ensureCurrent();
     final snapshot = await _guard(_read);
     _ensureCurrent();
+    // Not waited for: a pull can hold the note.
+    unawaited(
+      _onSaved?.call(snapshot).catchError((Object error) {
+        DebugLogger.warning(
+          'resource-access-not-stored',
+          scope: 'sharing',
+          data: {'kind': kind.name, 'error': error.runtimeType.toString()},
+        );
+      }),
+    );
     return snapshot;
   }
 
@@ -176,7 +189,14 @@ final class ResourceAccessController {
     final ResourceAccessSnapshot fresh;
     try {
       fresh = await _guard(_read);
-    } on DioException {
+    } catch (error) {
+      if (error case ResourceAccessException(
+        failure: ResourceAccessFailure.sessionChanged,
+      )) {
+        rethrow;
+      }
+      // Refused, not reached, or a proxy's page: the write was made, and what
+      // it kept is not known.
       _ensureCurrent();
       throw const ResourceAccessException(ResourceAccessFailure.notConfirmed);
     }
