@@ -496,6 +496,9 @@ Future<void> _sendMessageInternal(
         mutationOwner: sendMutationOwner,
       );
   onAssistantPlaceholderCreated?.call(sendHandle);
+  final toldMark = directRoute == null
+      ? null
+      : _ToldMark(ref, directRoute, isFirst: existingMessages.isEmpty);
   if (voiceReply != null) {
     // The voice already answered: the turn is stored as it was said, and no
     // model runs. Chats this path holds only in memory keep it there.
@@ -528,8 +531,10 @@ Future<void> _sendMessageInternal(
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
           pendingFolderId: newChatFolderId,
           startsTemporary: startsTemporary,
+          told: toldMark!,
           attachmentNames: directAttachmentNames,
         );
+        toldMark.left();
       } finally {
         await owner?.releaseDatabaseLease();
       }
@@ -785,6 +790,7 @@ Future<void> _sendMessageInternal(
     final registry = directRegistry!;
     final reservation = directReservation!;
     final preflightCancelToken = directPreflightCancelToken!;
+    final told = toldMark!;
     _DirectConversationOwner? owner;
     try {
       // Commit the optimistic turn before attachment/network preflight. Once
@@ -827,6 +833,7 @@ Future<void> _sendMessageInternal(
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
         pendingFolderId: newChatFolderId,
         startsTemporary: startsTemporary,
+        told: told,
         attachmentNames: directAttachmentNames,
       );
       final runOwner = owner;
@@ -937,6 +944,7 @@ Future<void> _sendMessageInternal(
         imageGenerationModel: directImageModel,
         reasoningEffort: reasoningEffortAtSendStart,
         localMcpToolIds: localMcpToolIdsAtSendStart,
+        told: told,
         ephemeralFilePartsByAttachmentId:
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},

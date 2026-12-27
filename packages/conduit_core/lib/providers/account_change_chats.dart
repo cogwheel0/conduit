@@ -93,23 +93,45 @@ Conversation asTheAccounts(Conversation conversation) => conversation.copyWith(
 const _kToldConnection = 'toldConnection';
 
 /// Which connection an open temporary chat was last sent to in full, by its id
-/// and address; null where that is the account's server, or no one yet.
+/// and address; null where that is the account's server, or no one yet. While a
+/// turn is being made ready, and once one that never left added its words, it is
+/// none ([asAskedNext]).
 String? toldConnectionOf(Conversation conversation) =>
     conversation.metadata['backend'] == kDirectTransport
     ? '${conversation.metadata[_kToldConnection] ?? ''}'
     : null;
 
-/// [conversation], a chat in which [profile] is asked next and so told all of
-/// it.
+/// [conversation], a chat [profile] was told all of.
 Conversation asToldTo(
   Conversation conversation,
   DirectConnectionProfile profile,
+) => _askedOf(conversation, profile, connectionTold(profile));
+
+/// [conversation] as one [profile] is asked in next, by the turn [turn], and
+/// that it has not been told: no one has all of it.
+Conversation asAskedNext(
+  Conversation conversation,
+  DirectConnectionProfile profile, {
+  required String turn,
+}) => _askedOf(conversation, profile, _onItsWay(turn));
+
+/// Whether nothing has been sent of [conversation] since [turn] was marked in
+/// it ([asAskedNext]), nor another turn begun.
+bool isAskedNext(Conversation conversation, {required String turn}) =>
+    toldConnectionOf(conversation) == _onItsWay(turn);
+
+String _onItsWay(String turn) => 'on its way $turn';
+
+Conversation _askedOf(
+  Conversation conversation,
+  DirectConnectionProfile profile,
+  String told,
 ) => conversation.copyWith(
   metadata: <String, dynamic>{
     ...conversation.metadata,
     'backend': kDirectTransport,
     'directProfileId': profile.id,
-    _kToldConnection: connectionTold(profile),
+    _kToldConnection: told,
   },
 );
 

@@ -225,7 +225,7 @@ final class EarlierMessagesYes {
 
   /// Whether it holds on to its end for [now], a turn on the same connection in
   /// the same chat, which an edit has cut since. The chat is marked as told once
-  /// that turn starts ([asToldTo]).
+  /// that turn's request leaves ([_ToldMark]).
   bool _stillFor(EarlierMessages now) {
     final (to, asked) = (now._connection, agreed._connection);
     return to != null &&
@@ -443,12 +443,12 @@ bool _isStillReady(dynamic ref, _HandoverReady ready) =>
                 ready.socket);
 
 /// The last step of what starts, once nothing can refuse it any more. For a
-/// connection nothing changes yet: the turn itself marks the chat as told to it
-/// as it starts. For the account it goes on as one of the account's: a new one
-/// of the account's, with the same messages, takes the old one's place. No chat
-/// changes its owner: what still comes for the old one finds it gone. The queue
-/// and the draft ([draftFollowsChat]) follow by the old and the new id
-/// ([activeConversationInPlaceRemapProvider]).
+/// connection nothing changes yet: the chat counts as told to it once the turn's
+/// request leaves ([_ToldMark]). For the account it goes on as one of the
+/// account's: a new one of the account's, with the same messages, takes the old
+/// one's place. No chat changes its owner: what still comes for the old one finds
+/// it gone. The queue and the draft ([draftFollowsChat]) follow by the old and
+/// the new id ([activeConversationInPlaceRemapProvider]).
 ///
 /// Whether it did: false where there was nothing to ask. There is no wait in
 /// it. It throws, and leaves the chat as it was, when the person did not agree
@@ -516,20 +516,65 @@ void takeEarlierMessagesToRegenerate(
   takeAgreedEarlierMessages(ref, agreed, turn);
 }
 
-/// The open [chat] as the one an answer is given again in on [route]: with its
-/// mark where the chat is stored nowhere and lacks it. The chat's model goes
-/// with it, as one that changes owner shows its own in the picker.
-Conversation _askedNext(Conversation chat, _ResolvedDirectRoute route) =>
-    isUnstoredChat(chat) &&
-        toldConnectionOf(chat) != connectionTold(route.profile)
-    ? asToldTo(chat, route.profile).copyWith(model: route.model.id)
-    : chat;
+/// Who a turn to a connection tells the chat, a message or an answer given
+/// again alike. From its start the chat is the connection's to answer in; it
+/// counts as told to it only once the request [left]. A turn that ends before,
+/// however it ends, needs nothing undone for the next to be asked about.
+final class _ToldMark {
+  _ToldMark(this._ref, this._route, {this.isFirst = false});
 
-/// Opens [from] as [to], with its mark ([_askedNext]), which is part of what
+  final dynamic _ref;
+  final _ResolvedDirectRoute _route;
+
+  /// Whether nothing was said in the chat before the turn: all of it is meant
+  /// for the connection, then.
+  final bool isFirst;
+
+  final _turn = const Uuid().v4();
+
+  bool _isNew(Conversation chat) =>
+      isUnstoredChat(chat) &&
+      toldConnectionOf(chat) != connectionTold(_route.profile);
+
+  /// [chat] with a message for the connection in it.
+  Conversation on(Conversation chat) => isFirst || !_isNew(chat)
+      ? asToldTo(chat, _route.profile)
+      : asAskedNext(chat, _route.profile, turn: _turn);
+
+  /// [chat] as the one an answer is given again in: the same one where the
+  /// connection has it. The chat's model goes with it, as one that changes owner
+  /// shows its own in the picker.
+  Conversation onAnswerAgain(Conversation chat) =>
+      _isNew(chat) ? on(chat).copyWith(model: _route.model.id) : chat;
+
+  Conversation? get _unsent {
+    final open = _ref.read(activeConversationProvider) as Conversation?;
+    return open != null && isAskedNext(open, turn: _turn) ? open : null;
+  }
+
+  /// Whether the open chat still waits for this turn's request to leave.
+  bool get isUnsent => _unsent != null;
+
+  bool _left = false;
+
+  /// The request leaves this device, or proved to have.
+  void left() {
+    if (_left) return;
+    _left = true;
+    if (_unsent case final open?) {
+      _ref
+          .read(activeConversationProvider.notifier)
+          .set(asToldTo(open, _route.profile));
+    }
+  }
+}
+
+/// Opens [from] as [to], with its mark ([_ToldMark]), which is part of what
 /// owns it: once the run is named under that owner, and with the answer begun in
 /// it, as the transcript is read again from the chat. What it gives back undoes
-/// that, for a run stopped before anything was sent: the mark and the chat's
-/// model are what they were, and the model picked stays.
+/// that, for a run that ended before anything was sent, as nothing was said
+/// either: the mark and the chat's model are what they were, and the model
+/// picked stays.
 void Function() _showAskedNext(
   dynamic ref, {
   required Conversation from,

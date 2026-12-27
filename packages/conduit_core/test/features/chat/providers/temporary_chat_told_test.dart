@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -32,6 +33,10 @@ import 'package:test/test.dart';
 final class _Provider implements DirectProviderAdapter {
   _Provider(this.key);
 
+  /// What it does with a question instead: throws as it is handed over, turns it
+  /// down itself, or sends it and has no answer.
+  _Trouble? trouble;
+
   @override
   final String key;
   final asked = <(String url, DirectCompletionRequest)>[];
@@ -50,18 +55,42 @@ final class _Provider implements DirectProviderAdapter {
     DirectConnectionProfile profile,
     DirectCompletionRequest request,
   ) {
-    asked.add((profile.baseUrl, request));
+    if (trouble == _Trouble.thrown) throw StateError('no route');
+    if (trouble != _Trouble.turnedDown) {
+      asked.add((profile.baseUrl, request));
+      request.leaving(CancelToken());
+    }
     return DirectCompletionRun(
       id: 'run-${asked.length}',
       profileId: profile.id,
       remoteModelId: request.remoteModelId,
-      events: Stream.fromIterable(const [
-        DirectContentDelta('Low at six.'),
-        DirectStreamDone(),
-      ]),
+      events: Stream.fromIterable(
+        trouble == null
+            ? const [DirectContentDelta('Low at six.'), DirectStreamDone()]
+            : const [DirectStreamError('No.')],
+      ),
       cancelToken: CancelToken(),
       done: Future.value(),
     );
+  }
+}
+
+enum _Trouble { thrown, turnedDown, unanswered }
+
+/// The account's server, asked for a file.
+final class _Files extends ApiService {
+  _Files() : super(serverConfig: _home, workerManager: WorkerManager());
+
+  Future<void> Function()? asked;
+
+  @override
+  Future<Map<String, dynamic>> getFileInfo(
+    String fileId, {
+    ApiAuthSnapshot? authSnapshot,
+    CancelToken? cancelToken,
+  }) async {
+    await asked?.call();
+    return const {};
   }
 }
 
@@ -113,6 +142,7 @@ void main() {
   const chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
   final [reef, bay] = [_at('reef'), _at('bay')];
   late _Provider provider;
+  late _Files files;
   late DirectModelRegistry models;
 
   late Map<String, Model> listed;
@@ -132,6 +162,7 @@ void main() {
     final store = AppDatabase(NativeDatabase.memory());
     addTearDown(store.close);
     provider = _Provider(kOllamaAdapterKey);
+    files = _Files();
     models = DirectModelRegistry();
     listed = {};
     final own = DirectConnectionProfile.appleOnDevice();
@@ -146,9 +177,7 @@ void main() {
         ...openWebUiStorageOpenOverrides(database: store),
         isAuthenticatedProvider2.overrideWithValue(true),
         activeServerProvider.overrideWith((_) async => _home),
-        apiServiceProvider.overrideWithValue(
-          ApiService(serverConfig: _home, workerManager: WorkerManager()),
-        ),
+        apiServiceProvider.overrideWithValue(files),
         socketServiceProvider.overrideWithValue(null),
         selectedModelProvider.overrideWith(_Picked.new),
         reviewerModeProvider.overrideWithValue(false),
@@ -336,7 +365,9 @@ void main() {
     final moved = _at('reef', url: 'https://sea.example.test');
     (container.read(directConnectionProfilesProvider.notifier) as _Connections)
         .use([moved, bay]);
-    await pumpEventQueue();
+    await container.read(
+      effectiveDirectConnectionProfilesFutureProvider.future,
+    );
     pick(container, on(moved));
     check(earlierMessagesNotSent(container)?.server).equals('The reef');
   });
@@ -348,7 +379,9 @@ void main() {
     final moved = _at('reef', url: 'https://sea.example.test');
     (container.read(directConnectionProfilesProvider.notifier) as _Connections)
         .use([moved, bay]);
-    await pumpEventQueue();
+    await container.read(
+      effectiveDirectConnectionProfilesFutureProvider.future,
+    );
     pick(container, on(moved));
     await check(durableSend(container, 'Low tide?', null, agreed: yes))
         .throws<Object>();
@@ -421,20 +454,150 @@ void main() {
     pick(container, on(reef));
     final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
     takeAgreedEarlierMessages(container, yes);
-    var stopped = false;
+    final stopped = Completer<bool>();
+    var begun = false;
     container.listen(chatMessagesProvider, (_, messages) {
-      if (stopped || !messages.last.isStreaming) return;
-      stopped = true;
+      if (begun || !messages.last.isStreaming) return;
+      begun = true;
       // Once the run is there: a Stop can't come in the step that starts it.
       scheduleMicrotask(
-        () => unawaited(container.read(stopGenerationSettledProvider)()),
+        () => stopped.complete(container.read(stopGenerationSettledProvider)()),
       );
     });
     await regenerateMessage(container, 'And low?', null, agreed: yes);
-    await pumpEventQueue();
+    await stopped.future;
     check(provider.asked).isEmpty();
     check(earlierMessagesNotSent(container)?.server).equals('The reef');
     pick(container, on(bay));
     check(earlierMessagesNotSent(container)).isNull();
+  });
+
+  /// What ends a turn before anything of it left, once the chat is marked.
+  final endings =
+      <String, void Function(ProviderContainer, List<Future<void>> settled)>{
+        'its file can\'t be read': (_, _) {},
+        'it is stopped': (container, settled) => files.asked = () async {
+          settled.add(container.read(stopGenerationSettledProvider)());
+        },
+        'the account changes': (container, _) =>
+            files.asked = () async =>
+                container.invalidate(openWebUiAuthSessionEpochProvider),
+        'its request can\'t be made': (_, _) =>
+            provider.trouble = _Trouble.thrown,
+        'its request is turned down here': (_, _) =>
+            provider.trouble = _Trouble.turnedDown,
+      };
+
+  for (final MapEntry(key: how, value: end) in endings.entries) {
+    for (final again in [false, true]) {
+      final what = again ? 'an answer given again' : 'a message';
+      test('$what of which nothing left, as $how, leaves the chat told to no '
+          'one new', () async {
+        final container = await opened(bay);
+        final needsFile = !how.startsWith('its request');
+        if (again && needsFile) {
+          final chat = container.read(activeConversationProvider)!;
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                chat.copyWith(
+                  messages: [
+                    for (final message in chat.messages)
+                      message.id == 'm2'
+                          ? message.copyWith(
+                              files: const [
+                                {'type': 'image', 'url': 'chart'},
+                              ],
+                            )
+                          : message,
+                  ],
+                ),
+              );
+        }
+        pick(container, on(reef));
+        final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+        final settled = <Future<void>>[];
+        end(container, settled);
+        final turn = again
+            ? regenerateHistoricalMessageById(container, 'm3', agreed: yes)
+            : durableSend(
+                container,
+                'This?',
+                needsFile ? ['chart'] : null,
+                agreed: yes,
+              );
+        await turn.then<void>((_) {}, onError: (_) {});
+        await settled.wait;
+        check(provider.asked).isEmpty();
+
+        files.asked = null;
+        provider.trouble = null;
+        pick(container, on(reef));
+        await check(durableSend(container, 'And there?', null))
+            .throws<EarlierMessagesNotSent>(
+              (it) =>
+                  it.has((e) => e.earlier.server, 'server').equals('The reef'),
+            );
+        // The words of the message were for the reef alone; an answer given
+        // again adds none.
+        pick(container, on(bay));
+        check(earlierMessagesNotSent(container)?.server)
+            .equals(again ? null : 'The bay');
+        check(provider.asked).isEmpty();
+      });
+    }
+  }
+
+  for (final again in [false, true]) {
+    test(
+      '${again ? 'an answer given again' : 'a message'} that left and has no '
+      'answer leaves the chat told to its connection',
+      () async {
+        final container = await opened(null);
+        pick(container, on(reef));
+        final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+        provider.trouble = _Trouble.unanswered;
+        final turn = again
+            ? regenerateHistoricalMessageById(container, 'm3', agreed: yes)
+            : durableSend(container, 'This?', null, agreed: yes);
+        await turn.then<void>((_) {}, onError: (_) {});
+        check(provider.asked).length.equals(1);
+        check(earlierMessagesNotSent(container)).isNull();
+      },
+    );
+  }
+
+  test('a chat of the account\'s asks before a message goes there that was '
+      'for a connection it never left for', () async {
+    final container = await opened(null);
+    pick(container, on(reef));
+    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+    await durableSend(container, 'This?', [
+      'chart',
+    ], agreed: yes).then<void>((_) {}, onError: (_) {});
+    check(provider.asked).isEmpty();
+    check(
+      earlierMessagesNotSent(
+        container,
+        model: const Model(id: 'harbor', name: 'Harbor'),
+      )?.server,
+    ).equals('Home');
+  });
+
+  test('a first message that never left asks nothing as it is sent again to '
+      'the same connection', () async {
+    final container = await opened(bay);
+    final chat = container.read(activeConversationProvider)!;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(chat.copyWith(id: 'local:0b7a', messages: const []));
+    pick(container, on(reef));
+    await durableSend(container, 'This?', [
+      'chart',
+    ]).then<void>((_) {}, onError: (_) {});
+    check(provider.asked).isEmpty();
+    check(earlierMessagesNotSent(container)).isNull();
+    pick(container, on(bay));
+    check(earlierMessagesNotSent(container)?.server).equals('The bay');
   });
 }

@@ -379,7 +379,8 @@ Future<void> _regenerateDirectMessage(
       _directSwitches(ref, route, choices);
   final shown = ref.read(activeConversationProvider) as Conversation?;
   if (shown == null) throw StateError('No active conversation');
-  final active = _askedNext(shown, route);
+  final told = _ToldMark(ref, route);
+  final active = told.onAnswerAgain(shown);
   final directMutationOwner = captureChatMutationOwner(ref, active);
   final Object? sourceApi = directMutationOwner.usesOpenWebUiContext
       ? directMutationOwner.openWebUiApi
@@ -615,6 +616,7 @@ Future<void> _regenerateDirectMessage(
       imageGenerationModel: imageModel,
       reasoningEffort: reasoningEffort,
       localMcpToolIds: toolIds,
+      told: told,
     );
   } on _DirectOpenWebUiAuthSessionChanged catch (error) {
     registry.discardFinalizedOutput(reservation);
@@ -692,7 +694,6 @@ Future<void> _regenerateDirectMessage(
         notifier.updateMessageById(assistant.id, (_) => stoppedSnapshot);
       }
     }
-    if (ownerIsActive) takeBackMark?.call();
   } catch (error) {
     DebugLogger.error(
       'regenerate-failed',
@@ -760,6 +761,7 @@ Future<void> _regenerateDirectMessage(
     );
     rethrow;
   } finally {
+    if (told.isUnsent) takeBackMark?.call();
     await databaseLease?.release();
     stopIndex.untrack(initialRunKey);
     registry.releaseReservation(reservation);
