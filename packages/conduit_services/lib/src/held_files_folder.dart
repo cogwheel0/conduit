@@ -106,13 +106,31 @@ final class HeldFilesFolders {
       }
       await handle.close();
       try {
-        await entry.delete(recursive: true);
+        await _remove(entry);
         removed++;
       } on Object {
         // Gone already, or still in use: the next run tries again.
       }
     }
     return removed;
+  }
+
+  /// Deletes [folder], its lock file last: without that no sweep takes it for
+  /// one of ours, so files a delete cut short leaves behind would stay.
+  static Future<void> _remove(Directory folder) async {
+    for (final entry in await folder.list(followLinks: false).toList()) {
+      if (_nameOf(entry) == _ownerName) continue;
+      try {
+        await entry.delete(recursive: true);
+      } on Object {
+        // The others go all the same; what is left is looked for below.
+      }
+    }
+    final left = await folder.list(followLinks: false).toList();
+    if (left.any((entry) => _nameOf(entry) != _ownerName)) {
+      throw FileSystemException('Not emptied', folder.path);
+    }
+    await folder.delete(recursive: true);
   }
 
   static String _nameOf(FileSystemEntity entry) =>
@@ -140,6 +158,6 @@ final class HeldFilesFolder {
   /// Deletes the folder with everything in it.
   Future<void> delete() async {
     await letGo();
-    await directory.delete(recursive: true);
+    await HeldFilesFolders._remove(directory);
   }
 }

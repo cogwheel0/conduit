@@ -59,6 +59,25 @@ void main() {
     expect(held.existsSync(), isFalse);
   });
 
+  test('a folder that could not be emptied keeps its lock file, and goes the '
+      'next time', () async {
+    final stale = folder('${_prefix}stale');
+    final shut = Directory('${stale.path}/shut')..createSync();
+    File('${shut.path}/page').writeAsStringSync('Terns.');
+    Process.runSync('chmod', ['555', shut.path]);
+    addTearDown(() {
+      if (shut.existsSync()) Process.runSync('chmod', ['755', shut.path]);
+    });
+
+    await HeldFilesFolders(_prefix, root: root).sweepLeftovers();
+    expect(File('${stale.path}/note').existsSync(), isFalse);
+    expect(File('${stale.path}/.owner').existsSync(), isTrue);
+
+    Process.runSync('chmod', ['755', shut.path]);
+    await HeldFilesFolders(_prefix, root: root).sweepLeftovers();
+    expect(stale.existsSync(), isFalse);
+  }, testOn: '!windows');
+
   test('only a folder of its own name, with a lock file, is deleted',
       () async {
     final other = folder('conduit-other-files-stale');
