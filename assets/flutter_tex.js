@@ -227,7 +227,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // What a formula defines (a command, a colour, a label) holds for it alone,
   // as in KaTeX. A renderer of its own is slow, so only such a formula gets one.
   const defines =
-    /\\(?:(?:re)?new(?!line)|provide|g?def|let(?![a-z])|label|Declare|mathtoolsset|usetagform)/;
+    /\\(?:(?:re)?new(?!line)|Newextarrow|provide|g?def|let(?![a-z])|label|Declare|mathtoolsset|usetagform)/;
   engine.options = { macros: formulaMacros };
   const own = () => {
     const other = new engine.constructor();

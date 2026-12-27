@@ -166,8 +166,10 @@ void main() {
       r'\gdef\foo{x}\foo',
       r'\newcommand{\R}{r}\R',
       r'\mathtoolsset{centercolon=true}a := b',
+      r'\Newextarrow{\xfoo}{5,10}{0x21AA}\xfoo{a}',
       ...alone,
       r'\foo',
+      r'\xfoo{a}',
     ]);
     if (drawn == null) return;
     String shapes(int index) =>
@@ -176,11 +178,13 @@ void main() {
     expect(shapes(5), contains('fill="#0000ff"'));
     expect(shapes(6), isNot(contains('merror')));
     expect(shapes(7), isNot(contains('merror')));
+    expect(shapes(9), isNot(contains('merror')));
     for (final (index, tex) in alone.indexed) {
-      expect(shapes(9 + index), shapes(index), reason: tex);
+      expect(shapes(10 + index), shapes(index), reason: tex);
       expect(shapes(index), isNot(contains('merror')), reason: tex);
     }
-    expect(shapes(13), contains('merror'));
+    expect(shapes(14), contains('merror'));
+    expect(shapes(15), contains('merror'));
   });
 
   test('no picture holds a link, an address or a style of the formula', () {

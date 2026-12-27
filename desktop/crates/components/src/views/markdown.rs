@@ -1118,11 +1118,12 @@ mod tests {
         let ink = gpui_kit::gpui::white();
         let near = |p: &[u8; 4], rgb: [u8; 3]| (0..3).all(|i| p[i].abs_diff(rgb[i]) < 24);
         let shows = |latex: &str, rgb: [u8; 3]| pixels(latex, ink).iter().any(|p| near(p, rgb));
-        for latex in [
-            r"\frac{a}{\sqrt{b}}",
-            r"\left(\sum_a^b x\right)",
-            r"\text{中}",
-        ] {
+        let mut plain = vec![r"\frac{a}{\sqrt{b}}", r"\left(\sum_a^b x\right)"];
+        // Drawn in a font of the system, which a Linux machine may lack.
+        if cfg!(target_os = "macos") {
+            plain.push(r"\text{中}");
+        }
+        for latex in plain {
             let drawn = pixels(latex, ink);
             assert!(!drawn.is_empty(), "{latex}");
             assert!(drawn.iter().all(|p| near(p, [255; 3])), "{latex}");
