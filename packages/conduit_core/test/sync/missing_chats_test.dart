@@ -46,6 +46,9 @@ final class _Client extends ChatSyncClient {
   /// Whether the list fails as well.
   var listFails = false;
 
+  /// The page of the list that fails.
+  int? failingPage;
+
   /// No request gets through once this many bodies were read.
   int? offlineAfter;
 
@@ -61,7 +64,7 @@ final class _Client extends ChatSyncClient {
   @override
   Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
     pages++;
-    if (listFails) throw StateError('no list');
+    if (listFails || page == failingPage) throw StateError('no list');
     if (page == 1) firstPages++;
     final items = [
       for (final item in await super.getChatListPage(page))
@@ -598,7 +601,26 @@ void main() {
 
         await twoHoursPass();
         check(await sync('periodic')).equals(1);
+        // A pass that gets no further than the last page brings nothing, and
+        // the next look, an hour later, starts another.
+        client.failingPage = 3;
+        check(await sync('foreground')).equals(5);
+        check(await db.chatsDao.heldChatIds()).length.equals(101);
+        client.failingPage = null;
+        check(await sync('foreground')).equals(1);
+
+        await twoHoursPass();
         // The first page, the look, and the whole list.
+        check(await sync('foreground')).equals(5);
+        check(await db.chatsDao.heldChatIds()).length.equals(131);
+
+        // Settled, it says nothing of a later import of as many.
+        for (var i = 0; i < 30; i++) {
+          server.deleteChat('old-$i');
+          await db.chatsDao.purgeReconciledChat('old-$i');
+          import('later-$i');
+        }
+        await twoHoursPass();
         check(await sync('foreground')).equals(5);
         check(await db.chatsDao.heldChatIds()).length.equals(131);
 
@@ -612,6 +634,15 @@ void main() {
         check(await sync('foreground')).equals(5);
         await twoHoursPass();
         check(await sync('foreground')).equals(2);
+
+        // Gone since, it says nothing of the next import either.
+        server.deleteChat('stubborn');
+        await twoHoursPass();
+        check(await sync('foreground')).equals(2);
+        import('another');
+        await twoHoursPass();
+        check(await sync('foreground')).equals(5);
+        check(await db.chatsDao.getChat('another')).isNotNull();
 
         await twoHoursPass();
         client.pagesChatsAsKnown = false;

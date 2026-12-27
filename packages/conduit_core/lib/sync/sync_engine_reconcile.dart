@@ -75,18 +75,21 @@ extension _Reconcile on SyncEngine {
     if (db == null || client == null || clock == null) return;
     try {
       final seen = memo.asksForPass(pulled.notHeld);
-      final more =
-          seen ||
-          looks &&
-              await serverHasMoreChats(
-                client: client,
-                db: db,
-                now: clock.nowEpochSeconds(),
-                accountId: ref.read(currentUserProvider2)?.id,
-              );
-      final pass = await _buildReconcile(ref)
-          ?.run(more ? ReconcileReason.lacksSome : ReconcileReason.background);
+      final more = seen || !looks
+          ? null
+          : await serverHasMoreChats(
+              client: client,
+              db: db,
+              now: clock.nowEpochSeconds(),
+              accountId: ref.read(currentUserProvider2)?.id,
+            );
+      final pass = await _buildReconcile(ref)?.run(
+        seen || more != null
+            ? ReconcileReason.lacksSome
+            : ReconcileReason.background,
+      );
       if (seen) memo.notePass(pulled.notHeld, ran: pass?.ran ?? false);
+      if (more != null && pass != null) await keepUnsettled(db, more, pass);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'reconcile-background-failed',
