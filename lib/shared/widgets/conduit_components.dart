@@ -989,6 +989,9 @@ class ConduitIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
   final String? tooltip;
+
+  /// Whether it is drawn in the primary color. A look, not a state: a screen
+  /// reader isn't told.
   final bool isActive;
   final Color? backgroundColor;
   final Color? iconColor;
@@ -1102,7 +1105,6 @@ class ConduitIconButton extends StatelessWidget {
               label: tooltip,
               button: true,
               enabled: onPressed != null,
-              selected: isActive ? true : null,
               excludeSemantics: onPressed == null,
               child: button,
             ),

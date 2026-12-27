@@ -818,6 +818,8 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
+  // Active is a look, as of Send once there is something to send: said, it
+  // would be "Send, selected".
   testWidgets('an icon button is one stop, with its name and state', (
     tester,
   ) async {
@@ -855,9 +857,10 @@ void main() {
           isButton: true,
           hasEnabledState: true,
           isEnabled: enabled,
-          isSelected: active,
+          hasSelectedState: false,
           hasTapAction: enabled,
         ),
+        reason: 'enabled $enabled, active $active',
       );
     }
     semantics.dispose();
