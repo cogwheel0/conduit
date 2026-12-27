@@ -950,9 +950,10 @@ void main() {
   });
 
   // Open WebUI's word, and a proxy's while the server behind it is stopped.
-  for (final own in [true, false]) {
-    test('a note not known here is ${own ? 'gone' : 'not read'} on a 404 of '
-        '${own ? 'the server' : 'a proxy'}', () async {
+  for (final (own, online) in [(true, true), (false, true), (true, false)]) {
+    test('a note not known here is ${own && online ? 'gone' : 'not read'} on '
+        '${online ? 'a 404 of ${own ? 'the server' : 'a proxy'}' : 'no '
+                  'connection'}', () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -971,7 +972,7 @@ void main() {
           apiServiceProvider.overrideWith((ref) => api),
           isAuthenticatedProvider2.overrideWithValue(true),
           currentUserProvider2.overrideWithValue(_ren),
-          isOnlineProvider.overrideWith((ref) => true),
+          isOnlineProvider.overrideWith((ref) => online),
           ..._signedIn,
           workspaceCapabilitiesProvider.overrideWith(
             (ref) async => throw StateError('offline'),
@@ -981,12 +982,18 @@ void main() {
       addTearDown(container.dispose);
       final notes = NotesService(container);
       addTearDown(notes.close);
-      if (own) {
+      if (own && online) {
         expect(await notes.get('unknown-here'), isNull);
       } else {
         await expectLater(
           notes.get('unknown-here'),
-          throwsA(isA<DioException>()),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.offline,
+            ),
+          ),
         );
       }
     });
@@ -1064,10 +1071,15 @@ void main() {
     var title = 'Seeds';
     var ops = (await notes.get(row.id))!.ops;
     late NoteDetail saved;
-    Future<void> save({String? line, String? rename}) async {
+    Future<void> save({
+      String? line,
+      String? rename,
+      List<Map<String, Object?>> above = const [],
+    }) async {
       final next = line == null
           ? ops
           : [
+              ...above,
               {'insert': '$line\n'},
             ];
       saved = await notes.save(
@@ -1103,6 +1115,17 @@ void main() {
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
     await save(line: 'Basil first', rename: 'Garden');
     expect(await stored(), ['Garden: Basil first']);
+
+    // What was not edited stays as it was stored, save after save.
+    const table = '| Herb | Row |\n|---|---|\n| Dill | 3 |\n\n- a\n  - b\n\n';
+    await syncPuts('Garden', '${table}Sown');
+    ops = (await notes.get(row.id))!.ops;
+    expect(ops.last, {'insert': 'Sown\n'});
+    final above = ops.sublist(0, ops.length - 1);
+    for (final line in ['Sown today', 'Sown today, late']) {
+      await save(line: line, above: above);
+      expect(await stored(), ['Garden: $table$line']);
+    }
 
     await syncPuts('Seeds', 'Chives, *then* dill');
     // Neither a rename in between nor a read whose answer isn't shown makes
@@ -1143,6 +1166,67 @@ void main() {
     ]);
     await notes.delete(copy.id);
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
+
+    await syncPuts('Garden', '${table}Sown');
+    title = 'Garden';
+    ops = (await notes.get(row.id))!.ops;
+    // The form is kept also once a sync put other texts under the editor,
+    // which it was not shown.
+    for (final md in ['Leeks', 'Leeks, two rows']) {
+      await syncPuts('Garden', md);
+      await notes.get(row.id);
+    }
+    await save(line: 'Sown today, later', above: above);
+    expect(await stored(), [
+      'Garden: ${table}Sown today, later',
+      'Garden (conflict copy): Leeks, two rows',
+    ]);
+    // Deleted elsewhere, with this still to be sent: the editor goes on in the
+    // copy that is left, whether it asks or saves first.
+    for (final asks in [true, false]) {
+      final gone = saved.summary.id;
+      await db.notesDao.letGoneNoteGo(gone);
+      if (asks) {
+        final left = (await notes.get(gone))!;
+        expect(left.recoveredFrom, gone);
+        expect(left.markdown, '${table}Sown today, later');
+      }
+      final before = (await stored()).length;
+      final next = [
+        ...above,
+        {'insert': asks ? 'Sown today, late\n' : 'Sown\n'},
+      ];
+      saved = await notes.save(
+        NoteSave(
+          id: gone,
+          title: title,
+          ops: next,
+          baseOps: ops,
+          baseTitle: title,
+        ),
+      );
+      ops = next;
+      expect(saved.recoveredFrom, gone);
+      expect(await stored(), hasLength(before));
+    }
+    expect(saved.markdown, '${table}Sown');
+    // And in a note of its own: Save as My Own Note names no other, and one
+    // deleted meanwhile has nowhere else to go.
+    await notes.delete(saved.summary.id);
+    for (final id in [null, saved.summary.id]) {
+      final own = await notes.save(
+        NoteSave(
+          id: id,
+          title: 'Garden',
+          ops: [
+            ...above,
+            {'insert': 'Sown at last\n'},
+          ],
+          baseOps: ops,
+        ),
+      );
+      expect(own.markdown.trim(), '${table}Sown at last');
+    }
   });
 
   test('a recording kept while another account took charge is not this '

@@ -614,6 +614,11 @@
       "result": "ChatOlderResult"
     },
     {
+      "name": "chats.answerNames",
+      "params": "AnswerNamesQuery",
+      "result": "AnswerNames"
+    },
+    {
       "name": "chats.search",
       "params": "ChatSearchQuery",
       "result": "ChatSearchResults"
@@ -1362,6 +1367,11 @@
       "name": "embeds.document",
       "params": "EmbedDocumentQuery",
       "result": "EmbedDocument"
+    },
+    {
+      "name": "embeds.htmlFile",
+      "params": "HtmlFileQuery",
+      "result": "HtmlFileDocument"
     },
     {
       "name": "embeds.artifact",
@@ -2867,6 +2877,11 @@
     },
     {
       "name": "models.changed",
+      "payload": null,
+      "scoped": false
+    },
+    {
+      "name": "models.renamed",
       "payload": null,
       "scoped": false
     },

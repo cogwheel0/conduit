@@ -1,7 +1,8 @@
 part of 'sync_engine.dart';
 
-/// Why a pull is asked for as the app starts or comes back (`SyncTriggers`).
-const _returns = {'start', 'account-certified', 'foreground'};
+/// Why a pull is asked for as the app starts or comes back (`SyncTriggers`),
+/// and by a desktop's list, which has no other trigger.
+const _returns = {'start', 'account-certified', 'foreground', 'chats.list'};
 
 extension _Reconcile on SyncEngine {
   /// Engine-internal: the §7.5 deletion reconcile, sharing the engine's
@@ -15,13 +16,60 @@ extension _Reconcile on SyncEngine {
     if (db == null || client == null || chatLocks == null || clock == null) {
       return null;
     }
+    final boxes = ref.read(draftBoxesProvider);
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
     return DeletionReconcile(
       client: client,
       db: db,
       locks: chatLocks,
       clock: clock,
       onPurged: ref.read(chatPurgesProvider).report,
+      boxHolds: (id) => boxes.holds(
+        ChatStorageIdentity(
+          rawId: id,
+          storage: ChatStorageKind.openWebUi,
+        ).scopedId,
+      ),
+      // What the server says to one session is nothing to the next.
+      onChangeLost: (title) {
+        if (ref.mounted &&
+            identical(ref.read(appDatabaseProvider), db) &&
+            identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+          _tellRefused(ref, ChatRefusal.gone, title);
+        }
+      },
     );
+  }
+
+  /// What was written in a note that is gone is a new note, to be sent: every
+  /// drain of a cycle is over by then.
+  Future<ReconcileResult?> _reconcileNotes(
+    Ref ref,
+    ReconcileReason reason,
+  ) async {
+    final result = await _buildNoteReconcile(ref)?.run(reason);
+    if (result != null && result.purged > 0) _drainOutbox().ignore();
+    return result;
+  }
+
+  void _tellRefused(Ref ref, ChatRefusal refusal, String title) {
+    // An open folder's page reads no change of the database.
+    ref.read(conversationsProvider.notifier).refreshFolderConversations();
+    ref.read(hostChatChangeRefusedProvider)(refusal, title);
+  }
+
+  Future<void> _letGoneNotesGo(Ref ref) async {
+    if (!_refreshBoundDependencies() || _inert) return;
+    try {
+      await _reconcileNotes(ref, ReconcileReason.manualRefresh);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'gone-notes-failed',
+        scope: 'sync/engine',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   /// Engine-internal: the §7.5 NOTE deletion reconcile (own throttle key + note
@@ -66,13 +114,15 @@ extension _Reconcile on SyncEngine {
   /// [pulled] saw, or a look as the app starts or comes back finds, that the
   /// server has chats this device lacks. A failure must not end the cycle.
   Future<void> _reconcileChatsInCycle(Ref ref, PullResult pulled) async {
+    final epoch = _sessionEpoch;
     final looks = _looksForMoreChats;
-    _looksForMoreChats = false;
     final memo = _pullFetchMemo;
     final db = _boundDb;
     final client = db == null ? null : _boundClient?.ownedBy(db);
     final clock = _boundClock;
     if (db == null || client == null || clock == null) return;
+    // It waits for a server whose version is still to be read.
+    _looksForMoreChats = looks && !client.pagesChatsAsKnown;
     try {
       final seen = memo.asksForPass(pulled.notHeld);
       final more = seen || !looks
@@ -83,11 +133,13 @@ extension _Reconcile on SyncEngine {
               now: clock.nowEpochSeconds(),
               accountId: ref.read(currentUserProvider2)?.id,
             );
+      if (!_cycleStillBound(epoch, 'after-more-chats-look')) return;
       final pass = await _buildReconcile(ref)?.run(
         seen || more != null
             ? ReconcileReason.lacksSome
             : ReconcileReason.background,
       );
+      if (!_cycleStillBound(epoch, 'after-chat-pass')) return;
       if (seen) memo.notePass(pulled.notHeld, ran: pass?.ran ?? false);
       if (more != null && pass != null) await keepUnsettled(db, more, pass);
     } catch (error, stackTrace) {
@@ -100,21 +152,18 @@ extension _Reconcile on SyncEngine {
     }
   }
 
-  /// [_reconcileChatsInCycle] for notes, of which the cycle's pull read
-  /// [listed]. One that the last full pass got a 404 for asks for no other:
-  /// that one is asked for once more by itself.
-  Future<void> _reconcileNotesInCycle(Ref ref, Set<String> listed) async {
+  /// [_reconcileChatsInCycle] for notes, of which the cycle's pull listed
+  /// [lacking] and left them unread. One that the last full pass got a 404 for
+  /// asks for no other: that one is asked for once more by itself.
+  Future<void> _reconcileNotesInCycle(Ref ref, Set<String> lacking) async {
     final memo = _noteFetchMemo;
     try {
-      final notHeld = listed.isEmpty
-          ? listed
-          : listed.difference({
-              ...(await _boundDb!.notesDao.heldNoteDates()).keys,
-              ...memo.notesGoneOnce,
-            });
+      final notHeld = lacking.difference(memo.notesGoneOnce);
       final seen = memo.asksForPass(notHeld);
-      final pass = await _buildNoteReconcile(ref)
-          ?.run(seen ? ReconcileReason.lacksSome : ReconcileReason.background);
+      final pass = await _reconcileNotes(
+        ref,
+        seen ? ReconcileReason.lacksSome : ReconcileReason.background,
+      );
       if (seen) memo.notePass(notHeld, ran: pass?.ran ?? false);
     } catch (error, stackTrace) {
       DebugLogger.error(

@@ -16,6 +16,7 @@ import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
+import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/utils/note_page_entries.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
@@ -32,6 +33,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -75,6 +77,12 @@ final class NotesService {
   /// The notes handed to an editor, by id: what a deleted note's draft is
   /// recovered over.
   final Map<String, Note> _seen = <String, Note>{};
+
+  /// The texts handed to an editor, the last of them, by note and page. A read
+  /// whose answer the editor doesn't show leaves the one it does show here.
+  final Map<(String, String), List<String>> _given =
+      <(String, String), List<String>>{};
+  static const int _mostGiven = 8;
 
   /// The account (active server) each note in [_seen] was handed out
   /// under: a draft is recovered only under that account, never into the
@@ -171,6 +179,18 @@ final class NotesService {
       id = await db.notesDao.resolveNoteRemapTarget(id);
       final (row, copy) = await db.notesDao.getNoteWithCopy(id);
       if (row != null && row.deleted) return null;
+      // Deleted elsewhere, with words of an editor here that never got there.
+      final left = row == null ? await db.notesDao.copyLeftOf(id) : null;
+      if (left != null) {
+        account.require('note $id was read');
+        final copy = Note.fromJson(noteRowToServer(left));
+        _moveRecordings(requested, copy);
+        return _detail(
+          copy,
+          access,
+          scope: scope,
+        ).copyWith(recoveredFrom: requested);
+      }
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
@@ -191,7 +211,10 @@ final class NotesService {
     try {
       final note = await readSettled(_container, noteByIdProvider(id).future);
       account.require('note $id was read');
-      if (note == null) return null;
+      if (note == null) {
+        if (!_container.read(isOnlineProvider)) throw _notReached(id);
+        return null;
+      }
       if (db == null) {
         return _detail(note, access, pageId: pageId, scope: scope);
       }
@@ -212,9 +235,16 @@ final class NotesService {
       );
     } on Object catch (error) {
       if (_notFound(error)) return null;
+      if (noteServerNotReached(error)) throw _notReached(id);
       rethrow;
     }
   }
+
+  /// Not on this device, and its server can't be asked: not a missing note.
+  static RpcError _notReached(String id) => RpcError(
+    code: ConduitErrorCodes.offline,
+    debugMessage: 'note $id is not stored here, and its server not reached',
+  );
 
   /// [detail] with its conflict copy, as [db], the store it was read from or
   /// written to, has it. Refused once another account than [account] is active.
@@ -253,6 +283,10 @@ final class NotesService {
     _seenUnder[note.id] = scope ?? currentPreferenceAccountId();
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
+    final given = _given.putIfAbsent((note.id, page), () => [])
+      ..remove(markdown)
+      ..add(markdown);
+    if (given.length > _mostGiven) given.removeAt(0);
     final files = <NoteFile>[
       for (final file in note.data.files ?? const <Map<String, dynamic>>[])
         if (file['id'] case final Object id)
@@ -491,10 +525,34 @@ final class NotesService {
       // editor, never in this account's notes.
       _requireOpenedHere(id);
     }
+    final base = request.baseOps == null
+        ? null
+        : markdownFromQuillOps(request.baseOps!);
+    // The text with what was not edited as it stands in the one of [sources]
+    // that the editor was given.
+    String kept(String markdown, Iterable<String> sources) {
+      final source = base == null
+          ? null
+          : sources
+                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+                .firstOrNull;
+      return source == null
+          ? markdown
+          : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
+    }
+
     if (id == null) {
+      // A draft kept as a note of its own does not say which note it was.
+      final given = [
+        for (final MapEntry(key: (note, _), value: texts) in _given.entries)
+          if (_seenUnder[note] == scope) ...texts,
+      ];
       final created = await _container
           .read(noteCreatorProvider.notifier)
-          .createNote(title: title, markdownContent: markdown ?? '');
+          .createNote(
+            title: title,
+            markdownContent: kept(markdown ?? '', given),
+          );
       if (created == null) throw _saveFailed(creating: true);
       return _detail(created, access, scope: scope);
     }
@@ -518,27 +576,42 @@ final class NotesService {
     final resolved = await db.notesDao.resolveNoteRemapTarget(id);
     final existing = await db.notesDao.getNote(resolved);
     account.require('note $id was saved');
+    final pageId = request.pageId ?? kNoteMainPageId;
+    final given = [
+      for (final note in {id, resolved}) ...?_given[(note, pageId)]?.reversed,
+    ];
+    if (existing == null) {
+      // What the editor shows is in the copy that is left of it: that is
+      // written on in.
+      final row = await db.notesDao.copyLeftOf(id);
+      account.require('note $id was saved');
+      final left = row == null ? null : Note.fromJson(noteRowToServer(row));
+      if (left != null &&
+          base != null &&
+          sameNoteText(left.markdownContent, base, rewritten: _rewritten)) {
+        final saved = await save(request.copyWith(id: left.id, pageId: null));
+        _moveRecordings(id, left);
+        return saved.copyWith(recoveredFrom: id);
+      }
+    }
     if (existing == null || existing.deleted) {
       return _recover(
         id,
         title: title,
-        markdown: markdown,
+        markdown: kept(markdown, given),
         access: access,
         previous: existing == null
             ? null
             : Note.fromJson(noteRowToServer(existing)),
       );
     }
-    final pageId = request.pageId ?? kNoteMainPageId;
-    final base = request.baseOps == null
-        ? null
-        : markdownFromQuillOps(request.baseOps!);
     // A rename: the text as the editor was given it is no edit, however its
     // Markdown is written.
     final untouched =
         base != null &&
         request.markdown == null &&
         (markdown == base || _rewritten(markdown) == _rewritten(base));
+
     final Note? saved;
     ({String? id, int? fill, int newest})? copy;
     try {
@@ -559,7 +632,10 @@ final class NotesService {
                 mergeNoteFileLinks(
                   base: base,
                   stored: notePageMarkdown(existing, pageId),
-                  mine: markdown,
+                  mine: kept(markdown, [
+                    notePageMarkdown(existing, pageId),
+                    ...given,
+                  ]),
                 ),
               ),
         pageId: pageId,
@@ -593,7 +669,12 @@ final class NotesService {
     // else is a failed save the editor retries.
     final row = await db.notesDao.getNote(resolved);
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
-    return _recover(id, title: title, markdown: markdown, access: access);
+    return _recover(
+      id,
+      title: title,
+      markdown: kept(markdown, given),
+      access: access,
+    );
   }
 
   static RpcError _readOnly(String id) => RpcError(
@@ -631,16 +712,20 @@ final class NotesService {
     if (recovered == null) throw _saveFailed(creating: true);
     _container.invalidate(noteByIdProvider(id));
     _container.invalidate(noteByIdProvider(recovered.id));
-    // Recordings still waiting move with the text.
-    final recorder = _recorders.remove(id);
-    if (recorder != null) {
-      _recorders[recovered.id] = recorder;
-      recorder.note = recovered;
-      // Its news is the recovered note's from now on.
-      recorder.noteId = recovered.id;
-      unawaited(recorder.controller.rebindTo(previous, recovered));
-    }
+    _moveRecordings(id, recovered, previous: previous);
     return _detail(recovered, access).copyWith(recoveredFrom: id);
+  }
+
+  /// Recordings still waiting for note [id] move with its text to [to].
+  void _moveRecordings(String id, Note to, {Note? previous}) {
+    final recorder = _recorders.remove(id);
+    if (recorder == null) return;
+    previous ??= recorder.note ?? _seen[id] ?? to;
+    _recorders[to.id] = recorder;
+    recorder.note = to;
+    // Its news is the other note's from now on.
+    recorder.noteId = to.id;
+    unawaited(recorder.controller.rebindTo(previous, to));
   }
 
   /// Refuses work for note [id] when it was handed out under another

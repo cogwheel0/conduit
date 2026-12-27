@@ -158,6 +158,13 @@ bool hermesMayHaveRun(Object error, HermesTurnStart start) => switch (start) {
   HermesTurnStart.sent => !_didNotStart(error),
 };
 
+/// Whether Hermes may have what the turn says: where it may have run
+/// ([hermesMayHaveRun]), and where Hermes saved it to run later.
+bool hermesMayHaveTurn(Object error, HermesTurnStart start) =>
+    hermesMayHaveRun(error, start) ||
+    error is HermesApiException &&
+        error.code == HermesApiErrorCode.admissionQueued;
+
 bool _didNotStart(Object error) {
   if (tailscaleAlwaysRefusalMessage(error) != null) return true;
   // Of Conduit's own, before it sends anything.

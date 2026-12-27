@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Which link should Conduit analyze?";
 "Choose an image for Conduit." = "Choose an image for Conduit.";
 "appIntent.appNotReady" = "App not ready";
+"appIntent.failed" = "Conduit couldn't do that. Try again.";
 "appIntent.onlyImagesSupported" = "Only image files are supported.";
 "appIntent.imageTooLarge" = "Image is too large (20 MB maximum).";
 "appIntent.openingChat" = "Opening chat";
@@ -60,6 +61,7 @@
 "native.remove" = "Remove";
 "native.save" = "Save";
 "native.saveProfile" = "Save profile";
+"native.search" = "Search";
 "native.select" = "Select";
 "native.selectDate" = "Select a date";
 "native.selectDateTitle" = "Select Date";

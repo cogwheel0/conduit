@@ -2,7 +2,6 @@ import 'package:checks/checks.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/share_receiver_service.dart';
-import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
@@ -33,7 +32,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async {
-    NavigationService.detachRouter();
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
   });
@@ -85,19 +83,19 @@ void main() {
             openChatHandoff(container, _servers, _words);
           },
           _servers,
-          false,
+          true,
           true,
         ),
         (
           'New Chat',
           (container) async => startNewChat(container),
           _servers,
-          false,
+          true,
           false,
         ),
       ]) {
     test(
-      '$what ${stays ? 'leaves' : 'clears'} the note added to a draft',
+      '$what ${stays ? 'keeps' : 'leaves behind'} the note of a new chat',
       () async {
         final container = ProviderContainer(
           overrides: [
@@ -108,6 +106,7 @@ void main() {
             chatEntryReadyProvider.overrideWithValue(true),
             // Selects it, as the app's own does.
             defaultModelProvider.overrideWith((ref) async {
+              await Future<void>.value();
               ref.read(selectedModelProvider.notifier).set(model);
               return model;
             }),

@@ -37,9 +37,11 @@ String readAloudTextOf(String raw) {
     return '';
   }
 
-  final sanitized = ConduitMarkdownPreprocessor.sanitize(raw);
+  final sanitized = ConduitMarkdownPreprocessor.sanitize(raw, wordsOnly: true);
   final withoutDetails = withoutBlocks(sanitized, detailsBlocks);
-  return ConduitMarkdownPreprocessor.cleanText(withoutDetails).trim();
+  return ConduitMarkdownPreprocessor.cleanText(
+    ConduitMarkdownPreprocessor.replyToSpeak(withoutDetails, growing: false),
+  ).trim();
 }
 
 /// What reading the answer [messageIds] names in [messages] aloud says, as
@@ -402,6 +404,12 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
   }) {
     _ownerForNext = owner;
     return toggleForMessage(messageId: messageId, text: text);
+  }
+
+  /// Ends the reading of answer [messageId], also one still on its way, and
+  /// leaves any other alone.
+  Future<void> stopReading(String messageId) async {
+    if (ref.mounted && state.activeMessageId == messageId) await stop();
   }
 
   static const _samplePrefix = 'tts_sample:';

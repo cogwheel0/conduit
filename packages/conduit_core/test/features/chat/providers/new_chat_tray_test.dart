@@ -3,12 +3,15 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -79,6 +82,7 @@ void main() {
 
   late ProviderContainer container;
   late _Boxes boxes;
+  var connection = () => 'agent';
 
   _Box box() => container.read(attachedFilesProvider.notifier) as _Box;
   List<String> shown() => [
@@ -90,7 +94,15 @@ void main() {
     container.read(activeConversationProvider.notifier).set(_chat(id));
     // The composer shows it.
     container.read(attachedFilesProvider);
+    container.read(contextAttachmentsProvider);
   }
+
+  ContextAttachmentsNotifier beside() =>
+      container.read(contextAttachmentsProvider.notifier);
+  void note(String id) => beside().addNote(noteId: id, displayName: id);
+  List<String> notes() => [
+    for (final note in container.read(contextAttachmentsProvider)) note.id,
+  ];
 
   void newChat() => startNewChat(container);
   void pick(Model model) {
@@ -105,7 +117,7 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(null),
         hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
-        hermesActiveConnectionIdProvider.overrideWithValue('agent'),
+        hermesActiveConnectionIdProvider.overrideWith((ref) => connection()),
         messageBoxesProvider.overrideWithValue(boxes),
         attachedFilesProvider.overrideWith(_Box.new),
         selectedModelProvider.overrideWith(() => _Selected(selected)),
@@ -124,6 +136,7 @@ void main() {
     );
     addTearDown(container.dispose);
     container.read(attachedFilesProvider);
+    container.read(contextAttachmentsProvider);
   }
 
   test('each chat keeps its files, and a new chat its own', () {
@@ -135,6 +148,15 @@ void main() {
     open('b');
     check(shown()).isEmpty();
     attach('b.png');
+    check(container.read(draftBoxesProvider).held<FileUploadState>())
+        .length
+        .equals(3);
+
+    // Asked of a chat by itself, shown or not.
+    final holds = container.read(draftBoxesProvider).holds;
+    check([
+      for (final id in ['a', 'b', 'c']) holds(conversationScopedId(_chat(id))),
+    ]).deepEquals([true, true, false]);
 
     newChat();
     check(shown()).deepEquals(['new.png']);
@@ -203,6 +225,64 @@ void main() {
       await pumpEventQueue();
     });
   }
+
+  test('a chat once opened is told apart from one that is made', () {
+    start(_serverModel);
+    open('a');
+    newChat();
+    attach('next.png');
+    note('next');
+    container.read(activeConversationProvider.notifier).set(_chat('a'));
+    check(shown()).deepEquals(['next.png']);
+    check(notes()).deepEquals(['next']);
+  });
+
+  // The boxes' notifiers are kept as their provider is worked out anew.
+  test('a message from elsewhere is sent once, and ends its state, though a '
+      'box cannot be worked out', () async {
+    start(_serverModel);
+    attach('new.png');
+    container.invalidate(attachedFilesProvider);
+    container.invalidate(contextAttachmentsProvider);
+    connection = () => throw StateError('No connection.');
+    addTearDown(() => connection = () => 'agent');
+    var sent = 0;
+    await container.read(draftBoxesProvider).apart(() async {
+      sent++;
+      pick(hermesSyntheticModel());
+    });
+    check(sent).equals(1);
+
+    pick(_serverModel);
+    check(shown()).deepEquals(['new.png']);
+    container.read(activeConversationProvider.notifier).set(_chat('typed'));
+    check(shown()).deepEquals(['new.png']);
+  });
+
+  test('a chat that could not be stored gives New Chat its files, one from the '
+      'server once', () {
+    start(_serverModel);
+    final table = FileInfo(
+      id: 'tides',
+      filename: 'tides.csv',
+      originalFilename: 'tides.csv',
+      size: 3,
+      mimeType: 'text/csv',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    box().addRemoteFile(table);
+    attach('sent.png');
+    final made = _chat('local:made');
+    container.read(activeConversationProvider.notifier).set(made);
+    check(shown()).deepEquals(['tides.csv', 'sent.png']);
+
+    newChat();
+    box().addRemoteFile(table);
+    attach('typed.png');
+    container.read(draftBoxesProvider).notStored(made);
+    check(shown()).deepEquals(['tides.csv', 'sent.png', 'typed.png']);
+  });
 
   test('files follow a chat that gets its id while another is open', () {
     start(_serverModel);
@@ -279,6 +359,28 @@ void main() {
     check(shown()).deepEquals(['quiet.png', 'open.png']);
   });
 
+  // New Chat pressed again turns the switch back, which nobody asked for these.
+  test('nothing goes from a temporary new chat to one that is stored unless '
+      'the person turns the switch', () {
+    start(_serverModel);
+    final temporary = container.read(temporaryChatEnabledProvider.notifier);
+    temporary.set(true);
+    attach('quiet.png');
+    note('quiet');
+
+    newChat();
+    check(container.read(temporaryChatEnabledProvider)).isFalse();
+    check(shown()).isEmpty();
+    check(notes()).isEmpty();
+
+    temporary.set(true);
+    check(shown()).deepEquals(['quiet.png']);
+    check(notes()).deepEquals(['quiet']);
+    temporary.set(false);
+    check(shown()).deepEquals(['quiet.png']);
+    check(notes()).deepEquals(['quiet']);
+  });
+
   // The words have a draft of their own for a new chat with a Hermes model.
   test('files leave with the words when a Hermes model is picked, and come '
       'back with the other', () {
@@ -333,6 +435,7 @@ void main() {
     var emptied = 0;
     files.whenEmpty(() => emptied++);
     attach('a.png');
+    note('a');
     check(files.heldInNewChat).isTrue();
     open('a');
     check(shown()).isEmpty();
@@ -340,7 +443,60 @@ void main() {
     check(emptied).equals(0);
     newChat();
     check(shown()).deepEquals(['a.png']);
+    check(notes()).deepEquals(['a']);
     box().removeFile('/synthetic/tray/a.png');
+    check(emptied).equals(0);
+    beside().remove('a');
     check(emptied).equals(1);
+  });
+
+  // Web pages, notes and knowledge were cleared as another chat was opened.
+  test('notes stay with their chat as files do, and go with it', () {
+    start(_serverModel);
+    note('new');
+    open('a');
+    check(notes()).isEmpty();
+    note('a');
+    open('b');
+    note('b');
+    newChat();
+    check(notes()).deepEquals(['new']);
+    open('a');
+    check(notes()).deepEquals(['a']);
+
+    container.read(draftBoxesProvider).forgetSelection('b');
+    open('b');
+    check(notes()).isEmpty();
+    beside().clearEverywhere();
+    open('a');
+    check(notes()).isEmpty();
+  });
+
+  test('what a message took leaves its own chat, whichever is open', () {
+    start(_serverModel);
+    open('a');
+    note('sent');
+    final sent = container.read(contextAttachmentsProvider);
+    note('next');
+    open('b');
+    note('b');
+    beside().removeTaken(sent);
+    check(notes()).deepEquals(['b']);
+    open('a');
+    check(notes()).deepEquals(['next']);
+  });
+
+  // Hermes takes none: along with it, they would only keep Send from going.
+  test('a default of Hermes that comes late leaves notes in the draft', () async {
+    start(_serverModel, defaultModel: hermesSyntheticModel());
+    newChat();
+    note('packing');
+    attach('receipt.png');
+    await container.read(defaultModelProvider.future);
+    await Future<void>.value();
+    check(shown()).deepEquals(['receipt.png']);
+    check(notes()).isEmpty();
+    pick(_serverModel);
+    check(notes()).deepEquals(['packing']);
   });
 }

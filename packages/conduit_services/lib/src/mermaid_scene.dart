@@ -1,0 +1,264 @@
+import 'dart:math' as math;
+
+import 'package:mermaid_core/mermaid_core.dart' as mermaid;
+
+/// [code] laid out in Mermaid's own light or dark theme, for every page that
+/// draws a diagram. Throws what the engine throws.
+mermaid.RenderScene layOutMermaid(
+  String code, {
+  required mermaid.TextMeasurer measurer,
+  required bool dark,
+}) {
+  final theme = dark
+      ? mermaid.MermaidTheme.darkTheme
+      : mermaid.MermaidTheme.defaultTheme;
+  final type = mermaid.detectDiagramType(code);
+  // The engine writes a sequence's numbers in the theme's background, which is
+  // transparent in the dark one: laid out on black, they can be read on their
+  // light badges.
+  final onBlack = dark && type == mermaid.DiagramType.sequence;
+  final scene =
+      mermaid.Mermaid(
+        measurer: measurer,
+        theme: onBlack ? theme.copyWith(background: _black) : theme,
+      ).render(switch (type) {
+        mermaid.DiagramType.flowchart => _breakLabels(code),
+        mermaid.DiagramType.gantt => _withReadableWords(code),
+        _ => code,
+      });
+  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+      mermaid.RenderScene(
+        size: scene.size,
+        background: scene.background,
+        nodes: scene.nodes.map(map).toList(),
+      );
+  return switch (type) {
+    // A column's title stands on the page, in a grey of the engine's for a light
+    // one. A theme the diagram names itself brings its own ground.
+    mermaid.DiagramType.kanban when scene.background == theme.background =>
+      each(
+        (node) => node is mermaid.SceneText && node.color == _titleGrey
+            ? node.copyWith(color: theme.textColor)
+            : node,
+      ),
+    mermaid.DiagramType.sankey => each((node) => _band(node, dark: dark)),
+    mermaid.DiagramType.er when dark && scene.background == theme.background =>
+      each((node) => _readableOnLine(node, theme)),
+    mermaid.DiagramType.classDiagram => mermaid.RenderScene(
+      size: scene.size,
+      background: scene.background,
+      nodes: _endsBesideLabels(
+        scene.nodes,
+        // They are black in the engine, on a dark page too.
+        color: dark && scene.background == theme.background
+            ? theme.textColor
+            : null,
+      ),
+    ),
+    // A theme the diagram names itself keeps its own background.
+    _ when onBlack && scene.background == _black => mermaid.RenderScene(
+      size: scene.size,
+      nodes: scene.nodes,
+      background: theme.background,
+    ),
+    _ => scene,
+  };
+}
+
+const _black = mermaid.Color(0xff000000);
+const _titleGrey = mermaid.Color(0xff333333);
+
+/// [code], a Gantt chart, with its words as large as in the other diagrams:
+/// Mermaid's own size for them is too small for a phone, where the whole chart
+/// is fitted into the page. One the chart sets itself stays. It is added at the
+/// end, so that what the engine says about a line still names the right one.
+String _withReadableWords(String code) {
+  const size = 13.6;
+  final own = mermaid.resolveDiagramConfig(code, 'gantt');
+  final sizes = [
+    for (final name in ['fontSize', 'sectionFontSize'])
+      if (!own.containsKey(name)) '"$name": $size',
+  ];
+  return sizes.isEmpty
+      ? code
+      : '$code\n%%{init: {"gantt": {${sizes.join(', ')}}}}%%';
+}
+
+/// A Sankey band as the shape it covers. The engine strokes its middle line as
+/// wide as the band, in colours that go over from one end's to the other's: a
+/// host draws those for what is filled only (`DiagramOpDto.gradient`). It has
+/// them multiplied with the page, which on a dark one makes them black.
+mermaid.SceneNode _band(mermaid.SceneNode node, {required bool dark}) {
+  final blend = dark ? mermaid.SceneBlendMode.normal : null;
+  if (node case mermaid.SceneShape(
+    geometry: mermaid.PathGeometry(
+      commands: [
+        mermaid.MoveTo(p: final from),
+        mermaid.CubicTo(:final c1, :final c2, p: final to),
+      ],
+    ),
+    fill: null,
+    stroke: mermaid.Stroke(:final color, :final width, :final gradient?),
+  )) {
+    final half = mermaid.Point(0, width / 2);
+    return mermaid.SceneShape(
+      geometry: mermaid.PathGeometry([
+        mermaid.MoveTo(from - half),
+        mermaid.CubicTo(c1 - half, c2 - half, to - half),
+        mermaid.LineTo(to + half),
+        mermaid.CubicTo(c2 + half, c1 + half, from + half),
+        const mermaid.ClosePath(),
+      ]),
+      fill: mermaid.Fill(color, gradient: gradient),
+      blendMode: blend ?? node.blendMode,
+      paintRole: node.paintRole,
+    );
+  }
+  return node is mermaid.SceneShape ? node.copyWith(blendMode: blend) : node;
+}
+
+/// The words on a line between entities as on any other diagram's line: the
+/// engine has them in the border's colour on the light theme's own yellow.
+mermaid.SceneNode _readableOnLine(
+  mermaid.SceneNode node,
+  mermaid.MermaidTheme theme,
+) {
+  if (node is! mermaid.SceneGroup ||
+      node.role != mermaid.SceneGroupRole.edgeLabel) {
+    return node;
+  }
+  final ground = theme.edgeLabelBackground;
+  mermaid.SceneNode painted(mermaid.SceneNode node) => switch (node) {
+    mermaid.SceneGroup() => mermaid.SceneGroup(
+      id: node.id,
+      role: node.role,
+      semanticLabel: node.semanticLabel,
+      children: node.children.map(painted).toList(),
+    ),
+    mermaid.SceneText() => node.copyWith(color: theme.textColor),
+    mermaid.SceneShape(:final fill, :final stroke) => node.copyWith(
+      fill: fill == null ? null : mermaid.Fill(ground),
+      // Drawn by hand, the ground is made of strokes.
+      stroke: stroke == null
+          ? null
+          : mermaid.Stroke(color: ground, width: stroke.width),
+    ),
+  };
+  return painted(node);
+}
+
+/// The [nodes] of a class diagram with what stands at a line's ends (`1`, `*`)
+/// beside the line's label. The engine sets the label in the middle of the line
+/// and the ends at a fixed distance, so they meet on a short one.
+List<mermaid.SceneNode> _endsBesideLabels(
+  List<mermaid.SceneNode> nodes, {
+  required mermaid.Color? color,
+}) {
+  final labels = [
+    for (final node in nodes)
+      if (node is mermaid.SceneGroup &&
+          node.role == mermaid.SceneGroupRole.edgeLabel)
+        ?mermaid.sceneBounds([node]),
+  ];
+  return [
+    for (final node in nodes)
+      node is mermaid.SceneText
+          ? node.copyWith(
+              bounds: labels.fold(node.bounds, _beside),
+              color: node.color == mermaid.Color.black ? color : null,
+            )
+          : node,
+  ];
+}
+
+/// [end], moved the shortest way out of [label] where they meet.
+mermaid.Rect _beside(mermaid.Rect? end, mermaid.Rect label) {
+  const room = 1.0;
+  final up = end!.bottom - label.top, down = label.bottom - end.top;
+  final left = end.right - label.left, right = label.right - end.left;
+  final least = [up, down, left, right].reduce(math.min);
+  if (least <= -room) return end;
+  final by = least + room;
+  return switch (least) {
+    _ when least == up => end.translate(0, -by),
+    _ when least == down => end.translate(0, by),
+    _ when least == left => end.translate(-by, 0),
+    _ => end.translate(by, 0),
+  };
+}
+
+/// [code], a flowchart, with each `\n` in a label as the line break models mean
+/// by it and mermaid.js draws. Labels are read line by line, so a quote or a
+/// bracket left open reaches no other line.
+String _breakLabels(String code) {
+  if (!code.contains(r'\n')) return code;
+  return [
+    for (final line in code.split('\n'))
+      _notDrawn.hasMatch(line) ? line : _breakLabelsOf(line),
+  ].join('\n');
+}
+
+/// Comments and statements that say how a box looks or what a click does.
+final RegExp _notDrawn = RegExp(
+  r'^\s*(?:%%|(?:click|href|style|linkStyle|classDef|class)\s)',
+);
+
+/// [line] with each label broken: one in quotes, between bars or in a box's
+/// brackets, which may hold quotes with brackets in them. Its places are read a
+/// fixed number of times, however many brackets it leaves open: Flutter's page
+/// lays out on the UI thread.
+String _breakLabelsOf(String line) {
+  final closes = <String, List<int>>{};
+  final broken = StringBuffer();
+  var from = 0;
+  while (from < line.length) {
+    final open = line[from];
+    final close = switch (open) {
+      '"' || '|' => line.indexOf(open, from + 1),
+      '[' || '(' || '{' => (closes[open] ??= _closes(line, switch (open) {
+        '[' => ']',
+        '(' => ')',
+        _ => '}',
+      }))[from + 1],
+      _ => -1,
+    };
+    if (close < 0) {
+      broken.write(open);
+      from++;
+    } else {
+      broken.write(_breakLabel(line.substring(from, close + 1)));
+      from = close + 1;
+    }
+  }
+  return broken.toString();
+}
+
+/// For each place in [line], where a label that starts there ends: the next
+/// [close] outside quotes, or -1 for none. Read from the end, as each place is
+/// then told by a later one.
+List<int> _closes(String line, String close) {
+  final ends = List.filled(line.length + 1, -1);
+  var quote = -1;
+  for (var at = line.length - 1; at >= 0; at--) {
+    final char = line[at];
+    if (char == close) {
+      ends[at] = at;
+    } else if (char == '"') {
+      // Past the quoted text; a quote left open holds the rest of the line.
+      if (quote >= 0) ends[at] = ends[quote + 1];
+      quote = at;
+    } else {
+      ends[at] = ends[at + 1];
+    }
+  }
+  return ends;
+}
+
+/// What keeps its backslash in a label: a formula, a Markdown string, and the
+/// bracket of a slanted box (`[\north\]`); or a `\n` to break at.
+final RegExp _kept = RegExp(r'\$\$.*?\$\$|`[^`]*`|^\[\\|\\n');
+
+String _breakLabel(String label) => label.replaceAllMapped(
+  _kept,
+  (match) => match[0] == r'\n' ? '<br/>' : match[0]!,
+);

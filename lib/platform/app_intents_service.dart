@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
+import 'uncover_app.dart';
 
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show composerAttachmentKinds;
@@ -35,6 +36,8 @@ import '../features/navigation/providers/sidebar_providers.dart';
 import '../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart';
+import 'package:conduit_core/voice/voice_session.dart'
+    show ChatVoiceModeError;
 
 part 'app_intents_service.g.dart';
 
@@ -124,7 +127,7 @@ final class AppIntentInvocationLedger {
       return Future.value(
         PlatformAppIntentResponse(
           success: false,
-          error: 'Invalid request identity.',
+          error: phoneLocalizations().appIntentFailed,
         ),
       );
     }
@@ -160,7 +163,7 @@ final class AppIntentInvocationLedger {
         records.remove(key);
         return PlatformAppIntentResponse(
           success: false,
-          error: 'Conduit is still processing earlier requests. Try again.',
+          error: phoneLocalizations().appIntentBusy,
         );
       }
       await _writePayload(jsonEncode(records));
@@ -174,7 +177,7 @@ final class AppIntentInvocationLedger {
     } catch (_) {
       response = PlatformAppIntentResponse(
         success: false,
-        error: 'Unable to complete the request. Please try again.',
+        error: phoneLocalizations().appIntentFailed,
       );
     }
 
@@ -252,15 +255,16 @@ final class AppIntentInvocationLedger {
     switch (record['state']) {
       case 'completed':
         final success = record['success'] == true;
+        final l10n = phoneLocalizations();
         return PlatformAppIntentResponse(
           success: success,
-          value: success ? 'Request already completed in Conduit.' : null,
-          error: success ? null : 'The earlier request could not be completed.',
+          value: success ? l10n.appIntentAlreadyDone : null,
+          error: success ? null : l10n.appIntentFailed,
         );
       case 'running':
         return PlatformAppIntentResponse(
           success: false,
-          error: 'The earlier request may not have completed. Please retry.',
+          error: phoneLocalizations().appIntentEarlierUnsure,
         );
       default:
         throw const FormatException('Invalid App Intent ledger record.');
@@ -347,7 +351,7 @@ final class _UnavailableAppIntentHandler implements AppIntentFlutterApi {
   const _UnavailableAppIntentHandler();
 
   static PlatformAppIntentResponse get _response =>
-      PlatformAppIntentResponse(success: false, error: 'App not ready');
+      PlatformAppIntentResponse(success: false, error: phoneLocalizations().appIntentAppNotReady);
 
   @override
   Future<PlatformAppIntentResponse> askChat(
@@ -771,7 +775,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
             );
             return PlatformAppIntentResponse(
               success: false,
-              error: 'Unable to complete the request. Please try again.',
+              error: phoneLocalizations().appIntentFailed,
             );
           }
         },
@@ -788,7 +792,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       );
       return PlatformAppIntentResponse(
         success: false,
-        error: 'Unable to complete the request. Please try again.',
+        error: phoneLocalizations().appIntentFailed,
       );
     }
   }
@@ -808,11 +812,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
 
     try {
       await _prepareChat(prompt: prompt);
-      final summary = prompt != null && prompt.isNotEmpty
-          ? 'Opening chat for "$prompt"'
-          : 'Opening Conduit chat';
-
-      return {'success': true, 'value': summary};
+      return {'success': true, 'value': phoneLocalizations().appIntentOpeningChat};
     } catch (error, stackTrace) {
       DebugLogger.error(
         'app-intents-handle',
@@ -820,7 +820,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         error: error,
         stackTrace: stackTrace,
       );
-      return {'success': false, 'error': 'Unable to open chat: $error'};
+      return {'success': false, 'error': phoneLocalizations().appIntentUnableOpenChat};
     }
   }
 
@@ -837,7 +837,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         'Ref not mounted for voice call',
         scope: 'app-intents/voice',
       );
-      return {'success': false, 'error': 'App not ready'};
+      return {'success': false, 'error': phoneLocalizations().appIntentAppNotReady};
     }
 
     try {
@@ -846,7 +846,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         'Voice call launched from Siri/Shortcuts',
         scope: 'app-intents/voice',
       );
-      return {'success': true, 'value': 'Starting Conduit voice call'};
+      return {'success': true, 'value': phoneLocalizations().appIntentStartingVoiceCall};
     } catch (error, stackTrace) {
       DebugLogger.error(
         'app-intents-voice',
@@ -854,12 +854,16 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         error: error,
         stackTrace: stackTrace,
       );
-      final l10n = currentAppLocalizations();
+      final l10n = phoneLocalizations();
       return {
         'success': false,
-        'error': error is VoiceCallStartException
+        // Another reason than the app's own is a server's, in its language.
+        'error':
+            error is VoiceCallStartException &&
+                (error.refusal != null ||
+                    error.kind != ChatVoiceModeError.message)
             ? voiceCallStartErrorText(l10n, error)
-            : l10n.errorMessage,
+            : l10n.appIntentUnableStartVoiceCall,
       };
     }
   }
@@ -869,7 +873,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   ) async {
     final text = (parameters['text'] as String?)?.trim();
     if (text == null || text.isEmpty) {
-      return {'success': false, 'error': 'No text provided.'};
+      return {'success': false, 'error': phoneLocalizations().appIntentNoText};
     }
 
     try {
@@ -878,7 +882,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         focusComposer: true,
         resetChat: true,
       );
-      return {'success': true, 'value': 'Sent to Conduit'};
+      return {'success': true, 'value': phoneLocalizations().appIntentSentText};
     } catch (error, stackTrace) {
       DebugLogger.error(
         'app-intents-text',
@@ -886,7 +890,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         error: error,
         stackTrace: stackTrace,
       );
-      return {'success': false, 'error': 'Unable to send text: $error'};
+      return {'success': false, 'error': phoneLocalizations().appIntentUnableSendText};
     }
   }
 
@@ -895,7 +899,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   ) async {
     final url = (parameters['url'] as String?)?.trim();
     if (url == null || url.isEmpty) {
-      return {'success': false, 'error': 'No URL provided.'};
+      return {'success': false, 'error': phoneLocalizations().appIntentNoLink};
     }
 
     try {
@@ -926,9 +930,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         collectionName = result?['collection_name']?.toString();
       }
 
+      // Part of the message, so in the app's own language.
+      final words = currentAppLocalizations();
       final prompt = isYoutube
-          ? 'Please summarize or analyze this video:'
-          : 'Please summarize or analyze this page:';
+          ? words.appIntentLinkPromptVideo
+          : words.appIntentLinkPromptPage;
 
       // Reset chat first, then add attachments (startNewChat clears attachments)
       await _prepareChatWithOptions(resetChat: true);
@@ -962,13 +968,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         return {
           'success': true,
           'value': isYoutube
-              ? 'YouTube video attached in Conduit'
-              : 'Webpage attached in Conduit',
+              ? phoneLocalizations().appIntentSentVideo
+              : phoneLocalizations().appIntentSentPage,
         };
       } else {
         return {
           'success': true,
-          'value': 'Opening Conduit with URL (content could not be fetched)',
+          'value': phoneLocalizations().appIntentSentLinkUnread,
         };
       }
     } catch (error, stackTrace) {
@@ -978,7 +984,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         error: error,
         stackTrace: stackTrace,
       );
-      return {'success': false, 'error': 'Unable to send URL: $error'};
+      return {'success': false, 'error': phoneLocalizations().appIntentUnableSendLink};
     }
   }
 
@@ -986,7 +992,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     PlatformAppIntentImagePayload payload,
   ) async {
     if (payload.filePath.trim().isEmpty) {
-      return {'success': false, 'error': 'No staged image provided.'};
+      return {'success': false, 'error': phoneLocalizations().appIntentUnableSendImage};
     }
     final filenameRaw = payload.filename.trim();
     final ownership = AppIntentStagedFileOwnership(payload.filePath);
@@ -1008,7 +1014,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
               : p.basename(filenameRaw),
         ),
       ], onOwnershipTransferred: ownership.transferToMediaUploadController);
-      return {'success': true, 'value': 'Image attached in Conduit'};
+      return {'success': true, 'value': phoneLocalizations().appIntentImageAttached};
     } catch (error, stackTrace) {
       DebugLogger.error(
         'app-intents-image',
@@ -1022,10 +1028,10 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
           AttachmentRouteRefusedException(
             refusal: ChatSendRefusal.temporaryChatNotAllowed,
           ) =>
-            currentAppLocalizations().temporaryChatNotAllowed,
+            phoneLocalizations().temporaryChatNotAllowed,
           UploadsNotAllowedException() =>
-            currentAppLocalizations().fileRefusalUploadsNotAllowed,
-          _ => 'Unable to send the image. Please try again.',
+            phoneLocalizations().fileRefusalUploadsNotAllowed,
+          _ => phoneLocalizations().appIntentUnableSendImage,
         },
       };
     } finally {
@@ -1061,6 +1067,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     bool resetChat = false,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
+    await uncoverApp();
+    if (!ref.mounted) throw StateError('App not ready');
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
@@ -1073,7 +1081,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
     if (chatReady && resetChat) {
-      startNewChat(ref, fromOutside: true);
+      startNewChat(ref);
     }
 
     _fillComposer(prompt, focus: focusComposer);
@@ -1102,6 +1110,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   }
 
   Future<void> _startVoiceCall() async {
+    if (!ref.mounted) throw StateError('App not ready');
+    await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)

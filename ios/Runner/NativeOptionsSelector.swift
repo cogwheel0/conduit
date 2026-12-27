@@ -187,6 +187,8 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
         if configuration.searchable {
             let searchController = UISearchController(searchResultsController: nil)
             searchController.searchResultsUpdater = self
+            // UIKit's own word follows the phone's language, not the app's.
+            searchController.searchBar.placeholder = nativeLocalized("native.search", "Search")
             searchController.obscuresBackgroundDuringPresentation = false
             navigationItem.searchController = searchController
             navigationItem.hidesSearchBarWhenScrolling = false

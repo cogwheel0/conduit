@@ -50,7 +50,7 @@ class SettingsRowGlyph extends StatelessWidget {
         : symbolColor != null
         ? Color(symbolColor)
         : item.accent
-        ? theme.buttonPrimary
+        ? theme.accentText
         : theme.iconSecondary;
     final asset = item.iconAsset;
     return SizedBox.square(
@@ -314,7 +314,7 @@ class SettingsRow extends StatelessWidget {
         item.showsDisclosure ??
         (item.url != null || item.dismissOnSelect || navigable);
     final Widget? mark = item.checked
-        ? Icon(Icons.check, color: theme.buttonPrimary, size: IconSize.medium)
+        ? Icon(Icons.check, color: theme.accentText, size: IconSize.medium)
         : item.url != null && item.showsDisclosure != true
         ? Icon(
             Icons.open_in_new,
@@ -346,7 +346,7 @@ class SettingsRow extends StatelessWidget {
       destructive: item.destructive,
       titleFontWeight: item.usesProfileAvatar ? FontWeight.w600 : null,
       foregroundColor: item.accent && !item.destructive
-          ? theme.buttonPrimary
+          ? theme.accentText
           : null,
       selected: item.checked,
       trailing: trailing,
@@ -375,7 +375,7 @@ class SettingsRow extends StatelessWidget {
             (item.checked
                 ? Icon(
                     Icons.check,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                     size: IconSize.medium,
                   )
                 : null),
@@ -760,7 +760,7 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
                         signed: true,
                         decimal: true,
                       ),
-                    null => null,
+                    NativeSheetKeyboard.emoji || null => null,
                   },
             textInputAction: multiline
                 ? TextInputAction.newline
@@ -864,7 +864,7 @@ class _SettingsAppearanceTiles extends StatelessWidget {
                               : Icons.circle_outlined,
                           size: IconSize.medium,
                           color: option.id == selectedId
-                              ? theme.buttonPrimary
+                              ? theme.accentText
                               : theme.iconSecondary,
                         ),
                       ],
@@ -905,7 +905,7 @@ class _AppearancePreview extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(
-            color: selected ? theme.buttonPrimary : theme.dividerColor,
+            color: selected ? theme.accentGraphic : theme.dividerColor,
             width: selected ? 2 : 1,
           ),
         ),

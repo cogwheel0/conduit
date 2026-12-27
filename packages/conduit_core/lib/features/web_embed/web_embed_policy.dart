@@ -11,6 +11,7 @@ library;
 
 import '../../network/external_link.dart';
 import 'web_embed_document.dart';
+import 'web_view_host_rules.dart' show isOwnFrameDocument;
 
 // ---------------------------------------------------------------------------
 // User activation.
@@ -35,7 +36,7 @@ bool webEmbedHasUserActivationEvidence({
 
 /// Whether an automatic (not user-activated) navigation may load: in the frame
 /// web redirects, unless the network is [WebEmbedNetwork.blocked], and the
-/// inline document schemes. Around it, for the main frame, only the page's own
+/// document written into it ([isOwnFrameDocument]). Around it, for the main frame, only the page's own
 /// [address], which the web view asks for itself as it is given the page: the
 /// plugin on iOS asks there for a window's too, once the app has dealt with it.
 bool webEmbedShouldAllowAutomaticNavigation(
@@ -57,17 +58,13 @@ bool webEmbedShouldAllowAutomaticNavigation(
               allowed && uri == Uri.parse(kWebEmbedHttpBaseUrl)
         : allowed;
   }
-  return scheme == 'about' &&
-      const {'blank', 'srcdoc'}.contains(uri.path.toLowerCase());
+  return !isForMainFrame && isOwnFrameDocument(uri);
 }
 
 /// Whether [targetUrl] is a fragment inside the inline document.
 bool webEmbedShouldAllowInlineFragmentNavigation(String targetUrl) {
   final uri = Uri.tryParse(targetUrl.trim());
-  return uri != null &&
-      uri.hasFragment &&
-      uri.scheme.toLowerCase() == 'about' &&
-      const {'blank', 'srcdoc'}.contains(uri.path.toLowerCase());
+  return uri != null && uri.hasFragment && isOwnFrameDocument(uri);
 }
 
 /// Whether a load failure should replace the embed with an error: the main

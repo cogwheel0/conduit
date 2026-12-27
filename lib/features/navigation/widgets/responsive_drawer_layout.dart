@@ -385,6 +385,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       _dragTerminalEndpoint = endpoint;
       return;
     }
+    if (endpoint == _DrawerSettleEndpoint.closed) _runAfterClose();
     _setComposeMobileDrawerChrome(endpoint != _DrawerSettleEndpoint.closed);
     if (_pendingSettledEndpoint != endpoint) {
       return;
@@ -432,6 +433,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       return;
     }
     if (_controller.isCompleted) return;
+    _afterClose = null;
     _pendingSettledEndpoint = _lastSettledEndpoint == _DrawerSettleEndpoint.open
         ? null
         : _DrawerSettleEndpoint.open;
@@ -460,6 +462,38 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       return;
     }
     _closeOwnPanel(velocity: velocity);
+  }
+
+  VoidCallback? _afterClose;
+
+  @override
+  void closeThen(VoidCallback action) {
+    if (!_isTablet(context)) {
+      if (widget.externalDrawer case final external?) {
+        unawaited(
+          external.closeAndWait().then((_) {
+            if (mounted && !external.isOpen) action();
+          }),
+        );
+        return;
+      }
+    }
+    close();
+    if (_isTablet(context) || _controller.isDismissed) {
+      action();
+    } else {
+      _afterClose = action;
+    }
+  }
+
+  void _runAfterClose() {
+    final action = _afterClose;
+    if (action == null) return;
+    _afterClose = null;
+    // The page takes focus again from the next frame on.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _controller.isDismissed) action();
+    });
   }
 
   void _closeOwnPanel({double velocity = 0.0}) {

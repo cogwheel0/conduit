@@ -11,12 +11,16 @@ final class MarkupBlock {
   const MarkupBlock(
     this.opening, {
     this.hasAttributes = true,
+    this.holding,
     this.heading,
     this.closing,
   });
 
   final Pattern opening;
   final bool hasAttributes;
+
+  /// What must come after the opening, before any `>`; it holds none itself.
+  final Pattern? holding;
   final Pattern? heading;
   final Pattern? closing;
 }
@@ -49,12 +53,18 @@ Iterable<({int start, int end})> blocksIn(
   }
 }
 
-/// [text] without the blocks of [kinds].
-String withoutBlocks(String text, List<MarkupBlock> kinds) {
+/// [text] with [replacement] for each of the blocks of [kinds].
+String withoutBlocks(
+  String text,
+  List<MarkupBlock> kinds, {
+  String replacement = '',
+}) {
   StringBuffer? kept;
   var copied = 0;
   for (final block in blocksIn(text, kinds)) {
-    (kept ??= StringBuffer()).write(text.substring(copied, block.start));
+    (kept ??= StringBuffer())
+      ..write(text.substring(copied, block.start))
+      ..write(replacement);
     copied = block.end;
   }
   if (kept == null) return text;
@@ -64,17 +74,23 @@ String withoutBlocks(String text, List<MarkupBlock> kinds) {
 final class _BlockSearch {
   _BlockSearch(this.text, this.kind, this.tagEnd)
     : opening = NextInText(text, kind.opening),
+      holding = kind.holding == null ? null : NextInText(text, kind.holding!),
       closing = kind.closing == null ? null : NextInText(text, kind.closing!);
 
   final String text;
   final MarkupBlock kind;
   final NextInText tagEnd;
   final NextInText opening;
+  final NextInText? holding;
   final NextInText? closing;
 
   /// Where the block that opens at [start] ends, if it is one.
   int? endOf(int start) {
     var at = kind.opening.matchAsPrefix(text, start)!.end;
+    if (holding?.from(at) case final held?
+        when held == text.length || held > tagEnd.from(at)) {
+      return null;
+    }
     if (kind.hasAttributes) {
       final end = tagEnd.from(at);
       if (end == text.length) return null;
@@ -104,6 +120,29 @@ final List<MarkupBlock> detailsBlocks = [
 /// Open WebUI's tool-call sections.
 final List<MarkupBlock> toolCallBlocks = [
   MarkupBlock(RegExp(r'<details\s+type="tool_calls"'), closing: '</details>'),
+];
+
+/// The sections around a streaming answer's own words.
+///
+/// Consumes only the wrapper's own trailing newline: the broader `\s*` used
+/// by comparable-body stripping (see semantic_details.dart) would eat
+/// whitespace belonging to the answer, such as the indentation of a leading
+/// indented code block. That is why this deliberately does NOT share
+/// stripRenderedSemanticDetails.
+final List<MarkupBlock> wrapperDetailsBlocks = [
+  MarkupBlock(
+    RegExp(r'<details\b'),
+    hasAttributes: false,
+    holding: RegExp(
+      r'''\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["']''',
+    ),
+    closing: RegExp(r'</details>\n?'),
+  ),
+];
+
+/// Every `<details` with all that follows, up to the first closing tag.
+const List<MarkupBlock> anyDetailsBlocks = [
+  MarkupBlock('<details', hasAttributes: false, closing: '</details>'),
 ];
 
 final _detailsTag = MarkupBlock(

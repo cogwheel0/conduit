@@ -61,6 +61,18 @@ void main() {
     return told.future;
   }
 
+  /// Holds the waits before a turn, while set, but for the first
+  /// [pausesFree].
+  Completer<void>? holdPauses;
+  var pausesFree = 0;
+
+  /// The last words of each request the account's server had for [chatId]: one
+  /// from another chat can still be on its way.
+  List<String> askedIn(String chatId) => [
+    for (final request in owui.chats.completions)
+      if (request['chat_id'] == chatId) _wordsOf(request['messages']).last,
+  ];
+
   /// The chats that go on under another id.
   final remaps = <(String, String)>[];
   final remapWaits = <String, Completer<String>>{};
@@ -172,7 +184,8 @@ void main() {
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
-        return Future<void>(() {});
+        final held = pausesFree-- > 0 ? null : holdPauses?.future;
+        return held ?? Future<void>(() {});
       },
     );
     chats = ChatsService(container, events: events, temporary: turns.temporary)
@@ -248,16 +261,17 @@ void main() {
   ]) {
     for (final closed in [false, true]) {
       test('${order.map((by) => by.name).join(', then ')}, its session '
-          '${closed ? 'closed' : 'open'}: each is told all that was said, the '
-          'account\'s server only after a yes', () async {
+          '${closed ? 'closed' : 'open'}: each is told all that was said, one '
+          'elsewhere only after a yes to what it had not been told', () async {
         var chatId = await begunWith(order.first);
         final said = ['Herons?', _answer(order.first, 'Herons?')];
         for (final (index, by) in order.indexed.skip(1)) {
           if (closed) turns.forgetIdle(chatId);
           check(turns.hasScope(chatId)).equals(!closed);
           final before = asked();
-          final unsaid =
-              by == _By.openWebUi && order[index - 1] != _By.openWebUi;
+          // The Mac's own model runs here: what it is told goes nowhere.
+          final unsaid = by != _By.apple && order[index - 1] != by;
+          final handedOver = unsaid && by == _By.openWebUi;
           if (unsaid) {
             await check(
               turns.send(
@@ -266,7 +280,10 @@ void main() {
             ).throws<RpcError>(
               (it) => it.has((e) => e.args, 'args')
                 ..['reason'].equals('earlierMessagesNotSent')
-                ..['server'].equals('Lab')
+                ..['server'].equals(by == _By.direct ? 'Scripted' : 'Lab')
+                ..['model'].equals(
+                  by == _By.direct ? 'scripted-model' : 'harbor-model',
+                )
                 ..not((it) => it.containsKey('serverHost'))
                 ..not((it) => it.containsKey('documents')),
             );
@@ -279,9 +296,10 @@ void main() {
           final sent = await ask(by, 'Egrets?', chatId);
           check((await endOf(sent.assistantMessageId).future).ok).isTrue();
           await turns.settled(sent.chatId);
-          // Another chat, the account's, after a yes; the same one otherwise.
-          check(sent.chatId == chatId).equals(!unsaid);
-          if (unsaid) {
+          // Another chat, the account's, after a yes to that; the same one
+          // otherwise.
+          check(sent.chatId == chatId).equals(!handedOver);
+          if (handedOver) {
             check(remaps).last.equals((chatId, sent.chatId));
             check(turns.hasScope(chatId)).isFalse();
             check(turns.temporary.contains(chatId)).isFalse();
@@ -403,10 +421,9 @@ void main() {
     final gone = (chatId: await moved.future);
     await queueOf(gone.chatId, (queue) => queue.drafts.isEmpty);
     // The queue lets it go as its turn begins, before the server is asked.
+    await endOf(turns.openMessages(gone.chatId)!.last.id).future;
     await turns.settled(gone.chatId);
-    check(_wordsOf(owui.chats.completions.last['messages'])).last
-        .equals('Egrets?');
-    await turns.settled(gone.chatId);
+    check(askedIn(gone.chatId)).deepEquals(['Egrets?']);
   });
 
   test('a yes to the Send Now of one of two messages sends that one, and the '
@@ -442,7 +459,6 @@ void main() {
         .firstWhere((model) => model.id == models[_By.openWebUi]);
     scope.read(isManualModelSelectionProvider.notifier).set(true);
     scope.read(selectedModelProvider.notifier).set(account);
-    final before = owui.chats.completions.length;
     final chosen = turns.queueGet(chatId).drafts.last.id;
     step = 'the refusal of Send Now';
     final refused = await turns.queueSendNow(
@@ -470,10 +486,7 @@ void main() {
     await endOf(turns.openMessages(next)!.last.id).future;
     step = 'the chat to settle';
     await turns.settled(next);
-    check([
-      for (final request in owui.chats.completions.skip(before))
-        _wordsOf(request['messages']).last,
-    ]).deepEquals(['Rails?', 'Egrets?']);
+    check(askedIn(next)).deepEquals(['Rails?', 'Egrets?']);
   });
 
   /// The files held on this computer.
@@ -484,10 +497,8 @@ void main() {
           .where((file) => !file.path.endsWith('.owner'));
 
   /// A yes to what [chatId]'s next turn on the account's model asks.
-  Future<String> yesFor(String chatId) => turns
-      .send(
-        SendTurn(model: models[_By.openWebUi], text: 'Egrets?', chatId: chatId),
-      )
+  Future<String> yesFor(String chatId, [_By by = _By.openWebUi]) => turns
+      .send(SendTurn(model: models[by], text: 'Egrets?', chatId: chatId))
       .then(
         (_) => '',
         onError: (Object e) => (e as RpcError).args['agreement']!,
@@ -866,60 +877,214 @@ void main() {
     await ask(_By.direct, 'Egrets?', chatId);
   });
 
-  test('a Standard call takes it along as it listens, and says its words '
-      'there', () async {
-    final container = runtime.container;
-    final settings = container.read(appSettingsProvider.notifier);
-    final mode = container.read(appSettingsProvider).voiceCallMode;
-    addTearDown(() => settings.setVoiceCallMode(mode));
-    await settings.setVoiceCallMode(VoiceCallMode.standard);
-    final speech = SpeechService(
-      container,
-      events: events,
-      voice: VoiceService(container),
+  for (final (first, next) in [
+    (_By.direct, _By.openWebUi),
+    (_By.openWebUi, _By.direct),
+  ]) {
+    test(
+      'a Standard call on ${next.name} asks what ${first.name} was told, takes '
+      'it along as it listens, and says its words there',
+      () async {
+        final container = runtime.container;
+        final settings = container.read(appSettingsProvider.notifier);
+        final mode = container.read(appSettingsProvider).voiceCallMode;
+        addTearDown(() => settings.setVoiceCallMode(mode));
+        await settings.setVoiceCallMode(VoiceCallMode.standard);
+        final speech = SpeechService(
+          container,
+          events: events,
+          voice: VoiceService(container),
+        );
+        final calls = CallsService(
+          container,
+          events: events,
+          turns: turns,
+          ports: runtime.calls,
+          speech: speech,
+        );
+        addTearDown(() async {
+          events.detach('call');
+          await calls.dispose();
+          await speech.dispose();
+        });
+        final window = CallWindow(events, calls, speech, name: 'call')
+          ..holdSpeech = true;
+        final chatId = await begunWith(first);
+        final moved = remapWaits[chatId] = Completer<String>();
+        // What is read aloud goes on while it is asked, and stops for the call.
+        await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+        await window.reaches(() => window.spoken.isNotEmpty);
+        await check(
+          calls.start(CallStart(chatId: chatId, model: models[next])),
+        ).throws<RpcError>();
+        check(window.speechStops).equals(0);
+        await calls.start(
+          CallStart(
+            chatId: chatId,
+            model: models[next],
+            earlierMessages: await yesFor(chatId, next),
+          ),
+        );
+        check(window.speechStops).equals(1);
+        window.spoken.clear();
+        await window.reaches(() => window.listens.isNotEmpty);
+        check(window.listens).length.equals(1);
+        // The account's goes on as another chat, a connection's as it is.
+        final id = next == _By.openWebUi ? await moved.future : chatId;
+        await window.reaches(() => window.last?.phase == CallPhase.listening);
+        check(window.last!.chatId).equals(id);
+        window.say(window.listens.single.listen, 'And egrets?');
+        await window.reaches(() => window.spoken.isNotEmpty);
+        check(
+          next == _By.openWebUi
+              ? _wordsOf(owui.chats.completions.last['messages'])
+              : _wordsOf(provider.requests.last),
+        ).deepEquals(['Herons?', _answer(first, 'Herons?'), 'And egrets?']);
+        await calls.end();
+      },
     );
-    final calls = CallsService(
-      container,
-      events: events,
-      turns: turns,
-      ports: runtime.calls,
-      speech: speech,
-    );
-    addTearDown(() async {
-      events.detach('call');
-      await calls.dispose();
-      await speech.dispose();
-    });
-    final window = CallWindow(events, calls, speech, name: 'call')
-      ..holdSpeech = true;
+  }
+
+  test('Save Chat takes a message that waits along, and its Send goes out in '
+      'the saved chat', () async {
     final chatId = await begunWith(_By.direct);
-    final moved = remapWaits[chatId] = Completer<String>();
-    // What is read aloud goes on while it is asked, and stops for the call.
-    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
-    await window.reaches(() => window.spoken.isNotEmpty);
-    await check(
-      calls.start(CallStart(chatId: chatId, model: models[_By.openWebUi])),
-    ).throws<RpcError>();
-    check(window.speechStops).equals(0);
-    await calls.start(
-      CallStart(
+    final running = await turns.send(
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:rails Two',
         chatId: chatId,
-        model: models[_By.openWebUi],
-        earlierMessages: await yesFor(chatId),
       ),
     );
-    check(window.speechStops).equals(1);
-    window.spoken.clear();
-    await window.reaches(() => window.listens.isNotEmpty);
-    check(window.listens).length.equals(1);
-    final next = await moved.future;
-    await window.reaches(() => window.last?.phase == CallPhase.listening);
-    check(window.last!.chatId).equals(next);
-    window.say(window.listens.single.listen, 'And egrets?');
-    await window.reaches(() => window.spoken.isNotEmpty);
-    check(_wordsOf(owui.chats.completions.last['messages']))
-        .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
-    await calls.end();
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails tonight?'));
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    provider.release('rails');
+    await endOf(running.assistantMessageId).future;
+    await queueOf(chatId, (queue) => queue.admissionFailed);
+
+    final saved = (await turns.saveTemporary(chatId)).chatId;
+    check(TemporaryChats.isTemporary(saved)).isFalse();
+    check(turns.queueGet(saved).drafts.map((draft) => draft.text))
+        .deepEquals(['Rails tonight?']);
+    // The windows are told once, and its session stays for what waits.
+    check(remaps.where((remap) => remap.$1 == chatId))
+        .deepEquals([(chatId, saved)]);
+    check(turns.hasScope(saved)).isTrue();
+    // A stored chat's request goes by its outbox, after its turn began.
+    final asked = Completer<void>();
+    owui.onRequest = (request) {
+      if (request == 'POST /api/chat/completions' && !asked.isCompleted) {
+        asked.complete();
+      }
+    };
+    addTearDown(() => owui.onRequest = null);
+    await turns.queueRetry(QueueRetry(id: saved));
+    await queueOf(saved, (queue) => queue.drafts.isEmpty);
+    await asked.future;
+    await endOf(turns.openMessages(saved)!.last.id).future;
+    await turns.settled(saved);
+    // For a stored chat the server reads the messages itself.
+    final request = owui.chats.completions.last;
+    check((request['chat_id'], request['model']))
+        .equals((saved, models[_By.openWebUi]));
+    check(turns.openMessages(saved)!.map(_words)).contains('Rails tonight?');
+  });
+
+  // The core's gate before the batch, the daemon's own after it.
+  for (final free in [0, 5, 12, 15, 20]) {
+    test('a batch already on its way as its chat is saved, $free waits along, '
+        'goes once the saved chat is stored here', () async {
+      final chatId = await begunWith(_By.direct);
+      final running = await turns.send(
+        SendTurn(
+          model: models[_By.direct],
+          text: 'hold:wigeon$free Two',
+          chatId: chatId,
+        ),
+      );
+      turns.queueAdd(QueueAdd(chatId: chatId, text: 'Wigeon tonight?'));
+      pausesFree = free;
+      final pauses = holdPauses = Completer<void>();
+      final reads = Completer<void>();
+      addTearDown(() {
+        holdPauses = owui.chats.holdChatReads = null;
+        for (final held in [pauses, reads]) {
+          if (!held.isCompleted) held.complete();
+        }
+      });
+      provider.release('wigeon$free');
+      await endOf(running.assistantMessageId).future;
+      await queueOf(chatId, (queue) => queue.phase == QueuePhase.admitting);
+      await pumpEventQueue(times: 100);
+      final before = provider.requests.length;
+
+      final saving = turns.saveTemporary(chatId);
+      await pumpEventQueue();
+      owui.chats
+        ..holdChatReads = reads
+        ..chatReadAsked = Completer<void>();
+      holdPauses = null;
+      pauses.complete();
+      final saved = (await saving).chatId;
+      await owui.chats.chatReadAsked.future;
+      await pumpEventQueue(times: 500);
+      check(provider.requests).length.equals(before);
+      final waiting = turns.queueGet(saved);
+      check(waiting.drafts.single.text).equals('Wigeon tonight?');
+      check(waiting.phase).equals(QueuePhase.idle);
+      check(waiting.admissionFailed).isFalse();
+
+      reads.complete();
+      await queueOf(saved, (queue) => queue.drafts.isEmpty);
+      await endOf(turns.openMessages(saved)!.last.id).future;
+      await turns.settled(saved);
+      check(provider.requests).length.equals(before + 1);
+    });
+  }
+
+  test('is saved with the model picked in it, not the one that answered '
+      'last', () async {
+    final picks = ModelsService(
+      runtime.container,
+      events: events,
+      temporary: (read: turns.readTemporary, change: turns.inTemporary),
+      scopeOf: turns.scopeOf,
+    );
+    turns.pickedIn = picks.pickedIn;
+    addTearDown(() => turns.pickedIn = null);
+    Future<Object?> savedWith({_By? picked}) async {
+      final chatId = await begunWith(_By.openWebUi);
+      if (picked != null) await picks.select(models[picked]!, chatId: chatId);
+      final saved = (await turns.saveTemporary(chatId)).chatId;
+      return (owui.chats.stored[saved]!['chat'] as Map)['models'];
+    }
+
+    check(await savedWith()).isA<List>().deepEquals([models[_By.openWebUi]!]);
+    check(await savedWith(picked: _By.direct))
+        .isA<List>()
+        .deepEquals([models[_By.direct]!]);
+  });
+
+  test('files held for a chat that was saved go when it is deleted', () async {
+    final chatId = await begunWith(_By.direct);
+    final before = held().length;
+    await files.hold(
+      name: 'rails.txt',
+      bytes: utf8.encode('Rails at dusk.'),
+      model: await turns.modelForTurn(models[_By.direct]!),
+      chatId: chatId,
+      chat: await turns.readChat(chatId),
+    );
+    final saved = (await turns.saveTemporary(chatId)).chatId;
+    check(remaps.where((remap) => remap.$1 == chatId))
+        .deepEquals([(chatId, saved)]);
+    check(turns.hasScope(saved)).isFalse();
+    check(held()).length.equals(before + 1);
+    await chats.delete(saved);
+    check(held()).length.equals(before);
   });
 
   test('a comparison is offered the server\'s own models, and refused by the '

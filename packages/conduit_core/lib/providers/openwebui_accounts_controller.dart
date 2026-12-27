@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart';
@@ -23,13 +24,16 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
+        chatMessagesProvider,
         chatSessionRegistryProvider,
         isChatStreamingProvider,
         openWebUiReplyStreamingProvider,
         stopAllLibreChatRunsProvider,
-        stopGenerationProvider,
+        stopGenerationSettledProvider,
         stopOpenWebUiMainResponse,
         stopOpenWebUiMainResponseProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -117,6 +121,17 @@ final addressChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   };
 });
 
+/// The open chat's replies that [addressChangeReplyGuardProvider] reports, by
+/// their answers' ids. Those in a [ChatSessionScope] are known by their runs, to
+/// what opened it.
+final addressChangeRepliesProvider = Provider<Set<String> Function()>((ref) {
+  return () => {
+    if (conversationUsesOpenWebUiStorage(ref.read(activeConversationProvider)))
+      for (final message in ref.read(chatMessagesProvider))
+        if (message.role == 'assistant' && message.isStreaming) message.id,
+  };
+});
+
 /// Whether [scope] streams a reply from the Open WebUI server, by the running
 /// turn's transport: a Direct, Apple or Hermes reply in a chat Open WebUI
 /// stores is not cut off by its address changing.
@@ -128,30 +143,115 @@ bool _scopeStreamsOpenWebUi(ChatSessionScope scope) =>
 /// and no Direct, Hermes or on-device run.
 final addressChangeStopRepliesProvider = Provider<void Function()>((ref) {
   return () {
-    unawaited(stopOpenWebUiMainResponse(ref));
+    final stops = ref.read(replyStopsProvider)
+      ..add(stopOpenWebUiMainResponse(ref));
     // The same stop as the root's, in each scope: it leaves another
     // backend's reply alone.
     for (final scope in _liveChatScopes(ref)) {
-      unawaited(scope.container.read(stopOpenWebUiMainResponseProvider)());
+      stops.add(scope.container.read(stopOpenWebUiMainResponseProvider)());
     }
   };
 });
 
+/// The stops asked for as an account or its address is left, until their
+/// servers have answered.
+final replyStopsProvider = Provider<ReplyStops>(ReplyStops.new);
+
+/// How long leaving an account waits for the servers whose replies it stops: one
+/// that does not answer holds nobody back.
+final replyStopLimitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 3),
+);
+
+class ReplyStops {
+  ReplyStops(this._ref);
+
+  final Ref _ref;
+  final _asked = <Future<void>>{};
+
+  void add(Future<Object?> stop) {
+    final asked = stop.then<void>((_) {}, onError: (Object _) {});
+    _asked.add(asked);
+    unawaited(asked.whenComplete(() => _asked.remove(asked)));
+  }
+
+  /// Runs [leave], an account's or address's leaving, whose steps may each stop
+  /// replies and wait: [answered] waits the limit once in all of it. Part of a
+  /// leave already under way, it shares that one's.
+  Future<T> inOneLeave<T>(Future<T> Function() leave) async {
+    if (_leave != null) return leave();
+    final begun = _Leave();
+    try {
+      return await runZoned(leave, zoneValues: {this: begun});
+    } finally {
+      // What the leave started, such as a timer, keeps its zone.
+      begun.over = true;
+    }
+  }
+
+  _Leave? get _leave {
+    final leave = Zone.current[this] as _Leave?;
+    return leave == null || leave.over ? null : leave;
+  }
+
+  /// Waited for before the account's connection closes, with which a stop on its
+  /// way is lost, and the server writes on. One not answered within the limit is
+  /// not waited for again.
+  Future<void> answered() async {
+    if (_asked.isEmpty) return;
+    final asked = {..._asked};
+    final waited = (_leave ?? _Leave()).waited;
+    final left = _ref.read(replyStopLimitProvider) - waited.elapsed;
+    if (left > Duration.zero) {
+      waited.start();
+      await Future.wait(asked)
+          .then<void>((_) {})
+          .timeout(left, onTimeout: () {});
+      waited.stop();
+    }
+    _asked.removeAll(asked);
+  }
+}
+
+class _Leave {
+  /// How long it has waited for its stops so far.
+  final waited = clock.stopwatch();
+  bool over = false;
+}
+
 /// Stops the replies [accountChangeReplyGuardProvider] reported, once the
-/// user has agreed to leave the account anyway.
+/// user has agreed to leave the account anyway. What closes the account's
+/// connection waits for [replyStopsProvider] first.
 final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
   return () {
+    // First, or what waits for a reply goes out as it ends, under the account
+    // that is being left.
+    for (final container in [
+      ref.container,
+      for (final scope in _accountChatScopes(ref)) scope.container,
+    ]) {
+      leaveWaitingMessages(container);
+    }
     // The root's chat as the host's guard counted it: the phone's asks about
     // the chat on screen whoever owns it.
-    ref.read(stopGenerationProvider)();
+    final stops = ref.read(replyStopsProvider)
+      ..add(ref.read(stopGenerationSettledProvider)());
     // Each chat session scope's reply too, as the guard counts them.
     for (final scope in _accountChatScopes(ref)) {
-      scope.container.read(stopGenerationProvider)();
+      stops.add(scope.container.read(stopGenerationSettledProvider)());
     }
     // LibreChat replies run on in chats not open, which the guard counts.
-    ref.read(stopAllLibreChatRunsProvider)();
+    stops.add(ref.read(stopAllLibreChatRunsProvider)());
   };
 });
+
+/// What waits behind the replies of [container]'s chat is not sent any more
+/// unless the user asks for it: its account is left.
+void leaveWaitingMessages(ProviderContainer container) {
+  if (container.read(chatDraftQueueProvider.exists)) {
+    container.read(chatDraftQueueProvider.notifier).leaveAccount();
+  }
+}
 
 /// Called after the active Open WebUI account changed, with the new one (or
 /// null), for the host to follow. Posted notifications stay: each opens in
@@ -356,6 +456,8 @@ class OpenWebUiAccountsController {
     if (!_mayLeaveActiveAccount(force)) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
+    await _ref.read(replyStopsProvider).answered();
+    requireFrom();
     final signedIn = await _ref
         .read(authStateManagerProvider.notifier)
         .switchToAccount(accountId);
@@ -385,8 +487,11 @@ class OpenWebUiAccountsController {
   }) async {
     final activeId = await _activeAccountId();
     final isActive = activeId == accountId;
-    if (isActive && !_mayLeaveActiveAccount(force)) {
-      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    if (isActive) {
+      if (!_mayLeaveActiveAccount(force)) {
+        return OpenWebUiAccountChangeResult.blockedByActiveReply;
+      }
+      await _ref.read(replyStopsProvider).answered();
     }
     // Picked even for an account that is not active: a sign-in can make it
     // active while its server is asked to end the session, and it is then

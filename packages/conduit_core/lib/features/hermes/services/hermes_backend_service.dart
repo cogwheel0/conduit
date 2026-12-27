@@ -9,6 +9,7 @@ final class HermesResponseStream {
     required this.events,
     this.sessionId,
     this.promptAccepted,
+    this.promptUnsure,
   });
 
   final Stream<HermesRunEvent> events;
@@ -17,6 +18,10 @@ final class HermesResponseStream {
   /// Whether Hermes took the turn's prompt into its session; null when the
   /// transport does not say, and then it counts as taken.
   final bool Function()? promptAccepted;
+
+  /// Whether the prompt was sent, with no answer that says whether Hermes has
+  /// it; never while it is accepted.
+  final bool Function()? promptUnsure;
 }
 
 final class HermesDesktopSessionOptions {

@@ -14,6 +14,7 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
+import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
@@ -471,7 +472,11 @@ final class ChannelsService {
   }
 
   Future<ChannelMessageDto> post(ChannelPost post) async {
-    final content = composerWireText(post.content, post.mentions).trim();
+    final content = composerWireText(
+      post.content,
+      post.mentions,
+      model: null,
+    ).trim();
     if (content.isEmpty && post.files.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -564,17 +569,29 @@ final class ChannelsService {
   Future<void> react(ChannelReact react) async {
     final api = _api();
     if (react.add) {
-      await api.addMessageReaction(
+      await api.addEmojiReaction(
         react.channelId,
         react.messageId,
         react.emoji,
       );
     } else {
-      await api.removeMessageReaction(
-        react.channelId,
-        react.messageId,
-        react.emoji,
-      );
+      final message =
+          _find(react.channelId, react.messageId) ??
+          _roots['${react.channelId}/${react.messageId}'];
+      try {
+        await api.removeEmojiReaction(
+          react.channelId,
+          react.messageId,
+          react.emoji,
+          reactions: message?.reactions ?? const [],
+          userId: _me,
+        );
+      } on Object {
+        // It can be gone under one of its names.
+        await _refresh(react.channelId, react.messageId)
+            .then((_) {}, onError: (_) {});
+        rethrow;
+      }
     }
     await _refresh(react.channelId, react.messageId);
   }
@@ -1362,20 +1379,12 @@ final class ChannelsService {
       // Open WebUI stamps both on creation; only a later one is an edit.
       editedAtMs: updated != null && updated > created + 1000 ? updated : null,
       reactions: <ChannelReaction>[
-        for (final reaction in message.reactions)
+        for (final reaction in reactionsByEmoji(message.reactions, userId: me))
           ChannelReaction(
-            name: reaction.name,
+            name: reaction.emoji,
             count: reaction.count,
-            mine:
-                me != null &&
-                reaction.users.any(
-                  (user) => '${user['id'] ?? user['user_id']}' == me,
-                ),
-            names: <String>[
-              for (final user in reaction.users)
-                if (user['name'] case final String name when name.isNotEmpty)
-                  name,
-            ],
+            mine: reaction.mine.isNotEmpty,
+            names: reaction.people,
           ),
       ],
       mine: !app && me != null && (message.userId ?? message.user?.id) == me,

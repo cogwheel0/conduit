@@ -826,6 +826,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Automatycznie odtwarzaj odpowiedź",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Czyta na głos każdą odpowiedź po jej zakończeniu.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Transkrypcja",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
@@ -2477,6 +2485,10 @@
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
   },
+  "noteRecovered": "Ta notatka została usunięta na innym urządzeniu. Twoje zmiany zachowano jako nową notatkę.",
+  "@noteRecovered": {
+    "description": "Said in a note that is open: it was deleted elsewhere while it had changes made here, which were kept as a new note."
+  },
   "madeItemCanvas": "Tablica",
   "@madeItemCanvas": {
     "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
@@ -3410,6 +3422,11 @@
   "terminalShells": "Powłoki",
   "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
   "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
+  "terminalShellsOtherChats": "W innych czatach",
+  "terminalShellAnotherChat": "Inny czat",
+  "terminalShellDeletedChat": "Usunięty czat",
+  "terminalShellNoChat": "Brak czatu",
+  "terminalShellElsewhere": "Gdzie indziej",
   "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
   "terminalShellUnnamed": "Powłoka",
   "terminalShellStarted": "Uruchomiono: {when}",
@@ -4464,6 +4481,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Inne emoji",
+  "folderIconOtherHint": "Wpisz lub wklej jedno emoji",
+  "folderIconOtherDescription": "Używane zamiast ikony powyżej.",
   "folderIconDescription": "Wybierz ikonę folderu.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -8767,11 +8787,21 @@
   "accountsAddressName": "Nazwa (opcjonalnie)",
   "accountsAddressNameHint": "Sieć domowa, Tailscale…",
   "accountsAddressDifferentServer": "Ten adres prowadzi do innego serwera lub do innego konta na nim.",
+  "accountsAddressSavedAs": "Ten adres jest już zapisany jako {server}. Aby go używać, przełącz się na swoje konto na tym serwerze w Ustawienia › Konta.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Najpierw zaloguj się na konto na tym serwerze, aby można było sprawdzić adres.",
   "accountsRemoveAddress": "Usuń adres",
   "accountsRemoveAddressMessage": "Conduit przestanie próbować tego adresu. Twoje konta będą nadal zalogowane.",
   "accountsAddressConfirmTitle": "Sprawdzić ten adres?",
-  "accountsAddressConfirmMessage": "Aby upewnić się, że {host} to ten serwer, Conduit wyśle tam sesję konta zapisanego na tym urządzeniu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
+  "accountsAddressConfirmMessage": "Aby sprawdzić, czy {host} to ten serwer, Conduit wyśle tam to z poniższych, co jest tu zapisane dla serwera: sesję konta oraz własne nagłówki i certyfikat klienta jego adresu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
   "@accountsAddressConfirmMessage": {
     "placeholders": {
       "host": {
@@ -9127,6 +9157,7 @@
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
   "temporaryChatCannotGoOn": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera.",
   "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
+  "hermesTemporaryChatOff": "Hermes zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
@@ -10065,6 +10096,138 @@
   "appIntentUnableSendText": "Nie można wysłać tekstu",
   "appIntentUnableSendLink": "Nie można wysłać linku",
   "appIntentUnableSendImage": "Nie można wysłać obrazu",
+  "appIntentSentPage": "Strona internetowa dołączona w Conduit",
+  "appIntentSentVideo": "Film z YouTube dołączony w Conduit",
+  "appIntentSentLinkUnread": "Otwieranie Conduit z linkiem (nie udało się odczytać jego zawartości)",
+  "appIntentImageAttached": "Obraz dołączony w Conduit",
+  "appIntentNoText": "Nie podano tekstu.",
+  "appIntentNoLink": "Nie podano linku.",
+  "appIntentLinkPromptPage": "Podsumuj lub przeanalizuj tę stronę:",
+  "appIntentLinkPromptVideo": "Podsumuj lub przeanalizuj ten film:",
+  "appIntentFailed": "Conduit nie mógł tego zrobić. Spróbuj ponownie.",
+  "appIntentBusy": "Conduit wciąż pracuje nad wcześniejszymi prośbami. Spróbuj ponownie.",
+  "appIntentAlreadyDone": "Conduit już to zrobił.",
+  "appIntentEarlierUnsure": "Conduit mógł tego nie dokończyć. Sprawdź w Conduit i spróbuj ponownie.",
+  "appIntentPhraseAsk": "Zapytaj {applicationName}",
+  "@appIntentPhraseAsk": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartChat": "Rozpocznij nowy czat w aplikacji {applicationName}",
+  "@appIntentPhraseStartChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseOpenComposer": "Otwórz pole wiadomości w aplikacji {applicationName}",
+  "@appIntentPhraseOpenComposer": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartVoiceCall": "Rozpocznij połączenie głosowe w aplikacji {applicationName}",
+  "@appIntentPhraseStartVoiceCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseCall": "Zadzwoń do aplikacji {applicationName}",
+  "@appIntentPhraseCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseVoiceChat": "Rozpocznij czat głosowy w aplikacji {applicationName}",
+  "@appIntentPhraseVoiceChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendText": "Wyślij tekst do aplikacji {applicationName}",
+  "@appIntentPhraseSendText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseShareText": "Udostępnij tekst w aplikacji {applicationName}",
+  "@appIntentPhraseShareText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeText": "Podsumuj to w aplikacji {applicationName}",
+  "@appIntentPhraseSummarizeText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeLink": "Podsumuj link w aplikacji {applicationName}",
+  "@appIntentPhraseSummarizeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeLink": "Przeanalizuj link w aplikacji {applicationName}",
+  "@appIntentPhraseAnalyzeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendLink": "Wyślij link do aplikacji {applicationName}",
+  "@appIntentPhraseSendLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendImage": "Wyślij obraz do aplikacji {applicationName}",
+  "@appIntentPhraseSendImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeImage": "Przeanalizuj obraz w aplikacji {applicationName}",
+  "@appIntentPhraseAnalyzeImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSharePhoto": "Udostępnij zdjęcie w aplikacji {applicationName}",
+  "@appIntentPhraseSharePhoto": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
   "iosProfileAvatar": "Awatar",
   "iosChooseModel": "Wybierz model",
   "iosClear": "Wyczyść",
@@ -10079,6 +10242,7 @@
   "iosProfileNoEmail": "Brak e-maila",
   "iosOk": "OK",
   "iosProfileSave": "Zapisz profil",
+  "iosSearch": "Szukaj",
   "iosSelect": "Wybierz",
   "iosSelectDateTitle": "Wybierz datę",
   "iosStatusSearches": "Wyszukiwania",
@@ -11170,8 +11334,101 @@
   },
   "earlierMessagesStaysTemporary": "Czat pozostaje tymczasowy.",
   "earlierMessagesDocuments": "Tekst Twoich dokumentów pozostaje na tym urządzeniu.",
+  "earlierMessagesDocumentsSent": "Tekst Twoich dokumentów również zostanie wysłany.",
+  "hermesKeepsTitle": "Wysłać do {server}?",
+  "@hermesKeepsTitle": {
+    "description": "Title of the question before the first message of a temporary chat goes to Hermes Desktop, which is sent that message alone. hermesKeepsMessage is under it. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesKeepsMessage": "Hermes przechowuje pytanie i odpowiedź we własnej sesji, dopóki ktoś jej tam nie usunie.",
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
-  }
+  },
+  "fileMayHaveArrived": "Przesyłanie zostało przerwane. Plik może już być na serwerze.",
+  "mermaidPreviewTitle": "Podgląd Mermaid",
+  "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
+  "mermaidPreviewClose": "Zamknij podgląd Mermaid",
+  "mermaidDiagramInteractive": "Interaktywny diagram Mermaid",
+  "mermaidRenderFailed": "Nie udało się narysować tego diagramu Mermaid.",
+  "mermaidPanZoomLock": "Zablokuj przesuwanie i powiększanie",
+  "mermaidPanZoomEnable": "Włącz przesuwanie i powiększanie",
+  "mermaidPanUp": "Przesuń w górę",
+  "mermaidPanDown": "Przesuń w dół",
+  "mermaidPanLeft": "Przesuń w lewo",
+  "mermaidPanRight": "Przesuń w prawo",
+  "mermaidZoomOut": "Pomniejsz",
+  "mermaidResetPosition": "Przywróć położenie diagramu",
+  "chartRenderFailed": "Nie udało się narysować tego wykresu: {error}",
+  "@chartRenderFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfFirstPagePreview": "Podgląd pierwszej strony: {title}",
+  "@pdfFirstPagePreview": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfOpen": "Otwórz PDF: {title}",
+  "@pdfOpen": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoadFailed": "Nie udało się wczytać PDF: {title}",
+  "@pdfLoadFailed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoading": "Wczytywanie PDF: {title}",
+  "@pdfLoading": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPagePosition": "Strona {page} z {count}",
+  "@pdfPagePosition": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNoPages": "Brak stron do wyświetlenia.",
+  "hermesDashboardHeadersUnsupported": "Logowanie do panelu nie może wysyłać własnych nagłówków na tym urządzeniu. Użyj natywnego PKCE lub usuń nagłówki.",
+  "ttsVoicePersonal": "Głos osobisty",
+  "ttsVoiceNovelty": "Zabawny",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute wymaga systemu iOS 27 i obsługiwanego urządzenia.",
+  "applePccNotInBuild": "Apple Private Cloud Compute nie jest dostępne w tej wersji Conduit.",
+  "applePccNotReady": "Usługa Apple Private Cloud Compute nie jest jeszcze gotowa na tym urządzeniu.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device wymaga systemu iOS 26 i urządzenia z Apple Intelligence.",
+  "appleIntelligenceUnsupported": "To urządzenie nie obsługuje Apple Intelligence.",
+  "appleIntelligenceOff": "Włącz Apple Intelligence, aby używać Apple On-Device.",
+  "appleOnDeviceNotReady": "Model Apple na urządzeniu wciąż się pobiera lub nie jest jeszcze gotowy.",
+  "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
+  "@serverTakesFilesHttpsOnly": {
+    "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
+  },
+  "shortcutFocusMessageBox": "Przejdź do pola wiadomości",
+  "shortcutDictate": "Rozpocznij lub zatrzymaj dyktowanie"
 }

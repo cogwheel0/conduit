@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
@@ -15,6 +16,7 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.code,
     this.cause,
     this.said = false,
+    this.inItsJson = false,
     this.reason,
     this.sent = const [],
     this.needsHttps = false,
@@ -38,6 +40,10 @@ class LibreChatApiException implements Exception, KeepsCause {
 
   /// Whether [message] is the server's own, rather than Conduit's.
   final bool said;
+
+  /// Whether [message] came in JSON as LibreChat writes a refusal, and not as
+  /// text or a page, which a proxy in front of it may have written.
+  final bool inItsJson;
 
   /// What failed before the server answered (a Tailscale refusal, say).
   @override
@@ -83,6 +89,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       statusCode: status,
       code: code,
       said: said,
+      inItsJson: said && body is Map,
       sent: sent,
       needsHttps: redirectsToHttps(response),
     );
@@ -121,6 +128,18 @@ final class LibreChatSessionExpiredException extends LibreChatApiException {
     super.message = 'The LibreChat session has ended. Sign in again.',
     super.statusCode,
   });
+}
+
+/// What signs in was not sent: the server's http address leads to [address],
+/// its https one (`passwordNeedsHttps`).
+final class LibreChatSignInNeedsHttps extends LibreChatApiException {
+  LibreChatSignInNeedsHttps(this.address)
+    : super(
+        message: CoreStrings.of('en').signInHttpsNeeded(address),
+        needsHttps: true,
+      );
+
+  final String address;
 }
 
 /// The server banned this user or address for repeated violations.

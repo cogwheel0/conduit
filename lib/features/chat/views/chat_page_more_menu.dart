@@ -151,7 +151,8 @@ extension _ChatPageMoreMenu on _ChatPageState {
     List<LocalAttachment> picked, {
     required bool convertImages,
     required _AttachOwner owner,
-    Future<void> Function(String path)? discardStaged,
+    Future<void> Function(String path) discardStaged =
+        cleanupTerminalAttachmentFile,
   }) async {
     final upload = ref.read(mediaUploadControllerProvider);
     final accepted = await acceptPickedAttachments(

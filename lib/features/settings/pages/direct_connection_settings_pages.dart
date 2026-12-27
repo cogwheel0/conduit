@@ -231,21 +231,13 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
       final key = detailId.substring(directConnectionHeaderPagePrefix.length);
       final editor = _editor(key, l10n);
       if (editor == null) return;
-      editor
-        ..headerName = ''
-        ..headerValue = ''
-        ..headerNotice = null;
       await _applyHeader(l10n, key, editor);
     } else if (detailId.startsWith(directMcpPagePrefix)) {
       final key = detailId.substring(directMcpPagePrefix.length);
       await _applyMcp(l10n, key, _mcpEditor(key), registerChildren: true);
     } else if (detailId.startsWith(directMcpHeaderPagePrefix)) {
       final key = detailId.substring(directMcpHeaderPagePrefix.length);
-      final entry = _mcpEditor(key)
-        ..headerName = ''
-        ..headerValue = ''
-        ..headerNotice = null;
-      await _applyMcpHeader(l10n, key, entry);
+      await _applyMcpHeader(l10n, key, _mcpEditor(key));
     }
   }
 
@@ -260,6 +252,18 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
       _mcpEditors
           .remove(detailId.substring(directMcpPagePrefix.length))
           ?.dispose();
+    } else if (detailId.startsWith(directConnectionHeaderPagePrefix)) {
+      final key = detailId.substring(directConnectionHeaderPagePrefix.length);
+      _editors[key]
+        ?..headerName = ''
+        ..headerValue = ''
+        ..headerNotice = null;
+    } else if (detailId.startsWith(directMcpHeaderPagePrefix)) {
+      final key = detailId.substring(directMcpHeaderPagePrefix.length);
+      _mcpEditors[key]
+        ?..headerName = ''
+        ..headerValue = ''
+        ..headerNotice = null;
     }
   }
 

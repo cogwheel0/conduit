@@ -98,13 +98,15 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
     final chat = ref.read(activeConversationProvider);
     final owner = captureChatMutationOwner(ref, chat);
+    final turn = TurnModel.chosenNow(ref, chat);
     final hermesQuestion = HermesHistoryQuestion();
     if (offerHermesConnectionForChat(ref, question: hermesQuestion)
         case final offered?) {
       await offered;
       _requireChatStillOpen(ref, owner);
+      turn.afterHermesOffer(ref);
     }
-    final asked = chatTurnModel(ref, chat, askedAs: owner);
+    final asked = turn.find(ref, askedAs: owner);
     if (asked is Future<Model?>) {
       await asked;
       _requireChatStillOpen(ref, owner);
@@ -158,6 +160,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           question.attachmentIds,
           forceImageGeneration: lastAssistantHadImages,
           hermesQuestion: hermesQuestion,
+          model: turn,
         );
       } finally {
         if (hidden != null &&
@@ -593,6 +596,11 @@ Future<bool> _stopAnswers(
       ...notifier._answersThisAccountRuns(inMessage: answer.id),
     ],
   };
+  // Another person's goes on, and can still be read.
+  ref.read(finishedAnswerReadersProvider).answersStopped({
+    for (final answer in stopping)
+      if (answer.isWrittenBy(userId)) answer.id,
+  });
   final askAgainWith = _stopAskAgain(ref, stopping, userId);
   bool runsOnLast() {
     final tail = ref.read(chatMessagesProvider).lastOrNull;
@@ -720,6 +728,24 @@ Future<bool> _stopAnswers(
         }
       } else {
         final api = ref.read(apiServiceProvider);
+
+        // The server goes on writing whatever is asked of it, and stores the
+        // reply when it is done. So nothing is asked, which would only mark the
+        // answer finished there, and the answer says so here.
+        if (api != null && api.answerHeld(last.id)) {
+          if (!runsOnLast()) {
+            notifier.cancelActiveMessageStreamPreservingContent();
+          }
+          for (final answer in stopping) {
+            if (!answer.isWrittenBy(userId)) continue;
+            notifier.failLastStreamingAssistant(
+              const HeldReplyUnresolved(),
+              assistantMessageId: answer.id,
+            );
+          }
+          api.cancelStreamingMessage(last.id);
+          return Future<bool>.value(true);
+        }
 
         // Use transport-aware stop which inspects message metadata to
         // choose the right cancellation path (abort handle, task stop, or

@@ -21,12 +21,15 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/attached_router.dart';
 
 const _tides = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 
@@ -192,6 +195,32 @@ void main() {
     await close(tester);
   });
 
+  for (final (how, failure) in [
+    ('offline', null),
+    ('not reached', _failure(status: 502, body: 'Bad gateway')),
+    ('failing', _failure(status: 500, body: const {'detail': 'Failed'})),
+  ]) {
+    testWidgets('a note deleted on this device is not found, its server '
+        '$how', (tester) async {
+      await db
+          .into(db.notes)
+          .insert(
+            NotesCompanion.insert(
+              id: _tides,
+              title: 'Tide times',
+              createdAt: 1,
+              updatedAt: 1,
+              deleted: const Value(true),
+            ),
+          );
+      api.fails = failure;
+      container.read(_online.notifier).now = failure != null;
+      final l10n = await open(tester);
+      expect(find.text(l10n.noteNotFound), findsOneWidget);
+      await close(tester);
+    });
+  }
+
   testWidgets('only a server that was not reached leaves it open whether the '
       'note is there', (tester) async {
     for (final (failure, reached) in [
@@ -243,9 +272,8 @@ void main() {
           ),
         ],
       );
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       addTearDown(router.dispose);
-      addTearDown(NavigationService.detachRouter);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,

@@ -248,6 +248,7 @@ class NotePushSync {
     String? Function()? currentAccountId,
     bool? Function()? notePagesServer,
     void Function(String? title)? onDeleteRefused,
+    void Function()? onGone,
     Future<bool> Function()? serverAnswers,
   }) : _client = client,
        _db = db,
@@ -256,6 +257,7 @@ class NotePushSync {
        _currentAccountId = currentAccountId,
        _notePagesServer = notePagesServer,
        _onDeleteRefused = onDeleteRefused,
+       _onGone = onGone,
        _serverAnswers = serverAnswers;
 
   final SyncApiClient _client;
@@ -274,6 +276,9 @@ class NotePushSync {
   /// Told that the server refused to delete a note, which a pull now brings
   /// back, with its title when the account that asked is still signed in.
   final void Function(String? title)? _onDeleteRefused;
+
+  /// Told that a note to be changed is gone from the server.
+  final void Function()? _onGone;
 
   /// As the drainer's ([OutboxDrainer]).
   final Future<bool> Function()? _serverAnswers;
@@ -435,7 +440,7 @@ class NotePushSync {
       // axis is dirty: a merge can have settled it since the op was queued, and
       // what the row holds then is the server's own, or was.
       if (!note.dirtyTitle && !note.dirtyData) return;
-      if (note.dirtyData && read && there == null) return _logGone(noteId);
+      if (note.dirtyData && read && there == null) return _gone(noteId);
       if (note.dirtyData && there != null && _isNewer(there, note)) {
         await _db.notesDao.mergeServerNote(
           serverRaw: there,
@@ -478,7 +483,7 @@ class NotePushSync {
         resp = await _sendContentSave(client, noteId, title, save.on(there));
         if (resp == null) break;
       }
-      if (resp == null) return _logGone(noteId);
+      if (resp == null) return _gone(noteId);
       final serverUpdatedAt = asNs(resp['updated_at']) ?? note.updatedAt;
       final serverData = resp['data'];
       await _clearNoteDirty(
@@ -500,12 +505,17 @@ class NotePushSync {
     });
   }
 
-  /// A 404: gone server-side. Deletion reconcile / the next pull handles it.
-  void _logGone(String noteId) => DebugLogger.warning(
-    'update-404',
-    scope: 'sync/notes',
-    data: {'noteId': noteId},
-  );
+  /// A 404: gone server-side. The deletion reconcile lets it go here, and keeps
+  /// what was written: now, or with the next cycle.
+  Future<void> _gone(String noteId) async {
+    DebugLogger.warning(
+      'update-404',
+      scope: 'sync/notes',
+      data: {'noteId': noteId},
+    );
+    await _db.syncMetaDao.setNotesLastFullReconcileAt(0);
+    _onGone?.call();
+  }
 
   static bool _isNewer(Map<String, dynamic> there, NoteRow note) {
     final base = note.serverUpdatedAt;

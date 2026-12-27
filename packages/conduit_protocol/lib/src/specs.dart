@@ -706,6 +706,12 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: ChatOlderResult.fromJson,
   );
+  static const chatsAnswerNames =
+      ConduitMethodSpec<AnswerNamesQuery, AnswerNames>(
+        ConduitMethods.chatsAnswerNames,
+        params: AnswerNamesQuery.fromJson,
+        result: AnswerNames.fromJson,
+      );
   static const chatsSearch =
       ConduitMethodSpec<ChatSearchQuery, ChatSearchResults>(
         ConduitMethods.chatsSearch,
@@ -1540,6 +1546,12 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.embedsDocument,
         params: EmbedDocumentQuery.fromJson,
         result: EmbedDocument.fromJson,
+      );
+  static const embedsHtmlFile =
+      ConduitMethodSpec<HtmlFileQuery, HtmlFileDocument>(
+        ConduitMethods.embedsHtmlFile,
+        params: HtmlFileQuery.fromJson,
+        result: HtmlFileDocument.fromJson,
       );
   static const embedsArtifact =
       ConduitMethodSpec<ArtifactDocumentQuery, ArtifactDocument>(
@@ -3259,6 +3271,7 @@ abstract final class ConduitMethodSpecs {
         chatsRefresh,
         chatsGet,
         chatsLoadOlder,
+        chatsAnswerNames,
         chatsSearch,
         chatsMove,
         chatsFolder,
@@ -3409,6 +3422,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsContext,
         mcpAppsClose,
         embedsDocument,
+        embedsHtmlFile,
         embedsArtifact,
         embedsArtifactMessage,
         diagramsRender,

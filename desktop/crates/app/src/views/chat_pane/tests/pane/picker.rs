@@ -79,6 +79,17 @@ fn return_without_a_model_says_what_to_do(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(asked(), before + 2);
 
+    // New Chat again in the one shown, a folder's too; the folder's first one
+    // opens another new chat, which has them asked once.
+    for (n, folder) in [(3, None), (4, Some("f1")), (5, Some("f1"))] {
+        stores.navigation.update(vcx, |s, cx| match folder {
+            Some(folder) => s.new_chat_in_folder(folder.into(), cx),
+            None => s.new_chat(false, cx),
+        });
+        vcx.run_until_parked();
+        assert_eq!(asked(), before + n, "{folder:?}");
+    }
+
     daemon.returns::<methods::ModelsList>(list(Some("k")));
     changed(vcx);
     assert!(toasts(vcx).is_empty());

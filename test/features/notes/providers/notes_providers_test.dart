@@ -732,6 +732,11 @@ void main() {
       );
       check(titleField.evaluate()).length.equals(1);
       await tester.enterText(titleField, 'Edited before refresh');
+      // The text too: a title alone brings no deleted note back.
+      tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, 'Written here. ');
 
       final refresh = tester.widget<RefreshIndicator>(
         find.byType(RefreshIndicator),
@@ -752,6 +757,7 @@ void main() {
       final recovered = recoveredRows.single;
       check(recovered.id.startsWith('local:')).isTrue();
       check(recovered.title).equals('Edited before refresh');
+      check(recovered.data).contains('Written here. ');
       check(recovered.dirtyTitle).isTrue();
       check(recovered.dirtyData).isTrue();
       check(
@@ -793,6 +799,11 @@ void main() {
       );
       check(titleField.evaluate()).length.equals(1);
       await tester.enterText(titleField, 'Edited during refresh');
+      // The text too: a title alone brings no deleted note back.
+      tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, 'Written here. ');
 
       releasePull.complete();
       await refreshing;
@@ -811,6 +822,7 @@ void main() {
       final recovered = recoveredRows.single;
       check(recovered.id.startsWith('local:')).isTrue();
       check(recovered.title).equals('Edited during refresh');
+      check(recovered.data).contains('Written here. ');
       check(recovered.dirtyTitle).isTrue();
       check(recovered.dirtyData).isTrue();
       check(

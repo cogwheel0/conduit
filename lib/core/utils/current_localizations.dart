@@ -12,7 +12,12 @@ AppLocalizations currentAppLocalizations() {
     final resolved = resolveCurrentAppLocale([configuredLocale]);
     if (resolved != null) return lookupAppLocalizations(resolved);
   }
+  return phoneLocalizations();
+}
 
+/// The phone's language, whatever language is chosen in the app: for what the
+/// system says for the app, as Siri does in its own voice.
+AppLocalizations phoneLocalizations() {
   final resolved = resolveCurrentAppLocale(
     ui.PlatformDispatcher.instance.locales,
   );
@@ -57,7 +62,7 @@ Locale? _parseLocaleTag(String code) {
   );
 }
 
-@visibleForTesting
+/// The app's language for a device set to [locales], with no widget asked.
 Locale? resolveCurrentAppLocale(List<Locale>? locales) {
   if (locales == null || locales.isEmpty) return null;
   final supported = AppLocalizations.supportedLocales;

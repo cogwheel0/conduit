@@ -5,7 +5,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show ComposerAvailabilityRead;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
-    show FileUploadState;
+    show FileUploadState, FileUploadStatus;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -46,6 +46,15 @@ bool isForAnotherModelNow(ComposerAvailabilityRead read, FileUploadState file) {
   return attached == null ||
       attached.isElsewhere(attachedForNow(read, read(selectedModelProvider)));
 }
+
+/// Whether the message box offers to upload the failed [file] again: not while
+/// it would be refused for the model chosen now.
+bool offersUploadRetry(ComposerAvailabilityRead read, FileUploadState file) =>
+    file.status == FileUploadStatus.failed &&
+    !file.isRemote &&
+    file.retriesUpload &&
+    (file.refusal?.reason != FileRefusalReason.attachedForAnotherModel ||
+        !isForAnotherModelNow(read, file));
 
 /// [destination] with the account in use there now.
 AttachedFor attachedAtNow(

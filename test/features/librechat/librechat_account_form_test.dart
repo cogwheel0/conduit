@@ -112,6 +112,34 @@ void main() {
         : tester.widget<Text>(finder).data;
   }
 
+  testWidgets('a password held back from an http address says where it can be '
+      'used', (tester) async {
+    fake.addUser();
+    fake.on(
+      'GET',
+      '/api/auth/login',
+      (request, match) => FakeLibreChatResponse(301, headers: const {'location': 'https://chat.example.com:3443/api/auth/login'}),
+    );
+    await pumpForm(tester);
+    await type(
+      tester,
+      'librechat-server-field',
+      'http://chat.example.com:3080',
+    );
+    await tapKey(tester, 'librechat-continue');
+    await type(tester, 'librechat-email-field', 'dev@example.com');
+    await type(tester, 'librechat-password-field', 'devpassword');
+    await tapKey(tester, 'librechat-sign-in');
+
+    check(issue(tester)).equals(
+      lookupAppLocalizations(
+        const Locale('en'),
+      ).signInHttpsNeeded('https://chat.example.com:3443'),
+    );
+    check(signedIn).isEmpty();
+    check(fake.requests.where((request) => request.method == 'POST')).isEmpty();
+  });
+
   testWidgets('signs in with a password and saves the account', (
     tester,
   ) async {

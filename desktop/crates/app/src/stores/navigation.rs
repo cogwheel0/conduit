@@ -214,6 +214,8 @@ pub struct OpenRequested {
     pub selection: Selection,
     /// It already showed: no [`NavigationEvent::Changed`] follows.
     pub already_open: bool,
+    /// A new chat was asked for, not the one shown to be temporary or not.
+    pub new_chat: bool,
 }
 
 /// How many steps Back remembers.
@@ -293,14 +295,17 @@ impl NavigationStore {
     }
 
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        self.new_chat_folder = None;
+        // A new chat shown already is another one without its folder.
+        if self.new_chat_folder.take().is_some() {
+            cx.notify();
+        }
         self.set(Selection::New { temporary }, cx);
     }
 
     /// The new chat's Temporary switch: the same new chat, in the same
     /// folder, only temporary or not.
     pub fn set_new_chat_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        self.set(Selection::New { temporary }, cx);
+        self.open_as(Selection::New { temporary }, false, cx);
     }
 
     /// A new chat that is filed in `folder_id` once it exists.
@@ -413,9 +418,15 @@ impl NavigationStore {
     }
 
     fn set(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        let new_chat = matches!(selection, Selection::New { .. });
+        self.open_as(selection, new_chat, cx);
+    }
+
+    fn open_as(&mut self, selection: Selection, new_chat: bool, cx: &mut Context<Self>) {
         cx.emit(OpenRequested {
             selection: selection.clone(),
             already_open: self.selection == selection,
+            new_chat,
         });
         if self.selection == selection {
             return;

@@ -14,7 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
-    show kTetherRelayErrorKey;
+    show ChatMessageError, kTetherRelayErrorKey;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
@@ -232,6 +232,13 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,
+      if (chatObject case {
+        'conduit': {
+          'backend': kConduitDirectTransport,
+          'model': final String saved,
+        },
+      })
+        kSavedOnDirectConnectionMetadataKey: saved,
       ..._unlistedChatMetadata(chatData),
     },
     'pinned': pinned,
@@ -474,7 +481,7 @@ Map<String, dynamic>? _parseSiblingAsVersion(
       ? historyMsg['codeExecutions'] ?? historyMsg['code_executions']
       : msgData['codeExecutions'] ?? msgData['code_executions'];
   final rawUsage = _coerceJsonMap(historyMsg?['usage'] ?? msgData['usage']);
-  final errorData = _extractErrorData(msgData, historyMsg);
+  final errorData = _extractErrorData(msgData, historyMsg, contentString);
   final modelName = _extractOpenWebUiModelName(msgData, historyMsg);
 
   return <String, dynamic>{
@@ -499,18 +506,40 @@ Map<String, dynamic>? _parseSiblingAsVersion(
 
 /// Extract error data from OpenWebUI message format.
 /// OpenWebUI stores errors in a separate 'error' field with 'content' inside.
-/// Returns a map suitable for ChatMessageError.fromJson().
+/// Returns a map suitable for ChatMessageError.fromJson(). Null too for one the
+/// answer, which shows [text], ended despite ([_endedDespite]).
 Map<String, dynamic>? _extractErrorData(
   Map<String, dynamic> msgData,
   Map<String, dynamic>? historyMsg,
+  String text,
 ) {
   final error = savedAnswerError(msgData['error'] ?? historyMsg?['error']);
-  if (error == null) return null;
+  if (error == null ||
+      _endedDespite(error, {...msgData, ...?historyMsg}, text)) {
+    return null;
+  }
   return {
     'content': error.content,
     kTetherRelayErrorKey: ?error.relay?.name,
     kAnswerFailureKey: ?error.failure?.toJson(),
   };
+}
+
+/// Whether [error] is this app's own guess that [answer], which shows [text],
+/// was cut off, and the server ended it by itself all the same. The app once
+/// saved that guess over answers still being written
+/// ([kEndUnknownMetadataKey]).
+bool _endedDespite(
+  ChatMessageError error,
+  Map<String, dynamic> answer,
+  String text,
+) {
+  final meta = answer['meta'];
+  return error.content == kAnswerCutOffMessage &&
+      answer['done'] == true &&
+      meta is Map &&
+      meta['response_ended_at'] is num &&
+      text.trim().isNotEmpty;
 }
 
 /// [metadata] without LibreChat-owned keys or a LibreChat backend marker,
@@ -579,7 +608,7 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   }
 
   if (role == 'assistant' &&
-      _extractErrorData(msgData, historyMsg) != null &&
+      savedAnswerError(msgData['error'] ?? historyMsg?['error']) != null &&
       !_isDirectTransport(metadata)) {
     metadata['openwebuiRecoverableError'] =
         (historyMsg?['done'] ?? msgData['done']) != true;
@@ -837,7 +866,7 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
   }
 
   // Extract error field from OpenWebUI - preserve it separately for round-trip
-  final errorData = _extractErrorData(msgData, historyMsg);
+  final errorData = _extractErrorData(msgData, historyMsg, contentString);
   final meta = historyMsg?['meta'] ?? msgData['meta'];
 
   final effectiveFiles = msgData['files'] ?? historyMsg?['files'];

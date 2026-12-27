@@ -306,9 +306,10 @@ final class CallsService {
   }
 
   /// Sends a command without waiting for its answer.
-  void _tell(CallCommand Function(int id) build) {
+  /// Returns how many windows it reached.
+  int _tell(CallCommand Function(int id) build) {
     final id = ++_nextCommand;
-    _events.emit(ConduitEventSpecs.callsCommand, build(id));
+    return _events.emit(ConduitEventSpecs.callsCommand, build(id));
   }
 
   /// What the window's realtime audio connects to, for the call under way.
@@ -441,6 +442,7 @@ final class CallsService {
     _peer = null;
     if (peer != null) unawaited(peer.close());
     _ports.input._end();
+    _ports.input._dropLastWords();
     if (keep && _state.phase == CallPhase.error) {
       _publish(_state.copyWith(chatId: chatId, level: 0));
       return;
@@ -604,6 +606,9 @@ final class CallInputBridge implements VoiceModeInput {
 
   /// Words of an utterance the window has not finished.
   String _unfinished = '';
+
+  /// The listens finished for a mute whose words are still to come.
+  final Map<int, _LastWords> _finishing = <int, _LastWords>{};
   StreamController<VoiceTranscriptEvent>? _words;
   final StreamController<int> _intensity = StreamController<int>.broadcast();
 
@@ -715,15 +720,30 @@ final class CallInputBridge implements VoiceModeInput {
     _end();
   }
 
-  /// Only an engine that writes words while they are said has any here: the
-  /// window drops the audio of one that transcribes afterwards.
   @override
   ({Future<void> closed, Future<String> words}) finishListening() {
-    final words = _listening ? _unfinished.trim() : '';
-    return (closed: stopListening(), words: Future.value(words));
+    final closed = Future<void>.value();
+    if (!_listening) return (closed: closed, words: Future.value(''));
+    final listen = _listen;
+    final last = _LastWords(_unfinished);
+    _finishing[listen] = last;
+    final reached = _service?._tell(
+      (id) => CallCommand(
+        id: id,
+        kind: CallCommandKind.finishListen,
+        listen: listen,
+      ),
+    );
+    _end();
+    if (reached == null || reached == 0) _finishing.remove(listen)!.end();
+    return (closed: closed, words: last.words);
   }
 
   void _report(CallReport report) {
+    if (_finishing[report.listen] case final last?) {
+      if (last.report(report)) _finishing.remove(report.listen);
+      return;
+    }
     if (report.listen != _listen || !_listening) return;
     final words = _words;
     switch (report.kind) {
@@ -755,11 +775,62 @@ final class CallInputBridge implements VoiceModeInput {
     }
   }
 
+  /// The call is over: the window drops what was still to come, and says
+  /// nothing about it.
+  void _dropLastWords() {
+    for (final last in _finishing.values) {
+      last.drop();
+    }
+    _finishing.clear();
+  }
+
   void _end() {
     _listening = false;
     final words = _words;
     _words = null;
     if (words != null && !words.isClosed) unawaited(words.close());
+  }
+}
+
+/// What a listen finished for a mute still says.
+final class _LastWords {
+  /// [_unfinished]: the words so far of what was being said, which count when
+  /// the window never finishes them.
+  _LastWords(this._unfinished);
+
+  final String _unfinished;
+  final List<String> _said = <String>[];
+  final Completer<String> _words = Completer<String>();
+
+  Future<String> get words => _words.future;
+
+  void end() => _words.complete(
+    _said.isEmpty ? _unfinished.trim() : _said.join(' '),
+  );
+
+  /// Nothing of it counts any more.
+  void drop() => _words.complete('');
+
+  /// Whether [report] is the listen's last.
+  bool report(CallReport report) {
+    switch (report.kind) {
+      case CallReportKind.words:
+        final text = (report.text ?? '').trim();
+        if (report.done && text.isNotEmpty) _said.add(text);
+        return false;
+      case CallReportKind.ended:
+        end();
+        return true;
+      case CallReportKind.failed:
+        _words.completeError(
+          CallListenFailed(
+            report.failure ?? CallListenFailure.transcriptionFailed,
+          ),
+        );
+        return true;
+      case CallReportKind.level || null:
+        return false;
+    }
   }
 }
 

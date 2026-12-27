@@ -77,4 +77,38 @@ void main() {
       }
     },
   );
+
+  // Open WebUI's web saves an emoji by its name; earlier app versions saved
+  // the emoji itself.
+  testWidgets('a reaction from the web shows as its emoji, together with the '
+      'same one from the app', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChannelMessageReactions(
+            reactions: const [
+              MessageReaction(
+                name: '+1',
+                count: 1,
+                users: [
+                  {'id': 'alice'},
+                ],
+              ),
+              MessageReaction(
+                name: '👍',
+                count: 1,
+                users: [
+                  {'id': 'me'},
+                ],
+              ),
+            ],
+            currentUserId: 'me',
+            onReactionTap: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('👍 2'), findsOneWidget);
+    expect(find.byType(ActionChip), findsOneWidget);
+  });
 }

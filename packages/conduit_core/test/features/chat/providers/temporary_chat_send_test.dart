@@ -1,24 +1,33 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory;
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:drift/drift.dart' show QueryExecutor;
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/ports/database_opener.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -33,6 +42,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ContinueAnswerNeedsConnection;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -345,6 +356,10 @@ void main() {
     check(server.completions).length.equals(1);
     check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
   });
+
+  _withoutLiveUpdatesCases(
+    (server, more) => signedInTo(server, overrides: more),
+  );
 
   // Switched while the message waits, the switch is the next message's.
   for (final temporary in [true, false]) {
@@ -895,22 +910,7 @@ void main() {
       name: 'Home',
       url: 'https://first.example.test',
     );
-    final asked = [
-      ChatMessage(
-        id: 'q1',
-        role: 'user',
-        content: 'Any herons?',
-        timestamp: DateTime.utc(2026),
-      ),
-      ChatMessage(
-        id: 'a1',
-        role: 'assistant',
-        content: 'Two.',
-        model: 'direct:reef:reef',
-        timestamp: DateTime.utc(2026),
-        metadata: const {'transport': 'direct', 'parentId': 'q1'},
-      ),
-    ];
+    final asked = _askedOfDirect;
 
     Future<ProviderContainer> opened(
       _Server server, {
@@ -932,6 +932,7 @@ void main() {
             temporaryChatAllowedProvider.overrideWith((_) => mayHaveOne()),
           if (socket != null)
             temporaryChatNeedsSocketProvider.overrideWithValue(true),
+          databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
         ],
         socket: socket,
       );
@@ -1170,6 +1171,8 @@ void main() {
           .not((it) => it.equals(earlier.agreement));
     });
 
+    _connectionYesCases((more) => opened(_Server(), more: more));
+
     // What starts after a yes, and what the server is told then.
     final starts =
         <
@@ -1201,9 +1204,15 @@ void main() {
       test('a $what agreed to takes the chat along and goes out', () async {
         final server = _Server();
         final container = await opened(server);
+        final notes = container.read(contextAttachmentsProvider.notifier)
+          ..addNote(noteId: 'pier', displayName: 'Pier notes');
         final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
         await start(container, yes);
         await server.completed.future;
+        // What the box holds goes with a new question, once.
+        final asks = what != 'regenerated answer';
+        check('${server.completions.single}'.contains('pier')).equals(asks);
+        check(notes.everywhere.isEmpty).equals(asks);
         check([
           for (final message in server.completions.single['messages'] as List)
             (message as Map)['content'],
@@ -1416,6 +1425,8 @@ void main() {
       container.read(activeConversationProvider.notifier).set(chat);
       check(queue.restoreDraft(from, draft, 0)).isFalse();
     });
+
+    _saveChatCases(opened, chatId, asked);
 
     test('goes on as the account\'s after a yes, with its waiting messages and '
         'its draft, and nothing late finds the old one', () async {

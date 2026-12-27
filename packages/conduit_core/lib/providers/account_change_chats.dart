@@ -1,6 +1,8 @@
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
+    show DirectConnectionProfile;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -81,12 +83,117 @@ Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
 
 /// The temporary chat [conversation] as the account's from here on, whoever
 /// answered in it.
-Conversation asTheAccounts(Conversation conversation) =>
+Conversation asTheAccounts(Conversation conversation) => conversation.copyWith(
+  metadata: {...conversation.metadata, _kAccountAnswered: true}
+    ..remove('backend')
+    ..remove('directProfileId')
+    ..remove(_kToldConnection),
+);
+
+const _kToldConnection = 'toldConnection';
+
+const _kKeptByHermes = 'keptByHermes';
+
+/// Which connection an open temporary chat was last sent to in full, by its id
+/// and address, Hermes's included ([hermesTold]); null where that is the
+/// account's server, or no one yet. While a turn is being made ready, and once
+/// one that never left added its words, it is none ([asAskedNext]).
+String? toldConnectionOf(Conversation conversation) {
+  final told = conversation.metadata[_kToldConnection];
+  return conversation.metadata['backend'] == kDirectTransport ||
+          told is String &&
+              (told.startsWith(_hermesPrefix) ||
+                  told.startsWith(_onItsWayPrefix))
+      ? '${told ?? ''}'
+      : null;
+}
+
+const _hermesPrefix = 'hermes ';
+
+/// The Hermes connection of [identity] as [toldConnectionOf] names it.
+String hermesTold(String identity) => '$_hermesPrefix$identity';
+
+/// [conversation], a chat whose turn goes to Hermes as [told] ([hermesTold]):
+/// it keeps the turn, whatever of the chat went along. The chat stays whose it
+/// is.
+Conversation asToldToHermes(Conversation conversation, String told) =>
     conversation.copyWith(
-      metadata: {...conversation.metadata, _kAccountAnswered: true}
-        ..remove('backend')
-        ..remove('directProfileId'),
+      metadata: <String, dynamic>{
+        ...conversation.metadata,
+        _kToldConnection: told,
+        _kKeptByHermes: {..._keptBy(conversation), told}.toList(),
+      },
     );
+
+/// Whether a turn of [conversation] went to Hermes as [told] before.
+bool keptByHermes(Conversation conversation, String told) =>
+    _keptBy(conversation).contains(told);
+
+Iterable<Object?> _keptBy(Conversation conversation) =>
+    conversation.metadata[_kKeptByHermes] as List? ?? const [];
+
+/// [conversation], a chat [profile] was told all of.
+Conversation asToldTo(
+  Conversation conversation,
+  DirectConnectionProfile profile,
+) => _askedOf(conversation, profile, connectionTold(profile));
+
+/// [conversation] as one [profile] is asked in next, by the turn [turn], and
+/// that it has not been told: no one has all of it.
+Conversation asAskedNext(
+  Conversation conversation,
+  DirectConnectionProfile profile, {
+  required String turn,
+}) => _askedOf(conversation, profile, _onItsWay(turn));
+
+/// [conversation] as one Hermes is asked in next: as [asAskedNext], but that it
+/// stays whose it is.
+Conversation asHermesAskedNext(Conversation conversation) =>
+    conversation.copyWith(
+      metadata: <String, dynamic>{
+        ...conversation.metadata,
+        _kToldConnection: _onItsWay('hermes'),
+      },
+    );
+
+/// Whether nothing has been sent of [conversation] since [turn] was marked in
+/// it ([asAskedNext]), nor another turn begun.
+bool isAskedNext(Conversation conversation, {required String turn}) =>
+    toldConnectionOf(conversation) == _onItsWay(turn);
+
+const _onItsWayPrefix = 'on its way ';
+
+String _onItsWay(String turn) => '$_onItsWayPrefix$turn';
+
+Conversation _askedOf(
+  Conversation conversation,
+  DirectConnectionProfile profile,
+  String told,
+) => conversation.copyWith(
+  metadata: <String, dynamic>{
+    ...conversation.metadata,
+    'backend': kDirectTransport,
+    'directProfileId': profile.id,
+    _kToldConnection: told,
+  },
+);
+
+/// [conversation] with the mark [before] has, or with none as that one: what it
+/// was told since never went out.
+Conversation asToldBefore(Conversation conversation, Conversation before) {
+  const mark = ['backend', 'directProfileId', _kToldConnection];
+  return conversation.copyWith(
+    metadata: <String, dynamic>{
+      for (final MapEntry(:key, :value) in conversation.metadata.entries)
+        if (!mark.contains(key)) key: value,
+      for (final key in mark) key: ?before.metadata[key],
+    },
+  );
+}
+
+/// [profile] as [toldConnectionOf] names it.
+String connectionTold(DirectConnectionProfile profile) =>
+    '${profile.id} ${profile.baseUrl}';
 
 /// [conversation] for what belongs to its owner, as its settings do: a
 /// temporary chat of an account's without the mark that a Direct connection

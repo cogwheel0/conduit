@@ -16,9 +16,14 @@ pub(super) struct Owed {
     /// What was typed for drafts that could not be read, and left: it goes
     /// below them once they can be.
     below: HashMap<DraftKey, String>,
+    /// What went with the words of unsent messages, for chats that are not
+    /// open.
+    unsent: HashMap<DraftKey, OneShot>,
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
+    /// The temporary chat Save Chat is on its way for, and the words of its box.
+    pub(super) saving: Option<(String, String)>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -46,6 +51,7 @@ impl Owed {
         self.emptied.clear();
         self.below.clear();
         self.moved.clear();
+        self.saving = None;
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -60,6 +66,14 @@ impl Owed {
             let key = self.now(&key);
             let there = self.below.entry(key).or_default();
             *there = joined(there, &typed);
+        }
+        for (key, used) in self
+            .unsent
+            .extract_if(|key, _| old(key))
+            .collect::<Vec<_>>()
+        {
+            let key = self.now(&key);
+            self.unsent.insert(key, used);
         }
         for (key, owed) in self
             .drafts
@@ -78,6 +92,33 @@ impl Owed {
             key.chat_id = Some(to.clone());
         }
         key
+    }
+}
+
+impl OneShot {
+    /// Whether it had that file.
+    fn file_gone(&mut self, held: &str, error: &str) -> bool {
+        let mut had = false;
+        for file in &mut self.attachments {
+            if file.held_id().as_deref() == Some(held) {
+                had = true;
+                file.state = UploadState::Failed {
+                    error: error.to_string(),
+                    retry: file.bytes.is_some(),
+                };
+            }
+        }
+        had
+    }
+
+    /// [`ComposerStore::refused_at_send`] for a message that isn't back in the
+    /// box yet: a file the daemon no longer holds comes back as failed. True
+    /// when it has that file, whose chip says so then.
+    pub fn refused_at_send(&mut self, e: &RpcError) -> bool {
+        let refusal = UploadError::from_rpc(e);
+        (e.args.get("fileId"))
+            .filter(|_| refusal.reason.as_deref() == Some("heldFileGone"))
+            .is_some_and(|held| self.file_gone(held, &refusal.message))
     }
 }
 
@@ -169,6 +210,7 @@ impl ComposerStore {
                         s.draft_unknown = false;
                         s.draft_saved = text.clone();
                         cx.emit(ComposerEvent::DraftLoaded { key, text });
+                        s.put_unsent_back(cx);
                     });
                     return;
                 }
@@ -207,6 +249,73 @@ impl ComposerStore {
         .detach();
     }
 
+    /// `text`, meant for `key`'s chat, was not sent, and that is not the one
+    /// shown: it goes into its draft, and what it `used` is held until it is
+    /// opened.
+    pub fn keep_unsent(
+        &mut self,
+        key: DraftKey,
+        text: &str,
+        used: OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        let held = self.owed.unsent.remove(&key).unwrap_or_else(|| OneShot {
+            scope: used.scope,
+            ..OneShot::default()
+        });
+        // A stored draft is words alone.
+        let used = used.with_mentions(vec![]).with_along(Along::default());
+        let (_, held) = OneShot::merge("", held, "", used);
+        self.owed.unsent.insert(key.clone(), held);
+        self.save_below(key, text, cx);
+    }
+
+    /// The draft shown is open: what is held for it is back, with its words
+    /// and not before them, which come as the draft is read. Not while
+    /// something from outside has the box.
+    pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
+        if self.from_outside() || self.draft_reading.is_some() || self.draft_unknown {
+            return;
+        }
+        let held = (self.draft.as_ref()).and_then(|key| self.owed.unsent.remove(key));
+        if let Some(held) = held {
+            self.put_draft(held, cx);
+        }
+    }
+
+    /// `held`, a file of an unsent message that is not in the box, is gone from
+    /// where the daemon held it: once it is back, only Try Again sends it.
+    pub(super) fn gone_from_unsent(&mut self, held: &str, error: &str) {
+        let aside = self.aside.as_mut().map(|aside| &mut aside.used);
+        for used in self.owed.unsent.values_mut().chain(aside) {
+            used.file_gone(held, error);
+        }
+    }
+
+    /// An unsent message goes, with what it `used`: nothing holds its files on.
+    pub fn let_go(&self, used: &OneShot, cx: &mut Context<Self>) {
+        if self.takes_back(used) {
+            self.release_unsent(&used.attachments, cx);
+        } else {
+            // A copy on a server is the last account's to delete.
+            let held = used.attachments.iter().filter_map(Attachment::held_id);
+            self.release_held_ids(held.collect(), cx);
+        }
+    }
+
+    /// Whether `used` is of the account in charge.
+    pub fn takes_back(&self, used: &OneShot) -> bool {
+        used.scope == self.scope
+    }
+
+    /// Another account: nothing owed in the last one is saved or shown there.
+    pub(super) fn drop_owed(&mut self, cx: &mut Context<Self>) {
+        for used in std::mem::take(&mut self.owed.unsent).values() {
+            self.let_go(used, cx);
+        }
+        self.owed.forget();
+    }
+
     /// `key`'s draft: what is owed for it, else the stored one.
     pub(super) fn get_draft(
         &mut self,
@@ -230,6 +339,11 @@ impl ComposerStore {
                 let key = s.owed.now(&key);
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
                     stored = Ok(text.clone());
+                }
+                if let Some((chat, words)) = &s.owed.saving
+                    && key.chat_id.as_deref() == Some(chat)
+                {
+                    stored = Ok(words.clone());
                 }
                 if let Ok(text) = &mut stored
                     && let Some(typed) = s.owed.below.remove(&key)

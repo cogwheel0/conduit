@@ -17,6 +17,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -80,6 +82,7 @@ class _Api extends ApiService {
     required String title,
     required List<ChatMessage> messages,
     String? model,
+    bool onDirectConnection = false,
     String? systemPrompt,
     String? folderId,
     Map<String, dynamic>? chatParams,
@@ -661,6 +664,31 @@ void main() {
       ),
       findsNothing,
     );
+    expect(find.text("This chat won't appear in history"), findsOneWidget);
+
+    // Hermes and LibreChat keep every chat: nothing says it stays out.
+    final pick = container.read(selectedModelProvider.notifier);
+    final harbor = container.read(selectedModelProvider);
+    for (final model in [
+      hermesSyntheticModel(),
+      libreChatCatalog(
+        startupConfig: const {},
+        endpoints: const {
+          'Harbour': {'order': 1, 'type': 'custom'},
+        },
+        models: const {
+          'Harbour': ['heron'],
+        },
+      ).single,
+    ]) {
+      pick.set(model);
+      await tester.pumpAndSettle();
+      expect(container.read(temporaryChatEnabledProvider), isTrue);
+      expect(find.text("This chat won't appear in history"), findsNothing);
+      expect(toggle().id, 'temporary-chat');
+    }
+    pick.set(harbor);
+    await tester.pumpAndSettle();
     expect(find.text("This chat won't appear in history"), findsOneWidget);
 
     toggle().action.onPressed!();

@@ -13,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/utils/pdf_link_utils.dart';
@@ -27,6 +26,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/network/server_picture_client.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+
+import 'pdf_sharing.dart';
 
 import '../../../theme/theme_extensions.dart';
 
@@ -982,7 +983,9 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
     } else if (image != null) {
       content = Semantics(
         image: true,
-        label: 'Preview of first page: $title',
+        label:
+            AppLocalizations.of(context)?.pdfFirstPagePreview(title) ??
+            'Preview of first page: $title',
         child: RawImage(
           image: image,
           fit: BoxFit.fitWidth,
@@ -1047,7 +1050,7 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
     final status = !_started
         ? (l10n?.preview ?? 'Preview')
         : _canOpen
-        ? 'Open'
+        ? (l10n?.citationPreviewOpen ?? 'Open')
         : (_loadError != null
               ? (l10n?.retry ?? 'Retry')
               : '${l10n?.loadingShort ?? 'Loading'}...');
@@ -1059,7 +1062,7 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.picture_as_pdf, size: 18, color: scheme.primary),
+          Icon(Icons.picture_as_pdf, size: 18, color: conduitTheme.accentText),
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: Text(
@@ -1076,9 +1079,10 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
           const SizedBox(width: Spacing.sm),
           if (_canShare)
             IconButton(
-              onPressed: () => unawaited(_sharePdf(_filePath!, title)),
-              icon: Icon(Icons.share, size: 19, color: scheme.primary),
-              tooltip: 'Share',
+              onPressed: () => unawaited(sharePdf(_filePath!, title)),
+              icon: Icon(Icons.share, size: 19, color: conduitTheme.accentText),
+              tooltip:
+                  AppLocalizations.of(context)?.shareSystemSheet ?? 'Share…',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
@@ -1109,9 +1113,13 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
     if (!_started) {
       return l10n?.loadPdfPreview(title) ?? 'Load PDF preview: $title';
     }
-    if (_canOpen) return 'Open PDF: $title';
-    if (_loadError != null) return 'PDF failed to load: $title';
-    return 'PDF loading: $title';
+    if (_canOpen) {
+      return l10n?.pdfOpen(title) ?? 'Open PDF: $title';
+    }
+    if (_loadError != null) {
+      return l10n?.pdfLoadFailed(title) ?? "Couldn't load PDF: $title";
+    }
+    return l10n?.pdfLoading(title) ?? 'Loading PDF: $title';
   }
 }
 
@@ -1302,9 +1310,9 @@ class _PdfFullscreenPageState extends State<_PdfFullscreenPage> {
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
           IconButton(
-            onPressed: () => unawaited(_sharePdf(widget.path, widget.title)),
+            onPressed: () => unawaited(sharePdf(widget.path, widget.title)),
             icon: const Icon(Icons.share),
-            tooltip: 'Share',
+            tooltip: AppLocalizations.of(context)?.shareSystemSheet ?? 'Share…',
           ),
         ],
       ),
@@ -1353,7 +1361,7 @@ class _PdfFullscreenPageState extends State<_PdfFullscreenPage> {
               size: 40,
             ),
             const SizedBox(height: Spacing.sm),
-            const Text('No pages to display.'),
+            Text(l10n?.pdfNoPages ?? 'No pages to display.'),
           ],
         ),
       );
@@ -1378,7 +1386,9 @@ class _PdfFullscreenPageState extends State<_PdfFullscreenPage> {
               });
               return Semantics(
                 image: true,
-                label: 'Page ${index + 1} of $_pageCount',
+                label:
+                    l10n?.pdfPagePosition(index + 1, _pageCount) ??
+                    'Page ${index + 1} of $_pageCount',
                 child: AspectRatio(
                   aspectRatio: aspect,
                   child: RawImage(image: image, fit: BoxFit.fill),
@@ -1447,53 +1457,4 @@ class _PdfPageSlotState extends State<_PdfPageSlot> {
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-Future<void> _sharePdf(String filePath, String title) async {
-  final name = pdfShareFileName(title);
-  try {
-    final base = await getTemporaryDirectory();
-    final root = Directory(path.join(base.path, 'pdf-share'));
-    await _sweepOldShareTemps(root);
-    final shareDir = Directory(
-      path.join(root.path, DateTime.now().microsecondsSinceEpoch.toString()),
-    );
-    await shareDir.create(recursive: true);
-    final dest = File(path.join(shareDir.path, name));
-    await File(filePath).copy(dest.path);
-    await SharePlus.instance.share(
-      ShareParams(
-        files: <XFile>[
-          XFile(dest.path, mimeType: 'application/pdf', name: name),
-        ],
-      ),
-    );
-  } catch (_) {
-    await SharePlus.instance.share(
-      ShareParams(
-        files: <XFile>[
-          XFile(filePath, mimeType: 'application/pdf', name: name),
-        ],
-        fileNameOverrides: <String>[name],
-      ),
-    );
-  }
-}
-
-Future<void> _sweepOldShareTemps(Directory root) async {
-  try {
-    if (!await root.exists()) return;
-    final cutoff = DateTime.now().subtract(const Duration(hours: 1));
-    await for (final entry in root.list()) {
-      try {
-        if ((await entry.stat()).modified.isBefore(cutoff)) {
-          await entry.delete(recursive: true);
-        }
-      } catch (_) {
-        // Best effort cleanup only.
-      }
-    }
-  } catch (_) {
-    // Best effort cleanup only.
-  }
 }

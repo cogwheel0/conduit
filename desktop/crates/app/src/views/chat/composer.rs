@@ -248,6 +248,7 @@ pub enum PickerAction {
 mod comparison;
 mod empty_menu;
 mod given;
+pub(crate) mod keyboard;
 mod outside;
 mod picker;
 mod picker_menu;
@@ -635,6 +636,13 @@ impl ChatComposer {
         subscriptions.push(cx.observe_in(&composer, window, |this, _, window, cx| {
             this.sync_placeholder(window, cx)
         }));
+        let focus = cx.focus_handle();
+        subscriptions.extend(keyboard::keyboard_back(
+            &focus,
+            |this: &mut Self, window, cx| this.focus_input(window, cx),
+            window,
+            cx,
+        ));
         Self {
             composer,
             input,
@@ -679,7 +687,7 @@ impl ChatComposer {
             window_handle: window.window_handle(),
             channel_mode: false,
             _dictation: vec![],
-            focus: cx.focus_handle(),
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -705,20 +713,17 @@ impl ChatComposer {
         self.sync_placeholder(window, cx);
     }
 
-    /// What the empty field says: with Settings › Chats › Show Model Name
-    /// in Message Box on, "Ask" and the selected model's name (mobile's
-    /// `chatComposerPlaceholder`); else the app's own words.
+    /// What the empty field says: "Ask" and the model's name
+    /// ([`ComposerStore::placeholder_name`]); else the app's own words.
     fn placeholder_now(&self, cx: &App) -> String {
         if let Some(chosen) = &self.placeholder {
             return chosen.clone();
         }
-        let store = self.composer.read(cx);
-        let named = store.prefs.show_model_name && !self.channel_mode;
-        store
-            .selected_model()
-            .filter(|_| named)
-            .and_then(|m| crate::stores::composer::placeholder_model_name(&m.name))
-            .map(|name| cx.l10n().message_hint_text_for_model(&name))
+        self.composer
+            .read(cx)
+            .placeholder_name()
+            .filter(|_| !self.channel_mode)
+            .map(|name| cx.l10n().message_hint_text_for_model(name))
             .unwrap_or_else(|| cx.l10n().message_hint_text())
     }
 
@@ -778,6 +783,7 @@ impl ChatComposer {
             chat_id: key.as_ref().and_then(|k| k.chat_id.clone()),
             folder_id: key.as_ref().and_then(|k| k.folder_id.clone()),
             model_id: composer.selected_model().map(|m| m.id.clone()),
+            account: composer.accounts.in_charge.clone(),
             keeps_recordings: key.is_some() && !composer.is_temporary(),
             note: None,
         };
@@ -1298,8 +1304,24 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) -> bool {
         self.give_back(text, used.unresolved(error), window, cx);
-        self.composer
-            .update(cx, |c, cx| c.refused_at_send(error, cx))
+        self.refused_at_send(error, cx)
+    }
+
+    /// [`ComposerStore::refused_at_send`], also for a message given back that
+    /// waits for its draft to be read.
+    pub fn refused_at_send(
+        &mut self,
+        error: &conduit_daemon::RpcError,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut waits = false;
+        for (_, given) in &mut self.waiting {
+            if let Given::Refused(_, used) = given {
+                waits |= used.refused_at_send(error);
+            }
+        }
+        let shown = (self.composer).update(cx, |c, cx| c.refused_at_send(error, cx));
+        waits || shown
     }
 
     /// What the last message took along from the draft, held until its send
@@ -4264,7 +4286,7 @@ const APPROVAL_MODES: [&str; 3] = ["manual", "smart", "off"];
 
 /// An approval mode's name: Manual, Smart or Off (Hermes' own word for one
 /// it adds later).
-fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
+pub(crate) fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
     match mode {
         "manual" => l10n.desktop_hermes_approval_manual(),
         "smart" => l10n.desktop_hermes_approval_smart(),
@@ -4887,8 +4909,8 @@ impl Render for ChatComposer {
                 }
             }));
 
-        // The group is the whole area, which a click on no control in it
-        // focuses (Stop, once it goes): VoiceOver says where focus went.
+        // The group is the whole area, which VoiceOver names. It hands the
+        // keyboard on (`keyboard`).
         div()
             .id("composer-area")
             .role(Role::Group)
@@ -5241,7 +5263,9 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 mod tests {
     mod code_interpreter;
     mod comparison;
+    mod keyboard;
     mod menu_keys;
+    mod placeholder;
     mod waiting_answer;
 
     use std::cell::RefCell;

@@ -155,6 +155,7 @@ Future<String> _generateDirectContextSummary({
   required String? previousSummary,
   required int contextLength,
   required CancelToken preflightCancelToken,
+  required void Function() onLeaving,
 }) async {
   final maxTokens = math.min(1000, math.max(64, contextLength * 15 ~/ 100));
   final maxCharacters = maxTokens * 4;
@@ -168,6 +169,7 @@ Future<String> _generateDirectContextSummary({
         maxInputCharacters: math.max(1024, contextLength * 2),
       ),
       parameters: _directContextSummaryParameters(profile, maxTokens),
+      onLeaving: onLeaving,
     ),
   );
   try {
@@ -646,6 +648,10 @@ bool _directChatIsGone(dynamic ref, _DirectConversationOwner owner) =>
 
 const _directRouteChanged = DirectChatInputException(
   'The selected Direct connection changed before sending.',
+);
+
+const _directRouteChangedWhileAnswering = DirectChatInputException(
+  'The Direct connection changed while it was answering.',
 );
 
 String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {

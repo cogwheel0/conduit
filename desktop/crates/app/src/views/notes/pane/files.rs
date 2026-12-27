@@ -74,18 +74,13 @@ impl NotePane {
                 } else {
                     OpenWith::QuickLook
                 };
-                let task = open_attachment(file, &link.name, how, cx);
-                let toasts = self.stores.toasts.clone();
-                cx.spawn(async move |_, cx: &mut AsyncApp| {
-                    if let Err(e) = task.await {
-                        log::warn!("opening a note's file: {e}");
-                        cx.update(|cx| {
-                            let text = cx.l10n().desktop_file_open_failed();
-                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                        });
-                    }
-                })
-                .detach();
+                let files = self.detail.iter().flat_map(|d| &d.files);
+                let kind = files
+                    .filter(|f| f.id == link.id)
+                    .find_map(|f| f.content_type.clone());
+                let kind = kind.unwrap_or_default();
+                let stores = self.stores.clone();
+                crate::views::held_file::open(&stores, file, &link.name, &kind, how, window, cx);
             }
             FileAction::Download => self.download(file, link.name, cx),
             FileAction::Transcribe => self.transcribe(file, link, cx),

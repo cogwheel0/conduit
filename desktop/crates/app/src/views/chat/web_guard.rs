@@ -37,6 +37,10 @@ pub const APP_DELIVER: &str = "conduitDeliver";
 /// may still open.
 pub const ACTIVATION_WINDOW: Duration = Duration::from_secs(1);
 
+/// How long after it the page may still say where the part is that a clicked link
+/// led to, as on the phones: it does so once its own scrolling has come to rest.
+pub const PART_WINDOW: Duration = Duration::from_secs(2);
+
 /// The last click or key press, and where it was; used up by the one link
 /// it lets open. A click counts where its mouse-down went (a mouse-up goes
 /// to the view the press began in, so a drag released over a web view is
@@ -82,10 +86,18 @@ impl<T> Gate<T> {
     /// apart: only after a recent click or key press in it, and only once
     /// per click or key press.
     pub fn take(&mut self, now: Instant, inside: impl Fn(&T) -> bool) -> bool {
+        self.take_within(ACTIVATION_WINDOW, now, inside)
+    }
+
+    /// [`Self::take`] for what may come `window` after it.
+    pub fn take_within(
+        &mut self,
+        window: Duration,
+        now: Instant,
+        inside: impl Fn(&T) -> bool,
+    ) -> bool {
         let fresh = self.last.as_ref().is_some_and(|(at, target)| {
-            now.checked_duration_since(*at)
-                .is_some_and(|d| d <= ACTIVATION_WINDOW)
-                && inside(target)
+            now.checked_duration_since(*at).is_some_and(|d| d <= window) && inside(target)
         });
         if fresh {
             self.last = None;
@@ -152,14 +164,16 @@ fn deliver_script(messages: &[String]) -> String {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{Guard, deliver, guard, guard_with_links, take_activation, take_escape};
+pub use macos::{
+    Guard, deliver, guard, guard_with_links, take_activation, take_activation_for_part, take_escape,
+};
 
 #[cfg(target_os = "macos")]
 mod macos {
     use std::cell::RefCell;
     use std::ptr::{NonNull, null_mut};
     use std::thread::LocalKey;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use block2::RcBlock;
     use objc2::rc::Retained;
@@ -174,7 +188,7 @@ mod macos {
         WKWebViewConfiguration, WKWindowFeatures,
     };
 
-    use super::{Gate, HOST_HANDLER, landed_in, stays};
+    use super::{ACTIVATION_WINDOW, Gate, HOST_HANDLER, PART_WINDOW, landed_in, stays};
 
     /// The view a click hit, or the responder a key press went to.
     enum Target {
@@ -264,20 +278,30 @@ mod macos {
     /// Whether `webview` may open a link now (and uses up the click or key
     /// press that lets it).
     pub fn take_activation(webview: &wry::WebView) -> bool {
-        take(&GATE, webview)
+        take(&GATE, ACTIVATION_WINDOW, webview)
+    }
+
+    /// Whether the page in `webview` may have the chat bring a part of it into
+    /// view now (and uses up the same click or key press).
+    pub fn take_activation_for_part(webview: &wry::WebView) -> bool {
+        take(&GATE, PART_WINDOW, webview)
     }
 
     /// Whether Esc was pressed in `webview` a moment ago (and uses it up).
     pub fn take_escape(webview: &wry::WebView) -> bool {
-        take(&ESCAPE, webview)
+        take(&ESCAPE, ACTIVATION_WINDOW, webview)
     }
 
-    fn take(gate: &'static LocalKey<RefCell<Gate<Target>>>, webview: &wry::WebView) -> bool {
+    fn take(
+        gate: &'static LocalKey<RefCell<Gate<Target>>>,
+        window: Duration,
+        webview: &wry::WebView,
+    ) -> bool {
         use wry::WebViewExtMacOS as _;
         let webview = webview.webview();
         gate.with(|g| {
             g.borrow_mut()
-                .take(Instant::now(), |target| inside(&webview, target))
+                .take_within(window, Instant::now(), |target| inside(&webview, target))
         })
     }
 
@@ -600,6 +624,23 @@ mod tests {
                 *t == "embed"
             })
         );
+    }
+
+    /// A page tells where a part is once it has come to rest, which may take
+    /// longer than a link has. It is the same click, for one or the other.
+    #[test]
+    fn a_part_of_a_page_has_longer_after_the_click() {
+        let t0 = Instant::now();
+        let mut gate = Gate::<&str>::default();
+        let late = t0 + ACTIVATION_WINDOW + Duration::from_millis(500);
+        gate.record(t0, "embed");
+        assert!(!gate.take(late, |t| *t == "embed"));
+        assert!(!gate.take_within(PART_WINDOW, late, |t| *t == "elsewhere"));
+        assert!(gate.take_within(PART_WINDOW, late, |t| *t == "embed"));
+        assert!(!gate.take_within(PART_WINDOW, late, |t| *t == "embed"));
+        gate.record(t0, "embed");
+        let too_late = t0 + PART_WINDOW + Duration::from_millis(1);
+        assert!(!gate.take_within(PART_WINDOW, too_late, |t| *t == "embed"));
     }
 
     #[test]

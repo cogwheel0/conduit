@@ -90,6 +90,8 @@ import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/services/shown_answers.dart';
+import 'package:conduit_core/features/chat/read_aloud/finished_answer_reading.dart'
+    show finishedAnswerReadersProvider;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
@@ -130,7 +132,20 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, asItsOwners, asTheAccounts;
+    show
+        ChatOwner,
+        asAskedNext,
+        asHermesAskedNext,
+        asItsOwners,
+        asTheAccounts,
+        asToldBefore,
+        asToldTo,
+        asToldToHermes,
+        connectionTold,
+        hermesTold,
+        isAskedNext,
+        keptByHermes,
+        toldConnectionOf;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -172,6 +187,8 @@ import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show chatSessionScopedComposerBusyOverrides;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatSessionScopedDraftQueueOverrides;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
+    show heldAnswersProvider;
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 
@@ -327,6 +344,7 @@ import 'package:conduit_core/features/chat/services/chat_comparison_service.dart
 import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';

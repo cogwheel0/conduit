@@ -1,6 +1,7 @@
 //! The call store's tests.
 
 use super::*;
+use crate::stores::accounts::tests::{account, list};
 
 /// A call that started while the refresh was out stays: the refresh's
 /// older answer is not applied over it.
@@ -308,4 +309,133 @@ fn only_lasting_problems_end_a_listen() {
     assert_eq!(failure_of(&Notice::TranscriptionFailed(None)), None);
     assert!(is_active(CallPhase::Paused));
     assert!(!is_active(CallPhase::Error));
+}
+
+/// A mute ends the listen, not what was said in it: its words come under its
+/// own number while the next listen has begun on ears of its own.
+#[gpui_kit::test]
+fn a_muted_listens_words_still_come_while_the_next_one_listens(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::Phase;
+    let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+    let _starting = daemon.hold::<methods::DictationStatus>();
+    let state = |json: serde_json::Value| -> CallState { serde_json::from_value(json).unwrap() };
+    let on = state(serde_json::json!({"phase": "listening", "call": 1, "chatId": "c1"}));
+    let command = |kind: &str, listen: i64| -> CallCommand {
+        serde_json::from_value(serde_json::json!({"id": listen, "kind": kind, "listen": listen}))
+            .unwrap()
+    };
+    let accounts = stores.accounts.clone();
+    accounts.update(vcx, |s, cx| {
+        s.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+    });
+    let first = stores.call.update(vcx, |c, cx| {
+        c.set_input(Some(InputOverride::Denied), cx);
+        c.apply(on, cx);
+        c.accounts = Some(accounts);
+        c.on_command(command("listen", 1), cx);
+        // Its words are the account's that has the chats.
+        assert_eq!(c.listen.as_ref().unwrap().account.as_deref(), Some("a"));
+        // What was said is with the server.
+        c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
+        let first = c.ears.clone();
+        c.on_command(command("finishListen", 1), cx);
+        c.on_command(command("listen", 2), cx);
+        first
+    });
+    vcx.run_until_parked();
+    stores.call.read_with(vcx, |c, cx| {
+        assert!(c.ears != first && c.ears.read(cx).is_active());
+        assert_eq!(first.read(cx).phase, Phase::Transcribing);
+    });
+
+    first.update(vcx, |_, cx| {
+        cx.emit(DictationEvent::Text {
+            text: "two herons".into(),
+            done: true,
+        });
+        cx.emit(DictationEvent::Ended { restore: false });
+    });
+    vcx.run_until_parked();
+    let told: Vec<_> = daemon
+        .calls::<methods::CallsReport>()
+        .into_iter()
+        .filter(|r| r["listen"] == 1)
+        .map(|r| (r["kind"].clone(), r["text"].clone()))
+        .collect();
+    assert_eq!(
+        serde_json::json!(told),
+        serde_json::json!([["words", "two herons"], ["ended", null]])
+    );
+    stores.call.read_with(vcx, |c, _| {
+        assert!(c.finishing.is_empty() && c.listen.is_some());
+    });
+}
+
+/// A call that ends does not wait for what was said before a mute.
+#[gpui_kit::test]
+fn an_ended_call_drops_the_ears_of_a_muted_listen(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::Phase;
+    let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+    let state = |json: serde_json::Value| -> CallState { serde_json::from_value(json).unwrap() };
+    let on = state(serde_json::json!({"phase": "listening", "call": 1, "chatId": "c1"}));
+    let over = state(serde_json::json!({"phase": "idle", "call": 1}));
+    stores.call.update(vcx, |c, cx| {
+        c.set_input(Some(InputOverride::Denied), cx);
+        c.apply(on, cx);
+        c.listen = Some(Listen {
+            listen: 1,
+            continuous: false,
+            model_id: None,
+            account: None,
+        });
+        c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
+        c.finish_listening(cx);
+        assert_eq!(c.finishing.len(), 1);
+        c.apply(over, cx);
+        assert!(c.finishing.is_empty());
+    });
+}
+
+/// What was said before a mute can no longer be made out: the call says why,
+/// as it does for a listen that goes on.
+#[gpui_kit::test]
+fn a_muted_listen_that_fails_says_why(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::dictation::Phase;
+    let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+    let state = |json: serde_json::Value| -> CallState { serde_json::from_value(json).unwrap() };
+    let ears = stores.call.update(vcx, |c, cx| {
+        c.set_input(Some(InputOverride::Denied), cx);
+        c.apply(
+            state(serde_json::json!({"phase": "listening", "call": 1, "chatId": "c1"})),
+            cx,
+        );
+        c.listen = Some(Listen {
+            listen: 1,
+            continuous: false,
+            model_id: None,
+            account: None,
+        });
+        c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
+        let ears = c.ears.clone();
+        c.finish_listening(cx);
+        ears
+    });
+    ears.update(vcx, |e, cx| {
+        e.notice = Some(Notice::ServerUnavailable);
+        cx.emit(DictationEvent::Ended { restore: false });
+    });
+    vcx.run_until_parked();
+    let told = daemon.calls::<methods::CallsReport>();
+    assert_eq!(told.last().unwrap()["kind"], "failed");
+    stores.call.update(vcx, |c, cx| {
+        c.apply(
+            state(serde_json::json!({"phase": "error", "call": 1, "errorKind": "other"})),
+            cx,
+        );
+        let l10n = cx.l10n();
+        assert_eq!(
+            crate::views::chat::call::error_text(c, l10n),
+            l10n.desktop_server_does_not_transcribe()
+        );
+    });
 }

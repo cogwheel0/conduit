@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/attached_router.dart';
+
 const _tides = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 const _harbour = '1c7a3d2f-7b64-4a1f-9a66-4d2a7a2a8a21';
 
@@ -68,9 +70,8 @@ void main() {
         ),
       ],
     );
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     addTearDown(router.dispose);
-    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [madeItemOpeningProvider.overrideWithValue(opening)],
@@ -114,6 +115,25 @@ void main() {
       expect(find.text('note $_tides'), findsOneWidget);
     },
   );
+
+  testWidgets('a canvas that no browser opened says so', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (_) async => false,
+    );
+    final l10n = await pump(
+      tester,
+      MadeItemOpening(
+        notes: true,
+        webClient: Uri.parse('https://chat.example.com'),
+      ),
+    );
+    await tester.tap(find.text(l10n.untitled));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(l10n.artifactNotOpened), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
 
   testWidgets('what does not open is a title and no button', (tester) async {
     final l10n = await pump(

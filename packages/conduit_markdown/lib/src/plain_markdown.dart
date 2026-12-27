@@ -5,12 +5,18 @@ import 'citation_parser.dart';
 import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
+import 'reference_definitions.dart';
+import 'soft_breaks.dart';
 
 final _mathUnescape = HtmlUnescape();
 
 // CitationParser's pattern: one or more adjacent [N], [N,M] or [N#suffix].
 final _citationPattern = RegExp(
   r'(\[(?:\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\])+',
+);
+// A number that is the words of a link, as `linkByReference` writes it.
+final _linkedNumber = RegExp(
+  r'\[\[(\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\](?=\]\()',
 );
 final _citationGroup = RegExp(r'\[([^\]]+)\]');
 final _citationId = RegExp(r'^(\d+)(?:#.+)?$');
@@ -71,23 +77,40 @@ final _possibleReferenceDefinition = RegExp(
 ///   source has stays text, as the mobile renderer draws a chip only when
 ///   every number it names has a source.
 ///
+/// * **Line breaks.** A line break inside a paragraph or a heading becomes a
+///   hard one (two spaces before it): a plain renderer makes a space of it,
+///   while Open WebUI and the mobile renderer start a new line.
+///
+/// A text that is still [growing] ends where its end is certain
+/// ([findSoftBreaks]), so that what is given for it is only ever added to.
+///
 /// The result is meant only for display; keep the original for copying.
 String normalizeTextForPlainMarkdown(
   String markdown, {
   required bool hasSources,
   List<int>? sourceNumbers,
+  bool growing = false,
 }) {
   if (markdown.isEmpty) return markdown;
   final text = markdown.contains('\r')
       ? markdown.replaceAll('\r\n', '\n')
       : markdown;
-  final mask = VerbatimMask(text, findVerbatimMarkdownRanges(text));
+  final ranges = findVerbatimMarkdownRanges(text);
+  final mask = VerbatimMask(text, ranges);
+  // Of what it hides, a code span alone can hold a line's end, and few do.
+  final hidesEnds = ranges.any((range) {
+    final end = text.indexOf('\n', range.start);
+    return end >= 0 && end < range.end;
+  });
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
   var prose = _escapeProse(tokenized);
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
-
+  // A formula's own line breaks are none of the text's: hidden, behind how many
+  // the text has there.
+  final hidden = freeCharacter(mask.masked);
+  final own = freeCharacter('${mask.masked}$hidden');
   final withMath = tokenizer.replaceTokens(prose, (
     _,
     span, {
@@ -99,12 +122,24 @@ String normalizeTextForPlainMarkdown(
       return _escapeProse(source);
     }
     final tex = _mathUnescape.convert(tokenizer.restore(span.tex));
-    if (!span.isDisplay) return _inlineMath(tex);
-    final block = _displayMath(tex);
-    return wrapped ? '\n\n$block\n\n' : block;
+    final block = span.isDisplay ? _displayMath(tex) : _inlineMath(tex);
+    final shown = wrapped ? '\n\n$block\n\n' : block;
+    return '${hidden * _newlines(source)}${shown.replaceAll('\n', own)}';
   });
-  return mask.restore(withMath);
+  final broken = text.contains('\n')
+      ? _breakLines(
+          withMath,
+          findSoftBreaks(text, growing: growing),
+          (line) =>
+              hidden.allMatches(line).length +
+              (hidesEnds ? _newlines(mask.restore(line)) : 0),
+          own,
+        )
+      : withMath;
+  return mask.restore(broken.replaceAll(hidden, '').replaceAll(own, '\n'));
 }
+
+int _newlines(String text) => '\n'.allMatches(text).length;
 
 /// [blocks] with every markdown field run through
 /// [normalizeTextForPlainMarkdown]: text blocks (with [hasSources] and
@@ -115,25 +150,32 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
   List<MessageBlock> blocks, {
   required bool hasSources,
   List<int>? sourceNumbers,
+  bool growing = false,
 }) {
-  String plain(String markdown, {bool sources = false}) =>
-      normalizeTextForPlainMarkdown(
-        markdown,
-        hasSources: sources,
-        sourceNumbers: sources ? sourceNumbers : null,
-      );
+  // Only its last block does.
+  bool grows(MessageBlock block) => growing && identical(block, blocks.last);
+  String plain(
+    String markdown, {
+    required bool growing,
+    bool sources = false,
+  }) => normalizeTextForPlainMarkdown(
+    markdown,
+    growing: growing,
+    hasSources: sources,
+    sourceNumbers: sources ? sourceNumbers : null,
+  );
   return List<MessageBlock>.unmodifiable([
     for (final block in blocks)
       switch (block) {
         TextMessageBlock(:final markdown) => TextMessageBlock(
-          plain(markdown, sources: hasSources),
+          plain(markdown, sources: hasSources, growing: grows(block)),
         ),
         ReasoningMessageBlock() => ReasoningMessageBlock(
           summary: block.summary,
           durationSeconds: block.durationSeconds,
           done: block.done,
           pending: block.pending,
-          body: plain(block.body),
+          body: plain(block.body, growing: grows(block)),
           standalone: block.standalone,
         ),
         // A run read from the server's output is plain text already.
@@ -141,7 +183,7 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
         CodeInterpreterMessageBlock() => CodeInterpreterMessageBlock(
           code: block.code,
           language: block.language,
-          output: plain(block.output),
+          output: plain(block.output, growing: grows(block)),
           done: block.done,
           pending: block.pending,
           standalone: block.standalone,
@@ -149,17 +191,47 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
         DetailsMessageBlock() => DetailsMessageBlock(
           type: block.type,
           summary: block.summary,
-          body: plain(block.body),
+          body: plain(block.body, growing: grows(block)),
           done: block.done,
           pending: block.pending,
         ),
         AlertMessageBlock(:final type, :final markdown) => AlertMessageBlock(
           type: type,
-          markdown: plain(markdown, sources: hasSources),
+          markdown: plain(markdown, sources: hasSources, growing: grows(block)),
         ),
         ToolCallsMessageBlock() => block,
       },
   ]);
+}
+
+/// [prose], whose tokens hide what [linesIn] counts, with a hard break where
+/// [breaks] has a line of a paragraph end. A formula that ends with [ownBreak]
+/// stands on its own.
+///
+/// Only ever added to: a renderer drawing the answer as it is written takes any
+/// other change for another text.
+String _breakLines(
+  String prose,
+  SoftBreaks breaks,
+  int Function(String line) linesIn,
+  String ownBreak,
+) {
+  final out = StringBuffer();
+  var number = 0;
+  final lines = prose.split('\n');
+  for (final (index, line) in lines.indexed) {
+    out.write(line);
+    number += linesIn(line);
+    if (number == breaks.end || index + 1 == lines.length) break;
+    if (breaks.after.contains(number) &&
+        !line.endsWith(ownBreak) &&
+        !_escapedAt(line, line.length)) {
+      if (!line.endsWith('  ')) out.write(line.endsWith(' ') ? ' ' : '  ');
+    }
+    out.write('\n');
+    number++;
+  }
+  return out.toString();
 }
 
 /// Escapes unclaimed `$` and unescaped `<` in masked, math-tokenized prose.
@@ -201,8 +273,9 @@ String _escapeProse(String prose) {
   return out.toString();
 }
 
-String _linkCitations(String prose, List<int>? sourceNumbers) {
-  if (!prose.contains('[')) return prose;
+String _linkCitations(String text, List<int>? sourceNumbers) {
+  if (!text.contains('[')) return text;
+  final prose = _citedBeforeLinked(text, sourceNumbers);
   // A link's destination and title and a reference definition are never
   // shown as text, so the mobile renderer finds no citations in them.
   final hidden = <SourceRange>[
@@ -210,7 +283,10 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
       for (final match in _linkDestination.allMatches(prose))
         SourceRange(match.start + 1, match.end),
     if (prose.contains(']:'))
-      for (final match in _referenceDefinition.allMatches(prose))
+      for (final match in definitionsToHide(
+        prose,
+        _referenceDefinition.allMatches(prose),
+      ))
         SourceRange(match.start, match.end),
   ];
   final defined = _definedLabels(prose);
@@ -224,7 +300,14 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
     }
     final after = match.end < prose.length ? prose[match.end] : '';
     if (start > 0 && prose[start - 1] == '^') continue;
-    if (after == ':' && _startsLine(prose, start)) continue; // A definition.
+    if (after == ':' &&
+        _startsLine(prose, start) &&
+        !continuesParagraph(
+          prose,
+          start == 0 ? 0 : prose.lastIndexOf('\n', start - 1) + 1,
+        )) {
+      continue; // A definition.
+    }
     final groups = _citationGroup
         .allMatches(raw)
         .map((group) => group[0]!)
@@ -261,6 +344,33 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
       ..write(prose.substring(cursor, start))
       ..write('[${ids.join(',')}](conduit-cite:${places.join(',')})$tail');
     cursor = match.end;
+  }
+  if (cursor == 0) return prose;
+  out.write(prose.substring(cursor));
+  return out.toString();
+}
+
+/// [prose] with a number that both a definition and a source has as the bare
+/// number, which cites the source.
+String _citedBeforeLinked(String prose, List<int>? sourceNumbers) {
+  if (!prose.contains('[[')) return prose;
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final match in _linkedNumber.allMatches(prose)) {
+    final target = _linkDestination.matchAsPrefix(prose, match.end);
+    if (target == null || match.start < cursor) continue;
+    final ids = [
+      for (final part in match[1]!.split(','))
+        ?int.tryParse(_citationId.firstMatch(part.trim())?.group(1) ?? ''),
+    ];
+    if (sourceNumbers != null &&
+        CitationParser.sourceIndices(ids, sourceNumbers) == null) {
+      continue;
+    }
+    out
+      ..write(prose.substring(cursor, match.start))
+      ..write('[${match[1]}]');
+    cursor = target.end;
   }
   if (cursor == 0) return prose;
   out.write(prose.substring(cursor));

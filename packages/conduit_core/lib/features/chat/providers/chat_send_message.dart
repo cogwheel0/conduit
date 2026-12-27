@@ -28,7 +28,10 @@ Future<void> _sendMessageInternal(
   // Everything below is captured from the chat on show: it must still be the
   // one this was asked for in.
   _requireChatStillOpen(ref, asked.chat);
-  _refuseFilesHeldForAnotherModel(ref, filesModelId, agreed);
+  _refuseFilesHeldForAnotherModel(
+    filesModelId,
+    turnModelNow(ref, agreed, asked.model),
+  );
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
   // composer's text, as for any send that did not go.
@@ -45,18 +48,19 @@ Future<void> _sendMessageInternal(
       ref,
       temporary: asked.temporary,
       question: asked.question,
+      model: asked.model,
     );
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
     }
-    _refuseFilesHeldForAnotherModel(ref, filesModelId);
+    _refuseFilesHeldForAnotherModel(filesModelId, asked.model.now(ref));
   }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, libreChatActive);
   final turnModel = agreed != null
       ? turnModelNow(ref, agreed)
-      : chatTurnModel(ref, libreChatActive, askedAs: owner);
+      : asked.model.find(ref, askedAs: owner);
   final libreChatSelected = turnModel is Future<Model?>
       ? await turnModel
       : turnModel;
@@ -68,7 +72,12 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
-    refuseContextNotTaken(ref, chat: libreChatActive, context: ownContext);
+    refuseContextNotTaken(
+      ref,
+      chat: libreChatActive,
+      context: ownContext,
+      model: libreChatSelected,
+    );
     return _sendLibreChatMessage(
       ref,
       message,
@@ -97,7 +106,7 @@ Future<void> _sendMessageInternal(
     chat: conversationAtSendStart,
     attachments: attachments,
     states: sentStates,
-    agreed: agreed,
+    model: libreChatSelected,
   );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
@@ -124,23 +133,24 @@ Future<void> _sendMessageInternal(
   final Object? directSourceAuthSessionEpoch = directSourceApi == null
       ? null
       : _readOpenWebUiAuthSessionEpoch(ref);
-  final selectedModelCandidate = turnModelNow(ref, agreed);
+  final selectedModelCandidate = libreChatSelected;
   final choices = agreed?._takenChoices;
-  final reasoningEffortAtSendStart = ref.read(
-    configuredReasoningEffortProvider,
-  );
+  final reasoningEffortAtSendStart = choices != null
+      ? choices.reasoningEffort
+      : _reasoningEffortOf(ref, selectedModelCandidate);
   final webSearchAtSendStart =
       choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-          ref.read(webSearchAvailableProvider);
+          webSearchAvailableFor(ref.read, selectedModelCandidate);
   final imageGenerationAtSendStart =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-          ref.read(imageGenerationAvailableProvider);
+          imageGenerationAvailableFor(ref.read, selectedModelCandidate);
   // Admitted with the account and model this send started under. The request
   // below drops it if a terminal turns out to be part of the same request.
   final codeInterpreterAtSendStart =
-      choices?.codeInterpreter ?? _admitCodeInterpreter(ref);
+      choices?.codeInterpreter ??
+      _admitCodeInterpreter(ref, selectedModelCandidate);
   final localMcpToolIdsAtSendStart = (toolIds ?? const <String>[])
       .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
       .toList(growable: false);
@@ -252,19 +262,28 @@ Future<void> _sendMessageInternal(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref, agreed);
+  requireEarlierMessagesSent(ref, agreed, selectedModelCandidate);
 
   if (!usesHermes && directRoute == null) {
     _refuseDeviceDocuments(attachments, sentStates);
   }
   final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
   if (ownContext == null) onContextTaken?.call(contextAttachments);
+  // They leave the box of the chat they were in, whichever is open by then. A
+  // caller's own are in none.
+  void removeSentContextAttachments() {
+    if (contextAttachments.isEmpty) return;
+    ref
+        .read(contextAttachmentsProvider.notifier)
+        .removeTaken(contextAttachments);
+  }
+
   if (directRoute != null && contextAttachments.isNotEmpty) {
     throw const ChatContextNotTakenException();
   }
   // Nothing refuses it any more, and nothing of it is written yet: the same
   // send goes on in the chat that took this one's place.
-  if (takeAgreedEarlierMessages(ref, agreed)) {
+  if (takeAgreedEarlierMessages(ref, agreed, asked.model)) {
     return _sendMessageInternal(
       ref,
       message,
@@ -283,7 +302,7 @@ Future<void> _sendMessageInternal(
       // Read, and asked about, above: not read again.
       contextAttachments,
       preparedTurn,
-      captureChatSendOwner(ref),
+      captureChatSendOwner(ref, model: asked.model),
       shown,
       agreed,
     );
@@ -477,6 +496,9 @@ Future<void> _sendMessageInternal(
         mutationOwner: sendMutationOwner,
       );
   onAssistantPlaceholderCreated?.call(sendHandle);
+  final toldMark = directRoute == null
+      ? null
+      : _ToldMark(ref, directRoute, isFirst: existingMessages.isEmpty);
   if (voiceReply != null) {
     // The voice already answered: the turn is stored as it was said, and no
     // model runs. Chats this path holds only in memory keep it there.
@@ -509,8 +531,10 @@ Future<void> _sendMessageInternal(
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
           pendingFolderId: newChatFolderId,
           startsTemporary: startsTemporary,
+          told: toldMark!,
           attachmentNames: directAttachmentNames,
         );
+        toldMark.left();
       } finally {
         await owner?.releaseDatabaseLease();
       }
@@ -558,6 +582,7 @@ Future<void> _sendMessageInternal(
   // memory; Hermes segments in stored OpenWebUI chats also persist their local
   // message tree and sync it through the ordinary OpenWebUI chat outbox.
   if (usesHermes) {
+    _markHermesAskedNext(ref, currentConversation);
     final hermesOwner = _HermesConversationOwner.fromMutationOwner(
       currentConversation,
       sendMutationOwner,
@@ -723,6 +748,7 @@ Future<void> _sendMessageInternal(
         databaseLease: hermesDatabaseLease,
         preRegisteredCancelToken: pendingCancelToken,
         reasoningEffort: reasoningEffortAtSendStart,
+        model: selectedModelCandidate,
         voiceContext: voice?.spokenContext,
         voiceCall: isVoiceMode || voice != null,
         onRunStarting: sendHandle._runStarting(onTurnStarted),
@@ -756,10 +782,7 @@ Future<void> _sendMessageInternal(
       }
     }
     try {
-      if (chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-        ref.read(contextAttachmentsProvider.notifier).clear();
-      }
+      removeSentContextAttachments();
     } catch (_) {}
     return;
   }
@@ -768,6 +791,7 @@ Future<void> _sendMessageInternal(
     final registry = directRegistry!;
     final reservation = directReservation!;
     final preflightCancelToken = directPreflightCancelToken!;
+    final told = toldMark!;
     _DirectConversationOwner? owner;
     try {
       // Commit the optimistic turn before attachment/network preflight. Once
@@ -810,6 +834,7 @@ Future<void> _sendMessageInternal(
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
         pendingFolderId: newChatFolderId,
         startsTemporary: startsTemporary,
+        told: told,
         attachmentNames: directAttachmentNames,
       );
       final runOwner = owner;
@@ -920,16 +945,14 @@ Future<void> _sendMessageInternal(
         imageGenerationModel: directImageModel,
         reasoningEffort: reasoningEffortAtSendStart,
         localMcpToolIds: localMcpToolIdsAtSendStart,
+        told: told,
         ephemeralFilePartsByAttachmentId:
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},
         sendHandle: sendHandle,
         onRunStarting: sendHandle._runStarting(onTurnStarted),
       );
-      if (_isDirectConversationOwnerActive(ref, runOwner) &&
-          identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-        ref.read(contextAttachmentsProvider.notifier).clear();
-      }
+      removeSentContextAttachments();
       return;
     } catch (error) {
       if (error is _DirectOpenWebUiAuthSessionChanged) {
@@ -1412,11 +1435,11 @@ Future<void> _sendMessageInternal(
   final webSearchEnabled =
       choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-          ref.read(webSearchAvailableProvider);
+          webSearchAvailableFor(ref.read, selectedModel);
   final imageGenerationEnabled =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-          ref.read(imageGenerationAvailableProvider);
+          imageGenerationAvailableFor(ref.read, selectedModel);
 
   final selectedFilterIds =
       choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);
@@ -1495,7 +1518,7 @@ Future<void> _sendMessageInternal(
     if (isTemporary &&
         socketSessionId == null &&
         ref.read(temporaryChatNeedsSocketProvider)) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     requireOpenWebUiPreflightOwner();
     if (isTemporary && socketSessionId != null && submittedOwner != null) {
@@ -1622,16 +1645,7 @@ Future<void> _sendMessageInternal(
     // This prevents stale attachments from being included in subsequent messages.
     void clearSentContextAttachments() {
       try {
-        final ownerStillActive =
-            submittedOwner != null &&
-            activeOpenWebUiChatIdForMutation(ref, submittedOwner) != null;
-        if (ownerStillActive &&
-            identical(
-              ref.read(contextAttachmentsProvider),
-              contextAttachments,
-            )) {
-          ref.read(contextAttachmentsProvider.notifier).clear();
-        }
+        removeSentContextAttachments();
       } catch (_) {}
     }
 

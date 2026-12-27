@@ -13,8 +13,12 @@ bool shouldShowTemporaryChatAction({
   bool isLibreChat = false,
   bool isTemporary = false,
 }) {
-  if (isHermes) return false;
-  // Temporary chats are Open WebUI's; a LibreChat chat is always saved. A
+  // Temporary chats are Open WebUI's; Hermes keeps every chat, too, where the
+  // account's server does not leave the switch on.
+  if (isHermes) {
+    return isTemporary && activeConversation == null && !temporaryChatEnforced;
+  }
+  // A LibreChat chat is always saved. A
   // new chat still set to temporary offers the switch only to turn it off,
   // since LibreChat will not send it as it is. So does one its account may
   // not have.

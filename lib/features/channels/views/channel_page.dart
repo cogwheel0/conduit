@@ -48,6 +48,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -529,65 +530,33 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       return;
     }
 
-    switch (action) {
-      case 'file':
-        final attachments = List<LocalAttachment>.from(
-          await fileService.pickFiles(),
-        );
-        if (!_ownsChannelOperation(
-          api,
-          authSessionEpoch,
-          channelId,
-          operationGeneration,
-        )) {
-          return;
-        }
-        await _sendAttachmentMessage(
-          attachments,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-          parentMessageId: parentMessageId,
-        );
-      case 'photo':
-        final attachments = List<LocalAttachment>.from(
-          await fileService.pickImages(),
-        );
-        if (!_ownsChannelOperation(
-          api,
-          authSessionEpoch,
-          channelId,
-          operationGeneration,
-        )) {
-          return;
-        }
-        await _sendAttachmentMessage(
-          attachments,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-          channelId: channelId,
-          operationGeneration: operationGeneration,
-          parentMessageId: parentMessageId,
-        );
-      case 'camera':
-        final attachment = await fileService.takePhoto() as LocalAttachment?;
-        if (attachment != null &&
-            _ownsChannelOperation(
-              api,
-              authSessionEpoch,
-              channelId,
-              operationGeneration,
-            )) {
-          await _sendAttachmentMessage(
-            [attachment],
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-            channelId: channelId,
-            operationGeneration: operationGeneration,
-            parentMessageId: parentMessageId,
-          );
-        }
+    final attachments = switch (action) {
+      'file' => List<LocalAttachment>.from(await fileService.pickFiles()),
+      'photo' => List<LocalAttachment>.from(await fileService.pickImages()),
+      'camera' => [?await fileService.takePhoto() as LocalAttachment?],
+      _ => const <LocalAttachment>[],
+    };
+    // The app's own copies of what was picked go with their message: posted,
+    // refused or failed, nothing here shows them again.
+    try {
+      if (!_ownsChannelOperation(
+        api,
+        authSessionEpoch,
+        channelId,
+        operationGeneration,
+      )) {
+        return;
+      }
+      await _sendAttachmentMessage(
+        attachments,
+        api: api,
+        authSessionEpoch: authSessionEpoch,
+        channelId: channelId,
+        operationGeneration: operationGeneration,
+        parentMessageId: parentMessageId,
+      );
+    } finally {
+      await discardPicks(attachments);
     }
   }
 
@@ -760,7 +729,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: channelFailureText(ref, l10n, e, l10n.channelSendError),
+        message: channelFileFailureText(ref, l10n, e),
         type: AdaptiveSnackBarType.error,
       );
     } finally {
@@ -781,21 +750,27 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final currentUserId = ref.read(currentUserProvider).value?.id;
     if (currentUserId == null) return;
 
-    final existing = message.reactions.any(
-      (r) =>
-          r.name == emoji &&
-          r.users.any(
-            (u) => u['user_id'] == currentUserId || u['id'] == currentUserId,
-          ),
+    final reactions = reactionsByEmoji(
+      message.reactions,
+      userId: currentUserId,
+    );
+    final existing = reactions.any(
+      (r) => r.emoji == reactionEmoji(emoji) && r.mine.isNotEmpty,
     );
 
     try {
       // The API returns bool; the socket handler will
       // re-fetch the message with updated reactions.
       if (existing) {
-        await api.removeMessageReaction(channelId, message.id, emoji);
+        await api.removeEmojiReaction(
+          channelId,
+          message.id,
+          emoji,
+          reactions: message.reactions,
+          userId: currentUserId,
+        );
       } else {
-        await api.addMessageReaction(channelId, message.id, emoji);
+        await api.addEmojiReaction(channelId, message.id, emoji);
       }
     } catch (e, s) {
       developer.log(

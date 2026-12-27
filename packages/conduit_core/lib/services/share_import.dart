@@ -70,10 +70,15 @@ final class _PreparedSharedAttachment {
   const _PreparedSharedAttachment({
     required this.attachment,
     required this.fileSize,
+    required this.ordinal,
   });
 
   final LocalAttachment attachment;
   final int fileSize;
+
+  /// Its place in the share, whatever became of the others: its receipt goes
+  /// by it.
+  final int ordinal;
 }
 
 final class _PreparedSharedAttachmentBatch {
@@ -199,12 +204,14 @@ Future<bool> _rollbackSharedAttachmentBatchForRetry(
 
 final class _SharedFileCandidate {
   const _SharedFileCandidate({
+    required this.ordinal,
     required this.filePath,
     required this.displayName,
     required this.fileSize,
     this.sourceDeletionLease,
   });
 
+  final int ordinal;
   final String filePath;
   final String displayName;
   final int fileSize;
@@ -583,7 +590,7 @@ final class ShareImport {
       if (!(shouldUsePreparedComposer || _openedFor == share) ||
           attachments.isNotEmpty &&
               ref.read(activeConversationProvider) != null) {
-        startNewChat(ref, fromOutside: true);
+        startNewChat(ref);
       }
       _openedFor = share;
 
@@ -660,16 +667,11 @@ final class ShareImport {
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
           final notAllowed = <String>[];
-          for (
-            var index = 0;
-            index < attachmentBatch!.prepared.length;
-            index++
-          ) {
+          for (final prepared in attachmentBatch!.prepared) {
             if (ref.read(openWebUiAuthSessionEpochProvider) != session) {
               // The queue is another account's by now.
               throw StateError('The account changed.');
             }
-            final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
             final NativeShareUploadAcceptance acceptance;
             try {
@@ -679,7 +681,7 @@ final class ShareImport {
                 fileSize: prepared.fileSize,
                 identity: NativeShareUploadIdentity(
                   payloadId: nativePayloadId,
-                  itemOrdinal: index,
+                  itemOrdinal: prepared.ordinal,
                   model: model,
                 ),
                 publishAttachment: attachment,
@@ -825,7 +827,7 @@ Future<_SharedAttachmentPreparation> _prepareSharedAttachments(
   // Validate every candidate before applying the attachment cap. Missing,
   // malformed, or oversized entries must not consume a slot that a later
   // valid file could use.
-  for (final filePath in filePaths) {
+  for (final (ordinal, filePath) in filePaths.indexed) {
     final displayName = sharedAttachmentDisplayName(
       filePath,
       nativeImportId: nativeImportId,
@@ -947,6 +949,7 @@ Future<_SharedAttachmentPreparation> _prepareSharedAttachments(
 
     candidates.add(
       _SharedFileCandidate(
+        ordinal: ordinal,
         filePath: filePath,
         displayName: displayName,
         fileSize: fileSize,
@@ -976,6 +979,7 @@ Future<_SharedAttachmentPreparation> _prepareSharedAttachments(
             displayName: candidate.displayName,
           ),
           fileSize: candidate.fileSize,
+          ordinal: candidate.ordinal,
         ),
       );
     } catch (error) {

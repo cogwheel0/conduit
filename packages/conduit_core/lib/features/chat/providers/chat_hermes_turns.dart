@@ -712,10 +712,9 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
 
 Future<void>? _requireAnsweringBackendReady(
   dynamic ref,
-  bool? temporary, [
-  EarlierMessagesYes? agreed,
-]) {
-  final answering = turnModelNow(ref, agreed);
+  bool? temporary,
+  Model? answering,
+) {
   final owner = captureChatSendOwner(ref);
   final ready = requireChatBackendReady(
     ref,
@@ -725,8 +724,7 @@ Future<void>? _requireAnsweringBackendReady(
   );
   if (ready == null) return null;
   return ready.then((_) {
-    if (!chatSendOwnerIsCurrent(ref, owner) ||
-        !identical(turnModelNow(ref, agreed), answering)) {
+    if (!chatSendOwnerIsCurrent(ref, owner)) {
       throw ChatSendNotSent(
         'The conversation changed while preparing the message.',
       );
@@ -1001,6 +999,7 @@ void _bindHermesSessionToConversation(
   required String input,
   required List<ChatMessage> ownerMessages,
   ChatSendPlaceholderHandle? sendHandle,
+  required Model? model,
 }) {
   final normalizedSessionId = validateHermesOpaqueIdentifier(sessionId);
   if (normalizedSessionId == null) return;
@@ -1048,7 +1047,6 @@ void _bindHermesSessionToConversation(
   final nextConversationId =
       '$kHermesSessionConversationIdPrefix$normalizedSessionId';
   final now = DateTime.now();
-  final selectedModel = ref.read(selectedModelProvider) as Model?;
   final messages = List<ChatMessage>.unmodifiable(<ChatMessage>[
     for (final message in ownerMessages)
       if (message.id == assistantMessageId) projection.message else message,
@@ -1063,7 +1061,7 @@ void _bindHermesSessionToConversation(
         title: _deriveHermesSessionTitle(input, ownerMessages),
         createdAt: now,
         updatedAt: now,
-        model: selectedModel?.id,
+        model: model?.id,
         messages: messages,
         metadata: <String, dynamic>{
           'backend': 'hermes',
@@ -1077,7 +1075,7 @@ void _bindHermesSessionToConversation(
       ownedConversation.copyWith(
         id: nextConversationId,
         updatedAt: now,
-        model: selectedModel?.id ?? ownedConversation.model,
+        model: model?.id ?? ownedConversation.model,
         messages: messages,
         metadata: <String, dynamic>{
           ...ownedConversation.metadata,
@@ -1134,6 +1132,9 @@ Future<void> _dispatchHermesRunFromChat(
   String? localDocumentPromptText,
   List<String> localDocumentEnvelopes = const <String>[],
   required String? reasoningEffort,
+
+  /// The one the turn was asked of.
+  required Model? model,
   required HermesHistoryQuestion question,
   ChatSendPlaceholderHandle? sendHandle,
   _HermesConversationOwner? capturedOwner,
@@ -1198,6 +1199,7 @@ Future<void> _dispatchHermesRunFromChat(
     try {
       await _dispatchOwnedHermesRunFromChat(
         ref,
+        model: model,
         assistantMessageId: assistantMessageId,
         assistantSeed: assistantSeed,
         input: input,
@@ -1263,6 +1265,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
+  required Model? model,
 }) async {
   final ChatMessagesNotifier notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -1465,6 +1468,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   try {
     await _dispatchRegisteredHermesRunFromChat(
       ref,
+      model: model,
       assistantMessageId: assistantMessageId,
       input: input,
       existingMessages: existingMessages,
@@ -1633,6 +1637,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
+  required Model? model,
 }) async {
   final configController =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
@@ -1940,8 +1945,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   final isDesktop = service is HermesDesktopTurnService;
   HermesDesktopSessionOptions? desktopOptions;
   if (service is HermesDesktopTurnService) {
-    final selected = ref.read(selectedModelProvider);
-    final metadata = selected?.metadata;
+    final metadata = model?.metadata;
     final usesConfiguredDefault = metadata?['hermesConfiguredDefault'] == true;
     desktopOptions = HermesDesktopSessionOptions(
       model: usesConfiguredDefault
@@ -2083,6 +2087,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       }
       _bindHermesSessionToConversation(
         ref,
+        model: model,
         owner: owner,
         registry: registry,
         projectionStore: projectionStore,
@@ -2117,6 +2122,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   if (sessionId != null && sessionId.isNotEmpty) {
     _bindHermesSessionToConversation(
       ref,
+      model: model,
       owner: owner,
       registry: registry,
       projectionStore: projectionStore,
@@ -2198,6 +2204,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     // Past its preflight, the turn goes to its run.
     sendHandle?._beginStoring();
     noteRunStart(sessionId);
+    final told = _hermesToldNow(ref);
     onRunStarting?.call();
     // A Desktop gateway keeps the session's history itself.
     if (responseStartsNewChain && !isDesktop) noteLeftOut(responseHistory);
@@ -2320,6 +2327,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         sessionId = establishedSessionId;
         _bindHermesSessionToConversation(
           ref,
+          model: model,
           owner: owner,
           registry: registry,
           projectionStore: projectionStore,
@@ -2413,6 +2421,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
+      onMayHaveTurn: () => _markToldToHermes(
+        ref,
+        owner._conversationSnapshot,
+        assistantMessageId,
+        told,
+      ),
       onPromptStored: (stored) {
         final rowId = stored.rowId;
         projection.turnStoredIn(stored.turnRowIds);
@@ -2535,6 +2549,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // Past its preflight, the turn goes to its run.
   sendHandle?._beginStoring();
   noteRunStart(sessionId);
+  final told = _hermesToldNow(ref);
   onRunStarting?.call();
   noteLeftOut(conversationHistory);
   await dispatchHermesRun(
@@ -2553,6 +2568,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     appendStatus: appendProjectedStatus,
     updateMessage: updateProjectedMessage,
     reportStopError: reportTerminalCleanupError,
+    onMayHaveTurn: () => _markToldToHermes(
+      ref,
+      owner._conversationSnapshot,
+      assistantMessageId,
+      told,
+    ),
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,
@@ -2758,6 +2779,7 @@ Future<void> dispatchHermesRunFromChatForTest(
     localDocumentPromptText: localDocumentPromptText,
     localDocumentEnvelopes: localDocumentEnvelopes,
     reasoningEffort: ref.read(configuredReasoningEffortProvider),
+    model: ref.read(selectedModelProvider),
     question: question ?? HermesHistoryQuestion(),
     lateSessionCleanupDeadline: lateSessionCleanupDeadline,
     voiceContext: voiceContext,

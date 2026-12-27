@@ -1111,17 +1111,15 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
             _hasHosts ? Uri.parse(widget.hosts.first) : _resolvedRemoteUri,
           ),
         if (widget.offline && !widget.anySite) heldNetworkScript(),
-        if (webEmbedLinksScript(
-              held: widget.offline,
-              android: defaultTargetPlatform == TargetPlatform.android,
-            )
-            case final script?)
-          UserScript(
-            source: script,
-            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-            forMainFrameOnly: false,
-            allowedOriginRules: const {'*'},
+        UserScript(
+          source: webEmbedLinksScript(
+            held: widget.offline,
+            android: defaultTargetPlatform == TargetPlatform.android,
           ),
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: false,
+          allowedOriginRules: const {'*'},
+        ),
       ]),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,

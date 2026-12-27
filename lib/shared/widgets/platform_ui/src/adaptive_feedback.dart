@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -334,6 +335,10 @@ class _IOSBanner extends StatefulWidget {
 }
 
 class _IOSBannerState extends State<_IOSBanner> {
+  static const double _iconSize = 20;
+  static const double _gap = 10;
+  static const double _minimumAction = 36;
+
   Timer? _timer;
 
   @override
@@ -348,9 +353,46 @@ class _IOSBannerState extends State<_IOSBanner> {
     super.dispose();
   }
 
+  /// Whether the action goes under the message in a row of [width]: beside it,
+  /// the two don't fit on one line, and it would take more than a third of the
+  /// row, as on the native chat page (`ChatNoticeCapsule`).
+  bool _actionGoesUnder(BuildContext context, double width, TextStyle style) {
+    final weight = MediaQuery.boldTextOf(context) ? FontWeight.bold : null;
+    double widthOf(String text, TextStyle style) => TextPainter.computeWidth(
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(fontWeight: weight),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+
+    final action = max(
+      _minimumAction,
+      _gap +
+          widthOf(
+            widget.action!,
+            CupertinoTheme.of(context).textTheme.actionTextStyle,
+          ),
+    );
+    final message =
+        _iconSize +
+        _gap +
+        widthOf(
+          widget.message,
+          DefaultTextStyle.of(context).style.merge(style),
+        );
+    return message + action > width && action > width / 3;
+  }
+
   @override
   Widget build(BuildContext context) {
     final conduitTheme = Theme.of(context).extension<ConduitThemeExtension>();
+    final style = TextStyle(
+      color:
+          conduitTheme?.textPrimary ??
+          CupertinoColors.label.resolveFrom(context),
+    );
     final bannerColor =
         conduitTheme?.surfaceContainerHighest ??
         CupertinoColors.secondarySystemBackground.resolveFrom(context);
@@ -411,31 +453,39 @@ class _IOSBannerState extends State<_IOSBanner> {
                     horizontal: 14,
                     vertical: 12,
                   ),
-                  child: Row(
-                    children: [
-                      Icon(icon, color: tint, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          widget.message,
-                          style: TextStyle(
-                            color:
-                                conduitTheme?.textPrimary ??
-                                CupertinoColors.label.resolveFrom(context),
-                          ),
-                        ),
-                      ),
-                      if (widget.action != null)
-                        CupertinoButton(
-                          padding: const EdgeInsets.only(left: 10),
-                          minimumSize: const Size(36, 36),
-                          onPressed: () {
-                            widget.onActionPressed?.call();
-                            widget.onDismiss();
-                          },
-                          child: Text(widget.action!),
-                        ),
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, row) {
+                      final words = Row(
+                        children: [
+                          Icon(icon, color: tint, size: _iconSize),
+                          const SizedBox(width: _gap),
+                          Expanded(child: Text(widget.message, style: style)),
+                        ],
+                      );
+                      final action = widget.action;
+                      if (action == null) return words;
+                      final button = CupertinoButton(
+                        padding: const EdgeInsets.only(left: _gap),
+                        minimumSize: const Size.square(_minimumAction),
+                        onPressed: () {
+                          widget.onActionPressed?.call();
+                          widget.onDismiss();
+                        },
+                        child: Text(action, textAlign: TextAlign.end),
+                      );
+                      if (_actionGoesUnder(context, row.maxWidth, style)) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [words, button],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: words),
+                          button,
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],

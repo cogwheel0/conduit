@@ -9,6 +9,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show chatStorageKindOf;
+import 'package:conduit_core/services/direct_replay_output.dart'
+    show kSavedOnDirectConnectionMetadataKey, savedOnDirectConnection;
 
 /// Where a model's words go. A chat changes from one to another only by the
 /// user's hand: when its model is gone, an automatic choice may stand in for
@@ -29,13 +31,15 @@ extension type const ModelService._(String _name) {
 
   /// The service of the model [chat] was saved with as [id], for one no
   /// longer listed. A server may name a model of its own like a Direct one:
-  /// in an account's chat, only an answer that came over a Direct connection
-  /// says that it is one.
+  /// in an account's chat, only what the app saved with it
+  /// ([savedOnDirectConnection]), or an answer that came over a Direct
+  /// connection, says that it is one.
   factory ModelService.saved(String id, Conversation? chat) {
     final direct = DirectModelId.decode(id);
     if (direct != null &&
         (chatStorageKindOf(chat) != ChatStorageKind.openWebUi ||
-            chat!.messages.any(
+            chat!.metadata[kSavedOnDirectConnectionMetadataKey] == id ||
+            chat.messages.any(
               (m) =>
                   m.model == id && m.metadata?['transport'] == kDirectTransport,
             ))) {

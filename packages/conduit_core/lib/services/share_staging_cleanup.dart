@@ -11,8 +11,12 @@ const shareStagingDirectoryName = 'conduit-shared-intents';
 /// Where the native chat page copies what its pickers picked
 /// (`StagedPicks.directoryName` in `ios/ConduitScreens`).
 const nativePickStagingDirectoryName = 'conduit-native-picks';
+
+/// Where [takePickedFile] puts what the system's pickers picked.
+const _pickedFilesDirectoryName = 'conduit-picked-files';
 const _ownedTemporaryStagingDirectories = {
   shareStagingDirectoryName,
+  _pickedFilesDirectoryName,
   'conduit-native-paste',
   'conduit-app-intents',
   nativePickStagingDirectoryName,
@@ -192,6 +196,108 @@ Future<IncomingSharedFileStageResult> stageIncomingSharedFileWithResult(
     await _deletePluginCacheRootFileIfSafe(normalized);
   }
   return (file: destination, copied: true);
+}
+
+/// How long a picked or shared file that nothing deleted is kept, as after a
+/// crash.
+const _stagedFileAge = Duration(days: 7);
+
+/// Gives a file from one of the system's pickers a path of its own, deleted
+/// with its attachment. A picker may hand out one path twice, and an upload is
+/// known by its path. The picker's copy in one of the app's own temporary
+/// directories is moved, which costs nothing for a large video; any other file
+/// is copied by the system, and stays.
+Future<File> takePickedFile(String filePath) async {
+  final directory = await _ensureOwnedTemporaryStagingDirectory(
+    _pickedFilesDirectoryName,
+  );
+  final source = File(path.normalize(path.absolute(filePath)));
+  final target = path.join(
+    directory.path,
+    '${_uuid.v4()}-${_safeStagingFileName(path.basename(source.path))}',
+  );
+  final hostCache = await ShareStagingPort.hostDefault.cacheRoot();
+  final cache = await hostCache?.resolveSymbolicLinks();
+  final resolved = await source.resolveSymbolicLinks();
+  final inCache = cache != null && path.isWithin(cache, resolved);
+  if (inCache || path.isWithin(path.dirname(directory.path), resolved)) {
+    try {
+      final moved = await source.rename(target);
+      if (inCache) await _deletePickersFolder(resolved, cache);
+      return moved;
+    } on FileSystemException {
+      // Copied below.
+    }
+  }
+  try {
+    return await source.copy(target);
+  } on FileSystemException {
+    final partial = File(target);
+    if (await partial.exists()) await partial.delete();
+    rethrow;
+  }
+}
+
+/// Deletes the folder in [cache] that a picker made for the one file at
+/// [picked], unless something else is in it.
+Future<void> _deletePickersFolder(String picked, String cache) async {
+  final folder = path.dirname(picked);
+  if (path.equals(folder, cache)) return;
+  try {
+    await Directory(folder).delete();
+  } on FileSystemException {
+    // Not empty.
+  }
+}
+
+/// Deletes the files that pickers and the share sheet brought, and an earlier
+/// run left behind, or an earlier version of the app, which deleted none that
+/// Android had shared and left the pickers' own copies.
+///
+/// Those that a stored upload still names stay, however old: [queuedNames]
+/// gives their names, asked only when there is something to delete, and where
+/// it fails nothing goes. For the start of the app: a message box holds files
+/// that nothing stored names.
+Future<void> sweepStagedFiles({
+  required Future<Set<String>> Function() queuedNames,
+  DateTime? now,
+}) async {
+  final before = (now ?? DateTime.now()).subtract(_stagedFileAge);
+  final temp = Directory.systemTemp.path;
+  try {
+    final cache = (await ShareStagingPort.hostDefault.cacheRoot())?.path;
+    // As the plugin names it: a folder in it for each pick.
+    final picker = cache == null ? null : path.join(cache, 'file_picker');
+    final old = [
+      for (final folder in [
+        path.join(temp, _pickedFilesDirectoryName),
+        path.join(temp, shareStagingDirectoryName),
+        if (cache != null) path.join(cache, shareStagingDirectoryName),
+        ?picker,
+      ])
+        if (await FileSystemEntity.type(folder, followLinks: false) ==
+            FileSystemEntityType.directory)
+          await for (final entry in Directory(folder)
+              .list(recursive: true, followLinks: false))
+            if (entry is File && (await entry.stat()).changed.isBefore(before))
+              entry,
+    ];
+    if (old.isEmpty) return;
+    final queued = await queuedNames();
+    for (final file in old) {
+      if (queued.contains(path.basename(file.path))) continue;
+      await file.delete();
+      if (picker != null && path.isWithin(picker, file.path)) {
+        await _deletePickersFolder(file.path, picker);
+      }
+    }
+  } catch (error) {
+    DebugLogger.warning(
+      'staged-files-not-swept',
+      scope: 'attachments/cleanup',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
 }
 
 /// Issues a one-use deletion lease after resolving a regular direct child of a
@@ -451,7 +557,7 @@ Future<File?> resolveConvertedUploadFile(String filePath) async {
   final resolved = await _resolveRegularFileDirectlyUnderRoot(
     normalized,
     Directory(parentPath),
-    requireRootDirectlyUnderSystemTemp: true,
+    requireRootDirectlyUnder: Directory.systemTemp,
   );
   if (resolved == null || path.basename(resolved) != _convertedUploadFileName) {
     return null;
@@ -641,22 +747,31 @@ Future<_ShareStagingPathResolution> _resolveOwnedStagingFileWithStatus(
   }
 
   var resolutionIndeterminate = false;
-  for (final directoryName in allowedDirectoryNames) {
-    final root = Directory(path.join(Directory.systemTemp.path, directoryName));
-    final resolution = await _resolveRegularFileDirectlyUnderRootWithStatus(
-      filePath,
-      root,
-      requireRootDirectlyUnderSystemTemp: true,
-    );
-    if (resolution.ownership == ShareStagingPathOwnership.owned) {
-      return resolution;
+  var nativeResolutionFailed = false;
+  final temporaryRoots = [Directory.systemTemp];
+  try {
+    if (await ShareStagingPort.hostDefault.cacheRoot() case final cache?) {
+      temporaryRoots.add(cache);
     }
-    if (resolution.ownership == ShareStagingPathOwnership.indeterminate) {
-      resolutionIndeterminate = true;
+  } catch (_) {
+    nativeResolutionFailed = true;
+  }
+  for (final temporaryRoot in temporaryRoots) {
+    for (final directoryName in allowedDirectoryNames) {
+      final resolution = await _resolveRegularFileDirectlyUnderRootWithStatus(
+        filePath,
+        Directory(path.join(temporaryRoot.path, directoryName)),
+        requireRootDirectlyUnder: temporaryRoot,
+      );
+      if (resolution.ownership == ShareStagingPathOwnership.owned) {
+        return resolution;
+      }
+      if (resolution.ownership == ShareStagingPathOwnership.indeterminate) {
+        resolutionIndeterminate = true;
+      }
     }
   }
 
-  var nativeResolutionFailed = false;
   if (allowedDirectoryNames.contains(shareStagingDirectoryName)) {
     try {
       final nativeRoot =
@@ -706,12 +821,12 @@ Future<Directory?> _nativeShareStagingRoot() =>
 Future<String?> _resolveRegularFileDirectlyUnderRoot(
   String filePath,
   Directory root, {
-  bool requireRootDirectlyUnderSystemTemp = false,
+  Directory? requireRootDirectlyUnder,
 }) async {
   final resolution = await _resolveRegularFileDirectlyUnderRootWithStatus(
     filePath,
     root,
-    requireRootDirectlyUnderSystemTemp: requireRootDirectlyUnderSystemTemp,
+    requireRootDirectlyUnder: requireRootDirectlyUnder,
   );
   return resolution.ownership == ShareStagingPathOwnership.owned
       ? resolution.path
@@ -722,7 +837,7 @@ Future<_ShareStagingPathResolution>
 _resolveRegularFileDirectlyUnderRootWithStatus(
   String filePath,
   Directory root, {
-  bool requireRootDirectlyUnderSystemTemp = false,
+  Directory? requireRootDirectlyUnder,
 }) async {
   try {
     final normalized = path.normalize(path.absolute(filePath));
@@ -741,11 +856,11 @@ _resolveRegularFileDirectlyUnderRootWithStatus(
     }
 
     final resolvedRoot = path.normalize(await root.resolveSymbolicLinks());
-    if (requireRootDirectlyUnderSystemTemp) {
-      final resolvedSystemTemp = path.normalize(
-        await Directory.systemTemp.resolveSymbolicLinks(),
+    if (requireRootDirectlyUnder != null) {
+      final resolvedParent = path.normalize(
+        await requireRootDirectlyUnder.resolveSymbolicLinks(),
       );
-      if (!path.equals(path.dirname(resolvedRoot), resolvedSystemTemp)) {
+      if (!path.equals(path.dirname(resolvedRoot), resolvedParent)) {
         return (ownership: ShareStagingPathOwnership.notOwned, path: null);
       }
     }

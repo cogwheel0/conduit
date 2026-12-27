@@ -2,6 +2,33 @@ part of 'chat_draft_queue_test.dart';
 
 /// What the end of a batch leaves as it is.
 void _batchEndCases() {
+  test('a batch that waits for the account\'s settings as the account is left '
+      'is taken back, and goes once it is asked for', () async {
+    final s = await _Session.start();
+    s.api.settingsGate = Completer<void>();
+    s.queue.enqueue('Mine');
+    s.finishResponse();
+    await s.until(
+      () => s.container.read(chatMessagesProvider).length == 4,
+    );
+
+    s.queue.leaveAccount();
+    s.api.settingsGate!.complete();
+    await s.until(() => s.active?.phase != ChatDraftQueuePhase.admitting);
+    await s.settle();
+    check(s.active!.drafts.single.text).equals('Mine');
+    check(s.active!.admissionFailed).isTrue();
+    check(s.active!.refusal).isNull();
+    check(await s.sentUserRows()).isEmpty();
+    check(await s.completions()).isEmpty();
+    check(s.container.read(chatMessagesProvider).map((m) => m.id))
+        .deepEquals(['u0', 'a0']);
+
+    s.queue.retryAdmission();
+    await s.until(() => s.active == null);
+    check((await s.sentUserRows()).single.content).equals('Mine');
+  });
+
   test(
     'a yes stays its own queue\'s while another chat\'s batch ends',
     () async {

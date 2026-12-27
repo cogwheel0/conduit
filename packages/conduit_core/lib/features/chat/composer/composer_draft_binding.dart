@@ -46,6 +46,10 @@ class _Draft {
   /// send makes.
   ComposerDraftContext? sentFrom;
 
+  /// How often [shown] was edited: the same words typed again are another
+  /// draft than the one that was sent.
+  int edits = 0;
+
   /// The send the input was emptied for, while its answer is awaited: a
   /// refused one brings its words back over [under], which waits for that.
   int? emptiedFor;
@@ -56,6 +60,9 @@ class _Draft {
   String Function(String snapshot)? withoutPost;
   bool postRewritten = false;
   String? queued;
+
+  /// Whether its last write failed: the row does not hold [content].
+  bool unsaved = false;
 
   /// The draft that the [text] shown here moved to, and the last write before
   /// that. It stays here too until a later write has stored it there, or until
@@ -130,12 +137,23 @@ class MessageBoxes {
     (binding) => binding._beginsNewChat && binding._prefill == null,
   );
 
+  /// Whether one hears words now.
+  bool get listen =>
+      _bindings.any((binding) => binding.listening?.call() ?? false);
+
   /// Runs [empty] when words or listening end and no new chat is begun; the
   /// answer ends that.
   void Function() whenEmpty(void Function() empty) {
     _whenEmpty.add(empty);
     return () => _whenEmpty.remove(empty);
   }
+
+  /// The temporary chat [chatId], left by now, was saved: the words left in it
+  /// are the draft of the saved one, [saved].
+  Future<void> savedAside(String chatId, ComposerDraftContext saved) =>
+      Future.wait([
+        for (final binding in _bindings) ?binding._savedAside(chatId, saved),
+      ]);
 
   /// A box holds nothing any more, or listens no more.
   void ended() {
@@ -266,10 +284,18 @@ class ComposerDraftBinding {
     }
     _draft
       ?..shown = snapshot
+      ..edits += 1
       ..known = true
       ..putIn = false
       ..sent = false
       ..emptiedFor = null;
+  }
+
+  /// Which draft a send takes, for [markSent]: another number once it is
+  /// edited, whatever it says by then.
+  int get draftEdits {
+    if (!_disposed) _observe();
+    return _draft?.edits ?? 0;
   }
 
   /// The chat and account the input is bound to now; null before the first
@@ -343,20 +369,23 @@ class ComposerDraftBinding {
   }
 
   /// Saves what was left in other chats before there was a store, where there
-  /// is one by now. For the host to call when one opens, too: the chat on
-  /// screen need not change then.
+  /// is one by now, and what could not be written there. For the host to call
+  /// when a store opens, too: the chat on screen need not change then.
   void saveLeft() {
     if (_disposed) return;
-    for (final draft in _drafts) {
-      if (draft == _draft ||
-          draft.context.store != null ||
-          draft.context.temporary ||
-          draft.content.isEmpty) {
-        continue;
-      }
-      unawaited(_write(draft));
-    }
+    _writeAll(
+      (draft) =>
+          draft.unsaved ||
+          draft.context.store == null &&
+              !draft.context.temporary &&
+              draft.content.isNotEmpty,
+    ).ignore();
   }
+
+  Future<void> _writeAll(bool Function(_Draft draft) left) => Future.wait([
+    for (final draft in _drafts)
+      if (draft != _draft && left(draft)) _write(draft),
+  ]);
 
   Future<void> _bind(
     ComposerDraftContext next, {
@@ -385,7 +414,7 @@ class ComposerDraftBinding {
         previous != null &&
         previous.owner == next.owner &&
         previous.scope == next.scope &&
-        identical(previous.store, next.store);
+        (identical(previous.store, next.store) || previous.store == null);
     if (moves) {
       _drafts.remove(_find(next));
       from!.context = next;
@@ -401,6 +430,12 @@ class ComposerDraftBinding {
     _loading = false;
     _loadFailed = false;
     _failureOver();
+    // Kept only here until now: its chat was stored nowhere, and has no row.
+    if (moves && previous.store == null) {
+      _edited = edited || draft.content.isNotEmpty;
+      if (_edited) await _save();
+      return;
+    }
     if (moves) {
       _loading = true;
       _edited = false;
@@ -443,6 +478,7 @@ class ComposerDraftBinding {
         ..shown = snapshot
         ..read = draft.known = true
         ..sentFrom = from!.sentFrom ?? from.context
+        ..edits = from.edits
         ..sent = from.sent;
       _edited = edited;
       return;
@@ -460,9 +496,11 @@ class ComposerDraftBinding {
         prefill.follows(next)) {
       _prefill = prefill;
       _edited = true;
-      draft.cover(snapshot, putIn: true, since: from?.under?.since);
+      draft
+        ..cover(snapshot, putIn: true, since: from?.under?.since)
+        ..edits = from!.edits;
       _moveOn(
-        from!,
+        from,
         draft,
         snapshot,
         leaves:
@@ -488,7 +526,9 @@ class ComposerDraftBinding {
         (modeChanged || edited);
     if (brought) {
       if (draft.shown == left) draft.uncover();
-      draft.cover(snapshot, putIn: from!.putIn, since: from.under?.since);
+      draft
+        ..cover(snapshot, putIn: from!.putIn, since: from.under?.since)
+        ..edits = from.edits;
       _moveOn(from, draft, snapshot, leaves: !modeChanged);
     }
     if (modeChanged) {
@@ -553,7 +593,7 @@ class ComposerDraftBinding {
 
   Future<void> _write(_Draft draft) async {
     if (draft.context case final left when left.store == null) {
-      final store = left.temporary ? null : storeOf?.call(left);
+      final store = left.temporary || _disposed ? null : storeOf?.call(left);
       if (store == null) return;
       draft.context = (
         owner: left.owner,
@@ -572,15 +612,34 @@ class ComposerDraftBinding {
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
         return draft.queued = draft.content;
       });
+      draft.unsaved = false;
       if (draft == _draft) _failureOver();
       if (context.store != null) _clearMoved(draft, write);
     } catch (error) {
       _logFailure('draft-save-failed', error);
-      draft.queued = null;
+      draft
+        ..queued = null
+        ..unsaved = true;
       if (!_disposed && draft == _draft && _context == _requested) {
         _report(_context!, loading: false);
       }
     }
+  }
+
+  Future<void>? _savedAside(String chatId, ComposerDraftContext saved) {
+    final draft = _drafts
+        .where(
+          (draft) =>
+              draft != _draft &&
+              draft.context.temporary &&
+              draft.context.chatId == chatId &&
+              draft.context.owner == saved.owner &&
+              draft.context.scope == saved.scope,
+        )
+        .lastOrNull;
+    if (draft == null) return null;
+    draft.context = saved;
+    return draft.content.isEmpty ? null : _write(draft);
   }
 
   /// Logs a draft that could not be read or kept, by the error's type only:
@@ -777,6 +836,7 @@ class ComposerDraftBinding {
         if (!_restore(nextSnapshot)) return false;
         _draft!
           ..shown = _observed
+          ..edits += 1
           ..putIn = false
           ..sent = false;
         _revision++;
@@ -790,6 +850,7 @@ class ComposerDraftBinding {
     if (draft.known && draft.shown != expectedSnapshot) return false;
     draft
       ..shown = nextSnapshot
+      ..edits += 1
       ..known = true
       ..putIn = false
       ..sent = false;
@@ -844,36 +905,53 @@ class ComposerDraftBinding {
     await _save();
   }
 
-  /// The text of [origin] that went along into the chat its send made, and is
-  /// still in the box, is sent there too.
-  void _markSentAlong(ComposerDraftContext origin, String sentSnapshot) {
-    final draft = _draft;
-    final from = draft?.sentFrom;
-    if (_disposed ||
-        from == null ||
-        draft!.shown != sentSnapshot ||
-        composerDraftKey(from) != composerDraftKey(origin)) {
-      return;
-    }
-    draft
-      ..sent = true
-      ..queued = null;
-  }
-
-  Future<void> markSent(
+  /// The text of [origin] that went along into the chat its send made is sent
+  /// there too: out of the box as soon as that empties, and out of a chat left
+  /// since, or whose box is closed, now. Runs what it changes here at once.
+  Future<void> _markSentAlong(
     ComposerDraftContext origin,
     String sentSnapshot,
-  ) async {
+    bool Function(_Draft draft) isSent,
+  ) {
+    final left = <ComposerDraftContext>[];
+    for (final draft in _drafts) {
+      final from = draft.sentFrom;
+      if (from == null || composerDraftKey(from) != composerDraftKey(origin)) {
+        continue;
+      }
+      draft.sentFrom = null;
+      if (!isSent(draft)) continue;
+      draft.queued = null;
+      if (draft == _draft && !_disposed) {
+        draft.sent = true;
+      } else {
+        draft.uncover();
+        left.add(draft.context);
+      }
+    }
+    return Future.wait([for (final at in left) _clearRow(at, sentSnapshot)]);
+  }
+
+  /// [sentSnapshot], sent from [origin], is stored as a message. [edits] is
+  /// [draftEdits] as it was sent: a draft edited since is not that one, though
+  /// it says the same. Null goes by the text alone.
+  Future<void> markSent(
+    ComposerDraftContext origin,
+    String sentSnapshot, {
+    int? edits,
+  }) async {
+    bool isSent(_Draft draft) =>
+        draft.shown == sentSnapshot && (edits == null || draft.edits == edits);
     // Before anything is awaited: the box can be left right away.
-    _markSentAlong(origin, sentSnapshot);
+    final along = [_markSentAlong(origin, sentSnapshot, isSent)];
     if (!_disposed &&
         _context != null &&
         composerDraftKey(_context!) == composerDraftKey(origin)) {
       await _save();
-      _markSentAlong(origin, sentSnapshot);
+      along.add(_markSentAlong(origin, sentSnapshot, isSent));
     }
-    if (_disposed ? null : _find(origin) case final draft?) {
-      if (draft.shown != sentSnapshot) {
+    if (_find(origin) case final draft?) {
+      if (!isSent(draft)) {
         // A text put in during the send has it for its draft.
         final under = draft.under;
         if (under?.draft != sentSnapshot) return;
@@ -888,13 +966,15 @@ class ComposerDraftBinding {
       draft.queued = null;
       _clearMoved(draft);
     }
-    await _clearRow(origin, sentSnapshot);
+    await Future.wait([...along, _clearRow(origin, sentSnapshot)]);
   }
 
   Future<void> flush() async {
     if (_disposed) return;
     final context = _context;
+    final left = _writeAll((draft) => draft.unsaved);
     await _save();
+    await left;
     await context?.store?.flush();
   }
 
@@ -907,6 +987,5 @@ class ComposerDraftBinding {
     _version++;
     _controller.removeListener(_changed);
     await write;
-    _drafts.clear();
   }
 }

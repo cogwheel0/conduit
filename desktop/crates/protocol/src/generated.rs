@@ -3307,13 +3307,21 @@ pub struct MessageBlockDto {
     /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
     /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
     /// code's sentence, naming `errorName`, and `error` for a code they do
-    /// not know. Absent otherwise.
+    /// not know. Or a file the message's model did not take, as the core's
+    /// `FileRefusalReason`, with `errorName` and `errorLimit`. Absent
+    /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
     /// `error` of a `failure.<code>` `type`: the connection or server it is
-    /// about, as the person named it, else its kind.
+    /// about, as the person named it, else its kind; absent for a provider of
+    /// no known kind, which hosts call by a word of their own. Of a refused
+    /// file: the file's name, absent where the reason is about no one file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_name: Option<String>,
+    /// `error` of a refused file: how many files, images or pages, or how
+    /// many MB, where the reason has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_limit: Option<i64>,
     /// `error` of a `failure.<code>` `type`: what the server said, for a
     /// second line. Untrusted: plain text, never markdown or a link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4299,6 +4307,10 @@ pub enum CallCommandKind {
     /// Stop listen `CallCommand.listen` and drop what it heard.
     #[serde(rename = "stopListen")]
     StopListen,
+    /// Stop listen `CallCommand.listen` at a mute, and still report the words
+    /// said in it, then its end. Another listen may begin before they come.
+    #[serde(rename = "finishListen")]
+    FinishListen,
     /// Open the realtime audio: the microphone and the speaker on one
     /// echo-cancelled engine, over `WS` `CallCommand.path`. Answered once
     /// the audio runs, or with why it cannot.
@@ -6454,17 +6466,19 @@ pub struct ChatMessageVersionDto {
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Its model's name when it answered, as `ChatMessageDto.modelName`.
+    /// Its model's name when it answered, as `ChatMessageDto.modelName`, and
+    /// the one its row shows, as `AnswerPresentationDto.displayName`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
-    /// This version's own sources (a regenerated answer searches again),
-    /// then those of earlier answers it cites, as `ChatMessageDto.sources`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Its own sources, then those of earlier answers it cites, as
+    /// `ChatMessageDto.sources`.
     #[serde(default)]
     pub sources: Vec<ChatSourceDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatUsageDto>,
-    /// This answer, ready to draw, as `ChatMessageDto.blocks`. A version
-    /// keeps no status timeline.
+    /// Ready to draw, as `ChatMessageDto.blocks`; no status timeline.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
     /// This answer's artifacts, as `ChatMessageDto.artifacts`.
@@ -6476,8 +6490,7 @@ pub struct ChatMessageVersionDto {
     /// Its saved merged response, as `ChatMessageDto.merged`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged: Option<String>,
-    /// The server still reports it as being written (another column of a
-    /// comparison that is still answering).
+    /// Still being written (another column of a comparison).
     #[serde(default)]
     pub streaming: bool,
     /// Set when this answer failed.
@@ -6726,14 +6739,14 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words. Absent when
-    /// `errorType` names it.
+    /// The last failure, in the server's words. Absent when it said none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-    /// the server takes messages at its https address only. A type a screen
+    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+    /// the server takes messages at its https address only, or `notAllowed`
+    /// when it stopped as the account may not do this there. A type a screen
     /// does not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
@@ -7322,6 +7335,41 @@ pub struct ChatOlderResult {
     /// of prepending to it.
     #[serde(default)]
     pub reset: bool,
+}
+
+/// Params for `chats.answerNames`: what the stored answers of `chatId` a
+/// window shows, their older versions too, are named by. Those being written
+/// need no asking for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerNamesQuery {
+    pub chat_id: String,
+    #[serde(default)]
+    pub answers: Vec<AnswerToName>,
+}
+
+/// What an answer is named by: its model and `modelName`, as `chats.get` gave
+/// them. No id: an answer and an older version of it can have the same one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerToName {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
+}
+
+/// Reply to `chats.answerNames`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerNames {
+    /// The name for each of what was asked for, in that order, as
+    /// `AnswerPresentationDto.displayName`. Empty where the chat names its
+    /// answers itself: they keep the names they have.
+    #[serde(default)]
+    pub names: Vec<String>,
+    /// The names of the answers being written, by the ids `turn.started` gave.
+    #[serde(default)]
+    pub written: BTreeMap<String, String>,
 }
 
 /// Params for `chats.fork`: a new chat from the start of `chatId` to
@@ -8128,9 +8176,9 @@ pub enum MentionKind {
     Unknown,
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerMentionDto {
@@ -9157,6 +9205,67 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
+}
+
+/// Params for `embeds.htmlFile`: a file's `text`, with the name and type its
+/// holder gives it. The text is untrusted.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlFileQuery {
+    pub name: String,
+    #[serde(default)]
+    pub content_type: String,
+    pub text: String,
+    /// Whether the page itself is wanted. A UI that draws its own asks only what
+    /// there is to say of it, `HtmlFileDocument.tooLong` and
+    /// `HtmlFileDocument.missesParts`: a long one, escaped, can be more than a
+    /// socket takes in one message.
+    #[serde(default = "default_html_file_query_with_page")]
+    pub with_page: bool,
+}
+
+impl std::fmt::Debug for HtmlFileQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HtmlFileQuery(<redacted>)")
+    }
+}
+
+fn default_html_file_query_with_page() -> bool {
+    true
+}
+
+/// Reply to `embeds.htmlFile`: the file as a page that loads nothing. Without
+/// `html` there is its source alone.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlFileDocument {
+    /// The page, to load as a string. Null for a file that is no HTML, or one
+    /// that is `tooLong`, or when it wasn't wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    /// The address to load `html` at.
+    #[serde(default)]
+    pub base_url: String,
+    /// Run this in every frame, before the page's own scripts.
+    #[serde(default)]
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that hold the page to no host:
+    /// set them before the page loads, and load none where they can't be set.
+    #[serde(default)]
+    pub content_rules: String,
+    /// An HTML file too long to be drawn: say so above its source.
+    #[serde(default)]
+    pub too_long: bool,
+    /// It would load something it doesn't hold itself: say that parts of it may
+    /// be missing.
+    #[serde(default)]
+    pub misses_parts: bool,
+}
+
+impl std::fmt::Debug for HtmlFileDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HtmlFileDocument(<redacted>)")
+    }
 }
 
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
@@ -16076,7 +16185,8 @@ fn default_draft_stored() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     pub text: String,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
@@ -16880,6 +16990,10 @@ pub enum ServerAddressProblemCode {
     ServerMissing,
     #[serde(rename = "differentServer")]
     DifferentServer,
+    /// Another saved server is reached there exactly so:
+    /// `ServerAddressSaveResult.savedAs`.
+    #[serde(rename = "savedOnAnotherServer")]
+    SavedOnAnotherServer,
     #[serde(rename = "needsSignIn")]
     NeedsSignIn,
     #[serde(rename = "proxySessionRevoked")]
@@ -17151,6 +17265,10 @@ pub struct ServerAddressSaveResult {
     pub confirmation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
+    /// What Accounts calls the server the address is saved on
+    /// (`ServerAddressProblemCode.savedOnAnotherServer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_as: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_text: Option<String>,
     /// The server's addresses after the change; not told by
@@ -19750,7 +19868,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent `text` as it is.
     #[serde(default)]
     pub mentions: Vec<ComposerMentionDto>,
     /// Open WebUI toggle filters chosen in the + menu.
@@ -19810,19 +19929,26 @@ pub struct SendTurn {
     /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
-    /// In a temporary chat a Direct connection or an Apple model was asked in
-    /// last, a turn on a model of the account's is refused (`conflict`,
-    /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
-    /// would go to that account's server, which has not been sent it. The
-    /// refusal's args are what to ask the person: `server`, its saved name;
-    /// `serverHost`, where another account has that name too; `model`;
-    /// `documents`, where the chat has some, whose text stays on this device;
-    /// and `onlyTemporary`, where every chat of the account is temporary.
+    /// In a temporary chat, a turn on a model that runs elsewhere than the one
+    /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
+    /// nothing: everything said in the chat would go to the account's server, or
+    /// to that Direct connection, Private Cloud Compute or Hermes, which has not
+    /// been sent it. Not on Apple's on-device model, which sends nothing. The
+    /// refusal's args are what to ask the person: `server`, the name of the
+    /// account's server or of the connection; `serverHost`, where another one has
+    /// that name too; `model`; `documents`, where the chat has some, whose text
+    /// stays on this device; `documentsSent`, where their text goes along;
+    /// `hermesKeeps`, where Hermes answers, which keeps the question and the
+    /// answer in a session of its own until somebody deletes it there;
+    /// `staysHere`, where nothing said before goes along and that is all there is
+    /// to ask, once in a chat; and `onlyTemporary`, where every chat of the
+    /// account is temporary.
     ///
     /// After a yes, the same message with this set to the refusal's
-    /// `agreement`. The chat goes on as another temporary chat, the account's:
-    /// `route.remap` names it, as does the answer. A yes holds for the chat as
-    /// it was then: one that has changed is refused again.
+    /// `agreement`. On a model of the account's the chat goes on as another
+    /// temporary chat, the account's: `route.remap` names it, as does the answer.
+    /// A yes holds for the chat as it was then: one that has changed is refused
+    /// again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earlier_messages: Option<String>,
 }
@@ -19978,6 +20104,10 @@ pub struct TurnStarted {
     /// the others are still written: it did not wait for them.
     #[serde(default)]
     pub over: Vec<String>,
+    /// The name each of its answers shows, by id, as
+    /// `AnswerPresentationDto.displayName`: once stored, it is the same.
+    #[serde(default)]
+    pub display_names: BTreeMap<String, String>,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
@@ -23463,6 +23593,19 @@ pub mod methods {
         type Result = super::ChatOlderResult;
     }
 
+    /// The names answers go by now (`AnswerNamesQuery`), for a chat a window
+    /// has open: asked on `models.renamed`, in place of the whole chat.
+    ///
+    /// `chats.answerNames`: AnswerNamesQuery -> AnswerNames.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsAnswerNames;
+
+    impl RpcMethod for ChatsAnswerNames {
+        const NAME: &'static str = "chats.answerNames";
+        type Params = super::AnswerNamesQuery;
+        type Result = super::AnswerNames;
+    }
+
     /// Full-text search over titles and message bodies.
     ///
     /// `chats.search`: ChatSearchQuery -> ChatSearchResults.
@@ -25363,6 +25506,18 @@ pub mod methods {
         const NAME: &'static str = "embeds.document";
         type Params = super::EmbedDocumentQuery;
         type Result = super::EmbedDocument;
+    }
+
+    /// A file's text as a page: HTML a model wrote, say.
+    ///
+    /// `embeds.htmlFile`: HtmlFileQuery -> HtmlFileDocument.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsHtmlFile;
+
+    impl RpcMethod for EmbedsHtmlFile {
+        const NAME: &'static str = "embeds.htmlFile";
+        type Params = super::HtmlFileQuery;
+        type Result = super::HtmlFileDocument;
     }
 
     /// `embeds.artifact`: ArtifactDocumentQuery -> ArtifactDocument.
@@ -29251,6 +29406,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatOlderResult"),
     },
     MethodSpec {
+        name: "chats.answerNames",
+        params: Some("AnswerNamesQuery"),
+        result: Some("AnswerNames"),
+    },
+    MethodSpec {
         name: "chats.search",
         params: Some("ChatSearchQuery"),
         result: Some("ChatSearchResults"),
@@ -29999,6 +30159,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "embeds.document",
         params: Some("EmbedDocumentQuery"),
         result: Some("EmbedDocument"),
+    },
+    MethodSpec {
+        name: "embeds.htmlFile",
+        params: Some("HtmlFileQuery"),
+        result: Some("HtmlFileDocument"),
     },
     MethodSpec {
         name: "embeds.artifact",
@@ -31454,6 +31619,11 @@ pub mod events {
     /// model the next turn runs with changed (a new Default Model, say). No
     /// payload; `models.list` says what they are.
     pub const MODELS_CHANGED: &str = "models.changed";
+    /// The models on offer give other names than before: the first list with a
+    /// model in it was read, a model was renamed, came or went. No payload; a
+    /// window asks `chats.answerNames` for the answers it shows. A pick says
+    /// nothing here.
+    pub const MODELS_RENAMED: &str = "models.renamed";
     /// The daemon needs a page opened in the system browser: an MCP
     /// server's OAuth sign-in. Payload `OpenUrl`. The first window to hear it
     /// opens it.
@@ -31686,6 +31856,11 @@ pub const EVENTS: &[EventSpec] = &[
     },
     EventSpec {
         name: "models.changed",
+        payload: None,
+        scoped: false,
+    },
+    EventSpec {
+        name: "models.renamed",
         payload: None,
         scoped: false,
     },
@@ -31974,6 +32149,13 @@ pub enum Event {
     ///
     /// `models.changed`.
     ModelsChanged,
+    /// The models on offer give other names than before: the first list with a
+    /// model in it was read, a model was renamed, came or went. No payload; a
+    /// window asks `chats.answerNames` for the answers it shows. A pick says
+    /// nothing here.
+    ///
+    /// `models.renamed`.
+    ModelsRenamed,
     /// The daemon needs a page opened in the system browser: an MCP
     /// server's OAuth sign-in. Payload `OpenUrl`. The first window to hear it
     /// opens it.
@@ -32188,6 +32370,7 @@ impl Event {
             events::UI_SETTLED => Self::UiSettled(serde_json::from_value(payload)?),
             events::CAPABILITIES_CHANGED => Self::CapabilitiesChanged,
             events::MODELS_CHANGED => Self::ModelsChanged,
+            events::MODELS_RENAMED => Self::ModelsRenamed,
             events::OPEN_URL => Self::OpenUrl(serde_json::from_value(payload)?),
             events::WORKSPACE_CHANGED => Self::WorkspaceChanged(serde_json::from_value(payload)?),
             events::HERMES_CHANGED => Self::HermesChanged(serde_json::from_value(payload)?),
@@ -32276,6 +32459,7 @@ impl Event {
             Self::UiSettled(_) => events::UI_SETTLED,
             Self::CapabilitiesChanged => events::CAPABILITIES_CHANGED,
             Self::ModelsChanged => events::MODELS_CHANGED,
+            Self::ModelsRenamed => events::MODELS_RENAMED,
             Self::OpenUrl(_) => events::OPEN_URL,
             Self::WorkspaceChanged(_) => events::WORKSPACE_CHANGED,
             Self::HermesChanged(_) => events::HERMES_CHANGED,
@@ -32368,6 +32552,7 @@ impl Event {
             | Self::SocketHealth
             | Self::CapabilitiesChanged
             | Self::ModelsChanged
+            | Self::ModelsRenamed
             | Self::AuthChanged
             | Self::SettingsChanged
             | Self::SettingsInterfaceChanged
@@ -32462,10 +32647,13 @@ pub mod conformance {
         "AdminUserRef",
         "AdminUserRow",
         "AnswerFooterActionDto",
+        "AnswerNames",
+        "AnswerNamesQuery",
         "AnswerNotice",
         "AnswerPresentationDto",
         "AnswerRef",
         "AnswerText",
+        "AnswerToName",
         "ApiKeyCreated",
         "ApiKeyLogin",
         "ApiKeyValue",
@@ -32871,6 +33059,8 @@ pub mod conformance {
         "HermesWork",
         "HermesWorkChat",
         "HermesWorkWatch",
+        "HtmlFileDocument",
+        "HtmlFileQuery",
         "IntentAnswer",
         "IntentAsk",
         "IntentChat",
@@ -33357,10 +33547,13 @@ pub mod conformance {
             "AdminUserRef" => roundtrip::<super::AdminUserRef>(json),
             "AdminUserRow" => roundtrip::<super::AdminUserRow>(json),
             "AnswerFooterActionDto" => roundtrip::<super::AnswerFooterActionDto>(json),
+            "AnswerNames" => roundtrip::<super::AnswerNames>(json),
+            "AnswerNamesQuery" => roundtrip::<super::AnswerNamesQuery>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "AnswerPresentationDto" => roundtrip::<super::AnswerPresentationDto>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
+            "AnswerToName" => roundtrip::<super::AnswerToName>(json),
             "ApiKeyCreated" => roundtrip::<super::ApiKeyCreated>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
             "ApiKeyValue" => roundtrip::<super::ApiKeyValue>(json),
@@ -33770,6 +33963,8 @@ pub mod conformance {
             "HermesWork" => roundtrip::<super::HermesWork>(json),
             "HermesWorkChat" => roundtrip::<super::HermesWorkChat>(json),
             "HermesWorkWatch" => roundtrip::<super::HermesWorkWatch>(json),
+            "HtmlFileDocument" => roundtrip::<super::HtmlFileDocument>(json),
+            "HtmlFileQuery" => roundtrip::<super::HtmlFileQuery>(json),
             "IntentAnswer" => roundtrip::<super::IntentAnswer>(json),
             "IntentAsk" => roundtrip::<super::IntentAsk>(json),
             "IntentChat" => roundtrip::<super::IntentChat>(json),
@@ -34187,7 +34382,6 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe52ecd8e16cd, // constant kWaitToken
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
-    0xf87a215298e1, // constant reservedMethodPrefixes
     0x68f8dc2cad75, // dto AboutInfo
     0xe5cf6c16a7e9, // dto AcceptedResult
     0x11e0c5c77d99, // dto AccessEdit
@@ -34260,10 +34454,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x79b3685cf0e5, // dto AdminUserRef
     0xf3c36da691d5, // dto AdminUserRow
     0x1e1a1c2d3f6b, // dto AnswerFooterActionDto
+    0x2d204a9d583f, // dto AnswerNames
+    0x55600a9edc38, // dto AnswerNamesQuery
     0x8cb1eaee1cbc, // dto AnswerNotice
     0xddc93d920ffe, // dto AnswerPresentationDto
     0x0b2349ac2782, // dto AnswerRef
     0x474bce45aeab, // dto AnswerText
+    0x503b9a8617d7, // dto AnswerToName
     0x23ea70f9b3d3, // dto ApiKeyCreated
     0xcde987882109, // dto ApiKeyLogin
     0x486ad13619ca, // dto ApiKeyValue
@@ -34394,7 +34591,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
     0x79b8889b4584, // dto ChatMessageDto
-    0x13659068ef4a, // dto ChatMessageVersionDto
+    0xb93e4334f7fe, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -34669,6 +34866,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8765ce08238c, // dto HermesWork
     0x8be205386138, // dto HermesWorkChat
     0xe857cfa4a53c, // dto HermesWorkWatch
+    0xa3410389cb25, // dto HtmlFileDocument
+    0x10b337688415, // dto HtmlFileQuery
     0x9ae3a5bbd094, // dto IntentAnswer
     0x1275601b86cf, // dto IntentAsk
     0x9a4ff4d687c3, // dto IntentChat
@@ -34741,7 +34940,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0xcd1447670715, // dto MessageBlockDto
+    0x6630b521bcc4, // dto MessageBlockDto
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -34868,7 +35067,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa18b9b49c231, // dto ServerAddressRemoveRequest
     0x73ecd2759094, // dto ServerAddressReorderRequest
     0x3b323fe349e2, // dto ServerAddressSaveRequest
-    0x884fce236e6f, // dto ServerAddressSaveResult
+    0x14094b9009c8, // dto ServerAddressSaveResult
     0xb493e478180a, // dto ServerAddresses
     0x99a3c82ac044, // dto ServerDraft
     0xa73633c7fcf6, // dto ServerFile
@@ -34969,7 +35168,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
     0xb64f29b0df11, // dto TurnFinished
-    0x8ea0c53a2438, // dto TurnStarted
+    0xc20aba6eb1e3, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode
     0x95436e0b0e2c, // dto TwoStepResetToken
@@ -35089,7 +35288,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd28f4463ed6b, // enum ArtifactKindDto
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
-    0x663c207125f9, // enum CallCommandKind
+    0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
@@ -35176,7 +35375,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x027c505b0b19, // enum ServerAddressChangeOutcome
     0x429edb4e4a1f, // enum ServerAddressCheckOutcome
     0x04ce5f581eea, // enum ServerAddressConfirmation
-    0x2aefc8283b96, // enum ServerAddressProblemCode
+    0x11fdfb5cd1d5, // enum ServerAddressProblemCode
     0x70925fd4cc34, // enum ServerReachability
     0xbebd540032cc, // enum ServerWrittenKind
     0xf014df815a68, // enum SettingsKeyboard
@@ -35237,6 +35436,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x93e0c6225285, // event mcpApps.event
     0x7359f5a14689, // event messages.merge
     0x1ca05fe0fb0f, // event models.changed
+    0x3d355c0c6436, // event models.renamed
     0xa3b28fb4604d, // event notes.changed
     0x6dc8a8597ff8, // event notifications.answered
     0x89e9e78ac5cd, // event notifications.changed
@@ -35384,6 +35584,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e521ce0615c, // method chatSettings.check
     0x087ca471822b, // method chatSettings.get
     0x4846964b2c3c, // method chatSettings.save
+    0xc504f8f78c76, // method chats.answerNames
     0x959506cf4203, // method chats.bulk
     0x18deca49f529, // method chats.clone
     0x1b5fceb5841f, // method chats.cloneShared
@@ -35472,6 +35673,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x392cf0d80c18, // method embeds.artifact
     0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
+    0x4e244ef1fc23, // method embeds.htmlFile
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
@@ -35876,6 +36078,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd071c32a29bf, // name ConduitEvents.mcpAppsEvent
     0xdb1cd289a815, // name ConduitEvents.messagesMerge
     0xa7972f848483, // name ConduitEvents.modelsChanged
+    0x876697988d26, // name ConduitEvents.modelsRenamed
     0xe0520882fd50, // name ConduitEvents.notesChanged
     0x6ef8a86b80e8, // name ConduitEvents.notificationsAnswered
     0x64e0d24f84fa, // name ConduitEvents.notificationsChanged
@@ -36044,6 +36247,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc94f9a982234, // name ConduitMethods.chatSettingsGet
     0x8a2d15ad98f2, // name ConduitMethods.chatSettingsPrefix
     0xbcd9e8350d91, // name ConduitMethods.chatSettingsSave
+    0xa7ab8d426bb7, // name ConduitMethods.chatsAnswerNames
     0xc72b7492f934, // name ConduitMethods.chatsBulk
     0x42490701452c, // name ConduitMethods.chatsClone
     0xcf6460f1a6ff, // name ConduitMethods.chatsCloneShared
@@ -36141,6 +36345,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
     0x5ada004680ae, // name ConduitMethods.embedsArtifactMessage
     0xdcef53795d97, // name ConduitMethods.embedsDocument
+    0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
     0x117b5e850531, // name ConduitMethods.eventsSubscribe
     0x0f9ffe22f422, // name ConduitMethods.filesList

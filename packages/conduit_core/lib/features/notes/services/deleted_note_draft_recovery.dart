@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/notes_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
@@ -85,6 +87,7 @@ class DeletedNoteDraftRecovery {
     required NoteAttachmentsController attachments,
     required Note? Function() currentNote,
     required NoteDraftSnapshot Function() readDraft,
+    String Function(String markdown)? kept,
     required String Function() untitledTitle,
     required bool Function() isOpen,
     required bool Function() hasUnsavedChanges,
@@ -99,11 +102,16 @@ class DeletedNoteDraftRecovery {
     })
     onRecovered,
     required void Function() onFailure,
+    bool Function(Note copy)? onLeft,
+    void Function()? onGone,
+    bool Function()? textUnsaved,
+    void Function()? onNothingLeft,
   }) : _container = container,
        _noteId = noteId,
        _attachments = attachments,
        _currentNote = currentNote,
        _readDraft = readDraft,
+       _kept = kept ?? ((markdown) => markdown),
        _untitledTitle = untitledTitle,
        _isOpen = isOpen,
        _hasUnsavedChanges = hasUnsavedChanges,
@@ -111,13 +119,20 @@ class DeletedNoteDraftRecovery {
        _scheduleSaveAfter = scheduleSaveAfter,
        _saveSoon = saveSoon,
        _onRecovered = onRecovered,
-       _onFailure = onFailure;
+       _onFailure = onFailure,
+       _onLeft = onLeft,
+       _onGone = onGone,
+       _textUnsaved = textUnsaved ?? hasUnsavedChanges,
+       _onNothingLeft = onNothingLeft;
 
   final ProviderContainer _container;
   final String _noteId;
   final NoteAttachmentsController _attachments;
   final Note? Function() _currentNote;
   final NoteDraftSnapshot Function() _readDraft;
+
+  /// The draft's text as it is stored ([NoteEditorPersistence.kept]).
+  final String Function(String markdown) _kept;
   final String Function() _untitledTitle;
   final bool Function() _isOpen;
   final bool Function() _hasUnsavedChanges;
@@ -133,10 +148,24 @@ class DeletedNoteDraftRecovery {
   _onRecovered;
   final void Function() _onFailure;
 
+  /// Shows the copy that is left of the note in its place; false when the
+  /// draft is another text and has to be kept beside it.
+  final bool Function(Note copy)? _onLeft;
+
+  /// Told once the draft of a note deleted elsewhere is kept.
+  final void Function()? _onGone;
+
+  /// Whether the text itself has unsaved changes, not only the title.
+  final bool Function() _textUnsaved;
+
+  /// Told when a note deleted elsewhere left nothing here to be kept.
+  final void Function()? _onNothingLeft;
+
   void Function()? _retry;
   bool _recovering = false;
   bool _queued = false;
   ProviderSubscription<Object>? _authEpochSubscription;
+  StreamSubscription<Set<String>>? _wentElsewhere;
 
   /// The action the editor's debounced save should run in place of an
   /// ordinary save while a recovery is owed, or null.
@@ -152,6 +181,45 @@ class DeletedNoteDraftRecovery {
         _queued = false;
       },
     );
+    final NoteRecoverySession session = NoteRecoverySession.capture(_container);
+    _wentElsewhere = session.db?.notesDao.wentElsewhere.listen((ids) {
+      if (ids.contains(_currentNote()?.id)) unawaited(followGone(session));
+    });
+  }
+
+  /// The open note may have been deleted elsewhere: when it was, the editor
+  /// goes on in the copy that is left of it, or, with text unsaved, in a note
+  /// made of its draft. A new title alone does not bring the whole text back:
+  /// it goes with the text once that is written in. [written]: the text was
+  /// changed here just before, and may be saved by now.
+  Future<void> followGone(
+    NoteRecoverySession session, {
+    bool written = false,
+  }) async {
+    final Note? previous = _currentNote();
+    final NotesDao? notes = session.db?.notesDao;
+    if (previous == null || notes == null || !_isCurrent(session)) return;
+    if (_recovering) return;
+    final String id = await notes.resolveNoteRemapTarget(previous.id);
+    if (await notes.getNote(id) != null) return;
+    final NoteRow? row = await notes.copyLeftOf(previous.id);
+    if (_recovering ||
+        !_isCurrent(session) ||
+        _currentNote()?.id != previous.id) {
+      return;
+    }
+    final Note? copy = row == null ? null : Note.fromJson(noteRowToServer(row));
+    if (copy != null && (_onLeft?.call(copy) ?? false)) {
+      _onGone?.call();
+      if (_hasUnsavedChanges()) _saveSoon();
+      await _attachments.rebindTo(previous, copy);
+      return;
+    }
+    if (!written && !_textUnsaved()) {
+      _onNothingLeft?.call();
+      return;
+    }
+    await recover(session, gone: true);
   }
 
   /// Forgets a recovery owed for a draft the user discarded, so the next
@@ -162,6 +230,7 @@ class DeletedNoteDraftRecovery {
   }
 
   void dispose() {
+    unawaited(_wentElsewhere?.cancel());
     _authEpochSubscription?.close();
     _authEpochSubscription = null;
   }
@@ -172,11 +241,12 @@ class DeletedNoteDraftRecovery {
   ///
   /// With [pageId], the draft is that page's text, which a sync removed from
   /// a note that is still there: only the recordings made on that page move
-  /// with it.
+  /// with it. With [gone] the note was deleted elsewhere, which is said.
   Future<void> recover(
     NoteRecoverySession session, {
     bool showFailure = true,
     String? pageId,
+    bool gone = false,
   }) async {
     if (_recovering) {
       _queued = true;
@@ -184,7 +254,12 @@ class DeletedNoteDraftRecovery {
     }
     _recovering = true;
     try {
-      await _recoverOnce(session, showFailure: showFailure, pageId: pageId);
+      await _recoverOnce(
+        session,
+        showFailure: showFailure,
+        pageId: pageId,
+        gone: gone,
+      );
     } finally {
       _recovering = false;
       if (_queued) {
@@ -208,6 +283,7 @@ class DeletedNoteDraftRecovery {
   Future<void> _recoverOnce(
     NoteRecoverySession session, {
     required bool showFailure,
+    required bool gone,
     String? pageId,
   }) async {
     final Note? previous = _currentNote();
@@ -216,7 +292,9 @@ class DeletedNoteDraftRecovery {
 
     _retry = () {
       if (!_isOpen()) return;
-      unawaited(recover(session, showFailure: false, pageId: pageId));
+      unawaited(
+        recover(session, showFailure: false, pageId: pageId, gone: gone),
+      );
     };
 
     _cancelPendingSave();
@@ -231,7 +309,7 @@ class DeletedNoteDraftRecovery {
         title: draft.title.trim().isEmpty
             ? _untitledTitle()
             : draft.title.trim(),
-        markdown: draft.markdown,
+        markdown: _kept(draft.markdown),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -271,6 +349,7 @@ class DeletedNoteDraftRecovery {
       savedMarkdown: draft.markdown,
       changedDuringRecovery: changedDuringRecovery,
     );
+    if (gone) _onGone?.call();
     if (changedDuringRecovery) _saveSoon();
 
     await _attachments.rebindTo(previous, recovered, pageId: pageId);

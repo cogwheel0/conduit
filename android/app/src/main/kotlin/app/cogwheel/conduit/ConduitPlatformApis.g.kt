@@ -1756,7 +1756,7 @@ data class PlatformNativeSheetTheme (
   val iconArgb: Long,
   val borderArgb: Long,
   val accentArgb: Long,
-  val onAccentArgb: Long,
+  val accentFillArgb: Long,
   val destructiveArgb: Long
 )
  {
@@ -1772,9 +1772,9 @@ data class PlatformNativeSheetTheme (
       val iconArgb = pigeonVar_list[7] as Long
       val borderArgb = pigeonVar_list[8] as Long
       val accentArgb = pigeonVar_list[9] as Long
-      val onAccentArgb = pigeonVar_list[10] as Long
+      val accentFillArgb = pigeonVar_list[10] as Long
       val destructiveArgb = pigeonVar_list[11] as Long
-      return PlatformNativeSheetTheme(isDark, backgroundArgb, surfaceArgb, elevatedSurfaceArgb, inputArgb, foregroundArgb, secondaryForegroundArgb, iconArgb, borderArgb, accentArgb, onAccentArgb, destructiveArgb)
+      return PlatformNativeSheetTheme(isDark, backgroundArgb, surfaceArgb, elevatedSurfaceArgb, inputArgb, foregroundArgb, secondaryForegroundArgb, iconArgb, borderArgb, accentArgb, accentFillArgb, destructiveArgb)
     }
   }
   fun toList(): List<Any?> {
@@ -1789,7 +1789,7 @@ data class PlatformNativeSheetTheme (
       iconArgb,
       borderArgb,
       accentArgb,
-      onAccentArgb,
+      accentFillArgb,
       destructiveArgb,
     )
   }
@@ -1801,7 +1801,7 @@ data class PlatformNativeSheetTheme (
       return true
     }
     val other = other as PlatformNativeSheetTheme
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.isDark, other.isDark) && ConduitPlatformApisPigeonUtils.deepEquals(this.backgroundArgb, other.backgroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.surfaceArgb, other.surfaceArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.elevatedSurfaceArgb, other.elevatedSurfaceArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.inputArgb, other.inputArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.foregroundArgb, other.foregroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.secondaryForegroundArgb, other.secondaryForegroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconArgb, other.iconArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.borderArgb, other.borderArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.accentArgb, other.accentArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.onAccentArgb, other.onAccentArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructiveArgb, other.destructiveArgb)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.isDark, other.isDark) && ConduitPlatformApisPigeonUtils.deepEquals(this.backgroundArgb, other.backgroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.surfaceArgb, other.surfaceArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.elevatedSurfaceArgb, other.elevatedSurfaceArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.inputArgb, other.inputArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.foregroundArgb, other.foregroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.secondaryForegroundArgb, other.secondaryForegroundArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.iconArgb, other.iconArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.borderArgb, other.borderArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.accentArgb, other.accentArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.accentFillArgb, other.accentFillArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructiveArgb, other.destructiveArgb)
   }
 
   override fun hashCode(): Int {
@@ -1816,12 +1816,12 @@ data class PlatformNativeSheetTheme (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.iconArgb)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.borderArgb)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.accentArgb)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.onAccentArgb)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.accentFillArgb)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destructiveArgb)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetTheme(isDark=$isDark, backgroundArgb=$backgroundArgb, surfaceArgb=$surfaceArgb, elevatedSurfaceArgb=$elevatedSurfaceArgb, inputArgb=$inputArgb, foregroundArgb=$foregroundArgb, secondaryForegroundArgb=$secondaryForegroundArgb, iconArgb=$iconArgb, borderArgb=$borderArgb, accentArgb=$accentArgb, onAccentArgb=$onAccentArgb, destructiveArgb=$destructiveArgb)"
+    return "PlatformNativeSheetTheme(isDark=$isDark, backgroundArgb=$backgroundArgb, surfaceArgb=$surfaceArgb, elevatedSurfaceArgb=$elevatedSurfaceArgb, inputArgb=$inputArgb, foregroundArgb=$foregroundArgb, secondaryForegroundArgb=$secondaryForegroundArgb, iconArgb=$iconArgb, borderArgb=$borderArgb, accentArgb=$accentArgb, accentFillArgb=$accentFillArgb, destructiveArgb=$destructiveArgb)"
   }
 }
 
@@ -1875,8 +1875,8 @@ data class PlatformNativeSheetItem (
   /** Shown dimmed, and does nothing when tapped. */
   val disabled: Boolean? = null,
   /**
-   * The keyboard a text row brings up: `url`, `email`, `number`, or the
-   * default when null.
+   * The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+   * the default when null.
    */
   val keyboard: String? = null,
   /**

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/transcript_time_line.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -14,10 +15,12 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -139,6 +142,7 @@ void main() {
     Map<String, List<String>> siblings = const {},
     bool signedIn = false,
     List<List<String>>? kept,
+    ChatTextDirection direction = ChatTextDirection.auto,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -159,6 +163,7 @@ void main() {
     );
     final container = ProviderContainer(
       overrides: [
+          chatReadingDirectionProvider.overrideWithValue(direction),
         appSettingsProvider.overrideWith(_Settings.new),
         apiServiceProvider.overrideWithValue(_api()),
         appDatabaseProvider.overrideWith((ref) => null),
@@ -246,6 +251,37 @@ void main() {
     _assistant('a2', parent: 'u2'),
   ];
 
+  testWidgets('a line with the time stands above the first message and after '
+      'a pause', (tester) async {
+    await mountPage(
+      tester,
+      messages: [
+        _user('u1'),
+        _assistant('a1', parent: 'u1'),
+        _user('u2', parent: 'a1')
+            .copyWith(timestamp: _at.add(const Duration(minutes: 50))),
+        _user('u3', parent: 'u2')
+            .copyWith(timestamp: _at.add(const Duration(minutes: 111))),
+      ],
+    );
+    expect(
+      [
+        for (final line in tester.widgetList<TranscriptTimeLine>(
+          find.byType(TranscriptTimeLine),
+        ))
+          line.time,
+      ],
+      [_at, _at.add(const Duration(minutes: 111))],
+    );
+    expect(
+      tester.getTopLeft(find.byType(TranscriptTimeLine).last).dy,
+      inExclusiveRange(
+        tester.getTopLeft(find.text('question u2')).dy,
+        tester.getTopLeft(find.text('question u3')).dy,
+      ),
+    );
+  });
+
   testWidgets('with Advanced off, a first message with stored edits offers '
       'its versions', (tester) async {
     await mountPage(
@@ -294,6 +330,27 @@ void main() {
     expect(find.text('2/2'), findsOneWidget);
   });
 
+  testWidgets('messages and the message box read as the account\'s setting '
+      'says', (tester) async {
+    await mountPage(
+      tester,
+      messages: transcript,
+      direction: ChatTextDirection.rightToLeft,
+    );
+    expect(
+      tester.widget<Text>(find.text('question u1')).textDirection,
+      TextDirection.rtl,
+    );
+    expect(
+      Directionality.of(tester.element(find.byType(EditableText).last)),
+      TextDirection.rtl,
+    );
+    // The page itself stays as it is.
+    expect(
+      Directionality.of(tester.element(find.byType(ChatTimelineViewport))),
+      TextDirection.ltr,
+    );
+  });
   testWidgets('a message with nothing to choose between offers nothing', (
     tester,
   ) async {

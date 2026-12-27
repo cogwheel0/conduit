@@ -85,6 +85,19 @@ class _AuthFailingProbeClient extends FakeSyncApiClient {
   }
 }
 
+/// Runs [whileAsked] while the server is asked whether a chat is still there.
+class _ProbeHookClient extends FakeSyncApiClient {
+  _ProbeHookClient(super.server, this.whileAsked);
+
+  final Future<void> Function() whileAsked;
+
+  @override
+  Future<bool> probeChatExists(String id) async {
+    await whileAsked();
+    return super.probeChatExists(id);
+  }
+}
+
 /// Runs [whileListLoads] after the server answers the first main list page
 /// and before the reconcile sees it, like a read made on this device
 /// meanwhile.
@@ -136,6 +149,8 @@ void main() {
   late FakeSyncClock clock;
   late DeletionReconcile reconcile;
   late List<String> purgedIds;
+  late Set<String> inBox;
+  late List<String> lost;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
@@ -144,12 +159,16 @@ void main() {
     locks = ConversationLocks();
     clock = FakeSyncClock()..now = 1_000_000;
     purgedIds = <String>[];
+    inBox = {};
+    lost = [];
     reconcile = DeletionReconcile(
       client: client,
       db: db,
       locks: locks,
       clock: clock,
       onPurged: purgedIds.add,
+      boxHolds: inBox.contains,
+      onChangeLost: lost.add,
     );
   });
 
@@ -277,23 +296,26 @@ void main() {
   });
 
   group('read state on list rows', () {
-    test('a chat marked unread elsewhere shows unread after reconcile', () async {
-      await seedServerChat(db, id: 'kept-for-later', updatedAt: 100);
-      await db.chatsDao.setLastReadAt('kept-for-later', 300);
-      server.seedChat(
-        id: 'kept-for-later',
-        blob: blobFor('kept-for-later'),
-        createdAt: 50,
-        updatedAt: 100,
-        lastReadAt: 0,
-      );
+    test(
+      'a chat marked unread elsewhere shows unread after reconcile',
+      () async {
+        await seedServerChat(db, id: 'kept-for-later', updatedAt: 100);
+        await db.chatsDao.setLastReadAt('kept-for-later', 300);
+        server.seedChat(
+          id: 'kept-for-later',
+          blob: blobFor('kept-for-later'),
+          createdAt: 50,
+          updatedAt: 100,
+          lastReadAt: 0,
+        );
 
-      await reconcile.run(ReconcileReason.manualRefresh);
+        await reconcile.run(ReconcileReason.manualRefresh);
 
-      final row = await db.chatsDao.getChat('kept-for-later');
-      check(row!.lastReadAt).equals(0);
-      check(row.updatedAt).equals(100);
-    });
+        final row = await db.chatsDao.getChat('kept-for-later');
+        check(row!.lastReadAt).equals(0);
+        check(row.updatedAt).equals(100);
+      },
+    );
 
     test('an older server read never undoes a newer local read', () async {
       await seedServerChat(db, id: 'read-here', updatedAt: 100);
@@ -459,6 +481,157 @@ void main() {
         check(await db.messagesDao.getForChat('ghost')).length
             .equals(stays ? 1 : 0);
         check(purgedIds).deepEquals([if (!stays) 'ghost']);
+      });
+    }
+
+    group('a chat let go with a change of it', () {
+      Future<void> edit() => db.chatsDao.patchChatParamsWithOutbox(
+        'ghost',
+        set: const {'temperature': 0.4},
+        remove: const [],
+        updatedAt: 110,
+      );
+      Future<int> claim() async => (await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: clock.now,
+        busyChatIds: {},
+      ))!.seq;
+
+      for (final (what, said, before)
+          in <(String, bool, Future<void> Function())>[
+            ('none was made', false, () async {}),
+            ('it waits', true, edit),
+            (
+              'it is on its way',
+              true,
+              () async {
+                await edit();
+                await claim();
+              },
+            ),
+            (
+              'it was told as refused, and is still being set aside',
+              false,
+              () async {
+                await edit();
+                db.outboxDao.noteRefusalTold(await claim());
+              },
+            ),
+            (
+              'it was set aside',
+              false,
+              () async {
+                await edit();
+                await db.outboxDao.markParked(await claim(), error: 'refused');
+              },
+            ),
+            (
+              'a refused one goes again',
+              true,
+              () async {
+                await edit();
+                final seq = await claim();
+                db.outboxDao.noteRefusalTold(seq);
+                await db.outboxDao.markFailedRetryable(
+                  seq,
+                  error: 'refused',
+                  nextAttemptAt: clock.now,
+                );
+                check(await claim()).equals(seq);
+              },
+            ),
+          ]) {
+        test('is ${said ? 'told' : 'not told'} when $what', () async {
+          await seedServerChat(db, id: 'ghost');
+          await before();
+          client.probe401GoneIds.add('ghost');
+
+          await reconcile.run(ReconcileReason.manualRefresh);
+
+          check(await db.chatsDao.getChat('ghost')).isNull();
+          check(lost).deepEquals([if (said) 'Title ghost']);
+        });
+      }
+
+      test('is not told once the chat was deleted here meanwhile', () async {
+        await seedServerChat(db, id: 'ghost');
+        await edit();
+        await claim();
+        final deleting = _ProbeHookClient(
+          server,
+          () => db.chatsDao.tombstoneWithOutbox('ghost'),
+        );
+
+        await DeletionReconcile(
+          client: deleting,
+          db: db,
+          locks: locks,
+          clock: clock,
+          onChangeLost: lost.add,
+        ).run(ReconcileReason.manualRefresh);
+
+        check(deleting.probeChatExistsCalls).equals(1);
+        check(lost).isEmpty();
+      });
+    });
+
+    for (final (what, unsent)
+        in <(String, Future<void> Function(AppDatabase)?)>[
+          ('nothing unsent', null),
+          (
+            'a change',
+            (db) => (db.update(db.chats)..where((t) => t.id.equals('ghost')))
+                .write(const ChatsCompanion(dirty: Value(true))),
+          ),
+          (
+            'a message to be sent',
+            (db) => db.outboxDao.enqueue(
+              kind: OutboxKind.requestCompletion,
+              chatId: 'ghost',
+              payload: const {
+                'assistantMessageId': 'a1',
+                'model': 'model-1',
+                'toolIds': <String>[],
+              },
+            ),
+          ),
+          (
+            'a draft',
+            (db) => db.composerDraftsDao.saveDraft(
+              scope: 'chat',
+              chatId: 'ghost',
+              content: 'Any egrets?',
+              updatedAt: 60,
+            ),
+          ),
+          (
+            'files or notes in its message box',
+            (_) async => inBox.add('ghost'),
+          ),
+          (
+            'a recording',
+            (db) => db
+                .into(db.composerRecordings)
+                .insert(
+                  ComposerRecordingsCompanion.insert(
+                    id: 'r1',
+                    scope: 'chat',
+                    chatId: 'ghost',
+                    createdAt: 60,
+                  ),
+                ),
+          ),
+        ]) {
+      test('a chat that only seems gone, with $what, '
+          '${unsent == null ? 'goes' : 'stays'}', () async {
+        await seedServerChat(db, id: 'ghost');
+        await unsent?.call(db);
+        client.seemsGoneIds.add('ghost');
+
+        await reconcile.run(ReconcileReason.manualRefresh);
+
+        check(await db.chatsDao.getChat('ghost') != null)
+            .equals(unsent != null);
+        check(purgedIds).deepEquals([if (unsent == null) 'ghost']);
       });
     }
 

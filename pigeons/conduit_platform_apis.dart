@@ -370,7 +370,7 @@ class PlatformNativeSheetTheme {
     required this.iconArgb,
     required this.borderArgb,
     required this.accentArgb,
-    required this.onAccentArgb,
+    required this.accentFillArgb,
     required this.destructiveArgb,
   });
 
@@ -384,7 +384,7 @@ class PlatformNativeSheetTheme {
   int iconArgb;
   int borderArgb;
   int accentArgb;
-  int onAccentArgb;
+  int accentFillArgb;
   int destructiveArgb;
 }
 
@@ -482,8 +482,8 @@ class PlatformNativeSheetItem {
   /// Shown dimmed, and does nothing when tapped.
   bool? disabled;
 
-  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
-  /// default when null.
+  /// The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+  /// the default when null.
   String? keyboard;
 
   /// For a secure row holding the account's own password: `current`, or

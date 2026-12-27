@@ -51,6 +51,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'support/chat_stubs.dart';
 
+import '../../support/attached_router.dart';
+
 class _CapturedChat {
   _CapturedChat({required this.requireFocus, required this.handler});
   final bool requireFocus;
@@ -388,7 +390,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     container.read(notificationTapListenerProvider);
 
     taps.tap(

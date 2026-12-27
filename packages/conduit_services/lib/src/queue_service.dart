@@ -38,11 +38,15 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
-  /// `queue.add`: [queueAdd], its context judged for the model the message
-  /// will go to ([_shownModel]), whichever wrote the running answer. Only
-  /// judged: the scope keeps the running answer's model until the batch goes.
+  /// `queue.add`: [queueAdd], its context judged and its names written for the
+  /// model the message will go to ([_shownModel]), whichever wrote the running
+  /// answer. No more than that: the scope keeps the running answer's model until
+  /// the batch goes.
   Future<QueueState> queueAddToShown(QueueAdd request) async {
-    if (request.openChat || request.context.isEmpty) return queueAdd(request);
+    if (request.openChat ||
+        (request.context.isEmpty && request.mentions.isEmpty)) {
+      return queueAdd(request);
+    }
     final account = AccountScope.capture(_container);
     Model? shown;
     try {
@@ -170,11 +174,16 @@ extension TurnsQueue on TurnsService {
   /// Queues [request]'s words with what [session]'s tray holds, which the
   /// core takes for the draft.
   QueueState _enqueue(_ChatSession session, QueueAdd request, {Model? model}) {
-    final queue = session.scope.container.read(chatDraftQueueProvider.notifier);
+    final scope = session.scope.container;
+    final queue = scope.read(chatDraftQueueProvider.notifier);
     final QueuedChatDraft? draft;
     try {
       draft = queue.enqueue(
-        composerWireText(request.text, request.mentions),
+        composerWireText(
+          request.text,
+          request.mentions,
+          model: model ?? scope.read(selectedModelProvider),
+        ),
         model: model,
       );
     } on ChatContextNotTakenException {
@@ -452,8 +461,7 @@ extension TurnsQueue on TurnsService {
                   scope.read(selectedModelProvider),
                 ) =>
           _cannotGoOn.args,
-        _ when unsaid != null =>
-          _notAgreed(unsaid).args,
+        _ when unsaid != null => _notAgreed(unsaid).args,
         ChatDraftQueue(admissionFailed: false) => null,
         ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
@@ -655,7 +663,16 @@ extension TurnsQueue on TurnsService {
       text,
       fileIds,
       agreed: agreed,
-      askedBy: askedBy,
+      // The window's model may have been set since the queue asked.
+      askedBy: askedBy == null
+          ? null
+          : askedOnModel(
+              askedBy,
+              TurnModel.chosenNow(
+                scope,
+                scope.read(activeConversationProvider),
+              ),
+            ),
       attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,

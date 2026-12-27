@@ -1,0 +1,293 @@
+//! Messages for a chat's queue, from Send until the queue has them. The pane
+//! holds them, sends a chat's one at a time in their order, and gives back
+//! what is refused: every unsent message takes the one way there is
+//! ([`ChatPane::goes_home`]).
+
+use conduit_protocol::{ChatFileDto, NoticeLevel, methods};
+use gpui_kit::{App, AsyncApp, Context, WeakEntity, Window};
+
+use super::ChatPane;
+use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::TurnOptions;
+use crate::stores::composer::{Along, DraftKey, OneShot};
+
+/// A message as the composer gave it.
+pub(super) struct NextMessage {
+    pub text: String,
+    pub files: Vec<ChatFileDto>,
+    pub options: TurnOptions,
+    /// Given back with the text when the queue does not take it.
+    pub used: OneShot,
+}
+
+/// Where an unsent message goes back to: its chat, or New Chat (in `folder`).
+pub(super) struct Home {
+    pub chat_id: Option<String>,
+    pub folder: Option<String>,
+    /// It stores nothing.
+    pub temporary: bool,
+}
+
+enum Step {
+    ToGo(Box<TurnOptions>),
+    /// Its `queue.add` is out.
+    Out,
+    /// Goes back with the others of its chat, once those are answered too.
+    Refused,
+}
+
+/// A message for `chat_id`'s queue.
+pub(super) struct Queueing {
+    number: u64,
+    account: Option<String>,
+    chat_id: String,
+    temporary: bool,
+    text: String,
+    used: OneShot,
+    step: Step,
+}
+
+impl ChatPane {
+    /// `messages` go into `chat_id`'s queue, behind those on their way there.
+    pub(super) fn queue_all(
+        &mut self,
+        chat_id: String,
+        temporary: bool,
+        messages: impl IntoIterator<Item = NextMessage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for message in messages {
+            self.queued += 1;
+            self.queueing.push(Queueing {
+                number: self.queued,
+                account: self.account.clone(),
+                chat_id: chat_id.clone(),
+                temporary,
+                text: message.text,
+                used: message.used,
+                step: Step::ToGo(Box::new(message.options)),
+            });
+        }
+        self.queue_next(&chat_id, window, cx);
+    }
+
+    /// The next message for `chat_id` goes out once the one before it is
+    /// answered; after the last one, those refused go back.
+    fn queue_next(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A chat gets its server's id meanwhile.
+        let router = self.stores.router.read(cx);
+        let chat_id = router.resolve(chat_id);
+        for message in &mut self.queueing {
+            message.chat_id = router.resolve(&message.chat_id);
+        }
+        let mut here = self.queueing.iter_mut().filter(|m| m.chat_id == chat_id);
+        if here.any(|m| matches!(m.step, Step::Out)) {
+            return;
+        }
+        let next = (self.queueing.iter_mut())
+            .find(|m| m.chat_id == chat_id && matches!(m.step, Step::ToGo(_)));
+        let Some(message) = next else {
+            return self.refused_go_back(chat_id, window, cx);
+        };
+        let Step::ToGo(options) = std::mem::replace(&mut message.step, Step::Out) else {
+            return;
+        };
+        let (number, text) = (message.number, message.text.clone());
+        // Never in another account's name ([`Self::unsent_of_last_account`]).
+        debug_assert!(message.account == self.account);
+        let add = options.into_queued(text, chat_id.clone());
+        let queued = if self.shows(&chat_id, cx)
+            && let Some(chat) = &self.chat
+        {
+            chat.store.update(cx, |s, cx| s.queue_add(add, cx))
+        } else {
+            let rpc = self.stores.connection.read(cx).rpc();
+            let call = rpc.call::<methods::QueueAdd>(&add);
+            cx.spawn(async move |_, _| {
+                call.await
+                    .inspect_err(|e| log::warn!("queue.add (chat not shown): {e}"))
+                    .is_ok()
+            })
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let queued = queued.await;
+            if !queued {
+                Self::accounts_settled(&this, cx).await;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.queue_answered(number, queued, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// Whether the queue took message `number`.
+    fn queue_answered(
+        &mut self,
+        number: u64,
+        queued: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.queueing.iter().position(|m| m.number == number) else {
+            return;
+        };
+        let chat_id = self.queueing[at].chat_id.clone();
+        let ours = self.queueing[at].account == self.account;
+        if queued || !ours {
+            let message = self.queueing.remove(at);
+            if !queued {
+                return self.not_sent(vec![message.used], cx);
+            }
+            self.composer
+                .update(cx, |c, cx| c.message_taken(&message.used, cx));
+            // The queue lives only while Conduit is open: said once.
+            if ours && !std::mem::replace(&mut self.queue_noted, true) {
+                let note = cx.l10n().queued_drafts_session_note();
+                self.toast(NoticeLevel::Info, note, cx);
+            }
+        } else {
+            self.queueing[at].step = Step::Refused;
+        }
+        if ours {
+            self.queue_next(&chat_id, window, cx);
+        }
+    }
+
+    /// Says what failed in the open chat: not what a change of the account ends
+    /// with it.
+    pub(super) fn tell_failure(&mut self, text: String, cx: &mut Context<Self>) {
+        if !self.stores.accounts.read(cx).changing() {
+            return self.toast(NoticeLevel::Warning, text, cx);
+        }
+        let account = self.account.clone();
+        cx.spawn(async move |this, cx| {
+            Self::accounts_settled(&this, cx).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.account == account {
+                    this.toast(NoticeLevel::Warning, text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The daemon refuses what the last account sent as it changes the account,
+    /// before the window hears of the new one: whose a refused message was is
+    /// known once that change is over.
+    pub(super) async fn accounts_settled(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
+        let settled = this.update(cx, |this, cx| {
+            this.stores.accounts.update(cx, |a, _| a.settled())
+        });
+        if let Ok(Some(settled)) = settled {
+            let _ = settled.await;
+        }
+    }
+
+    fn refused_go_back(&mut self, chat_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let refused: Vec<_> = (self.queueing)
+            .extract_if(.., |m| m.chat_id == chat_id)
+            .collect();
+        let home = Home {
+            temporary: refused.iter().any(|m| m.temporary),
+            chat_id: Some(chat_id),
+            folder: None,
+        };
+        let mut refused = refused.into_iter().map(|m| (m.text, m.used));
+        if let Some(first) = refused.next() {
+            let (text, used) = self.one_unsent(first, refused, cx);
+            self.goes_home(home, &text, used, window, cx);
+        }
+    }
+
+    fn shows(&self, chat_id: &str, cx: &App) -> bool {
+        let router = self.stores.router.read(cx);
+        (self.chat.as_ref())
+            .is_some_and(|chat| router.resolve(chat.store.read(cx).chat_id()) == chat_id)
+    }
+
+    /// `text`, with what it `used`, was not sent. It goes back into the message
+    /// box where its home is shown, before what was typed since, and else into
+    /// the home's draft. What has no home left is said to be lost.
+    pub(super) fn goes_home(
+        &mut self,
+        home: Home,
+        text: &str,
+        mut used: OneShot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = (home.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
+        let key = DraftKey {
+            chat_id: home.chat_id,
+            folder_id: home.folder,
+        };
+        let store = self.composer_store.read(cx);
+        if store.finds_back(&key, shown, home.temporary, &mut used) {
+            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
+        }
+        if home.temporary || !self.composer_store.read(cx).takes_back(&used) {
+            return self.not_sent(vec![used], cx);
+        }
+        self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
+        self.composer_store
+            .update(cx, |c, cx| c.keep_unsent(key, text, used, cx));
+    }
+
+    /// Unsent messages with no place to go back to, by what they `used`.
+    pub(super) fn not_sent(&mut self, used: Vec<OneShot>, cx: &mut Context<Self>) {
+        if used.is_empty() {
+            return;
+        }
+        for used in &used {
+            self.composer.update(cx, |c, cx| c.message_kept(used, cx));
+            self.composer_store.update(cx, |c, cx| c.let_go(used, cx));
+        }
+        self.tell_not_sent(cx);
+    }
+
+    pub(super) fn tell_not_sent(&mut self, cx: &mut Context<Self>) {
+        let text = cx.l10n().desktop_channel_send_failed();
+        // One notice, whatever comes to it of one switch.
+        self.stores.toasts.update(cx, |t, cx| {
+            t.show_about(NoticeLevel::Warning, "not-sent", text, cx)
+        });
+    }
+
+    /// Another account is in charge: what still waited in the last one goes
+    /// nowhere. One whose `queue.add` is out is told of with its answer.
+    pub(super) fn unsent_of_last_account(&mut self, cx: &mut Context<Self>) {
+        self.first = None;
+        self.first_over.clear();
+        let behind = std::mem::take(&mut self.behind_first).into_iter();
+        let mut unsent: Vec<OneShot> = (behind.flat_map(|next| next.take()))
+            .map(|message| message.used)
+            .collect();
+        let waited = (self.queueing).extract_if(.., |m| !matches!(m.step, Step::Out));
+        unsent.extend(waited.map(|m| m.used));
+        self.not_sent(unsent, cx);
+    }
+
+    /// Unsent messages, `first` and those `later`, as one in their order.
+    pub(super) fn one_unsent(
+        &mut self,
+        (mut text, mut used): (String, OneShot),
+        later: impl IntoIterator<Item = (String, OneShot)>,
+        cx: &mut Context<Self>,
+    ) -> (String, OneShot) {
+        for (next, mut kept) in later {
+            let along = std::mem::take(&mut used.along);
+            let draft = along.draft.or(kept.along.draft.take());
+            // Each message's recordings stay by themselves.
+            self.composer.update(cx, |c, cx| c.message_kept(&kept, cx));
+            kept.along = Along::default();
+            (text, used) = OneShot::merge(&text, used, &next, kept);
+            used.along = Along {
+                recordings: along.recordings,
+                draft: draft.map(|(key, _)| (key, text.clone())),
+            };
+        }
+        (text, used)
+    }
+}

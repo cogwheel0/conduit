@@ -278,7 +278,7 @@ final class DirectModelRegistry {
     final previousProfile = _authorityProfiles[profile.id];
     final reusableBindings =
         previousProfile != null &&
-            sameDirectConnectionProfileValues(previousProfile, profile)
+            asksDirectConnectionTheSame(previousProfile, profile)
         ? <String, DirectModelBinding>{
             for (final id in _idsByProfile[profile.id] ?? const <String>{})
               if (_registered[id] != null) id: _registered[id]!,

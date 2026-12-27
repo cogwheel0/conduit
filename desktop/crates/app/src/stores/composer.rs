@@ -49,6 +49,7 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
+mod approval;
 mod aside;
 mod comparison;
 mod kind;
@@ -753,6 +754,10 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     is_hermes_agent_id(&model.id)
 }
 
+/// The agent a Hermes connection answers with unless another is picked
+/// (`kHermesDefaultModelId`): offered while Hermes is set up, reachable or not.
+pub const HERMES_DEFAULT_AGENT: &str = "hermes:agent:default";
+
 pub fn is_hermes_agent_id(id: &str) -> bool {
     id.starts_with("hermes:agent:")
 }
@@ -813,10 +818,16 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// Hermes didn't change its approval mode: the one it has, None when that
+    /// can't be read either.
+    ApprovalModeNotChanged { kept: Option<String> },
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
     /// The new chat has a model by now: what was said of it goes.
     ModelChosen,
+    /// Another change of the approval mode was asked for: what was said of
+    /// the last one is over.
+    ApprovalModeChangeBegun,
     /// What came from outside is left for another chat: the box still shows it
     /// ([`ComposerStore::leave_mentions`]).
     OutsideLeft,
@@ -948,18 +959,15 @@ pub struct ComposerStore {
     /// A Hermes command's words: the gateway's completions, with the chat
     /// and text they answer (`hermes.completeSlash`).
     arg_results: Option<(String, conduit_protocol::HermesCompletions)>,
-    /// When the Desktop Gateway's agent asks before acting, as shown
-    /// (`hermes.approvalMode.get`); unavailable where it cannot be set.
+    /// When the Desktop Gateway's agent asks before acting, as the gateway
+    /// last said (`hermes.approvalMode.get`), never as asked for; unavailable
+    /// where it cannot be set, and with no `mode` where it isn't known.
     pub approval_mode: Option<conduit_protocol::HermesApprovalModeDto>,
-    /// The mode the gateway last confirmed: a refused change goes back to it.
-    approval_confirmed: Option<conduit_protocol::HermesApprovalModeDto>,
-    /// Bumped by each change: only the latest one's answer is shown.
-    approval_change: u64,
-    /// The change [`Self::approval_confirmed`] answered.
-    approval_confirmed_change: u64,
-    /// The latest change was refused: an earlier one confirmed after it is
-    /// the mode the gateway kept, and is shown.
-    approval_refused: bool,
+    /// Counts what was asked about the mode, reads and changes alike, and
+    /// each time it was forgotten. Only the newest question's failure is told.
+    approval_asked: u64,
+    /// The newest of them answered or forgotten: no older one's answer shows.
+    approval_answered: u64,
     /// Changes of the mode still out. No read starts meanwhile: its answer
     /// could be of before the change, and come after the change's own.
     approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
@@ -1135,23 +1143,6 @@ pub enum Search {
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
 
-/// One change of the approval mode still out: counted from when it is sent
-/// until it is answered, or dropped unanswered.
-struct ApprovalSetOut(std::rc::Rc<std::cell::Cell<u32>>);
-
-impl ApprovalSetOut {
-    fn begin(count: &std::rc::Rc<std::cell::Cell<u32>>) -> Self {
-        count.set(count.get() + 1);
-        Self(count.clone())
-    }
-}
-
-impl Drop for ApprovalSetOut {
-    fn drop(&mut self) {
-        self.0.set(self.0.get().saturating_sub(1));
-    }
-}
-
 impl ComposerStore {
     pub fn new(rpc: Rpc, uploader: Option<Uploader>) -> Self {
         Self {
@@ -1186,10 +1177,8 @@ impl ComposerStore {
             path_results: None,
             arg_results: None,
             approval_mode: None,
-            approval_confirmed: None,
-            approval_change: 0,
-            approval_confirmed_change: 0,
-            approval_refused: false,
+            approval_asked: 0,
+            approval_answered: 0,
             approval_sets_out: Default::default(),
             _approval: None,
             mention_results: MentionList::default(),
@@ -1381,6 +1370,31 @@ impl ComposerStore {
         (self.channel.is_some() || self.options_answered()).then_some(&self.options)
     }
 
+    /// The model's name for the empty message box, or a Hermes bot's title, with
+    /// Settings › Chats › Show Model Name in Message Box on: the core's, once
+    /// it is for the chat and model on screen.
+    pub fn placeholder_name(&self) -> Option<&str> {
+        let named = self.prefs.show_model_name && self.channel.is_none();
+        self.answered_options()
+            .filter(|_| named)?
+            .placeholder_name
+            .as_deref()
+    }
+
+    /// Chat `id` changed (none: any may have). A Hermes bot's title comes with
+    /// the options, and only with them.
+    pub fn chats_changed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let open = self.chat_id();
+        let bot = self.selected_model().is_some_and(is_hermes_agent);
+        if self.prefs.show_model_name
+            && bot
+            && open.is_some()
+            && (id.is_none() || id == open.as_deref())
+        {
+            self.refresh_options(cx);
+        }
+    }
+
     /// Whether a voice call can start with the model shown: its options
     /// answered and offer one.
     pub fn call_ready(&self) -> bool {
@@ -1520,10 +1534,7 @@ impl ComposerStore {
                         if std::mem::take(&mut s.looks_for_model) {
                             s.look_for_model(cx);
                         }
-                        if s.said_no_model && !s.lacks_model() {
-                            s.said_no_model = false;
-                            cx.emit(ComposerEvent::ModelChosen);
-                        }
+                        s.model_may_have_come(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1601,9 +1612,9 @@ impl ComposerStore {
         self.refresh_model_controls(cx);
     }
 
-    /// The open chat (None for a new or temporary chat): a reasoning pick
-    /// is saved on it. A composer that keeps no draft (Quick Ask) has the
-    /// chat it follows ([`Self::follow_chat`]).
+    /// The open chat (None for a new chat): a reasoning pick
+    /// is saved on it. A composer that keeps no draft (Quick Ask, a chat
+    /// opened as temporary) has the chat it follows ([`Self::follow_chat`]).
     pub(crate) fn chat_id(&self) -> Option<String> {
         match &self.draft {
             Some(key) => key.chat_id.clone(),
@@ -1611,7 +1622,7 @@ impl ComposerStore {
         }
     }
 
-    /// A composer that keeps no draft (Quick Ask) follows `chat_id`, the
+    /// A composer that keeps no draft follows `chat_id`, the
     /// chat its first message made (None: a new one again): its lists,
     /// options and next turns are that chat's, never New Chat's.
     pub fn follow_chat(&mut self, chat_id: Option<String>, cx: &mut Context<Self>) {
@@ -2131,18 +2142,10 @@ impl ComposerStore {
         self.options = options;
         if !paths {
             self.forget_approval_mode();
-        } else if self.approval_mode.is_none() && self._approval.is_none() {
-            self.load_approval_mode(cx);
+        } else if self.approval_mode.is_none() {
+            self.refresh_approval_mode(cx);
         }
         cx.notify();
-    }
-
-    fn forget_approval_mode(&mut self) {
-        self.approval_mode = None;
-        self.approval_confirmed = None;
-        self.approval_change += 1;
-        self.approval_refused = false;
-        self._approval = None;
     }
 
     fn forget_hermes_completions(&mut self) {
@@ -2280,112 +2283,6 @@ impl ComposerStore {
                 s.arg_results = answered.then_some((asked, list));
             },
         );
-    }
-
-    /// Reads the gateway's approval mode again (the model menu opens): the
-    /// mode is the gateway's, and another window, or Hermes itself, may have
-    /// changed it since this composer read it.
-    pub fn refresh_approval_mode(&mut self, cx: &mut Context<Self>) {
-        if self.options.hermes_paths
-            && self._approval.is_none()
-            && self.approval_sets_out.get() == 0
-        {
-            self.load_approval_mode(cx);
-        }
-    }
-
-    /// `hermes.approvalMode.get`: when a Desktop Gateway composer first
-    /// shows, and each time its model menu opens.
-    fn load_approval_mode(&mut self, cx: &mut Context<Self>) {
-        let call = self.rpc.call::<methods::HermesApprovalModeGet>(&NoParams);
-        let scope = self.scope;
-        let change = self.approval_change;
-        self._approval = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    if s.scope != scope || s.approval_change != change {
-                        return;
-                    }
-                    // Done: a failed read is asked again with the next options.
-                    s._approval = None;
-                    match result {
-                        Ok(mode) => {
-                            s.approval_confirmed = Some(mode.clone());
-                            s.approval_confirmed_change = change;
-                            s.approval_mode = Some(mode);
-                        }
-                        Err(e) => log::info!("hermes.approvalMode.get: {e}"),
-                    }
-                    cx.notify();
-                });
-            }),
-        );
-    }
-
-    /// Sets when the agent asks before acting, on `connection` (the Hermes
-    /// connection in use). Shown at once; put back if the gateway refuses.
-    pub fn set_approval_mode(
-        &mut self,
-        mode: &str,
-        connection: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), RpcError>> {
-        self.approval_change += 1;
-        let change = self.approval_change;
-        self.approval_refused = false;
-        // A read still out would answer for the mode before this change.
-        self._approval = None;
-        if let Some(current) = &mut self.approval_mode {
-            current.mode = Some(mode.to_string());
-        }
-        cx.notify();
-        let call = self.rpc.call::<methods::HermesApprovalModeSet>(
-            &conduit_protocol::HermesApprovalModeSet {
-                mode: mode.to_string(),
-                connection,
-            },
-        );
-        let scope = self.scope;
-        let out = ApprovalSetOut::begin(&self.approval_sets_out);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            // Counted until it is answered, or dropped unanswered.
-            let _out = out;
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                if s.scope != scope {
-                    return;
-                }
-                // Answers may come out of order: an older one never
-                // replaces a newer confirmation.
-                let confirmed = match &result {
-                    Ok(kept) if change >= s.approval_confirmed_change => {
-                        s.approval_confirmed = Some(kept.clone());
-                        s.approval_confirmed_change = change;
-                        true
-                    }
-                    _ => false,
-                };
-                // A later change shows its own answer; refused already,
-                // it left the gateway with this one.
-                if s.approval_change != change {
-                    if confirmed && s.approval_refused {
-                        s.approval_mode = s.approval_confirmed.clone();
-                        cx.notify();
-                    }
-                    return;
-                }
-                match &result {
-                    Ok(kept) => s.approval_mode = Some(kept.clone()),
-                    Err(_) => {
-                        s.approval_refused = true;
-                        s.approval_mode = s.approval_confirmed.clone();
-                    }
-                }
-                cx.notify();
-            });
-            result.map(|_| ())
-        })
     }
 
     pub fn toggle_web_search(&mut self, cx: &mut Context<Self>) {
@@ -4479,6 +4376,20 @@ impl ComposerStore {
         }
     }
 
+    /// The options of a message that is not the composer's own, as a suggested
+    /// follow-up is: the chat's model, tools and switches, with nothing of what
+    /// the composer holds for its next message.
+    pub fn words_alone(&self) -> TurnOptions {
+        TurnOptions {
+            model: self.selected_model().map(|m| m.id.clone()),
+            knowledge: vec![],
+            context: vec![],
+            file_ids: vec![],
+            compare_models: vec![],
+            ..self.turn_options(vec![])
+        }
+    }
+
     /// Compare Models: the models the next message goes to, the one it goes
     /// to first, each once; none unless at least two answer. Never beside a
     /// coding agent, which answers alone.
@@ -4647,6 +4558,7 @@ impl ComposerStore {
                                 s.draft_model = found.model_ids.first().cloned();
                                 s.refresh_options(cx);
                                 s.follow_model_options(cx);
+                                s.model_may_have_come(cx);
                             }
                             Err(e) => log::info!("folders.draftModel: {e}"),
                         }
@@ -4715,15 +4627,14 @@ impl ComposerStore {
         self.attachments.push(a);
     }
 
-    /// A chat's `local:` id became the server's: its draft follows, with
-    /// nothing re-read.
     /// A first send made a new chat: what the composer holds (`text`, typed
     /// while the send waited) becomes that chat's draft. A save still
     /// pending goes under the new key, and one already made under the New
     /// Chat key is taken back from there.
     pub fn adopt_draft(&mut self, key: DraftKey, text: &str, cx: &mut Context<Self>) {
         let Some(old) = self.draft.take() else {
-            return;
+            // Opened as temporary: it keeps no draft, but is its own chat now.
+            return self.follow_chat(key.chat_id, cx);
         };
         self._draft = None;
         self._draft_read = None;
@@ -4754,6 +4665,7 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4896,6 +4808,7 @@ impl ComposerStore {
         if same {
             return;
         }
+        self.left_while_saved(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         // Left while its read is on its way: the stored draft stays as it was
@@ -4917,6 +4830,7 @@ impl ComposerStore {
         self.draft_saved = String::new();
         self.draft_unknown = false;
         self.draft = key.clone();
+        self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
         self.new_chat_folder = folder.clone();
         (self.asked_temporary, self.temporary) = (asked, temporary);
@@ -4952,6 +4866,7 @@ impl ComposerStore {
         {
             self.read_draft(key, cx);
         }
+        self.put_unsent_back(cx);
     }
 
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
@@ -4988,6 +4903,7 @@ impl ComposerStore {
                         _ => s.draft_unknown = true,
                     }
                     s.end_draft_read(cx);
+                    s.put_unsent_back(cx);
                 });
             },
         ));
@@ -5178,6 +5094,10 @@ impl ComposerStore {
             .find(|a| a.held_id().as_ref() == Some(held))
             .map(|a| a.local_id)
         else {
+            let refusal = UploadError::from_rpc(e);
+            if refusal.reason.as_deref() == Some("heldFileGone") {
+                self.gone_from_unsent(held, &refusal.message);
+            }
             return false;
         };
         let mut refusal = UploadError::from_rpc(e);
@@ -5349,7 +5269,7 @@ impl ComposerStore {
         self.code_interpreter = false;
         self.draft = None;
         (self.asked_temporary, self.temporary) = (None, true);
-        self.owed.forget();
+        self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
@@ -5549,28 +5469,6 @@ pub fn mentions_in(
         .collect()
 }
 
-/// The most of a model's name the empty message box shows, in characters
-/// as a reader counts them (mobile's `kChatComposerPlaceholderMaxNameLength`).
-pub const PLACEHOLDER_NAME_MAX: usize = 24;
-
-/// `name` as the empty message box names the model (mobile's
-/// `chatComposerPlaceholder`): its runs of white space as one space, and a
-/// name past [`PLACEHOLDER_NAME_MAX`] characters cut to one less and an
-/// ellipsis. None for a name with nothing to show.
-pub fn placeholder_model_name(name: &str) -> Option<String> {
-    use unicode_segmentation::UnicodeSegmentation as _;
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() {
-        return None;
-    }
-    let graphemes: Vec<&str> = name.graphemes(true).collect();
-    if graphemes.len() <= PLACEHOLDER_NAME_MAX {
-        return Some(name);
-    }
-    let kept = graphemes[..PLACEHOLDER_NAME_MAX - 1].concat();
-    Some(format!("{}\u{2026}", kept.trim_end()))
-}
-
 /// What Regenerate With offers under an answer, by id and name: the models
 /// of `list`, less the Hermes agents. An answer that offers it is not a
 /// Hermes chat's, and a regenerate runs on its chat's own server, which knows
@@ -5593,27 +5491,6 @@ pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary>
 /// LibreChat's, which have rules of their own.
 pub fn beyond_account_rights(model: &ModelSummary) -> bool {
     model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
-}
-
-/// An answer's model, `id`, as its header names it: as the picker names it
-/// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
-/// offers it); else by the name the answer kept when it was written
-/// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is. A Hermes agent's
-/// id is the same on every connection: there the kept name comes first, unless
-/// it is only the id.
-pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
-    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
-    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
-        return kept.to_string();
-    }
-    list.and_then(|list| {
-        find_model(list, id)
-            .map(|m| m.name.clone())
-            .or_else(|| list.agent_names.get(id).cloned())
-    })
-    .or_else(|| kept.map(str::to_string))
-    .unwrap_or_else(|| id.to_string())
 }
 
 /// How a model is named on screen: with its direct connection, when it
@@ -6092,58 +5969,6 @@ mod tests {
                 .any(|r| matches!(r, PickerRow::Model(m) if m.id == "hidden")),
             "{rows:?}"
         );
-    }
-
-    #[test]
-    fn an_answer_falls_back_to_the_name_it_kept_for_a_model_not_on_offer() {
-        let mut list = laid_out();
-        list.models[1].name = "Basil 7B".into();
-        // On offer: as the picker names it, whatever the answer kept.
-        assert_eq!(
-            answer_model_name(Some(&list), "b", Some("Older Name")),
-            "Basil 7B"
-        );
-        // Not on offer (a Hermes agent id after a confirmed switch): the
-        // name the answer kept.
-        let agent_id = "hermes:agent:desktop:7f3a9c";
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some(" Demo Model Large ")),
-            "Demo Model Large"
-        );
-        assert_eq!(
-            answer_model_name(None, agent_id, Some("Demo Model Large")),
-            "Demo Model Large"
-        );
-        // Nothing kept: the id as it is.
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some("  ")),
-            agent_id
-        );
-        assert_eq!(answer_model_name(Some(&list), agent_id, None), agent_id);
-    }
-
-    #[test]
-    fn the_message_box_names_a_model_in_at_most_24_characters() {
-        assert_eq!(placeholder_model_name("  "), None);
-        assert_eq!(
-            placeholder_model_name(" Kestrel\n  8B ").as_deref(),
-            Some("Kestrel 8B")
-        );
-        let exact = "a".repeat(24);
-        assert_eq!(
-            placeholder_model_name(&exact).as_deref(),
-            Some(exact.as_str())
-        );
-        // Cut to 23 and an ellipsis, with no space before it.
-        assert_eq!(
-            placeholder_model_name("Harbour Pilot Assistant Long Edition").as_deref(),
-            Some("Harbour Pilot Assistant\u{2026}")
-        );
-        // A flag is one character, as a reader counts it.
-        let flags = "\u{1F1F3}\u{1F1F4}".repeat(30);
-        let shown = placeholder_model_name(&flags).unwrap();
-        assert_eq!(shown.chars().filter(|c| *c == '\u{2026}').count(), 1);
-        assert_eq!(shown.chars().count(), 23 * 2 + 1);
     }
 
     #[test]
@@ -9429,161 +9254,12 @@ mod tests {
         });
     }
 
-    /// A Desktop Gateway composer reads the approval mode once; a change
-    /// shows at once and goes back if the gateway refuses it.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_read_once_and_a_refused_change_goes_back(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.once::<methods::HermesApprovalModeSet>(Err(RpcError::new(
-            conduit_protocol::ErrorCode::InvalidParams,
-        )));
-        let store = store(&daemon, Arc::default(), cx);
-        let hermes = ComposerOptions {
-            steer: true,
-            hermes_paths: true,
-            ..Default::default()
-        };
-        store.update(cx, |s, cx| {
-            s.set_options(hermes.clone(), cx);
-            s.set_options(hermes.clone(), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        assert_eq!(mode(cx).as_deref(), Some("smart"));
-        let task = store.update(cx, |s, cx| {
-            s.set_approval_mode("off", Some("0a1b2c3d:1".into()), cx)
-        });
-        assert_eq!(mode(cx).as_deref(), Some("off"), "shown at once");
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert_eq!(
-            mode(cx).as_deref(),
-            Some("smart"),
-            "refused: back as it was"
-        );
-        assert_eq!(
-            daemon.calls::<methods::HermesApprovalModeSet>(),
-            vec![json!({"mode": "off", "connection": "0a1b2c3d:1"})]
-        );
-        // Another model's composer has no approval mode.
-        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
-        assert!(mode(cx).is_none());
-    }
-
     fn hermes_options() -> ComposerOptions {
         ComposerOptions {
             steer: true,
             hermes_paths: true,
             ..Default::default()
         }
-    }
-
-    /// A failed read of the approval mode is asked again with the next
-    /// options, and a reconnect reads it anew.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_read_again_after_a_failure_or_a_reconnect(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.once::<methods::HermesApprovalModeGet>(Err(RpcError::new(
-            conduit_protocol::ErrorCode::InvalidParams,
-        )));
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("manual".into()),
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        assert_eq!(mode(cx).as_deref(), Some("manual"));
-        store.update(cx, |s, cx| s.reconnected(cx));
-        assert!(mode(cx).is_none(), "the last daemon session's mode goes");
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 3);
-    }
-
-    /// Two changes answered out of order: the latest one shows, and a
-    /// refusal goes back to the mode the gateway confirmed.
-    #[gpui_kit::test]
-    fn only_the_latest_approval_change_shows(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(manual).is_ok());
-        drop(first);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        let mode = store.read_with(cx, |s, _| {
-            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-        });
-        assert_eq!(
-            mode.as_deref(),
-            Some("manual"),
-            "the earlier answer came last"
-        );
-    }
-
-    /// The later of two changes is refused before the earlier one is
-    /// confirmed: the mode shown is the one the gateway kept.
-    #[gpui_kit::test]
-    fn a_refused_approval_change_shows_an_earlier_one_confirmed_after_it(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            if params["mode"] == "manual" {
-                return Err(RpcError::new(conduit_protocol::ErrorCode::InvalidParams));
-            }
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(manual).is_err());
-        assert_eq!(mode(cx).as_deref(), Some("smart"), "the last confirmed");
-        drop(first);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        assert_eq!(mode(cx).as_deref(), Some("off"), "the gateway kept Off");
     }
 
     /// A new Hermes chat's commands are not another chat's while that
@@ -9621,40 +9297,6 @@ mod tests {
             assert!(s.hermes_command("/new ").is_none());
         });
         drop(held);
-    }
-
-    /// While a change of the mode is out, the menu's read waits: its answer
-    /// could be of before the change and come after the change's own.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_not_read_while_a_change_is_out(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let held = daemon.hold::<methods::HermesApprovalModeSet>();
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
-        drop(held);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        let mode = store.read_with(cx, |s, _| {
-            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-        });
-        assert_eq!(mode.as_deref(), Some("off"));
-        // Answered: the menu reads again.
-        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
     }
 
     /// A catalog asked of the connection in use before a switch is not the
@@ -11117,5 +10759,6 @@ mod tests {
         }
     }
 
+    mod approval;
     mod routing;
 }

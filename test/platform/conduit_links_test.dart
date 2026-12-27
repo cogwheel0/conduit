@@ -3,6 +3,7 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/conduit_links.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/home_widget_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -12,6 +13,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -22,6 +24,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/attached_router.dart';
 
 const _model = Model(id: 'finch', name: 'Finch');
 const _server = ServerConfig(
@@ -62,7 +66,7 @@ void main() {
   late _Selection selection;
   late ProviderContainer container;
   late NotifierProvider<_Ready, bool> ready;
-  late HomeWidgetCoordinator links;
+  late ConduitLinks links;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -77,7 +81,7 @@ void main() {
       navigatorKey: NavigationService.navigatorKey,
       initialLocation: Routes.profile,
       routes: [
-        for (final path in [Routes.chat, Routes.profile])
+        for (final path in [Routes.chat, Routes.profile, Routes.notes])
           GoRoute(
             path: path,
             builder: (_, _) => const Scaffold(body: SizedBox.expand()),
@@ -85,8 +89,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
@@ -107,7 +110,7 @@ void main() {
       ..listen(prefilledInputTextProvider, (_, _) {})
       ..read(conversationSelectionProvider);
     await container.read(activeServerProvider.future);
-    links = container.read(homeWidgetCoordinatorProvider.notifier);
+    links = container.read(conduitLinksProvider);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -131,7 +134,7 @@ void main() {
   testWidgets('a link that starts the app opens its chat once the account is '
       'there', (tester) async {
     await start(tester, signedIn: false);
-    links.openOnceReady(Uri.parse('conduit://chat/c1'));
+    links.open('conduit://chat/c1');
     await settle(tester);
     check(selection.asked).isEmpty();
     container.read(ready.notifier).now();
@@ -143,19 +146,58 @@ void main() {
   testWidgets('a link opens its chat with another page open, and one that '
       'came before the account waits for it', (tester) async {
     await start(tester, signedIn: true);
-    links.open(Uri.parse('conduit://chat/c1'));
+    links.open('conduit://chat/c1');
     await settle(tester);
     check(selection.asked).deepEquals(['c1']);
     check(NavigationService.currentRoute).equals(Routes.chat);
     check(container.read(launchHoldProvider).lasts).isFalse();
 
     await start(tester, signedIn: false);
-    links.open(Uri.parse('conduit://chat/c2'));
+    links.open('conduit://chat/c2');
     await settle(tester);
     check(selection.asked).isEmpty();
     container.read(ready.notifier).now();
     await settle(tester);
     check(selection.asked).deepEquals(['c2']);
+  });
+
+  testWidgets('a link waits for a sign-in up to ten minutes, and gives way to '
+      'a chat or page somebody opens meanwhile', (tester) async {
+    void show(String id) => container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: id,
+            title: 'Finches',
+            createdAt: DateTime.utc(2026, 12, 1),
+            updatedAt: DateTime.utc(2026, 12, 1),
+          ),
+        );
+    void nothing() {}
+    for (final (what, before, after, minutes, opens) in [
+      ('nine minutes', nothing, nothing, 9, true),
+      ('eleven minutes', nothing, nothing, 11, false),
+      (
+        'the notes',
+        nothing,
+        () => NavigationService.router.go(Routes.notes),
+        1,
+        false,
+      ),
+      ('a chat', nothing, () => show('c2'), 1, false),
+      ('a chat open before', () => show('c2'), nothing, 1, true),
+    ]) {
+      await start(tester, signedIn: false);
+      before();
+      links.open('conduit://chat/c1');
+      await tester.pump(Duration(minutes: minutes));
+      after();
+      await settle(tester);
+      container.read(ready.notifier).now();
+      await settle(tester);
+      check(because: what, selection.asked).deepEquals([if (opens) 'c1']);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('says why its chat does not open, and leaves the page', (
@@ -171,7 +213,7 @@ void main() {
     ]) {
       await start(tester, signedIn: true);
       selection.opening = opening;
-      links.open(Uri.parse('conduit://chat/c1'));
+      links.open('conduit://chat/c1');
       await settle(tester);
       expect(find.text(words), findsOneWidget);
       check(NavigationService.currentRoute).equals(Routes.profile);
@@ -183,8 +225,7 @@ void main() {
       'sent', (tester) async {
     for (final cold in [true, false]) {
       await start(tester, signedIn: !cold);
-      final link = Uri.parse('conduit://new?q=Hello%20there');
-      cold ? links.openOnceReady(link) : links.open(link);
+      links.open('conduit://new?q=Hello%20there');
       await settle(tester);
       if (cold) {
         check(container.read(prefilledInputTextProvider)).isNull();
@@ -201,8 +242,12 @@ void main() {
     tester,
   ) async {
     await start(tester, signedIn: true);
-    for (final link in ['conduit://settings', 'conduit://chat/a/b']) {
-      links.open(Uri.parse(link));
+    for (final link in [
+      'conduit://settings',
+      'conduit://chat/a/b',
+      'conduit://chat/../new',
+    ]) {
+      links.open(link);
       await settle(tester);
       check(
         because: link,
@@ -211,7 +256,9 @@ void main() {
     }
     check(selection.asked).isEmpty();
     // The widget itself, tapped beside its buttons, still does.
-    links.open(Uri.parse('conduit:///'));
+    container
+        .read(homeWidgetCoordinatorProvider.notifier)
+        .open(Uri.parse('conduit:///'));
     await settle(tester);
     check(NavigationService.currentRoute).equals(Routes.chat);
   });

@@ -581,7 +581,7 @@ class _SectionToggleState extends State<_SectionToggle> {
                 borderRadius: BorderRadius.circular(AppBorderRadius.sm),
                 border: Border.all(
                   color: _showFocus
-                      ? context.conduitTheme.buttonPrimary
+                      ? context.conduitTheme.accentGraphic
                       : const Color(0x00000000),
                   width: 2,
                 ),
@@ -893,7 +893,7 @@ class _ActionCard extends StatelessWidget {
                     style: AppTypography.bodyMediumStyle.copyWith(
                       fontSize: 14,
                       height: 1.35,
-                      color: context.conduitTheme.buttonPrimary,
+                      color: context.conduitTheme.accentText,
                     ),
                   ),
                 ),

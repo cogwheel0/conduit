@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Conduit 應該分析哪個連結？";
 "Choose an image for Conduit." = "為 Conduit 選擇一張圖片。";
 "appIntent.appNotReady" = "App 尚未就緒";
+"appIntent.failed" = "Conduit 無法完成此操作。請再試一次。";
 "appIntent.onlyImagesSupported" = "僅支援圖片檔案。";
 "appIntent.imageTooLarge" = "圖片過大（最大 20 MB）。";
 "appIntent.openingChat" = "正在開啟聊天";
@@ -60,6 +61,7 @@
 "native.remove" = "移除";
 "native.save" = "保存";
 "native.saveProfile" = "儲存個人資料";
+"native.search" = "搜尋";
 "native.select" = "選擇";
 "native.selectDate" = "選擇日期";
 "native.selectDateTitle" = "選擇日期";

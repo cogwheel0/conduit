@@ -40,6 +40,8 @@ import 'package:conduit_core/features/librechat/services/librechat_sso.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -443,7 +445,12 @@ final class LibreChatService {
     final auth = _auth(target);
     try {
       final session = await auth.sessionFromCookies(cookies);
-      return await _finish(target, session, force: request.force, begun: begun);
+      return await _finish(
+        target,
+        session,
+        force: request.force,
+        begun: begun,
+      );
     } on LibreChatSessionExpiredException {
       return const LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.ssoUnfinished,
@@ -529,7 +536,11 @@ final class LibreChatService {
     if (error is LibreChatApiException) {
       return LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.rejected,
-        serverMessage: libreChatRefusalText(error),
+        serverMessage: switch (error) {
+          LibreChatSignInNeedsHttps(:final address) =>
+            _container.read(coreStringsProvider).signInHttpsNeeded(address),
+          _ => libreChatRefusalText(error),
+        },
       );
     }
     DebugLogger.error(

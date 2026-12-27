@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show readableHermesLines;
 import 'package:intl/intl.dart';
 
 /// One row of a room's timeline.
@@ -38,7 +40,12 @@ final class HermesRoomMessageItem extends HermesRoomTimelineItem {
 
   bool get own => event.isOwnMessage;
   bool get scheduled => event.isScheduledPost;
-  String get text => event.text;
+
+  /// Its words, with the lines Hermes writes for its own app's widgets
+  /// readable; a person's are as they typed them.
+  late final String text = event.isMemberMessage || scheduled
+      ? readableHermesLines(event.text)
+      : event.text;
 
   @override
   String get key => 'message:$seq';

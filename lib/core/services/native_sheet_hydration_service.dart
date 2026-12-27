@@ -4,28 +4,18 @@ import 'package:flutter/foundation.dart'
     show LicenseParagraph, LicenseRegistry, TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart'
-    show ProviderBase, ProviderListenable, Refreshable;
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
-    show nativeScreensOfferedProvider;
-
 import '../../features/chat/providers/text_to_speech_provider.dart';
 import 'native_voice_samples.dart';
-import '../../features/chat/services/voice_input_service.dart'
-    show
-        localVoiceRecognitionAvailableProvider,
-        serverVoiceRecognitionAvailableProvider;
 
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show
-        chatDataControlsEntryVisibleProvider,
-        modelControlChoicesProvider,
-        modelControlStates;
+    show modelControlChoicesProvider, modelControlStates;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -46,30 +36,19 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show PrimaryAccountKind, primaryAccountKindProvider;
-import 'package:conduit_core/features/automations/providers/automation_providers.dart'
-    show scheduledTasksEntryVisibleProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
     show calendarAvailableProvider;
-import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
-    show personalConnectionsEntryVisibleProvider;
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart'
     show notificationTargetsAvailableProvider;
-import 'package:conduit_core/navigation/routes.dart'
-    show permittedWorkspaceSections;
-import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart'
-    show workspaceCapabilitiesProvider;
 
 import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import '../../features/push/widgets/push_target_actions.dart'
-    show pushTargetNeedsAttention, pushTargetTitle;
+    show pushTargetTitle;
 import '../../features/notifications/services/local_notification_service.dart'
     show localNotificationServiceProvider;
 
@@ -87,7 +66,9 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_librechat_server_pages.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
+import 'native_profile_root.dart';
 import 'native_sheet_bridge.dart';
+import 'native_settings_readers.dart';
 import 'native_sheet_effort_row.dart';
 import '../../features/release_notes/data/release_links.dart';
 import '../../features/release_notes/data/release_notes_repository.dart';
@@ -98,8 +79,6 @@ import '../../features/settings/pages/webhook_settings_pages.dart'
     show readNotificationTargets, webhookListPageId;
 import '../../features/settings/pages/direct_connection_settings_page_builders.dart'
     show directAccountsChildPages;
-import '../../features/settings/pages/push_page_ids.dart'
-    show buildPushTargetLoadingPage;
 import '../../features/settings/pages/push_settings_pages.dart'
     show buildPushPrivacyPage, pushTargetChildPages;
 import '../../features/settings/settings_page_module.dart';
@@ -115,8 +94,9 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import '../../shared/theme/theme_providers.dart';
 import '../../shared/services/app_package_info.dart';
-import '../utils/account_display.dart';
 import '../../shared/utils/model_picker_subtitles.dart';
+
+export 'native_settings_readers.dart';
 
 part 'native_notification_sections.dart';
 part 'native_voice_pages.dart';
@@ -157,202 +137,6 @@ class NativeSheetPresentationAdmission {
   void finish() => _active = false;
 }
 
-/// Reads a provider once; both `Ref.read` and `WidgetRef.read` fit.
-typedef NativeSheetProviderReader = T Function<T>(
-  ProviderListenable<T> provider,
-);
-
-/// Which root rows the signed-in account is offered right now, read from the
-/// providers the Flutter Settings page watches.
-NativeProfileRootVisibility readNativeProfileRootVisibility(
-  NativeSheetProviderReader read,
-) => NativeProfileRootVisibility(
-  showCalendar: read(calendarAvailableProvider),
-  canManageWorkspace: read(workspaceCapabilitiesProvider).maybeWhen(
-    data: (value) => permittedWorkspaceSections(value).isNotEmpty,
-    orElse: () => false,
-  ),
-  showScheduledTasks: read(scheduledTasksEntryVisibleProvider),
-  showPersonalConnections: read(personalConnectionsEntryVisibleProvider),
-  showChatDataControls: read(chatDataControlsEntryVisibleProvider),
-  showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
-  showLibreChatPersonalization:
-      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
-  // Asked of iOS as Settings opens; false until it has answered.
-  showLabs: read(nativeScreensOfferedProvider).value ?? false,
-);
-
-/// Whom the account card atop the native Settings root is for, and what it
-/// says, read now. An Open WebUI account's card opens its profile, with
-/// Accounts in a row of its own, so it does not count the others.
-({AccountCardKind kind, String title, String? subtitle}) readNativeAccountCard(
-  NativeSheetProviderReader read,
-  AppLocalizations l10n, {
-  required NativeProfileRootAccount? account,
-}) {
-  return accountCardSummary(
-    l10n,
-    signedInName: account?.displayName,
-    signedInEmail: account?.email,
-    accounts: read(openWebUiAccountsProvider).value ?? const [],
-    hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
-    countsOthers: account == null,
-    libreChatPrimary:
-        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? read(activeLibreChatAccountProvider)
-        : null,
-    libreChatAccounts:
-        read(libreChatRegistryProvider).value?.accounts ?? const [],
-  );
-}
-
-/// Which speech engines can work now, read from the providers the voice
-/// features use. Device recognition still being checked counts as able.
-NativeVoiceEngineAvailability readNativeVoiceEngineAvailability(
-  NativeSheetProviderReader read,
-) {
-  final tts = read(textToSpeechServiceProvider);
-  return NativeVoiceEngineAvailability(
-    deviceRecognition:
-        read(localVoiceRecognitionAvailableProvider).value ?? true,
-    serverRecognition: read(serverVoiceRecognitionAvailableProvider),
-    deviceSpeech: tts.deviceEngineAvailable || !tts.isInitialized,
-    serverSpeech: read(serverSpeechProviderProvider)?.canSynthesize == true,
-    voiceSamples: read(voiceSamplesAllowedProvider),
-  );
-}
-
-/// The language the app is set to, as the App Language row names it: a
-/// language tag, or `system`.
-String readNativeAppLanguageTag(NativeSheetProviderReader read) =>
-    read(appLocaleProvider)?.toLanguageTag() ?? 'system';
-
-/// The saved Open WebUI accounts besides the active one, read now; null
-/// when they could not be read.
-int? readNativeOtherAccountCount(NativeSheetProviderReader read) {
-  final others = read(
-    openWebUiAccountsProvider,
-  ).value?.where((entry) => !entry.isActive).length;
-  if (others == null) return null;
-  // Saved LibreChat accounts are others too: signing out of every account
-  // would forget them, and their chats, with this one. Not read yet, there
-  // may be some.
-  final libreChatAccounts = read(libreChatRegistryProvider).value?.accounts;
-  if (libreChatAccounts == null) return null;
-  return others + libreChatAccounts.length;
-}
-
-/// The page that signs out of one saved account, read now.
-NativeSheetDetailConfig readNativeAccountSignOutDetail(
-  NativeSheetProviderReader read,
-  AppLocalizations l10n,
-) => buildNativeAccountSignOutDetail(
-  l10n,
-  accounts: read(openWebUiAccountsProvider).value,
-  libreChatAccounts:
-      read(libreChatRegistryProvider).value?.accounts ?? const [],
-);
-
-/// The Add Account page, read now.
-NativeSheetDetailConfig readNativeAddAccountDetail(
-  NativeSheetProviderReader read,
-  AppLocalizations l10n,
-) => buildNativeAddAccountDetail(
-  l10n,
-  libreChatEnabled: read(libreChatBackendEnabledProvider),
-);
-
-/// The native Accounts page, read now.
-NativeSheetDetailConfig readNativeAccountsDetail(
-  NativeSheetProviderReader read,
-  AppLocalizations l10n,
-) {
-  // The Apple toggles default to on: only where Apple Intelligence can exist
-  // are they rows.
-  final apple = read(applePccPlatformSupportedProvider);
-  final libreChatSession = read(libreChatSessionProvider).value;
-  return buildNativeAccountsDetail(
-    l10n,
-    libreChatEnabled: read(libreChatBackendEnabledProvider),
-    libreChatAccounts:
-        read(libreChatRegistryProvider).value?.accounts ?? const [],
-    libreChatInChargeId:
-        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? read(activeLibreChatAccountProvider)?.id
-        : null,
-    // Only a session known to be signed in is shown in use: one that could
-    // not be read keeps its sign-in a tap away.
-    libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
-    accounts: read(openWebUiAccountsProvider).value,
-    hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
-    directProfiles: read(directConnectionProfilesProvider).value,
-    appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
-    applePcc: apple && read(applePccEnabledProvider),
-    pushAttention: readNativePushAttention(read),
-  );
-}
-
-/// The push scopes whose setup needs the user, where push is on: the
-/// account rows say so, as the Flutter account rows' chip did.
-Set<String> readNativePushAttention(NativeSheetProviderReader read) {
-  final push = read(pushStateIfUsedProvider);
-  return {
-    if (push != null && push.enabled)
-      for (final target in push.targets.values)
-        if (pushTargetNeedsAttention(target)) target.scope,
-  };
-}
-
-/// The pages of the push targets that need the user, which the Accounts
-/// rows' menus open.
-List<NativeSheetDetailConfig> readNativePushAttentionPages(
-  NativeSheetProviderReader read,
-  AppLocalizations l10n,
-) => [
-  for (final scope in readNativePushAttention(read))
-    buildPushTargetLoadingPage(l10n, scope),
-];
-
-/// Waits for what the native Accounts page shows from secure storage:
-/// LibreChat's saved accounts, rather than showing none, and the session of
-/// the one in charge, which while loading is neither signed in nor out.
-Future<void> settleNativeAccountsDetail(NativeSheetProviderReader read) async {
-  // Not for ever: storage that does not answer leaves the accounts as the
-  // providers have them.
-  const patience = Duration(seconds: 2);
-  try {
-    await read(libreChatRegistryProvider.future).timeout(patience);
-    if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
-      await read(libreChatSessionProvider.future).timeout(patience);
-    }
-  } catch (error) {
-    DebugLogger.warning(
-      'native-accounts-librechat-unreadable',
-      scope: 'native-sheet/hydration',
-      data: {'error': error.runtimeType.toString()},
-    );
-  }
-}
-
-/// The native Settings root on screen and the account it was built for.
-final class _NativeProfileRoot {
-  const _NativeProfileRoot({
-    required this.account,
-    required this.api,
-    required this.userId,
-  });
-
-  final NativeProfileRootAccount? account;
-  final Object? api;
-  final String? userId;
-}
-
 @visibleForTesting
 ReasoningEffortPolicy nativeModelSelectorReasoningEffortPolicy(
   bool hydrated,
@@ -364,12 +148,16 @@ class NativeSheetHydrationService {
     final sheetEvents = NativeSheetBridge.instance.events.listen((event) {
       if (event is NativeSheetDismissed) {
         _appearanceDetailPresented = false;
+        _openPage = null;
+        _profileRoot = null;
+        _newLanguagePages = const {};
         // A Notifications load still on its way has no page left to fill,
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
+        if (_openPage == event.detailId) _openPage = null;
         stopFollowing(event.detailId);
       }
       _voiceSamples.handle(event);
@@ -397,14 +185,22 @@ class NativeSheetHydrationService {
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
 
-  /// The Auto-Send switch that counts, followed while Voice is on screen.
-  ProviderSubscription<AutoSendSwitch>? _autoSend;
+  /// The Auto-Send switch that counts, and the one for reading finished
+  /// answers, followed while Voice is on screen.
+  ProviderSubscription<AccountOrDeviceSwitch>? _autoSend, _readFinished;
 
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;
   var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
-  _NativeProfileRoot? _profileRoot;
+  NativeProfileRoot? _profileRoot;
+
+  /// The page open in the native sheet. An iPad shows it beside the first one.
+  String? _openPage;
+
+  /// The pages as a language chosen in the sheet has them, each until it was
+  /// open since.
+  Map<String, NativeSheetDetailConfig> _newLanguagePages = const {};
   final NativeSheetHydrationGeneration _notificationsHydration =
       NativeSheetHydrationGeneration();
   final NativeSheetHydrationGeneration _modelSelectorHydration =
@@ -418,10 +214,15 @@ class NativeSheetHydrationService {
   MemoryOwner? get memoryOwner => _memoryOwner;
 
   /// Records the native Settings root that was just presented, with the
-  /// account it was built for, so [refreshProfileRoot] can rebuild it.
-  void rememberProfileRoot(NativeProfileRootAccount? account) {
-    _profileRoot = _NativeProfileRoot(
+  /// account it was built for, so [refreshProfileRoot] can rebuild it, and
+  /// the [pages] it leads to.
+  void rememberProfileRoot(
+    NativeProfileRootAccount? account, {
+    NativeProfileSheetPages? pages,
+  }) {
+    _profileRoot = NativeProfileRoot(
       account: account,
+      pages: pages,
       api: _ref.read(apiServiceProvider),
       userId: _ref.read(currentUserProvider2)?.id,
     );
@@ -431,7 +232,8 @@ class NativeSheetHydrationService {
   /// it shows (Advanced, the language) changed while it was up. Nothing is
   /// sent once another account has taken over: the sheet on screen belongs to
   /// the one it was built for. Returns whether the sheet took the new rows.
-  Future<bool> refreshProfileRoot() async {
+  /// In a [newLanguage] the pages it leads to are handed over again, too.
+  Future<bool> refreshProfileRoot({bool newLanguage = false}) async {
     final root = _profileRoot;
     if (root == null) return false;
     if (!identical(_ref.read(apiServiceProvider), root.api) ||
@@ -443,6 +245,21 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return false;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return false;
+    // Whether the refresh is over: the sheet would not take a step of it, so
+    // it is gone, or it closed meanwhile, whatever stands there now.
+    bool over({required bool taken}) {
+      final own = identical(_profileRoot, root);
+      if (own && !taken) _profileRoot = null;
+      return !own || !taken;
+    }
+
+    final pages = newLanguage ? root.pages?.call(l10n) : null;
+    if (pages?.profile case final profile?
+        when over(
+          taken: await NativeSheetBridge.instance.updateProfile(profile),
+        )) {
+      return false;
+    }
     final applied = await _surface.applyDetailPatch(
       detailId: NativeSheetRoutes.profileMenu,
       title: nativeSettingsTitle(l10n),
@@ -464,10 +281,21 @@ class NativeSheetHydrationService {
         appLanguageTag: readNativeAppLanguageTag(_ref.read),
         otherAccountCount: readNativeOtherAccountCount(_ref.read),
       ),
+      detailSheets: pages?.details ?? const [],
     );
-    // The sheet is gone (or never took a root patch); stop rebuilding it.
-    if (!applied && identical(_profileRoot, root)) _profileRoot = null;
-    return applied;
+    if (over(taken: applied)) return false;
+    if (pages != null) {
+      if (over(
+        taken: await NativeSheetBridge.instance.updateProfileEditors(
+          pages.editors,
+        ),
+      )) {
+        return false;
+      }
+      _newLanguagePages = {for (final page in pages.details) page.id: page};
+      if (_openPage case final open?) await _showInNewLanguage(open);
+    }
+    return true;
   }
 
   /// The models for a picker that opens. It shows these for as long as it is
@@ -892,7 +720,7 @@ class NativeSheetHydrationService {
       if (_appearanceDetailPresented) {
         await hydrateDetail(NativeSheetRoutes.appearance);
       }
-      await refreshProfileRoot();
+      await refreshProfileRoot(newLanguage: true);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'native-sheet-locale-rehydrate-failed',
@@ -907,12 +735,32 @@ class NativeSheetHydrationService {
   /// follow what a page shows: [hydrateDetail] alone can finish a change after
   /// the page has closed.
   Future<void> openDetail(String detailId) {
+    _openPage = detailId;
     if (detailId == NativeSheetRoutes.voice) {
       _voiceOnScreen = true;
     } else {
       _stopFollowingAutoSend();
     }
-    return hydrateDetail(detailId);
+    return _newLanguagePages.containsKey(detailId)
+        ? _showInNewLanguage(detailId)
+        : hydrateDetail(detailId);
+  }
+
+  /// Draws page [detailId] again after the language changed: as it was handed
+  /// over, unless that only says that it loads, and then as it fills in. What
+  /// is typed on it stays.
+  Future<void> _showInNewLanguage(String detailId) async {
+    final page = _newLanguagePages[detailId];
+    _newLanguagePages = {..._newLanguagePages}..remove(detailId);
+    if (page != null && !isNativeLoadingDetail(page)) {
+      await _surface.applyDetailPatch(
+        detailId: detailId,
+        title: page.title,
+        items: page.items,
+        sections: page.sections,
+      );
+    }
+    await hydrateDetail(detailId);
   }
 
   Future<void> hydrateDetail(String detailId) async {

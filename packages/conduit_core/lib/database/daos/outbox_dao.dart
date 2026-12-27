@@ -273,6 +273,27 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// rather than materialized into one Dart list.
   static const int _claimCandidateBatchSize = 128;
 
+  final _refusalsTold = <int>{};
+
+  /// The user was told that the attempt of op [seq] under way was refused: it
+  /// is set aside only once its chat is free again.
+  void noteRefusalTold(int seq) => _refusalsTold.add(seq);
+
+  /// Whether a change of chat [chatId] is on its way to the server, and the
+  /// user has not been told that it was refused.
+  Future<bool> hasUntoldUpdate(String chatId) async {
+    final updates = select(outboxOps)
+      ..where(
+        (t) =>
+            t.chatId.equals(chatId) &
+            t.kind.equals(OutboxKind.updateChat.name) &
+            t.status.equals(OutboxStatus.failed).not() &
+            t.seq.isNotIn(_refusalsTold),
+      )
+      ..limit(1);
+    return await updates.getSingleOrNull() != null;
+  }
+
   /// Coalesces against existing PENDING ops for [chatId] per A3, then inserts
   /// a fresh `pending` op (attempts=0, nextAttemptAt=null) UNLESS coalescing
   /// determined the new op is a no-op. Returns the surviving seq: the new
@@ -397,6 +418,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
             const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
           );
+          _refusalsTold.remove(op.seq);
           return op.copyWith(status: OutboxStatus.inFlight);
         }
 

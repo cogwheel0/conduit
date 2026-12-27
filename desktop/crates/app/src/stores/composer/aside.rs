@@ -17,7 +17,7 @@ use super::*;
 pub(super) struct Aside {
     /// Its words; None while the stored draft is read.
     text: Option<String>,
-    used: OneShot,
+    pub(super) used: OneShot,
     model: Option<String>,
     /// Its own settings.
     settings: new_chat::NewChatSettings,
@@ -257,6 +257,7 @@ impl ComposerStore {
         self.draft_model = Some(id.to_string());
         self.refresh_options(cx);
         self.follow_model_options(cx);
+        self.model_may_have_come(cx);
         self.release_held(cx);
         cx.notify();
     }
@@ -286,6 +287,7 @@ impl ComposerStore {
         self.outside = None;
         self.discard_message(cx);
         self.show_new_chat(cx);
+        self.put_unsent_back(cx);
         self.ask_shown_models_options(cx);
     }
 
@@ -476,10 +478,51 @@ impl ComposerStore {
         }
     }
 
+    /// Another new chat is begun while the last one's first message is on its
+    /// way. That took its own settings with it, but not what is typed since.
+    pub fn begin_beside_first(&mut self, cx: &mut Context<Self>) {
+        self.new_round();
+        self.no_settings();
+        self.follow_model_options(cx);
+    }
+
     /// Whether `ticket`'s composition is shown, or put aside for now.
     pub fn keeps(&self, ticket: CompositionTicket) -> bool {
         let aside = self.aside.as_ref().map(|aside| aside.used.draft);
         self.holds(ticket) || ticket.scope == self.scope && aside == Some(ticket.round)
+    }
+
+    /// Whether an unsent message for `key`'s chat has a composition to go back
+    /// to, which `used` is then for: its own, the chat's when that is `shown`,
+    /// or New Chat's, put aside or not. Words of a `temporary` chat go into no
+    /// composition that is stored.
+    pub fn finds_back(
+        &self,
+        key: &DraftKey,
+        shown: bool,
+        temporary: bool,
+        used: &mut OneShot,
+    ) -> bool {
+        if !self.takes_back(used) {
+            return false;
+        }
+        let new_chat = key.chat_id.is_none();
+        if new_chat && self.keeps(self.goes_back_to(used)) {
+            return true;
+        }
+        let aside = (self.aside.as_ref()).filter(|_| new_chat && key.folder_id.is_none());
+        used.draft = if shown {
+            self.draft_round
+        } else if temporary && !self.temporary {
+            return false;
+        } else if new_chat && self.draft.as_ref() == Some(key) {
+            self.draft_ticket().round
+        } else if let Some(aside) = aside.filter(|_| !temporary) {
+            aside.used.draft
+        } else {
+            return false;
+        };
+        true
     }
 
     /// A refused message is back in the box. In a draft it never was, it adds

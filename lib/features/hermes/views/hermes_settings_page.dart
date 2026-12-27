@@ -28,9 +28,6 @@ import 'hermes_desktop_connection_section.dart';
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import 'hermes_settings_sections.dart';
 
-/// Heading of the backend mode section, also the mode selector's name.
-const _connectionModeTitle = 'Hermes connection mode';
-
 /// The Hermes connection form of first-run setup and of the account
 /// sheet: name, server URL, credentials. Settings edits saved connections in
 /// pages of its own (`HermesSettingsPages`).
@@ -576,7 +573,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
               key: const ValueKey<String>('hermes-use-connection'),
               title: l10n.hermesUseConnection,
               titleFontWeight: PlatformInfo.isIOS ? FontWeight.w400 : null,
-              foregroundColor: context.conduitTheme.buttonPrimary,
+              foregroundColor: context.conduitTheme.accentText,
               enabled: !_switching && !controller.operation.isBusy,
               status: _switching
                   ? const AdaptiveProgressIndicator.activity(radius: 8)
@@ -588,13 +585,13 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
         gap,
       ],
       InsetGroupedSection(
-        title: _connectionModeTitle,
+        title: l10n.hermesConnectionModeTitle,
         flat: true,
         padding: EdgeInsets.zero,
         child: AdaptiveSegmentedControl(
           key: const ValueKey<String>('hermes-backend-mode-selector'),
-          semanticLabel: _connectionModeTitle,
-          labels: const ['Responses API', 'Desktop Gateway'],
+          semanticLabel: l10n.hermesConnectionModeTitle,
+          labels: [l10n.hermesModeResponsesApi, l10n.hermesDesktopGateway],
           selectedIndex: controller.mode == HermesBackendMode.responsesApi
               ? 0
               : 1,

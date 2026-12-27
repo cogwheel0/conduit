@@ -377,7 +377,8 @@ class RecordedStream {
 /// the reply follows a user message `user-1` that asked it.
 ({RecordedStream log, ActiveChatStream stream}) attachTaskSocketStream({
   required ApiService api,
-  required FakeStreamSocket socket,
+  required FakeStreamSocket? socket,
+  bool unconnected = false,
   String chatId = 'conv-1',
   String initialContent = '',
   String? userPrompt,
@@ -392,6 +393,7 @@ class RecordedStream {
       conversationId: chatId,
       taskId: 'task-1',
       abort: abort,
+      unconnected: unconnected,
     ),
     webSearchEnabled: false,
     assistantMessageId: 'msg-1',

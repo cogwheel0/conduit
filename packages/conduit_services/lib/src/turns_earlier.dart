@@ -72,10 +72,13 @@ extension EarlierMessagesTurns on TurnsService {
       'serverHost': ?earlier.serverHost,
       'model': earlier.model,
       if (earlier.hasDocuments) 'documents': 'true',
+      if (earlier.sendsDocuments) 'documentsSent': 'true',
+      if (earlier.hermesKeeps) 'hermesKeeps': 'true',
+      if (!earlier.goAlong) 'staysHere': 'true',
       if (_container.read(temporaryChatEnforcedProvider))
         'onlyTemporary': 'true',
     },
     debugMessage:
-        'the chat\'s earlier messages have not been to the account\'s server',
+        'the chat\'s earlier messages have not been to where the turn goes',
   );
 }

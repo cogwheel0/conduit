@@ -695,7 +695,7 @@ class _FullScreenImageViewerState extends ConsumerState<FullScreenImageViewer>
     if (entry == null) {
       content = Center(
         child: AdaptiveProgressIndicator(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
         ),
       );
     } else {
@@ -922,7 +922,7 @@ class _FullScreenImageContent extends ConsumerWidget {
           cacheIdentity: networkCacheKey,
           placeholderBuilder: (context) => Center(
             child: AdaptiveProgressIndicator(
-              color: context.conduitTheme.buttonPrimary,
+              color: context.conduitTheme.accentGraphic,
             ),
           ),
           errorBuilder: (context, error, stackTrace) => errorIcon(context),
@@ -949,7 +949,7 @@ class _FullScreenImageContent extends ConsumerWidget {
                     size: viewportSize,
                     child: Center(
                       child: AdaptiveProgressIndicator(
-                        color: context.conduitTheme.buttonPrimary,
+                        color: context.conduitTheme.accentGraphic,
                       ),
                     ),
                   );

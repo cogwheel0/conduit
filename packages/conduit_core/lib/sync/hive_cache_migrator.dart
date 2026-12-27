@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:path/path.dart' as path;
 
 import '../persistence/hive_boxes.dart';
 import '../services/attachment_upload_queue.dart';
@@ -109,7 +110,15 @@ class HiveCacheMigrator {
     );
   }
 
-  List<Map<String, dynamic>> _coerceJsonList(Object? stored) {
+  /// The names of the files of uploads that still wait in [boxes] to be moved.
+  static Set<String> waitingUploadNames(HiveBoxes boxes) => {
+    for (final entry in _coerceJsonList(
+      boxes.attachmentQueue.get(HiveStoreKeys.attachmentQueueEntries),
+    ))
+      path.basename(entry['filePath'] as String),
+  };
+
+  static List<Map<String, dynamic>> _coerceJsonList(Object? stored) {
     List<dynamic>? raw;
     if (stored is String && stored.isNotEmpty) {
       final decoded = jsonDecode(stored);

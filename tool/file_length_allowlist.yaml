@@ -71,7 +71,7 @@ files:
   lib/features/auth/views/server_connection_page.dart: 2287
   lib/features/channels/views/channel_page.dart: 1971
   lib/features/chat/views/chat_page.dart: 7401
-  lib/features/chat/widgets/assistant_message_widget.dart: 3359
+  lib/features/chat/widgets/assistant_message_widget.dart: 3350
   lib/features/chat/widgets/chat_timeline_viewport.dart: 3372
   lib/features/chat/widgets/modern_chat_input.dart: 6733
   lib/features/navigation/views/folder_page.dart: 2687
@@ -81,7 +81,7 @@ files:
   lib/features/settings/pages/hermes_settings_pages.dart: 2997
   lib/features/settings/pages/personal_connection_settings_pages.dart: 1519
   lib/features/settings/pages/scheduled_task_settings_pages.dart: 2523
-  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2085
+  lib/features/settings/pages/workspace_knowledge_settings_pages.dart: 2076
   lib/features/settings/pages/workspace_model_settings_pages.dart: 1697
   lib/features/settings/pages/workspace_prompt_settings_pages.dart: 1600
   lib/features/settings/pages/workspace_tool_settings_pages.dart: 1706
@@ -154,7 +154,7 @@ files:
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
   packages/conduit_services/lib/src/hermes_service.dart: 1908
   packages/conduit_services/lib/src/rpc_session.dart: 2422
-  packages/conduit_services/lib/src/turns_service.dart: 7222
+  packages/conduit_services/lib/src/turns_service.dart: 7000
   packages/conduit_services/lib/src/workspace_service.dart: 1693
   packages/conduit_services/test/admin_service_test.dart: 3106
   packages/conduit_services/test/hermes_test.dart: 1618

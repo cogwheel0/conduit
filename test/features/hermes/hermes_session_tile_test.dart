@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:drift/native.dart';
 import '../../support/native_database.dart';
+import '../../support/attached_router.dart';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -243,8 +244,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -316,8 +316,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -703,8 +702,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -917,8 +915,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -986,8 +983,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1064,8 +1060,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -1167,8 +1162,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        NavigationService.attachRouter(router);
-        addTearDown(NavigationService.detachRouter);
+        attachRouterForTest(router);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1239,8 +1233,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        NavigationService.attachRouter(router);
-        addTearDown(NavigationService.detachRouter);
+        attachRouterForTest(router);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -1451,8 +1444,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -1700,8 +1692,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -2164,8 +2155,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
 
       final container = ProviderContainer(
         overrides: [

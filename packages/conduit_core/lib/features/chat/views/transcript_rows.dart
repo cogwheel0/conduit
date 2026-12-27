@@ -22,6 +22,8 @@ import '../../../services/chat_completion_transport.dart'
 import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
 import '../../hermes/models/hermes_model.dart' show kHermesModelIdPrefix;
+import '../../librechat/models/librechat_model.dart'
+    show isLibreChatLabel, kLibreChatModelIdPrefix;
 import '../../direct_connections/services/direct_adapter_helpers.dart'
     show isDirectToolLoopNoAnswerError;
 import '../../direct_connections/services/direct_refusal_words.dart'
@@ -445,6 +447,8 @@ Map<String, Model>? chatModelLookup(
 /// (through [modelLookup], else [models]), else the stored name, else the id.
 /// A Hermes agent's id is the same on every connection, whose name it goes by:
 /// what the reply stored says which one it was. Some chats store the id there.
+/// A LibreChat server's reply names the bare model, and a preset's or an
+/// agent's label beside it: that label wins ([isLibreChatLabel]).
 ChatModelPresentation chatModelPresentation({
   required String? rawModel,
   String? fallbackModelName,
@@ -463,14 +467,20 @@ ChatModelPresentation chatModelPresentation({
     );
   }
 
-  final kept =
-      trimmedModel.startsWith(kHermesModelIdPrefix) && fallback != trimmedModel
-      ? fallback
-      : null;
+  String? keptFor(Model listed) {
+    if (fallback == null) return null;
+    final keeps = trimmedModel.startsWith(kHermesModelIdPrefix)
+        ? fallback != trimmedModel
+        : listed.id.startsWith(kLibreChatModelIdPrefix) &&
+              listed.id != trimmedModel &&
+              isLibreChatLabel(fallback);
+    return keeps ? fallback : null;
+  }
+
   final matched = modelLookup?[trimmedModel];
   if (matched != null) {
     return (
-      displayName: kept ?? displayNameForModel(matched),
+      displayName: keptFor(matched) ?? displayNameForModel(matched),
       matchedModel: matched,
     );
   }
@@ -479,7 +489,7 @@ ChatModelPresentation chatModelPresentation({
     for (final model in models) {
       if (model.id == trimmedModel || model.name == trimmedModel) {
         return (
-          displayName: kept ?? displayNameForModel(model),
+          displayName: keptFor(model) ?? displayNameForModel(model),
           matchedModel: model,
         );
       }

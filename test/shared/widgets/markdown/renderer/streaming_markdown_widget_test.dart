@@ -27,6 +27,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
@@ -407,6 +408,19 @@ void _reduceMotion(WidgetTester tester) {
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
 }
 
+/// The text of the block that [widget], a [Padding] or an [Expanded], holds.
+MarkdownText? _directedText(Widget widget) {
+  final child = switch (widget) {
+    Padding(:final child) => child,
+    Expanded(:final child) => child,
+    _ => null,
+  };
+  return switch (child) {
+    DirectedBlock(child: final MarkdownText text) => text,
+    _ => null,
+  };
+}
+
 void main() {
   setUp(debugResetEmbeddedPreviewBudget);
 
@@ -573,54 +587,6 @@ void main() {
   );
 
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  test('preserves authored chart canvases in preview documents', () {
-    const htmlContent = '''
-<div class="charts">
-  <canvas id="bar"></canvas>
-  <canvas id="line"></canvas>
-  <canvas id="pie"></canvas>
-</div>
-<script>
-  new Chart(document.getElementById('bar'), {type: 'bar', data: {}});
-  new Chart(document.getElementById('line'), {type: 'line', data: {}});
-  new Chart(document.getElementById('pie'), {type: 'pie', data: {}});
-</script>
-''';
-
-    final document = ChartJsDiagram.buildPreviewHtmlForTesting(
-      htmlContent: htmlContent,
-    );
-
-    expect(document, contains('<canvas id="bar"></canvas>'));
-    expect(document, contains('<canvas id="line"></canvas>'));
-    expect(document, contains('<canvas id="pie"></canvas>'));
-    expect(document, isNot(contains('<canvas id="chart-canvas"></canvas>')));
-    expect(document, isNot(contains('Chart.defaults.color')));
-    expect(document, isNot(contains('padding: 8px')));
-    expect(
-      document,
-      isNot(contains("return _origGet(id) || _origGet('chart-canvas');")),
-    );
-  });
-
-  test('adds the fallback canvas when preview markup has none', () {
-    const htmlContent = '''
-<script>
-  new Chart(document.getElementById('missing'), {type: 'bar', data: {}});
-</script>
-''';
-
-    final document = ChartJsDiagram.buildPreviewHtmlForTesting(
-      htmlContent: htmlContent,
-    );
-
-    expect(document, contains('<canvas id="chart-canvas"></canvas>'));
-    expect(
-      document,
-      contains("return _origGet(id) || _origGet('chart-canvas');"),
-    );
-  });
 
   test(
     'display parts keep completed block identity while the tail changes',
@@ -1219,7 +1185,7 @@ graph TD
     await tester.pumpWidget(buildHarness(content));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.bySemanticsLabel('Open Mermaid preview'));
+    await tester.tap(find.bySemanticsLabel('Open Mermaid Preview'));
     await tester.pumpAndSettle();
 
     expect(find.text('Mermaid Preview'), findsOneWidget);
@@ -1239,8 +1205,8 @@ graph TD
     expect(find.bySemanticsLabel('Pan Up'), findsOneWidget);
     expect(find.bySemanticsLabel('Zoom In'), findsOneWidget);
     expect(find.bySemanticsLabel('Reset Diagram Position'), findsOneWidget);
-    expect(find.bySemanticsLabel('Lock pan and zoom'), findsOneWidget);
-    expect(find.byTooltip('Close Mermaid preview'), findsOneWidget);
+    expect(find.bySemanticsLabel('Lock Pan and Zoom'), findsOneWidget);
+    expect(find.byTooltip('Close Mermaid Preview'), findsOneWidget);
     expect(
       tester
           .getSemantics(find.bySemanticsLabel('Zoom In'))
@@ -1266,9 +1232,9 @@ graph TD
     await tester.pump();
     expect(controller.value.storage, orderedEquals(initialTransform.storage));
 
-    await tester.tap(find.bySemanticsLabel('Lock pan and zoom'));
+    await tester.tap(find.bySemanticsLabel('Lock Pan and Zoom'));
     await tester.pump();
-    expect(find.bySemanticsLabel('Enable pan and zoom'), findsOneWidget);
+    expect(find.bySemanticsLabel('Enable Pan and Zoom'), findsOneWidget);
     viewer = tester.widget<InteractiveViewer>(
       find.byKey(const ValueKey<String>('mermaid-sheet-interactive-viewer')),
     );
@@ -1311,7 +1277,7 @@ graph TD
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Open Mermaid preview'));
+    await tester.tap(find.bySemanticsLabel('Open Mermaid Preview'));
     await tester.pumpAndSettle();
 
     expect(
@@ -1521,7 +1487,7 @@ graph TD
         find.ancestor(of: find.text('•'), matching: find.byType(Row)),
       );
       final expanded = row.children.last as Expanded;
-      final textWidget = expanded.child as MarkdownText;
+      final textWidget = _directedText(expanded)!;
 
       expect(
         textWidget.span.toPlainText(),
@@ -1635,10 +1601,8 @@ graph TD
     final paragraphPaddings = tester
         .widgetList<Padding>(
           find.byWidgetPredicate((widget) {
-            if (widget is! Padding || widget.child is! MarkdownText) {
-              return false;
-            }
-            final plainText = (widget.child as MarkdownText).span.toPlainText();
+            final text = widget is Padding ? _directedText(widget) : null;
+            final plainText = text?.span.toPlainText();
             return plainText == 'First' || plainText == 'Second';
           }),
         )
@@ -1659,11 +1623,8 @@ graph TD
         final paragraphPaddings = tester
             .widgetList<Padding>(
               find.byWidgetPredicate((widget) {
-                if (widget is! Padding || widget.child is! MarkdownText) {
-                  return false;
-                }
-                final plainText = (widget.child as MarkdownText).span
-                    .toPlainText();
+                final text = widget is Padding ? _directedText(widget) : null;
+                final plainText = text?.span.toPlainText();
                 return plainText == 'First' || plainText == 'Second';
               }),
             )

@@ -22,6 +22,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -1003,6 +1005,33 @@ void main() {
         .isA<Conversation>()
         .has((c) => c.id, 'id')
         .equals(chatId);
+  });
+
+  test('the context shown goes along to the model the message was sent to, '
+      'though one that takes none is picked on its way', () async {
+    final chatId = await glazeChatOpenInApp();
+    final app = runtime.container;
+    app
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+    final note = app.read(contextAttachmentsProvider).single;
+    final before = app.read(selectedModelProvider);
+    addTearDown(() => app.read(selectedModelProvider.notifier).set(before));
+
+    final sending = turns.send(
+      SendTurn(
+        chatId: chatId,
+        text: 'Which glaze, then?',
+        openChat: true,
+        shownTray: <String>[composerTrayContextKey(note)],
+      ),
+    );
+    app.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    await sending;
+
+    final sent = jsonEncode(owui.chats.completions.last);
+    check(sent).contains('harbor-model');
+    check(sent).contains('note-glaze');
   });
 
   test('a comparison naming a tray of files read for Hermes is refused, '

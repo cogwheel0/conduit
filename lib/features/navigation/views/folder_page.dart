@@ -78,7 +78,6 @@ import '../../chat/widgets/hermes_files_refused_notice.dart';
 import '../../chat/widgets/temporary_chat_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
-import '../../chat/widgets/file_attachment_widget.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 import '../../chat/widgets/server_file_picker_sheet.dart';
 import '../../chat/voice_call/presentation/voice_call_launcher.dart';
@@ -96,6 +95,7 @@ import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
 import '../widgets/sidebar_page_leading_button.dart';
 import '../widgets/conversation_tile.dart';
+import '../widgets/folder_emoji_field.dart';
 import '../widgets/folder_icon.dart';
 import '../widgets/folder_project_settings_sheet.dart';
 
@@ -164,7 +164,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     ref.read(pendingFolderIdProvider.notifier).set(widget.folderId);
     ref.read(chat.chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
-    ref.read(contextAttachmentsProvider.notifier).clear();
     try {
       ref.read(chat.prefilledInputTextProvider.notifier).clear();
     } catch (_) {}
@@ -731,7 +730,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       // refusal leaves the user on this page with the draft.
       await requireChatBackendReady(
         container,
-        container.read(selectedModelProvider),
+        owner.model.now(container),
         temporary: owner.temporary,
       );
       if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
@@ -750,24 +749,26 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         text: text,
         attachmentIds: uploadedFileIds,
         attachmentStates: files.attachments,
+        model: owner.model.now(container),
       );
       await untilUncovered();
       if (!_isShowing || !stillSends()) return null;
       final toolIds = container.read(selectedToolIdsProvider);
-      final sendingModel = container.read(selectedModelProvider);
+      final sendingModel = owner.model.now(container);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
         chatId: null,
         attachmentIds: uploadedFileIds,
         states: files.attachments,
       );
-      chat.refuseContextNotTaken(container, chat: null);
+      chat.refuseContextNotTaken(container, chat: null, model: sendingModel);
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
       final routeFacts = chat.chatSendRouteFactsFor(
         container,
         chat: null,
+        model: sendingModel,
         temporary: owner.temporary,
       );
       final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
@@ -958,6 +959,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
               true,
         ),
       );
+      if (!mounted) return await discardPicks(attachments);
       if (attachments.isEmpty) {
         return;
       }
@@ -965,7 +967,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       for (final attachment in attachments) {
         final fileSize = await attachment.file.length();
         if (attachment.isImage && !chat.validateFileSize(fileSize, 20)) {
-          return;
+          return await discardPicks(attachments);
         }
       }
 
@@ -1086,6 +1088,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         );
       }
 
+      if (!mounted) return await discardPicks(attachments);
       if (attachments.isEmpty) {
         return;
       }
@@ -1095,7 +1098,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         final imageSize = await attachment.file.length();
         imageSizes[attachment] = imageSize;
         if (!chat.validateFileSize(imageSize, 20)) {
-          return;
+          return await discardPicks(attachments);
         }
       }
 
@@ -1335,34 +1338,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 value: latestFolder.name,
                 placeholder: l10n.folderName,
               ),
-              NativeSheetItemConfig(
-                id: 'folder-icon',
-                title: l10n.icon,
-                subtitle: l10n.folderIconDescription,
-                sfSymbol: 'folder.badge.gearshape',
-                kind: NativeSheetItemKind.searchablePicker,
-                value: currentIconAlias ?? '__default__',
-                options: [
-                  NativeSheetOptionConfig(
-                    id: '__default__',
-                    label: l10n.defaultLabel,
-                    sfSymbol: 'folder',
-                  ),
-                  // An icon chosen on the web stays the folder's choice.
-                  if (customFolderIconAlias(currentIconAlias)
-                      case final custom?)
-                    NativeSheetOptionConfig(
-                      id: custom,
-                      label: customFolderIconLabel(custom),
-                    ),
-                  for (final option in folderIconOptions)
-                    NativeSheetOptionConfig(
-                      id: option.alias,
-                      label: localizedFolderIconLabel(l10n, option),
-                      sfSymbol: option.sfSymbol,
-                    ),
-                ],
-              ),
+              ...folderIconSheetItems(l10n, currentIconAlias),
             ],
           ),
           rethrowErrors: true,
@@ -1383,14 +1359,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(context, l10n.validationMissingRequired);
           return;
         }
-        final selectedIconId = result?.values['folder-icon'] as String?;
         final nextMeta = Map<String, dynamic>.from(
           latestFolder.meta ?? const {},
         );
-        nextMeta['icon'] =
-            selectedIconId == null || selectedIconId == '__default__'
-            ? ''
-            : selectedIconId;
+        nextMeta['icon'] = folderIconFromSheet(result?.values);
         try {
           await api.updateFolder(
             latestFolder.id,
@@ -1656,8 +1628,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: Spacing.xl),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               RepaintBoundary(
                 child: ModernChatInput(
                   key: ValueKey<String>(
@@ -1811,7 +1782,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
                   title: conversation.title.isEmpty
-                      ? 'Chat'
+                      ? l10n.untitled
                       : conversation.title,
                   pinned: conversation.pinned,
                   selected: false,
@@ -2347,6 +2318,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                       : (_) => _selectIcon(option.alias),
                 ),
             ],
+          ),
+          const SizedBox(height: Spacing.sm),
+          FolderEmojiField(
+            icon: _selectedIconAlias,
+            enabled: !_isSaving,
+            onChanged: _selectIcon,
           ),
           const SizedBox(height: Spacing.lg),
           Row(

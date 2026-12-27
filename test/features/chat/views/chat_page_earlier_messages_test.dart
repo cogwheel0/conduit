@@ -2,6 +2,7 @@
 /// the account's server, wherever a turn is asked for by hand.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File;
 import 'dart:typed_data';
@@ -20,9 +21,15 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -32,6 +39,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -54,6 +63,7 @@ const _chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
 /// Answers every question at once, and keeps what it was asked.
 final class _Server implements HttpClientAdapter {
   final asked = <List<Object?>>[];
+  bool savesChats = false;
 
   /// Whether it fails at the account's settings, which a yes waits for.
   bool failsSettings = false;
@@ -79,6 +89,16 @@ final class _Server implements HttpClientAdapter {
         ],
       };
     }
+    if (options.path == '/api/v1/chats/new') {
+      body = const {
+        'id': 'server-chat',
+        'user_id': 'me',
+        'title': 'High tide?',
+        'chat': <String, dynamic>{},
+        'created_at': 1767225600,
+        'updated_at': 1767225600,
+      };
+    }
     if (options.path == '/api/v1/users/user/settings') {
       if (failsSettings) {
         throw DioException.connectionError(
@@ -88,9 +108,10 @@ final class _Server implements HttpClientAdapter {
       }
       body = const {'ui': <String, dynamic>{}};
     }
+    final refused = options.path == '/api/v1/chats/new' && !savesChats;
     return ResponseBody.fromString(
       jsonEncode(body),
-      200,
+      refused ? 500 : 200,
       headers: {
         Headers.contentTypeHeader: ['application/json; charset=utf-8'],
       },
@@ -101,15 +122,30 @@ final class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Nothing is pulled: a pull still out would hold the test's database.
+class _Sync extends SyncEngine {
+  @override
+  Future<PullResult?> requestPull({required String reason}) async => null;
+}
+
 class _Conversations extends Conversations {
   @override
   Future<List<Conversation>> build() async => const [];
 }
 
 class _Models extends Models {
+  _Models([this.more]);
+  final Model? more;
+
   @override
-  Future<List<Model>> build() async => const [_model];
+  Future<List<Model>> build() async => [_model, ?more];
 }
+
+final _heronLarge = hermesDesktopModel(
+  modelId: 'heron',
+  name: 'Heron Large',
+  provider: 'marsh',
+);
 
 class _Folders extends Folders {
   @override
@@ -162,6 +198,22 @@ class _Calls implements VoiceCallLauncher {
   }
 }
 
+HermesConfig _heron(HermesBackendMode mode) => HermesConfig(
+  enabled: true,
+  mode: mode,
+  baseUrl: 'https://heron.example.test',
+  apiKey: 'key',
+  name: 'Heron',
+);
+
+class _Heron extends HermesConfigController {
+  _Heron(this.mode);
+  final HermesBackendMode mode;
+
+  @override
+  HermesConfig build() => _heron(mode);
+}
+
 void main() {
   late _Server server;
   late ProviderContainer container;
@@ -180,6 +232,7 @@ void main() {
     bool file = false,
     bool mayHaveOne = true,
     List<String>? sentByQueue,
+    HermesBackendMode? hermes,
   }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -198,7 +251,9 @@ void main() {
         closeStreamsSynchronously: true,
       ),
     );
-    addTearDown(database.close);
+    // Not waited for: what Save Chat set going waits on the test's clock,
+    // which has stopped by then.
+    addTearDown(() => unawaited(database.close()));
     container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: database),
@@ -211,12 +266,21 @@ void main() {
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
         temporaryChatAllowedProvider.overrideWithValue(mayHaveOne),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        syncEngineProvider.overrideWith(_Sync.new),
         conversationsProvider.overrideWith(_Conversations.new),
-        modelsProvider.overrideWith(_Models.new),
+        modelsProvider.overrideWith(
+          () => _Models(hermes == null ? null : _heronLarge),
+        ),
         foldersProvider.overrideWith(_Folders.new),
         toolsListProvider.overrideWith(_Tools.new),
         voiceCallLauncherProvider.overrideWith(_Calls.new),
         if (file) attachedFilesProvider.overrideWith(_Tray.new),
+        if (hermes != null) ...[
+          hermesConfigProvider.overrideWith(() => _Heron(hermes)),
+          hermesApiServiceProvider.overrideWithValue(
+            HermesApiService(config: _heron(hermes), dio: Dio()),
+          ),
+        ],
         if (sentByQueue != null)
           chatDraftQueueSendProvider.overrideWithValue((
             ref,
@@ -375,6 +439,42 @@ void main() {
     expect(question, findsNothing);
     expect(server.asked, hasLength(2));
   });
+
+  for (final mode in HermesBackendMode.values) {
+    testWidgets('the question before a message goes to Hermes says what it '
+        'keeps, and what goes along (${mode.name})', (tester) async {
+      await mount(tester, hermes: mode);
+      container.read(selectedModelProvider.notifier).set(_heronLarge);
+      await tester.enterText(field, 'Low tide?');
+      await settle(tester);
+      await send(tester);
+
+      final alone = mode == HermesBackendMode.desktopGateway;
+      expect(
+        find.text(
+          alone
+              ? en.hermesKeepsTitle('Heron')
+              : en.earlierMessagesTitle('Heron'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          [
+            if (!alone) ...[
+              en.earlierMessagesMessage('Heron Large', 'Heron'),
+              en.earlierMessagesStaysTemporary,
+            ],
+            en.hermesKeepsMessage,
+          ].join(' '),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(en.cancel).last);
+      await settle(tester);
+      expect(typed(tester), 'Low tide?');
+    });
+  }
 
   testWidgets('what is in the message box stays there when something else '
       'takes the chat along', (tester) async {
@@ -703,4 +803,54 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     },
   );
+
+  for (final saved in [true, false]) {
+    testWidgets('Save Chat ${saved ? 'takes along' : 'that fails keeps'} what '
+        'is in the message box and what waits', (tester) async {
+      await mount(tester, file: true);
+      server.savesChats = saved;
+      final messages = container.read(chatMessagesProvider.notifier);
+      messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+      await tester.pump();
+      container.read(chatDraftQueueProvider.notifier).enqueue('Low tide?');
+      messages.finishStreaming();
+      await settle(tester);
+      container
+          .read(contextAttachmentsProvider.notifier)
+          .addWeb(
+            displayName: 'Tide tables',
+            content: 'Noon and six.',
+            url: 'https://tides.example.test',
+          );
+      // The waiting message took the box's file: another one is in it.
+      container.invalidate(attachedFilesProvider);
+      await tester.enterText(field, 'Half a thought');
+      await settle(tester);
+
+      await tester.tap(find.bySemanticsLabel(en.saveChat));
+      await settle(tester);
+
+      expect(chat(), saved ? 'server-chat' : _chatId);
+      expect(typed(tester), 'Half a thought');
+      expect(container.read(attachedFilesProvider), hasLength(1));
+      expect(container.read(contextAttachmentsProvider), hasLength(1));
+      expect(
+        container.read(activeChatDraftQueueProvider)?.drafts.single.text,
+        'Low tide?',
+      );
+      if (saved) {
+        // Kept as a stored chat's draft from now on, not only shown.
+        final draft = container.read(composerDraftContextProvider);
+        expect(draft.temporary, isFalse);
+        String? stored;
+        unawaited(
+          draft.store!
+              .read(draft.scope, 'server-chat')
+              .then((row) => stored = row),
+        );
+        await settle(tester);
+        expect(stored, contains('Half a thought'));
+      }
+    });
+  }
 }

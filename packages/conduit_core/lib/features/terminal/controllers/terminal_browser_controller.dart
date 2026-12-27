@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../models/terminal_models.dart';
@@ -20,6 +22,9 @@ enum TerminalBrowserFailure {
   rename,
   delete,
   upload,
+
+  /// The server takes files at its https address only.
+  uploadNeedsHttps,
   createFolder,
   openPort,
 }
@@ -694,9 +699,16 @@ class TerminalBrowserController with TerminalChangeNotifier {
       if (!_isCurrentOperationContext(operationContext)) return;
       if (requestRefresh) _gateway.requestRefresh();
       if (reloadAfterward) await reload();
-    } catch (_) {
+    } catch (error) {
       if (_isCurrentOperationContext(operationContext)) {
-        _onFailure(failure);
+        _onFailure(
+          failure == TerminalBrowserFailure.upload &&
+                  // A terminal of its own has no address among the accounts'.
+                  operationContext.server.isSystem &&
+                  failedForHttps(error)
+              ? TerminalBrowserFailure.uploadNeedsHttps
+              : failure,
+        );
       }
     }
   }

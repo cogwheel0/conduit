@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_coordinator.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell_list.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:flutter/widgets.dart';
@@ -13,12 +14,12 @@ import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
-import '../models/terminal_models.dart';
 import 'terminal_console_section.dart';
 import 'terminal_section_components.dart';
 
 /// The shells of [coordinator]'s page that run on the server, whether or not
-/// the page shows one: each to open there, or to end.
+/// the page shows one, and those of the account's other chats: each to open
+/// there, or to end.
 Future<void> showTerminalShellsSheet(
   BuildContext context,
   TerminalCoordinator coordinator,
@@ -47,7 +48,7 @@ class TerminalShellsSheet extends StatefulWidget {
 }
 
 class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
-  List<TerminalLiveShell>? _shells;
+  List<TerminalListedShell>? _shells;
   bool _failed = false;
 
   /// The shell being opened, and whether the last one could not be.
@@ -70,7 +71,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     super.dispose();
   }
 
-  /// These shells are of one page: with another, or another account, the
+  /// This list is of one page: with another, or another account, the
   /// sheet goes.
   void _pageMayHaveChanged() {
     if (!_current) _close();
@@ -90,12 +91,9 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
 
   Future<void> _load() async {
     final round = ++_round;
-    List<TerminalLiveShell>? shells;
+    List<TerminalListedShell>? shells;
     try {
-      shells = await widget.page.service.runningShells(
-        widget.page.server,
-        sessionScopeId: widget.page.scope,
-      );
+      shells = await widget.coordinator.listShells(widget.page);
     } on Object catch (error) {
       DebugLogger.warning(
         'shells could not be listed',
@@ -113,12 +111,12 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
 
   /// The list stays until the shell is there: one that isn't any more is said
   /// here, and no other opens in its place.
-  Future<void> _open(TerminalLiveShell shell) async {
+  Future<void> _open(String id) async {
     setState(() {
-      _opening = shell.id;
+      _opening = id;
       _notOpened = false;
     });
-    final shown = await widget.coordinator.openShell(widget.page, shell.id);
+    final shown = await widget.coordinator.openShell(widget.page, id);
     if (!mounted) return;
     if (shown || !_current) return _close();
     setState(() {
@@ -128,7 +126,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     await _load();
   }
 
-  Future<void> _end(TerminalLiveShell shell) async {
+  Future<void> _end(String id) async {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await ThemedDialogs.confirm(
       context,
@@ -140,7 +138,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     if (!confirmed || !mounted) return;
     if (!_current) return _close();
     try {
-      await widget.coordinator.endShell(widget.page, shell.id);
+      await widget.coordinator.endShell(widget.page, id);
     } on Object catch (error) {
       DebugLogger.warning(
         'a shell could not be ended',
@@ -194,7 +192,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
           Flexible(
             child: ListView(
               shrinkWrap: true,
-              children: [for (final shell in shells) _row(l10n, shell)],
+              children: _rows(l10n, theme, shells),
             ),
           ),
         const SizedBox(height: Spacing.md),
@@ -208,7 +206,49 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     );
   }
 
-  Widget _row(AppLocalizations l10n, TerminalLiveShell shell) {
+  List<Widget> _rows(
+    AppLocalizations l10n,
+    ConduitThemeExtension theme,
+    List<TerminalListedShell> shells,
+  ) {
+    final own = shells.where((shell) => shell.origin == null);
+    final others = shells.where((shell) => shell.origin != null);
+    return [
+      if (own.isEmpty) TerminalInfoCard(l10n.terminalShellsNone),
+      for (final shell in own) _row(l10n, shell),
+      if (others.isNotEmpty) ...[
+        const SizedBox(height: Spacing.md),
+        Semantics(
+          header: true,
+          child: Text(
+            l10n.terminalShellsOtherChats,
+            style: AppTypography.bodySmallStyle.copyWith(
+              color: theme.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        for (final shell in others) _row(l10n, shell),
+      ],
+    ];
+  }
+
+  /// The chat a shell of another page is of; null for this page's.
+  String? _chatOf(AppLocalizations l10n, TerminalListedShell shell) =>
+      switch (shell.origin) {
+        null => null,
+        TerminalShellOrigin.chat => switch (shell.title?.trim() ?? '') {
+          '' => l10n.terminalShellAnotherChat,
+          final title => sanitizeUtf16(undisguisedName(title)),
+        },
+        TerminalShellOrigin.deletedChat => l10n.terminalShellDeletedChat,
+        TerminalShellOrigin.temporaryChat => l10n.temporaryChat,
+        TerminalShellOrigin.noChat => l10n.terminalShellNoChat,
+        TerminalShellOrigin.other => l10n.terminalShellElsewhere,
+      };
+
+  Widget _row(AppLocalizations l10n, TerminalListedShell listed) {
+    final shell = listed.shell;
     final shown = shell.id == widget.coordinator.shownShellId;
     final program = shell.program?.trim() ?? '';
     final started = shell.startedAt;
@@ -216,11 +256,14 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
       key: ValueKey<String>('terminal-shell-${shell.id}'),
       preserveTrailingSemantics: true,
       padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
-      onTap: shown || _opening != null ? null : () => unawaited(_open(shell)),
+      onTap: shown || !listed.opens || _opening != null
+          ? null
+          : () => unawaited(_open(shell.id)),
       title: program.isEmpty
           ? l10n.terminalShellUnnamed
           : sanitizeUtf16(undisguisedName(program)),
       subtitle: [
+        ?_chatOf(l10n, listed),
         if (started != null)
           l10n.terminalShellStarted(
             LocaleDisplayFormatters.compactRelativeTime(context, started),
@@ -229,7 +272,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
       ].join(' \u2022 '),
       trailing: _opening == shell.id
           ? const AdaptiveProgressIndicator()
-          : TerminalEndShellButton(onPressed: () => unawaited(_end(shell))),
+          : TerminalEndShellButton(onPressed: () => unawaited(_end(shell.id))),
     );
   }
 }

@@ -19,6 +19,7 @@ import '../../../support/native_database.dart';
 import 'package:conduit/features/chat/services/native_stt_service.dart';
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/views/native_chat_page_link.dart';
+import 'package:conduit/features/chat/widgets/composer_keys.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
@@ -59,6 +60,9 @@ void main() {
   late _DictatingVoiceInput voice;
   late ProviderContainer container;
 
+  /// Voice calls asked for.
+  int calls = 0;
+
   /// Whether the composer can send at all, as the chat page says it.
   late ValueNotifier<bool> enabled;
 
@@ -74,6 +78,7 @@ void main() {
     Future<bool> Function(String text)? onPostDraft,
   }) async {
     sends = [];
+    calls = 0;
     enabled = ValueNotifier(true);
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
@@ -143,7 +148,7 @@ void main() {
                 enabled: enabled,
                 onSendMessage: sends.add,
                 onPostDraft: onPostDraft,
-                onVoiceCall: chatPermissions == null ? null : () {},
+                onVoiceCall: chatPermissions == null ? null : () => calls++,
                 // As the chat page names it, so text given back reaches it.
                 composerTextInsertionTargetId:
                     chatComposerTextInsertionTargetId,
@@ -178,6 +183,74 @@ void main() {
       expect(find.byKey(callButton).evaluate().isNotEmpty, call);
     });
   }
+
+  testWidgets('the keyboard starts and stops dictation, and puts the cursor '
+      'in the box', (tester) async {
+    await pump(tester);
+    final keys = container.read(composerKeysProvider);
+    container.read(composerAutofocusEnabledProvider.notifier).set(false);
+    await tester.pumpAndSettle();
+    keys.shown!.focus();
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.focusNode!.hasFocus, isTrue);
+
+    keys.shown!.dictate();
+    await tester.pumpAndSettle();
+    expect(voice.listening, isTrue);
+    keys.shown!.dictate();
+    await tester.pumpAndSettle();
+    expect(voice.listening, isFalse);
+
+    // A page over the box, then no box at all.
+    unawaited(
+      Navigator.of(tester.element(find.byType(ModernChatInput))).push(
+        PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(keys.shown, isNull);
+    await tester.pumpWidget(const SizedBox());
+    expect(keys.shown, isNull);
+  });
+
+  testWidgets('the keyboard starts a call only where one is allowed, and '
+      'only from an empty box', (tester) async {
+    for (final allowed in [true, false]) {
+      await pump(tester, chatPermissions: {'stt': false, 'call': allowed});
+      final box = container.read(composerKeysProvider).shown!;
+      box.call();
+      expect(calls, allowed ? 1 : 0);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      box.call();
+      expect(calls, allowed ? 1 : 0);
+      expect(composerText(tester), 'A small garden.');
+
+      box.dictate();
+      await tester.pumpAndSettle();
+      expect(voice.listening, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the keyboard starts no call while a dictation is written down', (
+    tester,
+  ) async {
+    await pump(tester, chatPermissions: const {'stt': true, 'call': true});
+    await startDictation(tester);
+    // It ended by itself, and its last words are with the server.
+    voice.transcribing.value = true;
+    voice.end();
+    await tester.pump();
+    expect(find.byKey(callButton), findsNothing);
+    container.read(composerKeysProvider).shown!.call();
+    expect(calls, 0);
+
+    voice.transcribing.value = false;
+    await tester.pumpAndSettle();
+    container.read(composerKeysProvider).shown!.call();
+    expect(calls, 1);
+  });
 
   // A message given back to the composer (a send Hermes did not take) went
   // in at the caret, into whatever the user had begun since.

@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,12 +17,15 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit_core/features/visualizations/visualization_arguments.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show webEmbedShownHeight;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -303,9 +305,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   late double _height =
       _measuredHeights[widget.heightKey ?? ''] ?? _defaultHeight;
 
-  final Set<Factory<OneSequenceGestureRecognizer>> _gestures = {
-    Factory<OneSequenceGestureRecognizer>(HorizontalDragGestureRecognizer.new),
-  };
+  late final _touches = PageTouches(this);
 
   bool _near = false;
   bool _opening = false;
@@ -319,6 +319,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   InAppWebViewController? _controller;
   String? _purifier;
   bool _documentLoaded = false;
+  bool _frameLoaded = false;
   bool _connected = false;
   bool _ready = false;
   String? _submittedKey;
@@ -425,7 +426,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         text: theme.textPrimary.toARGB32(),
         muted: theme.textSecondary.toARGB32(),
         border: theme.cardBorder.toARGB32(),
-        accent: theme.buttonPrimary.toARGB32(),
+        accent: theme.accentText.toARGB32(),
       ),
     );
   }
@@ -509,6 +510,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _page = page;
       _controller = null;
       _documentLoaded = false;
+      _frameLoaded = false;
       _connected = false;
       _ready = false;
       _pageInitialized = false;
@@ -563,6 +565,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   void _onWebViewCreated(InAppWebViewController controller, _Page page) {
     if (page != _page) return;
     _controller = controller;
+    _touches.listen(controller);
     controller.addJavaScriptHandler(
       handlerName: page.handlerName,
       // Typed: the plugin hands a handler that takes any argument only the
@@ -689,7 +692,11 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   }
 
   void _resize(double value) {
-    final next = value.clamp(1.0, _maxHeight).ceilToDouble();
+    final next = webEmbedShownHeight(
+      value,
+      min: 1,
+      max: _maxHeight,
+    ).ceilToDouble();
     if ((next - _height).abs() <= 1) return;
     ChatTimelineViewport.preserveMcpAppScrollPosition(context, next - _height);
     setState(() => _height = next);
@@ -851,7 +858,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     return HorizontalGestureExclusion(
       excludePrioritizedGestures: true,
       child: InAppWebView(
-        gestureRecognizers: _gestures,
+        gestureRecognizers: _touches.recognizers,
         initialData: InAppWebViewInitialData(
           data: visualizationHostPage(
             title: title,
@@ -863,7 +870,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
           ),
           baseUrl: WebUri(page.url.toString()),
         ),
-        initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
+        initialUserScripts: UnmodifiableListView([
+          heldNetworkScript(),
+          PageTouches.script,
+        ]),
         initialSettings: directMcpAppWebViewSettings(origin)
           ..transparentBackground = true,
         onWebViewCreated: (controller) => _onWebViewCreated(controller, page),
@@ -884,10 +894,13 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             }
             return NavigationActionPolicy.CANCEL;
           }
-          // The sandboxed frame's own srcdoc document; it may go nowhere.
-          return url?.scheme == 'about'
-              ? NavigationActionPolicy.ALLOW
-              : NavigationActionPolicy.CANCEL;
+          // The sandboxed frame's own srcdoc document, once. It may go nowhere
+          // after that, not to an empty page either.
+          if (page == _page && '$url' == 'about:srcdoc' && !_frameLoaded) {
+            _frameLoaded = true;
+            return NavigationActionPolicy.ALLOW;
+          }
+          return NavigationActionPolicy.CANCEL;
         },
         shouldInterceptRequest: (_, request) async {
           final url = request.url.uriValue;

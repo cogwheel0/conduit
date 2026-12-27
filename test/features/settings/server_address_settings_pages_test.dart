@@ -530,10 +530,23 @@ void main() {
   testWidgets('removing the address in use while a reply is written asks '
       'first', (tester) async {
     var stops = 0;
-    final rig = await pump(
+    int? savedAsItWasTold;
+    late final _Rig rig;
+    rig = await pump(
       tester,
       replyInProgress: true,
-      onStopReplies: () => stops++,
+      onStopReplies: () {
+        stops++;
+        // Its server answers after a while.
+        rig.container
+            .read(replyStopsProvider)
+            .add(
+              Future<void>.delayed(
+                const Duration(seconds: 1),
+                () => savedAsItWasTold = saved.length,
+              ),
+            );
+      },
     );
 
     await remove(rig, 'public');
@@ -547,6 +560,8 @@ void main() {
       ['lan'],
     ]);
     expect(stops, 1);
+    // The stop goes through the address, which stays until it was told.
+    expect(savedAsItWasTold, 0);
   });
 
   testWidgets('removing another address while a reply is written does not '
@@ -765,26 +780,28 @@ void main() {
       );
     }
 
-    testWidgets('chosen for another address typed there, still asks before a '
-        'session goes to it', (tester) async {
-      final rig = await shown(tester);
-      rig.surface.answer = 'https';
-      final key = serverAddressEditorKey('home', 'plain');
-      await rig.open(serverAddressPageId('home', 'plain'));
-      await rig.change(
-        serverAddressRowId('url', key),
-        'http://elsewhere.example',
-      );
+    for (final typed in ['http://elsewhere.example', 'elsewhere.example:8080'])
+      testWidgets('chosen for $typed typed there, still asks before a '
+          'session goes to it, and sends nothing there before it is '
+          'chosen', (tester) async {
+        final rig = await shown(tester);
+        rig.surface.answer = 'https';
+        final askedByThen = <int>{};
+        network.onSecure = () => askedByThen.add(rig.surface.asked.length);
+        final key = serverAddressEditorKey('home', 'plain');
+        await rig.open(serverAddressPageId('home', 'plain'));
+        await rig.change(serverAddressRowId('url', key), typed);
 
-      await rig.change(serverAddressRowId('save', key), true);
+        await rig.change(serverAddressRowId('save', key), true);
 
-      expect(rig.surface.asked, [
-        _l10n.serverHttpsOfferTitle,
-        _l10n.accountsAddressConfirmTitle,
-      ]);
-      expect(network.sessions, isEmpty);
-      expect(stored.single.url, 'http://chat.example');
-    });
+        expect(rig.surface.asked, [
+          _l10n.serverHttpsOfferTitle,
+          _l10n.accountsAddressConfirmTitle,
+        ]);
+        expect(askedByThen, {1});
+        expect(network.sessions, isEmpty);
+        expect(stored.single.url, 'http://chat.example');
+      });
   });
 
   testWidgets('a server that is gone closes its page', (tester) async {
@@ -876,7 +893,7 @@ void main() {
     testWidgets('an address that answers is saved with the Tailscale routing '
         'chosen for it, and its editor closes', (tester) async {
       final previousOverrides = HttpOverrides.current;
-      HttpOverrides.global = _RealHttpOverrides();
+      HttpOverrides.global = _ThisMachine();
       addTearDown(() => HttpOverrides.global = previousOverrides);
       // An Open WebUI server on this machine.
       final origin = (await tester.runAsync(() async {
@@ -1101,6 +1118,21 @@ void main() {
         _l10n.headerNameReserved('Authorization'),
       );
       expect(rig.closed, isEmpty);
+      // Drawn again, as in another language, it keeps both; left, neither.
+      final name = row('header-name', 'lan');
+      await rig.open(header);
+      expect(
+        rig.rows(header).first.title,
+        _l10n.headerNameReserved('Authorization'),
+      );
+      expect(
+        rig.rows(header).singleWhere((r) => r.id == name).value,
+        'Authorization',
+      );
+      rig.module.pageLeft(header);
+      await rig.open(header);
+      expect(rig.rows(header).first.id, name);
+      expect(rig.rows(header).first.value, isEmpty);
 
       await rig.change(row('header-name', 'lan'), 'X-Team');
       await rig.change(row('header-value', 'lan'), 'blue');
@@ -1115,7 +1147,16 @@ void main() {
   });
 }
 
-class _RealHttpOverrides extends HttpOverrides {}
+/// The network of this machine alone: the other saved addresses are not
+/// reached.
+final class _ThisMachine extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (url, _, _) => url.host == '127.0.0.1'
+            ? Socket.startConnect(url.host, url.port)
+            : throw const SocketException('not this machine');
+}
 
 /// A controller whose queue a test sets: how many changes were queued, and
 /// which one is being handled.

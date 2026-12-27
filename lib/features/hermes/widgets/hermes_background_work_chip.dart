@@ -92,7 +92,7 @@ class HermesBackgroundWorkChip extends StatelessWidget {
                         ? Icons.account_tree_outlined
                         : Icons.terminal_rounded,
                     size: 16,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                   ),
                   const SizedBox(width: Spacing.xs),
                   // The label takes what the icons leave: large text on a

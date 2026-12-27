@@ -10,6 +10,9 @@ final class ListeningService {
   final HttpServer _server;
   final asked = <String>[];
 
+  /// Runs once it was given something, before it answers.
+  void Function()? onAsked;
+
   String get url => 'http://127.0.0.1:${_server.port}';
 
   static Future<ListeningService> start() async {
@@ -21,8 +24,10 @@ final class ListeningService {
 
   Future<void> _answer(HttpRequest request) async {
     final path = request.uri.path;
-    if (path.contains('/audio/') || path.contains('/speech/')) asked.add(path);
+    final given = path.contains('/audio/') || path.contains('/speech/');
+    if (given) asked.add(path);
     await request.drain<void>();
+    if (given) onAsked?.call();
     request.response
       ..headers.contentType = ContentType.json
       ..write(

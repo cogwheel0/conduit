@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show readableHermesLines;
 import 'package:test/test.dart';
 
 /// The shared preview-cleaning vectors, found from the repo root or this
@@ -27,6 +29,17 @@ List<Map<String, dynamic>> _previewCases() {
 }
 
 void main() {
+  test('what goes on after a question of Hermes\'s is previewed as it was '
+      'written', () {
+    for (final words in ['- and more', '2. and more', '# and more']) {
+      check(
+        notificationPreviewText(
+          readableHermesLines('::confirm{title="Go?"} $words'),
+        ).replaceAll('\u200B', ''),
+      ).equals('Go? $words');
+    }
+  });
+
   group('notificationPreviewText matches the server senders', () {
     for (final vector in _previewCases()) {
       test(vector['name'] as String, () {

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -19,6 +20,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+
+import '../../support/attached_router.dart';
 
 void main() {
   test(
@@ -138,7 +141,7 @@ void main() {
     check(fallback).not((it) => it.identicalTo(handler));
     final response = await fallback!.askChat('unavailable-ask', null);
     check(response.success).isFalse();
-    check(response.error).equals('App not ready');
+    check(response.error).equals(AppLocalizationsEn().appIntentAppNotReady);
   });
 
   test('unavailable handler cleans staged image before rejecting it', () async {
@@ -161,7 +164,7 @@ void main() {
     );
 
     check(response.success).isFalse();
-    check(response.error).equals('App not ready');
+    check(response.error).equals(AppLocalizationsEn().appIntentAppNotReady);
     check(await stagedFile.exists()).isFalse();
   });
 
@@ -570,7 +573,7 @@ void main() {
       check(retryExecutions).equals(0);
       check(retry.success).isFalse();
       check(retry.error)
-          .equals('The earlier request may not have completed. Please retry.');
+          .equals(AppLocalizationsEn().appIntentEarlierUnsure);
       check(retry.ownedFilePath).isNull();
       releaseOriginal.complete();
       await original;
@@ -617,7 +620,7 @@ void main() {
     });
     check(activeRetry.success).isFalse();
     check(activeRetry.error)
-        .equals('The earlier request may not have completed. Please retry.');
+        .equals(AppLocalizationsEn().appIntentEarlierUnsure);
     check(activeRetryExecutions).equals(0);
 
     releaseActive.complete();
@@ -666,7 +669,7 @@ void main() {
     });
     check(retained.success).isFalse();
     check(retained.error)
-        .equals('The earlier request may not have completed. Please retry.');
+        .equals(AppLocalizationsEn().appIntentEarlierUnsure);
     check(retryExecutions).equals(0);
 
     release.complete();
@@ -750,8 +753,8 @@ void main() {
           GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox()),
         ],
       );
-      NavigationService.attachRouter(router);
       addTearDown(router.dispose);
+      attachRouterForTest(router);
       final container = ProviderContainer(
         overrides: [
           chatEntryReadyProvider.overrideWithValue(true),

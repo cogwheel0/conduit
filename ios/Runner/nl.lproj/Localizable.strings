@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Welke link moet Conduit analyseren?";
 "Choose an image for Conduit." = "Kies een afbeelding voor Conduit.";
 "appIntent.appNotReady" = "App is niet klaar";
+"appIntent.failed" = "Conduit kon dat niet doen. Probeer het opnieuw.";
 "appIntent.onlyImagesSupported" = "Alleen afbeeldingsbestanden worden ondersteund.";
 "appIntent.imageTooLarge" = "De afbeelding is te groot (maximaal 20 MB).";
 "appIntent.openingChat" = "Chat openen";
@@ -60,6 +61,7 @@
 "native.remove" = "Verwijderen";
 "native.save" = "Opslaan";
 "native.saveProfile" = "Profiel opslaan";
+"native.search" = "Zoeken";
 "native.select" = "Selecteren";
 "native.selectDate" = "Selecteer een datum";
 "native.selectDateTitle" = "Datum selecteren";

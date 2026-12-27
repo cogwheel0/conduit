@@ -41,20 +41,18 @@ use gpui_kit::{
 
 use super::activity_line::{activity_line, line_mark, line_title, wrapping, wrapping_line};
 use super::code_runs::run_part;
+pub use super::error_words::error_text;
 use super::lazy_chunk::LazyChunk;
-use super::made_artifact_chip::made_artifact_chips;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
 use super::terminal_file_chip::terminal_file_chips;
+use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{
-    FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
-};
-use crate::views::chat_pane::send_refusal::file_refusal_reason_text;
-use crate::views::words::{apple_error_text, refused_block};
+use crate::stores::files::{FileRef, file_image_state, retry_file_image};
+use crate::views::held_file;
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
 /// reveal: a little longer than TextView keeps a reveal it cannot show.
@@ -345,6 +343,7 @@ pub fn status_text(status: &MessageStatusDto, l10n: &L10n) -> String {
         (Some(StatusPhrase::Querying), _, _) => l10n.chat_status_querying(),
         (Some(StatusPhrase::SourcesRetrieved), _, Some(n)) => l10n.chat_status_sources(n),
         (Some(StatusPhrase::Processing), _, _) => l10n.chat_status_processing(),
+        (Some(StatusPhrase::HermesSavedMessage), _, _) => l10n.answer_error_hermes_saved_message(),
         _ => status.description.clone(),
     }
 }
@@ -394,36 +393,6 @@ pub fn pretty(text: &str) -> String {
 }
 
 /// A spinner (rotating loader) while something runs.
-/// What an error block says: the server's own words, or a plain sentence.
-pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
-    let typed = match block.r#type.as_deref() {
-        Some("directToolsUnsupported") => Some(l10n.direct_model_tools_unsupported()),
-        // A polling-only server may still be writing it (the core's English
-        // stays out of the window).
-        Some("heldReplyStillRunning") => Some(l10n.held_reply_still_running()),
-        // A message the send refused while preparing it: nothing went out,
-        // and the question stays in the chat for Try Again.
-        Some("messageNotSent") => Some(l10n.desktop_channel_send_failed()),
-        Some("settingsUnread") => Some(l10n.settings_unread()),
-        // A relay to one of the user's Tether devices that failed.
-        Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
-        Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
-        Some("tetherBusy") => Some(l10n.tether_relay_busy()),
-        Some(t) => refused_block(t, l10n)
-            .or_else(|| apple_error_text(t, l10n))
-            // A file the message's model did not take.
-            .or_else(|| file_refusal_reason_text(t, l10n)),
-        None => None,
-    };
-    typed.unwrap_or_else(|| {
-        block
-            .error
-            .clone()
-            .filter(|e| !e.trim().is_empty())
-            .unwrap_or_else(|| l10n.desktop_something_went_wrong())
-    })
-}
-
 pub fn spinner(id: impl Into<ElementId>, size: f32, color: gpui_kit::Hsla) -> AnyElement {
     icon(IconName::LoaderCircle, size, color)
         .with_animation(
@@ -1563,11 +1532,11 @@ impl AssistantRow {
                 let made = block.made_artifacts.as_deref()?;
                 made_artifact_chips(&format!("{key}-{i}"), made, &self.host, &l10n, &t)
             }
+            MessageBlockKind::MadeItems => made_item_chips(&key, i, block, &l10n, &t)?,
             // Drawn by the row itself.
-            MessageBlockKind::Sources
-            | MessageBlockKind::FollowUps
-            | MessageBlockKind::MadeItems
-            | MessageBlockKind::Unknown => return None,
+            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+                return None;
+            }
         })
     }
 
@@ -1844,7 +1813,7 @@ fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit
 }
 
 /// Files on a message: images inline, other files as chips that open in
-/// their app (PDFs and the rest go through the daemon's staging folder).
+/// their app, or a page here ([`held_file`]).
 ///
 /// A server image is a quiet tile while it loads, then the picture at its
 /// own proportions; one that cannot be loaded becomes a full-width tile
@@ -1960,7 +1929,7 @@ pub fn file_list(
             ));
             continue;
         }
-        if is_video(f)
+        if super::video::is_video(f)
             && let Some(file) = file_ref.clone()
         {
             children.push(super::video::video_tile(
@@ -1973,7 +1942,7 @@ pub fn file_list(
             continue;
         }
         let open = file_ref.clone();
-        let open_name = name.clone();
+        let (held, kind) = (name.clone(), f.content_type.clone().unwrap_or_default());
         children.push(
             div()
                 .id(element_id)
@@ -2002,15 +1971,20 @@ pub fn file_list(
                         .text_color(r.text)
                         .child(SharedString::from(name)),
                 )
-                .on_click(move |_, _, cx| {
-                    if let Some(f) = &open {
-                        open_attachment(f.clone(), &open_name, OpenWith::DefaultApp, cx).detach();
+                .on_click(move |_, window, cx| {
+                    if let Some(file) = open.clone() {
+                        held_file::clicked(file, &held, &kind, window, cx);
                     }
                 })
                 .into_any_element(),
         );
     }
-    div().flex().flex_wrap().gap(px(6.)).children(children)
+    div()
+        .max_w_full()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.))
+        .children(children)
 }
 
 /// What an inline image can show.
@@ -2058,18 +2032,6 @@ type OpenImage = std::rc::Rc<dyn Fn(&mut App)>;
 
 /// A picture's context menu.
 type ImageMenu = Rc<dyn Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App)>;
-
-/// Whether `file` is a video (by its type, else its name), which plays
-/// inline.
-pub fn is_video(file: &ChatFileDto) -> bool {
-    if let Some(t) = &file.content_type {
-        return t.to_ascii_lowercase().starts_with("video/");
-    }
-    let name = file.name.to_ascii_lowercase();
-    [".mp4", ".mov", ".m4v", ".webm"]
-        .iter()
-        .any(|ext| name.ends_with(ext))
-}
 
 /// One inline image in its state. `open` shows it in the viewer.
 #[allow(clippy::too_many_arguments)]

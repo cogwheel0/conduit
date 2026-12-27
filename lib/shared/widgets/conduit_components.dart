@@ -516,7 +516,8 @@ class ConduitButton extends StatelessWidget {
       final l10n = AppLocalizations.of(context);
       semanticLabel = '${l10n?.loadingContent ?? 'Loading'}: $text';
     } else if (isDestructive) {
-      semanticLabel = 'Warning: $text';
+      final l10n = AppLocalizations.of(context);
+      semanticLabel = '${l10n?.alertWarning ?? 'Warning'}: $text';
     }
 
     return Semantics(
@@ -553,9 +554,7 @@ class ConduitButton extends StatelessWidget {
                       onPressed: isEnabled ? onPressed : null,
                       // A label that already reads as in progress
                       // ("Stopping…") keeps its one ellipsis.
-                      label: isLoading && !text.endsWith('…')
-                          ? '$text…'
-                          : text,
+                      label: isLoading && !text.endsWith('…') ? '$text…' : text,
                       sfSymbol: nativeSymbol == null
                           ? null
                           : SFSymbol(
@@ -1021,7 +1020,9 @@ class ConduitIconButton extends StatelessWidget {
     final variant = isActive ? styles.primary() : styles.ghost();
     final effectiveIconColor =
         iconColor ??
-        (isActive ? variant.background : context.conduitTheme.iconSecondary);
+        (isActive
+            ? context.conduitTheme.accentTextOnTint
+            : context.conduitTheme.iconSecondary);
     final effectiveBackgroundColor =
         backgroundColor ??
         (isActive
@@ -1145,7 +1146,7 @@ class ConduitTextButton extends StatelessWidget {
     if (isDestructive) {
       textColor = styles.destructive().background;
     } else if (isPrimary) {
-      textColor = styles.primary().background;
+      textColor = context.conduitTheme.accentText;
     } else {
       textColor = styles.ghost().foreground;
     }
@@ -1202,7 +1203,7 @@ class ConduitLoadingIndicator extends StatelessWidget {
               : CircularProgressIndicator(
                   strokeWidth: isCompact ? 2 : 3,
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    context.conduitTheme.buttonPrimary,
+                    context.conduitTheme.accentGraphic,
                   ),
                 ),
         ),
@@ -1332,7 +1333,7 @@ class ConduitBadge extends StatelessWidget {
       child: Text(
         text,
         style: AppTypography.small.copyWith(
-          color: textColor ?? context.conduitTheme.buttonPrimary,
+          color: textColor ?? context.conduitTheme.accentTextOnTint,
           fontWeight: FontWeight.w600,
         ),
         maxLines: maxLines,
@@ -1390,7 +1391,7 @@ class ConduitChip extends StatelessWidget {
               icon,
               size: isCompact ? IconSize.xs : IconSize.small,
               color: isSelected
-                  ? context.conduitTheme.buttonPrimary
+                  ? context.conduitTheme.accentTextOnTint
                   : context.conduitTheme.iconSecondary,
             ),
             SizedBox(width: Spacing.iconSpacing),
@@ -1402,7 +1403,7 @@ class ConduitChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: AppTypography.small.copyWith(
                 color: isSelected
-                    ? context.conduitTheme.buttonPrimary
+                    ? context.conduitTheme.accentTextOnTint
                     : context.conduitTheme.textSecondary,
                 fontWeight: FontWeight.w500,
               ),

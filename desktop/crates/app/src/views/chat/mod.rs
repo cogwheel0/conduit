@@ -5,6 +5,7 @@
 
 pub mod actions;
 mod activity_line;
+mod answer_lines;
 pub mod blocks;
 pub mod branches;
 pub mod call;
@@ -19,6 +20,7 @@ pub mod diagrams;
 pub mod dictation;
 pub mod elicitation;
 pub mod embed;
+pub mod error_words;
 pub mod export;
 pub mod held_page;
 pub mod hermes_blocks;
@@ -29,6 +31,7 @@ mod library_chip;
 pub mod link_question;
 pub mod live_connection;
 pub mod made_artifact_chip;
+mod made_item_chip;
 pub mod markdown;
 pub mod pace;
 pub mod page_holes;

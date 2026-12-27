@@ -1572,7 +1572,7 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
   var iconArgb: Int64
   var borderArgb: Int64
   var accentArgb: Int64
-  var onAccentArgb: Int64
+  var accentFillArgb: Int64
   var destructiveArgb: Int64
 
 
@@ -1588,7 +1588,7 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
     let iconArgb = pigeonVar_list[7] as! Int64
     let borderArgb = pigeonVar_list[8] as! Int64
     let accentArgb = pigeonVar_list[9] as! Int64
-    let onAccentArgb = pigeonVar_list[10] as! Int64
+    let accentFillArgb = pigeonVar_list[10] as! Int64
     let destructiveArgb = pigeonVar_list[11] as! Int64
 
     return PlatformNativeSheetTheme(
@@ -1602,7 +1602,7 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
       iconArgb: iconArgb,
       borderArgb: borderArgb,
       accentArgb: accentArgb,
-      onAccentArgb: onAccentArgb,
+      accentFillArgb: accentFillArgb,
       destructiveArgb: destructiveArgb
     )
   }
@@ -1618,7 +1618,7 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
       iconArgb,
       borderArgb,
       accentArgb,
-      onAccentArgb,
+      accentFillArgb,
       destructiveArgb,
     ]
   }
@@ -1626,7 +1626,7 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.isDark, rhs.isDark) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.backgroundArgb, rhs.backgroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.surfaceArgb, rhs.surfaceArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.elevatedSurfaceArgb, rhs.elevatedSurfaceArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inputArgb, rhs.inputArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.foregroundArgb, rhs.foregroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.secondaryForegroundArgb, rhs.secondaryForegroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconArgb, rhs.iconArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.borderArgb, rhs.borderArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accentArgb, rhs.accentArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.onAccentArgb, rhs.onAccentArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructiveArgb, rhs.destructiveArgb)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.isDark, rhs.isDark) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.backgroundArgb, rhs.backgroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.surfaceArgb, rhs.surfaceArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.elevatedSurfaceArgb, rhs.elevatedSurfaceArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inputArgb, rhs.inputArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.foregroundArgb, rhs.foregroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.secondaryForegroundArgb, rhs.secondaryForegroundArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.iconArgb, rhs.iconArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.borderArgb, rhs.borderArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accentArgb, rhs.accentArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accentFillArgb, rhs.accentFillArgb) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.destructiveArgb, rhs.destructiveArgb)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1641,12 +1641,12 @@ struct PlatformNativeSheetTheme: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: iconArgb, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: borderArgb, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: accentArgb, hasher: &hasher)
-    ConduitPlatformApisPigeonInternal.deepHash(value: onAccentArgb, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: accentFillArgb, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: destructiveArgb, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeSheetTheme(isDark: \(String(describing: isDark)), backgroundArgb: \(String(describing: backgroundArgb)), surfaceArgb: \(String(describing: surfaceArgb)), elevatedSurfaceArgb: \(String(describing: elevatedSurfaceArgb)), inputArgb: \(String(describing: inputArgb)), foregroundArgb: \(String(describing: foregroundArgb)), secondaryForegroundArgb: \(String(describing: secondaryForegroundArgb)), iconArgb: \(String(describing: iconArgb)), borderArgb: \(String(describing: borderArgb)), accentArgb: \(String(describing: accentArgb)), onAccentArgb: \(String(describing: onAccentArgb)), destructiveArgb: \(String(describing: destructiveArgb)))"
+    return "PlatformNativeSheetTheme(isDark: \(String(describing: isDark)), backgroundArgb: \(String(describing: backgroundArgb)), surfaceArgb: \(String(describing: surfaceArgb)), elevatedSurfaceArgb: \(String(describing: elevatedSurfaceArgb)), inputArgb: \(String(describing: inputArgb)), foregroundArgb: \(String(describing: foregroundArgb)), secondaryForegroundArgb: \(String(describing: secondaryForegroundArgb)), iconArgb: \(String(describing: iconArgb)), borderArgb: \(String(describing: borderArgb)), accentArgb: \(String(describing: accentArgb)), accentFillArgb: \(String(describing: accentFillArgb)), destructiveArgb: \(String(describing: destructiveArgb)))"
   }
 }
 
@@ -1695,8 +1695,8 @@ struct PlatformNativeSheetItem: Hashable, CustomStringConvertible {
   var confirmMessage: String? = nil
   /// Shown dimmed, and does nothing when tapped.
   var disabled: Bool? = nil
-  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
-  /// default when null.
+  /// The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+  /// the default when null.
   var keyboard: String? = nil
   /// For a secure row holding the account's own password: `current`, or
   /// `newPassword` for one being set. Null marks any other secret (an API

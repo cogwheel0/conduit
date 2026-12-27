@@ -201,6 +201,9 @@ Future<void> regenerateHistoricalMessageById(
 
   /// The person's yes to what this takes to the account's server.
   EarlierMessagesYes? agreed,
+
+  /// The model it was asked of; the chat's now without one.
+  TurnModel? model,
 }) async {
   if (ref.read(isChatAnswerOwedProvider)) {
     DebugLogger.log(
@@ -218,6 +221,8 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
+  // Taken as it is asked for: another pick is the next turn's.
+  final turn = model ?? TurnModel.chosenNow(ref, openChat);
   final hermesQuestion = HermesHistoryQuestion();
   if (offerHermesConnectionForChat(ref, question: hermesQuestion)
       case final offered?) {
@@ -227,6 +232,7 @@ Future<void> regenerateHistoricalMessageById(
         ref.read(isChatAnswerOwedProvider) == true) {
       return;
     }
+    turn.afterHermesOffer(ref);
   }
   // A comparison's answer runs on its own column's model, whatever the chat's.
   final asked = resolveAssistantRegenerationTarget(
@@ -241,7 +247,10 @@ Future<void> regenerateHistoricalMessageById(
             answerId: columnAnswerId,
           ) ==
           null) {
-    final model = chatTurnModel(ref, openChat);
+    final model = turn.find(
+      ref,
+      askedAs: captureChatMutationOwner(ref, openChat),
+    );
     if (model is Future) {
       await model;
       if (ref.read(isChatStreamingProvider)) return;
@@ -251,7 +260,6 @@ Future<void> regenerateHistoricalMessageById(
   // leaves the transcript as it was. Asked of the model that answers, which
   // for a comparison's column is the column's, not the composer's.
   final ownerBeforeCheck = captureChatSendOwner(ref);
-  final pickedBeforeCheck = ref.read(selectedModelProvider);
   final shown = resolveAssistantRegenerationTarget(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     assistantMessageId,
@@ -260,11 +268,12 @@ Future<void> regenerateHistoricalMessageById(
     final backendReady = requireChatBackendReady(
       ref,
       agreed != null
-          ? turnModelNow(ref, agreed)
+          ? turnModelNow(ref, agreed, turn)
           : regenerationModelFor(
               ref,
               question: shown.userMessage,
               answer: shown.assistantMessage,
+              turn: turn,
               answerId: columnAnswerId,
             ),
       conversation: openChat,
@@ -272,11 +281,9 @@ Future<void> regenerateHistoricalMessageById(
     );
     if (backendReady != null) {
       await backendReady;
-      // Another chat or model since: this regenerate was not for it; an
+      // Another chat since: this regenerate was not for it; an
       // answer started meanwhile blocks it as one running before did.
       if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
-          agreed == null &&
-              !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
           ref.read(isChatAnswerOwedProvider) == true) {
         return;
       }
@@ -306,19 +313,21 @@ Future<void> regenerateHistoricalMessageById(
 
   final targetAssistant = target.assistantMessage;
   final targetUser = target.userMessage;
-  // Nothing in the composer: only a comparison's answer, which runs on its
-  // own column's model, has a model to regenerate with.
-  if (turnModelNow(ref, agreed) == null &&
+  // Gone since, or none to begin with: only a comparison's answer, which runs
+  // on its own column's model, has a model to regenerate with.
+  if (turnModelNow(ref, agreed, turn) == null &&
       comparisonColumnModelId(
             question: targetUser,
             answer: targetAssistant,
             answerId: columnAnswerId,
           ) ==
           null) {
-    return;
+    throw ChatBackendNotReadyException(
+      whyModelIsGone(ref, openChat?.model ?? ''),
+    );
   }
   // Before the transcript is cut.
-  takeEarlierMessagesToRegenerate(ref, targetUser, agreed);
+  takeEarlierMessagesToRegenerate(ref, targetUser, agreed, turn);
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,
@@ -384,6 +393,7 @@ Future<void> regenerateHistoricalMessageById(
         comparisonAnswerId: columnAnswerId,
         onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
         agreed: agreed,
+        model: turn,
         hermesQuestion: hermesQuestion,
       );
       // It gave up without an error: nothing took the answer's place.

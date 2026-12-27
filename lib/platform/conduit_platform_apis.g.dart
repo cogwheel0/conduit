@@ -1721,7 +1721,7 @@ class PlatformNativeSheetTheme {
     required this.iconArgb,
     required this.borderArgb,
     required this.accentArgb,
-    required this.onAccentArgb,
+    required this.accentFillArgb,
     required this.destructiveArgb,
   });
 
@@ -1745,7 +1745,7 @@ class PlatformNativeSheetTheme {
 
   int accentArgb;
 
-  int onAccentArgb;
+  int accentFillArgb;
 
   int destructiveArgb;
 
@@ -1761,7 +1761,7 @@ class PlatformNativeSheetTheme {
       iconArgb,
       borderArgb,
       accentArgb,
-      onAccentArgb,
+      accentFillArgb,
       destructiveArgb,
     ];
   }
@@ -1782,7 +1782,7 @@ class PlatformNativeSheetTheme {
       iconArgb: result[7]! as int,
       borderArgb: result[8]! as int,
       accentArgb: result[9]! as int,
-      onAccentArgb: result[10]! as int,
+      accentFillArgb: result[10]! as int,
       destructiveArgb: result[11]! as int,
     );
   }
@@ -1796,7 +1796,7 @@ class PlatformNativeSheetTheme {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(isDark, other.isDark) && _deepEquals(backgroundArgb, other.backgroundArgb) && _deepEquals(surfaceArgb, other.surfaceArgb) && _deepEquals(elevatedSurfaceArgb, other.elevatedSurfaceArgb) && _deepEquals(inputArgb, other.inputArgb) && _deepEquals(foregroundArgb, other.foregroundArgb) && _deepEquals(secondaryForegroundArgb, other.secondaryForegroundArgb) && _deepEquals(iconArgb, other.iconArgb) && _deepEquals(borderArgb, other.borderArgb) && _deepEquals(accentArgb, other.accentArgb) && _deepEquals(onAccentArgb, other.onAccentArgb) && _deepEquals(destructiveArgb, other.destructiveArgb);
+    return _deepEquals(isDark, other.isDark) && _deepEquals(backgroundArgb, other.backgroundArgb) && _deepEquals(surfaceArgb, other.surfaceArgb) && _deepEquals(elevatedSurfaceArgb, other.elevatedSurfaceArgb) && _deepEquals(inputArgb, other.inputArgb) && _deepEquals(foregroundArgb, other.foregroundArgb) && _deepEquals(secondaryForegroundArgb, other.secondaryForegroundArgb) && _deepEquals(iconArgb, other.iconArgb) && _deepEquals(borderArgb, other.borderArgb) && _deepEquals(accentArgb, other.accentArgb) && _deepEquals(accentFillArgb, other.accentFillArgb) && _deepEquals(destructiveArgb, other.destructiveArgb);
   }
 
   @override
@@ -1805,7 +1805,7 @@ class PlatformNativeSheetTheme {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetTheme(isDark: $isDark, backgroundArgb: $backgroundArgb, surfaceArgb: $surfaceArgb, elevatedSurfaceArgb: $elevatedSurfaceArgb, inputArgb: $inputArgb, foregroundArgb: $foregroundArgb, secondaryForegroundArgb: $secondaryForegroundArgb, iconArgb: $iconArgb, borderArgb: $borderArgb, accentArgb: $accentArgb, onAccentArgb: $onAccentArgb, destructiveArgb: $destructiveArgb)';
+    return 'PlatformNativeSheetTheme(isDark: $isDark, backgroundArgb: $backgroundArgb, surfaceArgb: $surfaceArgb, elevatedSurfaceArgb: $elevatedSurfaceArgb, inputArgb: $inputArgb, foregroundArgb: $foregroundArgb, secondaryForegroundArgb: $secondaryForegroundArgb, iconArgb: $iconArgb, borderArgb: $borderArgb, accentArgb: $accentArgb, accentFillArgb: $accentFillArgb, destructiveArgb: $destructiveArgb)';
   }
 }
 
@@ -1930,8 +1930,8 @@ class PlatformNativeSheetItem {
   /// Shown dimmed, and does nothing when tapped.
   bool? disabled;
 
-  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
-  /// default when null.
+  /// The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+  /// the default when null.
   String? keyboard;
 
   /// For a secure row holding the account's own password: `current`, or

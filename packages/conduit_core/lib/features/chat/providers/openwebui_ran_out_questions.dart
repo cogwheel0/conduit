@@ -37,7 +37,8 @@ class OpenWebUiRanOutQuestions extends Notifier<Set<RanOutQuestion>> {
   /// As the database has them.
   Set<RanOutQuestion> _kept = const {};
 
-  /// Those of this run, stored or not: known before the database has them.
+  /// Those the database doesn't have: not yet, or not at all. One it has is let
+  /// go of here, as it goes there with its chat.
   Set<RanOutQuestion> _noted = const {};
 
   @override
@@ -68,14 +69,20 @@ class OpenWebUiRanOutQuestions extends Notifier<Set<RanOutQuestion>> {
   Future<Set<String>> known(String chatId) async {
     final chat = _stored(chatId);
     final db = ref.read(appDatabaseProvider);
+    Set<String> noted() => {
+      for (final question in _noted)
+        if (question.chatId == chat) question.answerId,
+    };
+    // Before the database is asked: one on its way there may arrive after that.
+    final before = noted();
     final kept = db == null
         ? null
         : await _try(() => db.syncMetaDao.ranOutQuestionsIn(chat));
     return {
+      ...before,
       ...?kept,
       if (ref.mounted && identical(ref.read(appDatabaseProvider), db))
-        for (final question in _noted)
-          if (question.chatId == chat) question.answerId,
+        ...noted(),
     };
   }
 
@@ -93,13 +100,14 @@ class OpenWebUiRanOutQuestions extends Notifier<Set<RanOutQuestion>> {
   Future<void> moved(String from, String to) async {
     final (was, now) = (_stored(from), _stored(to));
     final theirs = _noted.where((q) => q.chatId == was).toList();
-    if (theirs.isEmpty) return;
-    _noted = {
-      for (final question in _noted)
+    Set<RanOutQuestion> renamed(Set<RanOutQuestion> questions) => {
+      for (final question in questions)
         question.chatId == was
             ? (chatId: now, answerId: question.answerId)
             : question,
     };
+    _kept = renamed(_kept);
+    _noted = renamed(_noted);
     _show();
     final db = ref.read(appDatabaseProvider);
     if (db == null) return;
@@ -109,9 +117,20 @@ class OpenWebUiRanOutQuestions extends Notifier<Set<RanOutQuestion>> {
   }
 
   /// Written to [db] where the chat is stored there.
-  Future<void> _keep(AppDatabase db, RanOutQuestion question) => _try(
-    () => db.syncMetaDao.keepRanOutQuestion(question.chatId, question.answerId),
-  );
+  Future<void> _keep(AppDatabase db, RanOutQuestion question) async {
+    final kept = await _try(
+      () =>
+          db.syncMetaDao.keepRanOutQuestion(question.chatId, question.answerId),
+    );
+    if (kept != true ||
+        !ref.mounted ||
+        !identical(ref.read(appDatabaseProvider), db)) {
+      return;
+    }
+    // Until the database tells of it.
+    _kept = {..._kept, question};
+    _noted = {..._noted}..remove(question);
+  }
 
   static Future<T?> _try<T>(Future<T> Function() ask) async {
     try {

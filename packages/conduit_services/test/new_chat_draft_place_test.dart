@@ -2,30 +2,54 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+/// The account's storage, [asked] for and on its way until [open] is.
+class _Opening extends OpenWebUiAccountStorageIsolation {
+  final asked = Completer<void>();
+  final open = Completer<void>();
+  @override
+  void build() {}
+  @override
+  Future<bool?> opened({required Duration atMost}) async {
+    if (!asked.isCompleted) asked.complete();
+    await open.future;
+    return true;
+  }
+}
+
+typedef _Ask = Future<Object> Function(DraftsService drafts);
 
 /// The draft of a new chat on a host whose windows each show a model of their
 /// own, as the Mac's do.
 void main() {
   const account = Model(id: 'heron', name: 'Heron');
   final agent = hermesSyntheticModel();
+  const marsh = ServerConfig(
+    id: 'marsh',
+    name: 'Marsh',
+    url: 'https://marsh.example.test',
+  );
 
   AppDatabase database() {
     final db = AppDatabase(NativeDatabase.memory());
@@ -44,15 +68,32 @@ void main() {
     Object Function(Ref ref)? session,
     User? Function(Ref ref)? user,
     AuthNavigationState Function(Ref ref)? signIn,
+    AppDatabase? Function(Ref ref)? libreChatStorage,
+    AuthNavigationState Function(Ref ref)? libreChatSignIn,
+    LibreChatAccount? Function(Ref ref)? libreChatAccount,
+    Future<ServerConfig> Function(Ref ref)? server,
+    List<Override> also = const [],
   }) {
     final epoch = Object();
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith(storage ?? (_) => accountDb),
         directLocalDatabaseProvider.overrideWithValue(deviceDb ?? database()),
-        libreChatDatabaseProvider.overrideWithValue(libreChatDb),
-        activeLibreChatAccountProvider.overrideWithValue(null),
-        openWebUiAccountAvailableProvider.overrideWithValue(accountDb != null),
+        libreChatDatabaseProvider.overrideWith(
+          libreChatStorage ?? (_) => libreChatDb,
+        ),
+        libreChatAuthNavigationStateProvider.overrideWith(
+          libreChatSignIn ?? (_) => AuthNavigationState.authenticated,
+        ),
+        activeLibreChatAccountProvider.overrideWith(
+          libreChatAccount ?? (_) => null,
+        ),
+        openWebUiAccountAvailableProvider.overrideWith(
+          (ref) =>
+              accountDb != null &&
+              ref.watch(authNavigationStateProvider) ==
+                  AuthNavigationState.authenticated,
+        ),
         openWebUiAuthSessionEpochProvider.overrideWith(session ?? (_) => epoch),
         authNavigationStateProvider.overrideWith(
           signIn ??
@@ -61,13 +102,8 @@ void main() {
                   : AuthNavigationState.authenticated,
         ),
         activeServerProvider.overrideWith(
-          (ref) async => accountDb == null
-              ? null
-              : const ServerConfig(
-                  id: 'marsh',
-                  name: 'Marsh',
-                  url: 'https://marsh.example.test',
-                ),
+          (ref) async =>
+              accountDb == null ? null : await server?.call(ref) ?? marsh,
         ),
         currentUserProvider2.overrideWith(user ?? (_) => null),
         primaryAccountKindProvider.overrideWithValue(
@@ -75,6 +111,7 @@ void main() {
               ? PrimaryAccountKind.openWebUi
               : PrimaryAccountKind.libreChat,
         ),
+        ...also,
       ],
     );
     addTearDown(container.dispose);
@@ -231,8 +268,8 @@ void main() {
     await pumpEventQueue();
     check(read).isNull();
     // Written before that, words are another account's.
-    final early = await drafts.save(const DraftSave(text: 'Not for this one'));
-    check(early.stored).isFalse();
+    await check(drafts.save(const DraftSave(text: 'Not for this one')))
+        .throws<RpcError>();
 
     (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
     final signedIn = start(accountDb: db, storage: (_) => null).drafts;
@@ -249,6 +286,159 @@ void main() {
     await reading;
     check(read!.text).equals('Any herons?');
     check(read!.stored).isTrue();
+    // What could not be saved then is, now that it is asked for again.
+    check((await drafts.save(const DraftSave(text: 'Two herons'))).stored)
+        .isTrue();
+    check(await words(drafts)).equals('Two herons');
+  });
+
+  test('of a LibreChat account is read once its storage is open, and nothing '
+      'is said to be saved before', () async {
+    final db = database();
+    await kept(db, 'new:', 'Any herons?');
+    AppDatabase? opened;
+    var signIn = AuthNavigationState.loading;
+    final (:container, :drafts) = start(
+      libreChatDb: db,
+      libreChatStorage: (_) => opened,
+      libreChatSignIn: (_) => signIn,
+    );
+    Draft? read;
+    final reading = drafts.get(const DraftRef()).then((draft) => read = draft);
+    for (final state in [signIn, AuthNavigationState.authenticated]) {
+      signIn = state;
+      container.invalidate(libreChatAuthNavigationStateProvider);
+      await pumpEventQueue();
+      check(read).isNull();
+      await check(drafts.save(const DraftSave(text: 'Too early')))
+          .throws<RpcError>();
+    }
+
+    opened = db;
+    container.invalidate(libreChatDatabaseProvider);
+    await reading;
+    check(read!.text).equals('Any herons?');
+  });
+
+  for (final (:what, :ask) in <({String what, _Ask ask})>[
+    (what: 'read', ask: (drafts) => drafts.get(const DraftRef())),
+    // As its recordings are listed, and a new one is given its place.
+    (what: 'placed', ask: (drafts) => drafts.contextFor(null, null)),
+    (what: 'saved', ask: (drafts) => drafts.save(const DraftSave(text: 'x'))),
+    (
+      what: "read in the other's chat",
+      ask: (drafts) => drafts.get(const DraftRef(chatId: 'c1')),
+    ),
+  ]) {
+    test('of a LibreChat account is not another one\'s that comes into use as '
+        'it is $what', () async {
+      LibreChatAccount account(String user) => LibreChatAccount(
+        id: 'librechat:$user',
+        server: const LibreChatServer(baseUrl: 'https://fen.example.test'),
+        userId: user,
+      );
+      final second = database();
+      await kept(second, 'new:', 'Not for the first account');
+      var (inUse, opened) = (account('ada'), null as AppDatabase?);
+      final (:container, :drafts) = start(
+        libreChatDb: second,
+        libreChatStorage: (_) => opened,
+        libreChatAccount: (_) => inUse,
+      );
+      final asked = ask(drafts);
+      (inUse, opened) = (account('bo'), second);
+      container
+        ..invalidate(activeLibreChatAccountProvider)
+        ..invalidate(libreChatDatabaseProvider);
+
+      await check(asked).throws<RpcError>(
+        (error) => error
+            .has((error) => error.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
+      );
+      final row = (await second.select(second.composerDrafts).get()).single;
+      check(row.content).equals('Not for the first account');
+      check(await words(drafts)).equals('Not for the first account');
+    });
+  }
+
+  test("is not another Open WebUI account's that comes into use as the "
+      'sign-in is waited for', () async {
+    final second = database();
+    await kept(second, 'new:', 'Not for the first account');
+    var (server, epoch) = (marsh, Object());
+    var signIn = AuthNavigationState.loading;
+    final (:container, :drafts) = start(
+      accountDb: second,
+      server: (_) async => server,
+      session: (_) => epoch,
+      signIn: (_) => signIn,
+    );
+    await container.read(activeServerProvider.future);
+    final refused = check(words(drafts)).throws<RpcError>();
+    server = marsh.copyWith(id: 'fen');
+    (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
+    container.invalidate(activeServerProvider);
+    await container.read(activeServerProvider.future);
+    container
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authNavigationStateProvider);
+    await refused;
+    check(await words(drafts)).equals('Not for the first account');
+  });
+
+  test("is not the next account's that is known only after a moment of "
+      'none', () async {
+    final second = database();
+    await kept(second, 'new:', 'Not for the first account');
+    var server = Future.value(marsh);
+    AppDatabase? opened;
+    var (epoch, signIn) = (Object(), AuthNavigationState.loading);
+    final isolation = _Opening();
+    final (:container, :drafts) = start(
+      accountDb: second,
+      server: (_) => server,
+      storage: (_) => opened,
+      session: (_) => epoch,
+      signIn: (_) => signIn,
+      also: [
+        isAuthenticatedProvider2.overrideWith((_) => true),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+      ],
+    );
+    container.read(openWebUiAccountStorageIsolationProvider);
+    await container.read(activeServerProvider.future);
+    final refused = check(words(drafts)).throws<RpcError>(
+      (error) => error
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
+    );
+    // On the way to the other one: its session is there, nobody is known.
+    final next = Completer<ServerConfig>();
+    server = next.future;
+    (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
+    container
+      ..invalidate(activeServerProvider)
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authNavigationStateProvider);
+    await isolation.asked.future;
+    next.complete(marsh.copyWith(id: 'fen'));
+    await container.read(activeServerProvider.future);
+    opened = second;
+    container.invalidate(appDatabaseProvider);
+    isolation.open.complete();
+    await refused;
+    check(await words(drafts)).equals('Not for the first account');
+  });
+
+  test('of a LibreChat account signed out of is not waited for', () async {
+    final (container: _, :drafts) = start(
+      libreChatDb: database(),
+      libreChatStorage: (_) => null,
+      libreChatSignIn: (_) => AuthNavigationState.needsLogin,
+    );
+    check((await drafts.get(const DraftRef())).stored).isFalse();
+    check((await drafts.save(const DraftSave(text: 'x'))).stored).isFalse();
   });
 
   test('is not waited for longer than three seconds, and then not said to be '
@@ -312,6 +502,67 @@ void main() {
     }
     // Asked again, it is the account in use's.
     check(await words(drafts)).equals('Not for the first account');
+  });
+
+  test('is held to the account that is known only as its storage '
+      'opens', () async {
+    final (first, second) = (database(), database());
+    await kept(first, 'new:hermes:a:', 'Read the log');
+    await kept(second, 'new:hermes:a:', 'Not for the first account');
+    final before = Completer<ServerConfig>();
+    var server = before.future;
+    AppDatabase? opened;
+    var signIn = AuthNavigationState.loading;
+    final isolation = _Opening();
+    late ProviderContainer container;
+    final DraftsService drafts;
+    (:container, :drafts) = start(
+      accountDb: first,
+      server: (_) => server,
+      storage: (_) => opened,
+      signIn: (_) => signIn,
+      // Read as the draft's place is told: the account changes right after.
+      user: (_) {
+        if (identical(opened, first)) {
+          scheduleMicrotask(() {
+            server = Future.value(marsh.copyWith(id: 'fen'));
+            opened = second;
+            container
+              ..invalidate(activeServerProvider)
+              ..invalidate(appDatabaseProvider);
+          });
+        }
+        return null;
+      },
+      also: [
+        isAuthenticatedProvider2.overrideWith((_) => true),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+      ],
+    );
+    container.read(openWebUiAccountStorageIsolationProvider);
+    final refused = check(words(drafts)).throws<RpcError>(
+      (error) => error
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
+    );
+    before.complete(marsh);
+    await container.read(activeServerProvider.future);
+    // Signed in, and for a moment nobody is known.
+    final known = Completer<ServerConfig>();
+    server = known.future;
+    signIn = AuthNavigationState.authenticated;
+    container
+      ..invalidate(activeServerProvider)
+      ..invalidate(authNavigationStateProvider);
+    await isolation.asked.future;
+    known.complete(marsh);
+    await container.read(activeServerProvider.future);
+    opened = first;
+    container.invalidate(appDatabaseProvider);
+    isolation.open.complete();
+    await refused;
+    final left = (await second.select(second.composerDrafts).get()).single;
+    check(left.content).equals('Not for the first account');
   });
 
   test('without an account is kept on the device, also when it is asked for '

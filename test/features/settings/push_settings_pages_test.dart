@@ -42,6 +42,7 @@ import 'package:material_ui/material_ui.dart' show MaterialApp;
 
 import '../push/push_test_support.dart';
 import '../../support/saved_accounts.dart';
+import '../../support/attached_router.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -1015,7 +1016,7 @@ void main() {
           ),
         ],
       );
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       addTearDown(router.dispose);
       await tester.pumpWidget(
         UncontrolledProviderScope(

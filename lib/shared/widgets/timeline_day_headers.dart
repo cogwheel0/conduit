@@ -36,6 +36,52 @@ String timelineDayLabel(
   }
 }
 
+/// Builds again when the day changes, at midnight or on coming back to the
+/// app, for words such as "Today".
+mixin NewDayRebuilds<W extends StatefulWidget> on State<W> {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _dayTimer;
+  DateTime? _dayEnd;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _checkDay);
+  }
+
+  void _checkDay() {
+    if (nextDayStart(clock.now()) != _dayEnd) _dayChanged();
+  }
+
+  void _dayChanged() {
+    if (!mounted) return;
+    // Forgotten so the next build schedules again, even from a timer that
+    // fired just short of midnight.
+    _dayEnd = null;
+    setState(() {});
+  }
+
+  /// The time now, for a build that counts on the day it is in.
+  @protected
+  DateTime watchDay() {
+    final now = clock.now();
+    final end = nextDayStart(now);
+    if (end != _dayEnd) {
+      _dayEnd = end;
+      _dayTimer?.cancel();
+      _dayTimer = Timer(end.difference(now), _dayChanged);
+    }
+    return now;
+  }
+
+  @override
+  void dispose() {
+    _dayTimer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+}
+
 /// The key of the label [TimelineDayHeaders] sticks under its top edge.
 const timelineDayStuckLabelKey = ValueKey<String>('timeline-day-stuck');
 
@@ -65,42 +111,13 @@ class TimelineDayHeaders extends StatefulWidget {
   State<TimelineDayHeaders> createState() => _TimelineDayHeadersState();
 }
 
-class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
+class _TimelineDayHeadersState extends State<TimelineDayHeaders>
+    with NewDayRebuilds {
   final Set<_RenderDayRow> _rows = {};
   final ValueNotifier<TimelineDay?> _shown = ValueNotifier(null);
   final ValueNotifier<bool> _scrolling = ValueNotifier(false);
   _RenderStuckLabel? _label;
   bool _syncScheduled = false;
-  late final AppLifecycleListener _lifecycle;
-  Timer? _dayTimer;
-  DateTime? _dayEnd;
-
-  @override
-  void initState() {
-    super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _checkDay);
-  }
-
-  void _checkDay() {
-    if (nextDayStart(clock.now()) != _dayEnd) _dayChanged();
-  }
-
-  void _dayChanged() {
-    if (!mounted) return;
-    // Forgotten so the next build schedules again, even from a timer that
-    // fired just short of midnight.
-    _dayEnd = null;
-    setState(() {});
-  }
-
-  void _watchDay(DateTime now) {
-    final end = nextDayStart(now);
-    if (end == _dayEnd) return;
-    _dayEnd = end;
-    _dayTimer?.cancel();
-    _dayTimer = Timer(end.difference(now), _dayChanged);
-  }
-
   void _markMoved() => _label?.markNeedsPaint();
 
   void _scheduleSync() {
@@ -115,8 +132,6 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
 
   @override
   void dispose() {
-    _dayTimer?.cancel();
-    _lifecycle.dispose();
     _shown.dispose();
     _scrolling.dispose();
     super.dispose();
@@ -124,8 +139,7 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders> {
 
   @override
   Widget build(BuildContext context) {
-    final now = clock.now();
-    _watchDay(now);
+    final now = watchDay();
     return _DayHeadersScope(
       state: this,
       child: Stack(

@@ -138,11 +138,14 @@ pub struct ChatPane {
     window_shown: bool,
     /// The chat on screen as the daemon heard it ([`Self::report_shown`]).
     shown_report: crate::stores::chat_list::ShownReport,
-    /// A new chat's first message is on its way.
-    /// The composition a new chat's first message was sent from, while it
-    /// is on its way: it holds back another send (and Chat Settings) only
-    /// while that composition is the one shown.
-    starting: Option<crate::stores::composer::CompositionTicket>,
+    /// A new chat's first message on its way, which shows at once. It holds
+    /// back Chat Settings only while the composition it was sent from is the
+    /// one shown.
+    first: Option<first_message::FirstMessage>,
+    /// What waits behind each first message on its way, an older one's too.
+    behind_first: Vec<first_message::Next>,
+    /// Who waits for the one shown ([`Self::next_first_over`]).
+    first_over: Vec<futures::channel::oneshot::Sender<()>>,
     /// The active account the composer's attachments belong to.
     account: Option<String>,
     /// The read-only notice's Continue Here or Continue in a Copy is on its
@@ -192,6 +195,10 @@ pub struct ChatPane {
     /// The first queued message of the session says the queue lives only
     /// while Conduit is open (once).
     queue_noted: bool,
+    /// The messages on their way into a queue ([`Self::queue_all`]).
+    queueing: Vec<unsent::Queueing>,
+    /// The number of the last one of them.
+    queued: u64,
     /// The requests from outside so far, and the newest that landed.
     requests: (u64, u64),
     /// The temporary switch was moved by hand: the setting's default does
@@ -241,9 +248,12 @@ pub struct ChatPane {
 }
 
 pub mod earlier;
+mod first_message;
 pub mod more_items;
 mod queue;
+mod send_here;
 pub mod send_refusal;
+mod unsent;
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -465,7 +475,7 @@ impl ChatPane {
             c
         });
         let find_input = cx.new(|cx| InputState::new(window, cx));
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(
                 &find_input,
                 window,
@@ -479,13 +489,24 @@ impl ChatPane {
                 },
             ),
             cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
-            // New Chat where one is shown already: what came from outside
-            // gives way to the draft.
+            // New Chat: a first message still on its way is left to it. Where
+            // one is shown already, what came from outside gives way to the
+            // draft, and a model it lacks is looked for again (another
+            // folder's does so as it opens).
             cx.subscribe(
                 &stores.navigation,
-                |this, _, e: &crate::stores::navigation::OpenRequested, cx| {
+                |this, navigation, e: &crate::stores::navigation::OpenRequested, cx| {
+                    if e.new_chat {
+                        this.leave_first(cx);
+                    }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
                         this.end_outside(true, cx);
+                        let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
+                        this.composer_store.update(cx, |c, cx| {
+                            if c.new_chat_folder() == folder.as_deref() {
+                                c.look_for_model(cx)
+                            }
+                        });
                     }
                 },
             ),
@@ -517,15 +538,15 @@ impl ChatPane {
                     this.chat_on_screen = false;
                     crate::stores::chat::forget_held_edits(cx);
                     this.account = active;
-                    // A first send of the last account's no longer holds
-                    // this one's composer back.
-                    this.starting = None;
                     let accounts = UploadAccounts::now(accounts.read(cx));
                     this.composer_store.update(cx, |c, cx| {
                         c.reset(cx);
                         c.accounts = accounts;
                     });
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
+                    // A first send of the last account's no longer holds
+                    // this one's composer back.
+                    this.unsent_of_last_account(cx);
                     // The new account's draft for what is shown.
                     this.sync_selection(cx);
                 }
@@ -611,14 +632,8 @@ impl ChatPane {
             ),
             cx.subscribe(&stores.router, |this, _, event: &RouterEvent, cx| {
                 let RouterEvent::Remapped { from, to } = event;
-                if let Some(chat) = &this.chat {
-                    chat.store.update(cx, |s, cx| s.remap(from, to, cx));
-                }
+                this.chat_moved(from, to, cx);
                 this.report_shown(cx);
-                // The composer's own state for that chat moves too, whether
-                // or not it is the chat shown.
-                this.composer_store
-                    .update(cx, |c, cx| c.rekey_chat(from, to, cx));
             }),
             cx.subscribe_in(
                 &composer,
@@ -697,6 +712,7 @@ impl ChatPane {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
                 this.sync_call_offer(cx);
+                this.sync_first(cx);
                 this.load_hermes_commands(cx);
                 cx.notify()
             }),
@@ -711,6 +727,7 @@ impl ChatPane {
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
                 | ComposerEvent::ModelChosen
+                | ComposerEvent::ApprovalModeChangeBegun
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     this.stores
@@ -729,6 +746,18 @@ impl ChatPane {
         ];
         let account = stores.accounts.read(cx).scope_key();
         let prompt_card = cx.new(|cx| crate::views::chat::prompt::PromptCard::new(window, cx));
+        // The waiting messages and the question over the message box, too.
+        let dock_focus = cx.focus_handle();
+        subscriptions.extend(crate::views::chat::composer::keyboard::keyboard_back(
+            &dock_focus,
+            |this: &mut Self, window, cx| {
+                if this.composer_drawn(cx) {
+                    this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                }
+            },
+            window,
+            cx,
+        ));
         let mut this = Self {
             stores,
             playback: AutoPlayback::default(),
@@ -744,7 +773,9 @@ impl ChatPane {
             chat_on_screen: false,
             window_shown: true,
             shown_report: crate::stores::chat_list::ShownReport::new(ChatView::Main),
-            starting: None,
+            first: None,
+            behind_first: vec![],
+            first_over: vec![],
             account,
             hermes_continuing: false,
             cloning_shared: false,
@@ -754,7 +785,7 @@ impl ChatPane {
             handoff_settled: Default::default(),
             find_input,
             find_open: false,
-            dock_focus: cx.focus_handle(),
+            dock_focus,
             home: None,
             keyboard_asked: None,
             title_shown: None,
@@ -763,6 +794,8 @@ impl ChatPane {
             queue_edit: None,
             hermes_queue_edits: Default::default(),
             queue_noted: false,
+            queueing: vec![],
+            queued: 0,
             requests: (0, 0),
             temporary_chosen: false,
             temporary_hand_chosen: false,
@@ -1064,9 +1097,8 @@ impl ChatPane {
     fn apply_top_inset(&self, cx: &mut Context<Self>) {
         let header = header::height_for(&cx.conduit().metrics);
         let inset = transcript_top_inset(header, self.find_open);
-        if let Some(chat) = &self.chat {
-            chat.transcript
-                .update(cx, |t, cx| t.set_top_inset(inset, cx));
+        if let Some(transcript) = self.shown_transcript(cx) {
+            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
         }
     }
 
@@ -1144,6 +1176,14 @@ impl ChatPane {
     /// [`Self::temporary_fixed`] for a message that goes to `model`.
     fn temporary_fixed_for(&self, model: Option<&str>, cx: &App) -> bool {
         self.only_temporary(cx) && !model.is_some_and(is_hermes_agent_id)
+    }
+
+    /// Whether the new chat selected as a `temporary` one or not is to be one:
+    /// a new chat starts temporary when the setting says so, unless the switch
+    /// was just moved by hand (`chosen`).
+    fn asks_temporary(&self, temporary: bool, chosen: bool, cx: &App) -> bool {
+        let default = self.composer_store.read(cx).prefs.temporary_by_default;
+        temporary || !chosen && default && self.offers_temporary(cx)
     }
 
     /// Whether anything is in the box, or dictation listens for it.
@@ -1270,11 +1310,22 @@ impl ChatPane {
         };
         let from = chat.store.read(cx).chat_id().to_string();
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
+        let words = self.composer.read(cx).text(cx);
+        self.composer_store
+            .update(cx, |c, _| c.saving(&from, &words));
         cx.spawn(async move |this, cx| {
-            let Some(saved) = task.await else {
-                return;
-            };
+            let saved = task.await;
             let _ = this.update(cx, |p, cx| {
+                let Some(saved) = saved else {
+                    p.composer_store.update(cx, |c, _| c.not_saved(&from));
+                    return;
+                };
+                let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());
+                if shown == Some(saved.chat_id.as_str()) {
+                    p.box_saved(&from, &saved.chat_id, cx);
+                } else {
+                    p.chat_moved(&from, &saved.chat_id, cx);
+                }
                 p.stores
                     .navigation
                     .update(cx, |n, cx| n.on_remap(&from, &saved.chat_id, cx));
@@ -1285,6 +1336,36 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// A chat's id moved, shown here or not: what this pane keeps for it
+    /// follows. A temporary chat leaves its `local:` id only by Save Chat.
+    fn chat_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let mut saved = false;
+        // Opened again meanwhile, it may not be read yet.
+        let saving = self.composer_store.read(cx).is_saving(from);
+        if let Some(chat) = &self.chat {
+            chat.store.update(cx, |s, cx| {
+                let temporary = s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary);
+                saved = s.chat_id() == from && !to.starts_with("local:") && (temporary || saving);
+                s.temporary &= !saved;
+                s.remap(from, to, cx);
+            });
+        }
+        if saved {
+            self.box_saved(from, to, cx);
+        } else {
+            self.composer_store
+                .update(cx, |c, cx| c.rekey_chat(from, to, cx));
+        }
+    }
+
+    /// The temporary chat shown was saved as `to`: what its box holds stays,
+    /// and is stored there.
+    fn box_saved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let words = self.composer.read(cx).text(cx);
+        self.composer_store
+            .update(cx, |c, cx| c.saved_as(from, to, &words, cx));
     }
 
     /// A sub-agent report's Thread: its own chat opens here, read-only, as
@@ -1345,6 +1426,7 @@ impl ChatPane {
             self.keyboard_asked = None;
         }
         self.follow_selection(cx);
+        self.first_over.clear();
         self.report_shown(cx);
     }
 
@@ -1374,13 +1456,12 @@ impl ChatPane {
                         return;
                     }
                     if resolved == id {
-                        chat.store.update(cx, |s, cx| s.remap(&current, &id, cx));
-                        self.composer_store
-                            .update(cx, |c, cx| c.rekey_chat(&current, &id, cx));
+                        self.chat_moved(&current, &id, cx);
                         self.chat_on_screen = self.window_shown;
                         return;
                     }
                 }
+                self.handoff = None;
                 self.switch_draft(
                     Some(DraftKey {
                         chat_id: Some(id.clone()),
@@ -1398,8 +1479,6 @@ impl ChatPane {
                 return;
             }
             Selection::New { temporary } => {
-                // A new chat starts temporary when the setting says so,
-                // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
                 self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
@@ -1410,9 +1489,7 @@ impl ChatPane {
                     .read(cx)
                     .new_chat_folder()
                     .map(str::to_string);
-                let default = self.composer_store.read(cx).prefs.temporary_by_default;
-                let default = default && self.offers_temporary(cx);
-                let asked = temporary || (!chosen && default);
+                let asked = self.asks_temporary(temporary, chosen, cx);
                 self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
                 let text = self.composer.read(cx).text(cx);
@@ -1424,6 +1501,9 @@ impl ChatPane {
                 });
                 self.leave_chat(cx);
                 self.chat = None;
+                if self.first_shown(cx).is_none() {
+                    self.handoff = None;
+                }
                 self.forget_context_offer(cx);
                 // The menus were built for this selection before the pane
                 // followed it: Read Aloud follows the chat now shown.
@@ -1921,7 +2001,7 @@ impl ChatPane {
                                 models.as_ref(),
                                 &l10n,
                             );
-                            this.toast(NoticeLevel::Warning, text, cx);
+                            this.tell_failure(text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
                         // held go with it, and what was said of them.
@@ -1935,10 +2015,11 @@ impl ChatPane {
                             cx.notify();
                         }
                         // For the app's view in the transcript; the transcript
-                        // scrolls for a version shown itself.
+                        // scrolls for these itself.
                         ChatStoreEvent::McpApp(_)
                         | ChatStoreEvent::VersionShown
-                        | ChatStoreEvent::EmbedOpened => {}
+                        | ChatStoreEvent::EmbedOpened
+                        | ChatStoreEvent::PagePart { .. } => {}
                         ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
                             this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);
@@ -1947,7 +2028,7 @@ impl ChatPane {
                         // alert, which screen readers don't speak by itself.
                         ChatStoreEvent::AnswerFailed { error } => {
                             conduit_components::announce::announce(
-                                crate::views::chat::blocks::error_text(error, &l10n),
+                                crate::views::chat::error_words::error_text(error, &l10n),
                                 conduit_components::announce::Priority::High,
                                 cx,
                             );
@@ -2031,6 +2112,11 @@ impl ChatPane {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
                         self.composer_store.update(cx, |c, cx| c.models_changed(cx));
+                    }
+                    Event::ChatsChanged(changed) => {
+                        let id = changed.chat_id.as_deref();
+                        self.composer_store
+                            .update(cx, |c, cx| c.chats_changed(id, cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),
@@ -2126,8 +2212,8 @@ impl ChatPane {
 
     /// A message not sent because a file is shown failed
     /// ([`ComposerStore::take_turn`]): its text and recordings stay in the
-    /// composer, and the notice says why. Whatever sent it (the composer, a
-    /// suggested follow-up, a held command), nothing goes without the file.
+    /// composer, and the notice says why. Whatever sent it (the composer, a held
+    /// command), nothing goes without the file.
     fn keep_for_failed_files(
         &mut self,
         text: &str,
@@ -2168,13 +2254,7 @@ impl ChatPane {
         {
             self.composer_store
                 .update(cx, |c, cx| c.ask_list_again(true, cx));
-            let unsent = self.composer_store.read(cx).text_only();
-            self.composer.update(cx, |c, cx| {
-                // Not sent: its recordings stay with the draft too.
-                let held = c.take_along();
-                c.message_kept(&unsent.with_along(held), cx);
-                c.restore_with(&text, &mentions, window, cx)
-            });
+            self.keep_words(&text, &mentions, window, cx);
             return;
         }
         let files = self.composer_store.read(cx).pending_files();
@@ -2205,46 +2285,8 @@ impl ChatPane {
         // Whose settings the first message carries (not their values).
         let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
-        if let Some(chat) = &self.chat {
-            let turn = options.into_turn(text.clone(), None, false);
-            let task = chat.store.update(cx, |s, cx| {
-                s.model_hint = model;
-                s.compare_hint = compare;
-                s.send(turn.clone(), pending.clone(), cx)
-            });
-            let asker = earlier::Asker::new(&self.stores, cx);
-            let store = chat.store.clone();
-            chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
-            let composer = self.composer.downgrade();
-            let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |this, cx| {
-                let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
-                if let Err(e) = sent {
-                    // One notice: on the file's chip, else the send's own.
-                    let marked = composer
-                        .update_in(cx, |c, window, cx| {
-                            c.send_failed(&text, used, &e, window, cx)
-                        })
-                        .unwrap_or(false);
-                    if !marked && e.args.contains_key("fileId") {
-                        let _ = this.update(cx, |p, cx| {
-                            let models = p.composer_store.read(cx).models_to_name();
-                            let text = send_refusal::send_failure_text(
-                                &e.args,
-                                models.as_ref(),
-                                cx.l10n(),
-                            );
-                            p.toast(NoticeLevel::Warning, text, cx);
-                        });
-                    }
-                } else {
-                    let _ = composer.update(cx, |c, cx| c.message_taken(&used, cx));
-                }
-                // `turns.send` with no model lets the daemon pick (and keep)
-                // one: the label shows it without opening the picker.
-                let _ = models.update(cx, |m, cx| m.refresh_models(cx));
-            })
-            .detach();
+        if self.chat.is_some() {
+            self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
         let temporary = self.temporary_for(options.model.as_deref(), cx);
@@ -2258,11 +2300,22 @@ impl ChatPane {
         // "New Chat in Folder": the daemon makes the chat in the folder (the
         // composer keeps which, a temporary chat's too), so the folder's
         // prompt and knowledge apply to the first answer.
+        // The greeting makes way for it now, not once it is answered.
+        self.handoff = Some(Handoff {
+            start: cx.background_executor().now(),
+            greeting: self.greeting(cx),
+            temporary,
+        });
         // The composition it was sent from: replaced meanwhile (a fresh
         // Clipboard or Compose in the same new chat), it is not taken over,
         // nor does it hold the fresh one's send back.
-        let ticket = self.composer_store.read(cx).ticket();
-        self.starting = Some(ticket);
+        let first = self.first_begins(
+            pending.clone(),
+            model.clone(),
+            compare.clone(),
+            temporary,
+            cx,
+        );
         // The new chat this send came from: if the user has gone elsewhere
         // by the reply, the chat is made but not opened over their choice.
         // A new chat in a folder is the same selection in another folder:
@@ -2278,38 +2331,38 @@ impl ChatPane {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+                Self::next_first_over(&this, &first, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 // Another account since: this send is the last one's. It
                 // opens, rekeys and clears nothing here (the account change
                 // already ended its wait).
                 if this.account != account {
+                    if result.is_err() {
+                        this.not_sent(vec![used], cx);
+                    }
                     return;
                 }
-                // Its own wait only: a later send owns it now otherwise.
-                if this.starting == Some(ticket) {
-                    this.starting = None;
-                }
+                let folder = origin.1.clone();
                 let still_here = place(this.stores.navigation.read(cx)) == origin
-                    && this.composer_store.read(cx).holds(ticket);
+                    && this.composer_store.read(cx).holds(first.ticket);
+                this.first_ends(&first, cx);
                 match result {
                     // Made (in its folder, by the daemon), but not opened over
                     // where the user went since. Its settings went with it.
-                    Ok(_) if !still_here => {
+                    Ok(accepted) if !still_here => {
                         this.composer_store
                             .update(cx, |m, cx| m.forget_sent_params(sent_params, cx));
                         this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
+                        this.first_hands_over(&first, accepted.chat_id, window, cx);
                     }
                     Ok(accepted) => {
                         this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                         // Its folder's model and its own settings went with it.
                         this.composer_store.update(cx, |m, cx| m.new_chat_sent(cx));
-                        let greeting = this.greeting(cx);
                         let store = this.open_chat(accepted.chat_id.clone(), cx);
-                        this.handoff = Some(Handoff {
-                            start: cx.background_executor().now(),
-                            greeting,
-                            temporary,
-                        });
                         store.update(cx, |s, cx| {
                             s.model_hint = model;
                             s.compare_hint = compare;
@@ -2330,16 +2383,26 @@ impl ChatPane {
                                 cx,
                             )
                         });
-                        this.stores.navigation.update(cx, |n, cx| n.open(id, cx));
+                        this.stores
+                            .navigation
+                            .update(cx, |n, cx| n.open(id.clone(), cx));
                         this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                        this.first_hands_over(&first, id, window, cx);
                     }
                     Err(e) => {
                         log::warn!("turns.send (new chat): {e}");
+                        if still_here {
+                            this.handoff = None;
+                        }
+                        let (text, used) = this.first_gives_back(&first, text, used, cx);
+                        let home = unsent::Home {
+                            chat_id: None,
+                            folder,
+                            temporary,
+                        };
+                        this.goes_home(home, &text, used.unresolved(&e), window, cx);
                         // A file the daemon refused says so on its own chip.
-                        if !this
-                            .composer
-                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
-                        {
+                        if !this.composer.update(cx, |c, cx| c.refused_at_send(&e, cx)) {
                             let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
@@ -2371,10 +2434,10 @@ impl ChatPane {
         if self.run_compact_command(&text, window, cx) {
             return;
         }
-        let Some(chat) = &self.chat else {
+        if self.shown_store(cx).is_none() {
             return;
-        };
-        let chat_id = chat.store.read(cx).chat_id().to_string();
+        }
+        let files = self.composer_store.read(cx).pending_files();
         // Given back with the text if the queue refuses it.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
@@ -2390,25 +2453,18 @@ impl ChatPane {
             self.keep_for_failed_files(&text, &mentions, &used, window, cx);
             return;
         };
-        let add = options.into_queued(text.clone(), chat_id);
-        let task = chat.store.update(cx, |s, cx| s.queue_add(add, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            let queued = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if queued {
-                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
-                    // The queue lives only while Conduit is open: said once.
-                    if !std::mem::replace(&mut this.queue_noted, true) {
-                        let note = cx.l10n().queued_drafts_session_note();
-                        this.toast(NoticeLevel::Info, note, cx);
-                    }
-                } else {
-                    this.composer
-                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                }
-            });
-        })
-        .detach();
+        let message = unsent::NextMessage {
+            text,
+            files,
+            options,
+            used,
+        };
+        let Some(chat) = &self.chat else {
+            return self.first_queues(message, cx);
+        };
+        let store = chat.store.read(cx);
+        let (chat_id, temporary) = (store.chat_id().to_string(), store.temporary);
+        self.queue_all(chat_id, temporary, [message], window, cx);
     }
 
     /// Hands `text` to the running Hermes turn (`steer`), or as the next
@@ -2636,7 +2692,8 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) {
         if self.chat.is_none() {
-            return;
+            // Hermes has no turn to hand it to before the chat is made.
+            return self.keep_words(&text, &mentions, window, cx);
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.
@@ -3081,8 +3138,9 @@ impl ChatPane {
     /// Whether a new chat's first message, sent from the composition shown
     /// now, is still on its way.
     fn first_send_pending(&self, cx: &App) -> bool {
-        self.starting
-            .is_some_and(|ticket| self.composer_store.read(cx).holds(ticket))
+        self.first
+            .as_ref()
+            .is_some_and(|first| self.composer_store.read(cx).holds(first.ticket))
     }
 
     /// Whether the call's strip belongs in this pane now: the call is in
@@ -3183,8 +3241,8 @@ impl ChatPane {
 
     /// Stops the running answer.
     fn stop_turn(&mut self, cx: &mut Context<Self>) {
-        if let Some(chat) = &self.chat {
-            chat.store.update(cx, |s, cx| {
+        if let Some(store) = self.shown_store(cx) {
+            store.update(cx, |s, cx| {
                 if s.is_streaming() && !s.answer_waits() {
                     s.stop(cx)
                 }
@@ -3221,6 +3279,7 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_first(cx);
         self.sync_selection(cx);
         cx.defer_in(window, move |p, window, cx| {
             // Given as a prefill is: after the new chat's draft, once read.
@@ -3346,6 +3405,7 @@ impl ChatPane {
         owner: Option<&crate::shell::deep_link::ReadUnder>,
         cx: &mut Context<Self>,
     ) -> NewChatTicket {
+        self.leave_first(cx);
         self.sync_selection(cx);
         self.requests.0 += 1;
         let awaits = fresh && self.read_here(owner, cx);
@@ -4400,9 +4460,9 @@ impl ChatPane {
     /// answer, and an approval card.
     fn docked(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let hermes = self.hermes_docked(window, cx);
-        let queue = self.chat.as_ref().and_then(|chat| {
+        let queue = self.shown_store(cx).and_then(|store| {
             let t = cx.conduit().clone();
-            let queue = chat.store.read(cx).queue.clone();
+            let queue = store.read(cx).queue.clone();
             let pane = cx.entity().downgrade();
             queue_panel(&queue, self.queue_edit.as_ref(), pane, &t, window, cx)
         });
@@ -4988,11 +5048,9 @@ impl Render for ChatPane {
         }
         let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
-        let room_probe = self
-            .chat
-            .as_ref()
-            .map(|c| composer_room_probe(&c.transcript, cx));
-        let body: AnyElement = match &self.chat {
+        let transcript = self.shown_transcript(cx);
+        let room_probe = transcript.as_ref().map(|t| composer_room_probe(t, cx));
+        let body: AnyElement = match transcript {
             // The phone's new chat: the greeting in the middle of the page,
             // the composer at the bottom where every chat has it.
             None => div()
@@ -5035,7 +5093,7 @@ impl Render for ChatPane {
                     )),
                 )
                 .into_any_element(),
-            Some(chat) => div()
+            Some(transcript) => div()
                 .flex_1()
                 .min_h_0()
                 .flex()
@@ -5052,7 +5110,7 @@ impl Render for ChatPane {
                         .child(SharedString::from(l10n.desktop_chat_missing()))
                         .into_any_element()
                 } else {
-                    self.handed_over(chat.transcript.clone().into_any_element(), &t, window, cx)
+                    self.handed_over(transcript.into_any_element(), &t, window, cx)
                 })
                 // SPEC: the composer floats 16 over the pane's bottom and the
                 // transcript runs (and fades) under it: its height, with
@@ -5573,10 +5631,9 @@ impl ChatPane {
     /// in ([`Transcript::tab`]); anywhere else the window's own order.
     fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         let below = self.dock_focus.clone();
-        let handled = self.chat.as_ref().is_some_and(|chat| {
-            chat.transcript
-                .update(cx, |t, cx| t.tab(back, below, window, cx))
-        });
+        let handled = self
+            .shown_transcript(cx)
+            .is_some_and(|t| t.update(cx, |t, cx| t.tab(back, below, window, cx)));
         if !handled {
             // Not ours: the window's Tab (and any focus trap) has it.
             cx.propagate();
@@ -5912,7 +5969,10 @@ mod tests {
     }
 
     mod pane {
+        mod auto_playback;
         mod chat_menu;
+        mod draft_read;
+        mod keyboard;
         mod live_escape;
         mod outside_text;
         mod picker;
@@ -5931,6 +5991,7 @@ mod tests {
 
         fn turn_started(chat: &str, id: &str, companions: &[&str]) -> conduit_protocol::Event {
             conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                display_names: Default::default(),
                 chat_id: chat.into(),
                 message_id: id.into(),
                 model: "k".into(),
@@ -7346,224 +7407,6 @@ mod tests {
             assert_eq!(text(&pane, vcx), "Kept back words");
         }
 
-        /// While its draft is read the composer takes no input: typing
-        /// changes nothing and Send is unavailable (a file already added
-        /// included). Once the read lands, the stored draft shows and the
-        /// field takes typing after it.
-        #[gpui_kit::test]
-        fn a_composer_takes_no_input_while_its_draft_is_read(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.on::<methods::DraftsGet>(|_| {
-                Ok(serde_json::json!({"text": "Pea trellis plan", "stored": true}))
-            });
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            let read = daemon.hold::<methods::DraftsGet>();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                p.focus_composer(window, cx);
-                p.composer_store.update(cx, |s, cx| {
-                    s.adopt_attachments(vec![uploaded("notes.md")], cx)
-                });
-            });
-            vcx.simulate_input("the beds");
-            vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "", "typed into a draft not read yet");
-            // Online (the bench has no connection): only the read holds Send.
-            let sends = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
-                pane.update_in(vcx, |p, _, cx| {
-                    p.composer.update(cx, |c, _| c.offline = false);
-                    p.composer.read(cx).can_send(cx)
-                })
-            };
-            assert!(!sends(&pane, vcx), "Send offered while the draft is read");
-            read.release();
-            vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
-            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-            vcx.simulate_input(", north side");
-            vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan, north side");
-            assert!(sends(&pane, vcx), "Send still held once the draft was read");
-        }
-
-        /// A prefill that arrives while the chat's saved draft is read waits
-        /// for it, then goes in at the caret, after the draft: the saved
-        /// draft is never written over, nor saved without it.
-        #[gpui_kit::test]
-        fn a_prefill_given_during_the_draft_read_goes_in_after_the_draft(cx: &mut TestAppContext) {
-            for saved in ["Pea trellis plan ", ""] {
-                let (daemon, stores, pane, vcx) = bench(cx);
-                daemon.on::<methods::DraftsGet>(move |_| {
-                    Ok(serde_json::json!({"text": saved, "stored": true}))
-                });
-                daemon.on::<methods::DraftsSave>(|_| {
-                    Ok(serde_json::json!({"text": "", "stored": true}))
-                });
-                let read = daemon.hold::<methods::DraftsGet>();
-                stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-                vcx.run_until_parked();
-                pane.update_in(vcx, |p, window, cx| {
-                    assert!(p.composer_store.read(cx).draft_reading());
-                    let ticket = p.composer_store.read(cx).ticket();
-                    p.take_given_text(ticket, "/plan ", window, cx);
-                });
-                vcx.run_until_parked();
-                assert_eq!(
-                    text_of(&pane, vcx),
-                    "",
-                    "the prefill went in before the draft"
-                );
-                read.release();
-                wait_past_saves(vcx);
-                assert_eq!(text_of(&pane, vcx), format!("{saved}/plan "));
-                assert!(
-                    saves(&daemon).iter().all(|t| t.starts_with(saved)),
-                    "the prefill was saved over the draft: {:?}",
-                    saves(&daemon)
-                );
-            }
-        }
-
-        /// The chat's id moves while its draft is read: the read is this
-        /// composer's, so it lands on the chat under its new id, and nothing
-        /// is ever written under the old one.
-        #[gpui_kit::test]
-        fn a_draft_read_lands_on_its_chat_after_the_id_moved(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.on::<methods::DraftsGet>(|_| {
-                Ok(serde_json::json!({"text": "Pea trellis plan", "stored": true}))
-            });
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            let read = daemon.hold::<methods::DraftsGet>();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, _, cx| {
-                p.composer_store
-                    .update(cx, |s, cx| s.rekey_chat("c1", "c9", cx))
-            });
-            read.release();
-            vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
-            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-            vcx.simulate_input(", north side");
-            wait_past_saves(vcx);
-            let calls = daemon.calls::<methods::DraftsSave>();
-            assert!(
-                calls.iter().all(|c| c["chatId"] == "c9"),
-                "a draft was written under the old id: {calls:?}"
-            );
-            assert_eq!(
-                saves(&daemon),
-                vec!["Pea trellis plan, north side".to_string()]
-            );
-        }
-
-        /// Left before the draft read landed (typing then is not taken):
-        /// nothing is written, and the stored draft stays as it was.
-        #[gpui_kit::test]
-        fn leaving_before_the_draft_read_lands_writes_nothing(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.on::<methods::DraftsGet>(|p| {
-                let text = if p["chatId"] == "c1" {
-                    "Pea trellis plan "
-                } else {
-                    ""
-                };
-                Ok(serde_json::json!({"text": text, "stored": true}))
-            });
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            let read = daemon.hold::<methods::DraftsGet>();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-            vcx.simulate_input("the beds");
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            vcx.run_until_parked();
-            read.release();
-            for _ in 0..2 {
-                vcx.executor()
-                    .advance_clock(std::time::Duration::from_millis(500));
-                vcx.run_until_parked();
-            }
-            assert!(
-                daemon.calls::<methods::DraftsSave>().is_empty(),
-                "a draft was written: {:?}",
-                daemon.calls::<methods::DraftsSave>()
-            );
-        }
-
-        /// A draft read that fails ends the wait as a read does: the
-        /// prefill lands.
-        #[gpui_kit::test]
-        fn a_prefill_lands_when_the_draft_read_fails(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.once::<methods::DraftsGet>(Err(conduit_daemon::protocol::error(
-                "rpc.timeout",
-                "no draft",
-            )));
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            let read = daemon.hold::<methods::DraftsGet>();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                let ticket = p.composer_store.read(cx).ticket();
-                p.take_given_text(ticket, "/plan ", window, cx);
-            });
-            vcx.run_until_parked();
-            read.release();
-            vcx.run_until_parked();
-            let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
-            assert_eq!(text, "/plan ");
-        }
-
-        /// Two prefills given while the draft is read both land, in order.
-        #[gpui_kit::test]
-        fn every_prefill_given_while_the_draft_is_read_lands(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon
-                .on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-            let read = daemon.hold::<methods::DraftsGet>();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                let ticket = p.composer_store.read(cx).ticket();
-                p.take_given_text(ticket, "/plan ", window, cx);
-                p.take_given_text(ticket, "the beds", window, cx);
-            });
-            vcx.run_until_parked();
-            read.release();
-            vcx.run_until_parked();
-            let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
-            assert_eq!(text, "/plan the beds");
-        }
-
-        fn no_draft() -> conduit_protocol::RpcError {
-            conduit_daemon::protocol::error("rpc.timeout", "no draft")
-        }
-
-        /// A daemon whose first read of chat c1's draft fails, and that
-        /// answers every later read with what each chat keeps.
-        fn first_read_fails(daemon: &FakeDaemon) {
-            daemon.once::<methods::DraftsGet>(Err(no_draft()));
-            daemon.on::<methods::DraftsGet>(|p| {
-                let text = if p["chatId"] == "c1" {
-                    "Pea trellis plan"
-                } else {
-                    ""
-                };
-                Ok(serde_json::json!({"text": text, "stored": true}))
-            });
-            daemon
-                .on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
-        }
-
         fn saves(daemon: &FakeDaemon) -> Vec<String> {
             daemon
                 .calls::<methods::DraftsSave>()
@@ -7582,168 +7425,6 @@ mod tests {
                     .advance_clock(std::time::Duration::from_millis(500));
                 vcx.run_until_parked();
             }
-        }
-
-        /// A draft read that fails is no draft: the prefill still shows,
-        /// and nothing is ever saved over the stored draft by this
-        /// composer.
-        #[gpui_kit::test]
-        fn a_failed_draft_read_never_lets_a_prefill_replace_the_stored_draft(
-            cx: &mut TestAppContext,
-        ) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            first_read_fails(&daemon);
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                let ticket = p.composer_store.read(cx).ticket();
-                p.take_given_text(ticket, "/plan ", window, cx);
-            });
-            wait_past_saves(vcx);
-            assert_eq!(text_of(&pane, vcx), "/plan ");
-            assert!(
-                saves(&daemon).is_empty(),
-                "a draft nobody read was written over"
-            );
-        }
-
-        fn typed_after_a_failed_read(
-            cx: &mut TestAppContext,
-        ) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            first_read_fails(&daemon);
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-            vcx.simulate_input("the beds");
-            wait_past_saves(vcx);
-            assert_eq!(text_of(&pane, vcx), "the beds");
-            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
-            (daemon, stores, pane, vcx)
-        }
-
-        /// After a failed draft read the field takes typing, and nothing is
-        /// written over the stored draft. Once that can be read, it is shown
-        /// above what was typed, the caret where it was, and both are stored.
-        #[gpui_kit::test]
-        fn what_is_typed_after_a_failed_draft_read_goes_below_the_draft(cx: &mut TestAppContext) {
-            let (daemon, _stores, pane, vcx) = typed_after_a_failed_read(cx);
-            daemon.once::<methods::DraftsGet>(Err(no_draft()));
-            vcx.simulate_keystrokes("left left left left");
-            for _ in 0..8 {
-                wait_past_saves(vcx);
-            }
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan\n\nthe beds");
-            vcx.simulate_input("new ");
-            wait_past_saves(vcx);
-            assert_eq!(
-                saves(&daemon),
-                vec![
-                    "Pea trellis plan\n\nthe beds".to_string(),
-                    "Pea trellis plan\n\nthe new beds".to_string(),
-                ]
-            );
-        }
-
-        /// Spaces alone give way to the draft, wherever the caret is in them.
-        #[gpui_kit::test]
-        fn a_draft_read_late_takes_the_place_of_spaces(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            first_read_fails(&daemon);
-            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "A"})));
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-            vcx.simulate_input("    ");
-            vcx.simulate_keystrokes("left left left left");
-            for _ in 0..3 {
-                wait_past_saves(vcx);
-            }
-            assert_eq!(text_of(&pane, vcx), "A");
-        }
-
-        /// Left before the draft could be read, what was typed is stored below
-        /// it once it can be, though the chat is not opened again.
-        #[gpui_kit::test]
-        fn what_was_typed_after_a_failed_draft_read_is_kept_on_leaving(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = typed_after_a_failed_read(cx);
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            vcx.run_until_parked();
-            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
-            for _ in 0..3 {
-                wait_past_saves(vcx);
-            }
-            assert_eq!(text_of(&pane, vcx), "");
-            let saved = daemon.calls::<methods::DraftsSave>();
-            assert_eq!(
-                saved,
-                vec![serde_json::json!({
-                    "chatId": "c1", "text": "Pea trellis plan\n\nthe beds"
-                })]
-            );
-        }
-
-        /// Back in the chat after a failed read, typed and left: the draft is
-        /// read afresh, above what was typed, and nothing from the visit before
-        /// lands later.
-        #[gpui_kit::test]
-        fn a_chat_opened_again_after_a_failed_read_has_both(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            first_read_fails(&daemon);
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer
-                    .update(cx, |c, cx| c.set_text("the beds", window, cx));
-            });
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            vcx.run_until_parked();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            let both = "Pea trellis plan\n\nthe beds";
-            assert_eq!(text_of(&pane, vcx), both);
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer.update(cx, |c, cx| {
-                    c.set_text("Pea trellis plan, north side", window, cx)
-                });
-            });
-            for _ in 0..3 {
-                wait_past_saves(vcx);
-            }
-            assert_eq!(
-                saves(&daemon),
-                vec![both.to_string(), "Pea trellis plan, north side".to_string()]
-            );
-        }
-
-        /// Back in the chat after a failed read, typed and left, then sent:
-        /// the send clears the draft and nothing from before restores it.
-        #[gpui_kit::test]
-        fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            first_read_fails(&daemon);
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer
-                    .update(cx, |c, cx| c.set_text("the beds", window, cx));
-            });
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            vcx.run_until_parked();
-            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
-            vcx.run_until_parked();
-            // What a send does with the draft it sent.
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
-            });
-            for _ in 0..3 {
-                wait_past_saves(vcx);
-            }
-            assert_eq!(
-                saves(&daemon),
-                vec!["Pea trellis plan\n\nthe beds".to_string(), String::new()],
-                "a sent draft came back"
-            );
         }
 
         #[gpui_kit::test]
@@ -7816,6 +7497,7 @@ mod tests {
         mod compare_refusals;
         mod earlier_messages;
         mod files;
+        mod first_message;
         mod settings;
         mod stored_chat_files;
         mod temporary_off;
@@ -7921,6 +7603,37 @@ mod tests {
                 sent[0]["chatParams"], saved,
                 "the switch dropped the settings saved on this new chat"
             );
+        }
+
+        /// New Chat over a folder's new chat: the words stay with the folder,
+        /// and the message goes to none.
+        #[gpui_kit::test]
+        fn new_chat_leaves_the_folder_of_the_new_chat_shown(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"]})));
+            let navigation = stores.navigation.clone();
+            navigation.update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Pack the kite", window, cx))
+            });
+            navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "");
+            let saved = daemon.calls::<methods::DraftsSave>();
+            assert_eq!(saved.len(), 1);
+            assert_eq!(saved[0]["folderId"], "f1");
+            assert_eq!(saved[0]["text"], "Pack the kite");
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Any herons?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let sent = daemon.calls::<methods::TurnsSend>();
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0]["folderId"].is_null());
         }
 
         #[gpui_kit::test]
@@ -8549,44 +8262,6 @@ mod tests {
             );
         }
 
-        /// Auto-Playback Response on, and `chat-a` open holding `messages`;
-        /// the open chat's store.
-        fn auto_playback(
-            cx: &mut TestAppContext,
-            messages: serde_json::Value,
-        ) -> (
-            FakeDaemon,
-            Stores,
-            Entity<ChatPane>,
-            &mut VisualTestContext,
-            Entity<crate::stores::chat::ChatStore>,
-        ) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::SpeechGet>(reading(0, None));
-            playback_switch(true, &daemon, &stores, vcx);
-            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
-            daemon.returns::<methods::ChatsGet>(chat_a(messages));
-            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
-            vcx.run_until_parked();
-            let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
-            (daemon, stores, pane, vcx, store)
-        }
-
-        fn playback_switch(
-            on: bool,
-            daemon: &FakeDaemon,
-            stores: &Stores,
-            vcx: &mut VisualTestContext,
-        ) {
-            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
-                available: true,
-                response_auto_playback: on,
-                ..Default::default()
-            });
-            stores.interface.update(vcx, |s, cx| s.refresh(cx));
-            vcx.run_until_parked();
-        }
-
         /// Reading `n` of the daemon: answer `id` of `chat-a` being read,
         /// or nothing.
         fn reading(n: i64, id: Option<&str>) -> conduit_protocol::SpeechState {
@@ -8604,42 +8279,6 @@ mod tests {
                 },
                 sentences: vec![],
             }
-        }
-
-        /// The daemon's reading is now `state`, as a window that asks sees.
-        fn speech_is(
-            state: conduit_protocol::SpeechState,
-            daemon: &FakeDaemon,
-            stores: &Stores,
-            vcx: &mut VisualTestContext,
-        ) {
-            daemon.returns::<methods::SpeechGet>(state);
-            stores.speech.update(vcx, |s, cx| s.refresh(cx));
-            vcx.run_until_parked();
-        }
-
-        /// The answers read aloud so far, by id.
-        fn read_aloud(daemon: &FakeDaemon) -> Vec<String> {
-            daemon
-                .calls::<methods::SpeechToggle>()
-                .iter()
-                .map(|c| c["messageId"].as_str().unwrap().to_string())
-                .collect()
-        }
-
-        /// This window's turn for `id` (with the comparison's `companions`)
-        /// starts and `id` completes with `text`.
-        fn turn_ends(
-            store: &Entity<crate::stores::chat::ChatStore>,
-            id: &str,
-            companions: &[&str],
-            text: &str,
-            vcx: &mut VisualTestContext,
-        ) {
-            store.update(vcx, |s, cx| {
-                s.on_event(&turn_started("chat-a", id, companions), cx);
-            });
-            completes(store, id, text, vcx);
         }
 
         fn completes(
@@ -8670,382 +8309,6 @@ mod tests {
 
         fn asked(id: &str, at: i64) -> serde_json::Value {
             serde_json::json!({"id": id, "role": "user", "content": "And then?", "timestampMs": at})
-        }
-
-        /// An answer that finishes while another is still being started is
-        /// read after it, not instead of it: a second start would replace
-        /// the first before it is heard.
-        #[gpui_kit::test]
-        fn an_answer_waits_for_the_reading_being_started(cx: &mut TestAppContext) {
-            let (daemon, stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([
-                    asked("u1", 1),
-                    answered("a1", "Broad beans.", 2),
-                    asked("u2", 3),
-                    answered("a2", "Then runners.", 4)
-                ]),
-            );
-            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
-            let starting = daemon.hold::<methods::SpeechToggle>();
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            turn_ends(&store, "a2", &[], "Then runners.", vcx);
-            assert_eq!(read_aloud(&daemon), ["a1"]);
-            starting.release();
-            vcx.run_until_parked();
-            assert_eq!(read_aloud(&daemon), ["a1"], "read over the first");
-            // The answer that finished while one was read is read after it.
-            daemon.returns::<methods::SpeechToggle>(reading(2, Some("a2")));
-            speech_is(reading(1, None), &daemon, &stores, vcx);
-            assert_eq!(read_aloud(&daemon), ["a1", "a2"]);
-        }
-
-        /// An answer deleted while it waited is not read, and does not hold
-        /// up the answers after it.
-        #[gpui_kit::test]
-        fn a_deleted_answer_does_not_hold_up_the_next(cx: &mut TestAppContext) {
-            let (daemon, stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
-            );
-            speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            // a1 goes; a2 is asked and answered.
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                asked("u2", 3),
-                answered("a2", "Then runners.", 4)
-            ])));
-            store.update(vcx, |s, cx| s.fetch(cx));
-            vcx.run_until_parked();
-            turn_ends(&store, "a2", &[], "Then runners.", vcx);
-            daemon.returns::<methods::SpeechToggle>(reading(2, Some("a2")));
-            speech_is(reading(1, None), &daemon, &stores, vcx);
-            assert_eq!(read_aloud(&daemon), ["a2"]);
-        }
-
-        /// A comparison's other answer is stored as a version of the first:
-        /// it is read from there, and the answers after it still are.
-        #[gpui_kit::test]
-        fn a_comparisons_other_answer_is_read_from_its_version(cx: &mut TestAppContext) {
-            let (daemon, _stores, pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
-            );
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "chat-a", "userMessageId": "u2", "assistantMessageId": "a2"
-                }))
-                .unwrap(),
-            );
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Which beans next?".into(), vec![], window, cx)
-            });
-            vcx.run_until_parked();
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                asked("u1", 1), answered("a1", "Broad beans.", 2),
-                asked("u2", 3),
-                {"id": "a2", "role": "assistant", "content": "Runners.", "timestampMs": 4,
-                    "model": "k", "versions": [
-                        {"id": "b2", "content": "French beans.", "timestampMs": 4, "model": "k"}
-                    ]}
-            ])));
-            // Each reading answers at once and has ended by the next.
-            daemon.returns::<methods::SpeechToggle>(reading(0, None));
-            turn_ends(&store, "a2", &["b2"], "Runners.", vcx);
-            completes(&store, "b2", "French beans.", vcx);
-            assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
-        }
-
-        /// A comparison's first answer is read once it is done and stored,
-        /// while the other is still being written; one stored short waits.
-        #[gpui_kit::test]
-        fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppContext) {
-            let (daemon, _stores, _pane, vcx, store) =
-                auto_playback(cx, serde_json::json!([asked("u1", 1)]));
-            let stored = |text: &str| {
-                let mut first = answered("a1", text, 2);
-                first["versions"] = serde_json::json!([
-                    {"id": "b1", "content": "French", "timestampMs": 2, "model": "k",
-                        "streaming": true}
-                ]);
-                chat_a(serde_json::json!([asked("u1", 1), first]))
-            };
-            daemon.returns::<methods::SpeechToggle>(reading(0, None));
-            daemon.returns::<methods::ChatsGet>(stored("Broad"));
-            turn_ends(&store, "a1", &["b1"], "Broad beans.", vcx);
-            assert!(read_aloud(&daemon).is_empty(), "read in part");
-            daemon.returns::<methods::ChatsGet>(stored("Broad beans."));
-            store.update(vcx, |s, cx| s.fetch(cx));
-            vcx.run_until_parked();
-            assert_eq!(read_aloud(&daemon), ["a1"]);
-            assert!(store.read_with(vcx, |s, _| s.is_streaming()));
-        }
-
-        /// Turning Auto-Playback off drops the answers waiting to be read.
-        #[gpui_kit::test]
-        fn turning_auto_playback_off_drops_what_waits(cx: &mut TestAppContext) {
-            let (daemon, stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
-            );
-            speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            playback_switch(false, &daemon, &stores, vcx);
-            daemon.returns::<methods::SpeechToggle>(reading(2, Some("a1")));
-            speech_is(reading(1, None), &daemon, &stores, vcx);
-            assert!(read_aloud(&daemon).is_empty(), "{:?}", read_aloud(&daemon));
-        }
-
-        /// An answer whose stored copy stays short of what it finished with
-        /// is not read: read aloud reads the stored copy, and would say only
-        /// the beginning.
-        #[gpui_kit::test]
-        fn an_answer_stored_short_is_not_read_in_part(cx: &mut TestAppContext) {
-            let (daemon, _stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
-            );
-            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
-            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
-            // The stored copy is fetched again a few times, and stays short.
-            for _ in 0..20 {
-                vcx.executor()
-                    .advance_clock(std::time::Duration::from_secs(1));
-                vcx.run_until_parked();
-            }
-            assert!(
-                store.read_with(vcx, |s, _| s.live.is_none()),
-                "the overlay is still shown"
-            );
-            assert!(read_aloud(&daemon).is_empty(), "{:?}", read_aloud(&daemon));
-        }
-
-        /// What Auto-Copy acted on in a chat is let go once no window has
-        /// the chat open: told again after that, an answer is copied again.
-        #[gpui_kit::test]
-        fn a_chat_no_window_shows_lets_go_of_what_was_acted_on(cx: &mut TestAppContext) {
-            let (daemon, stores, _pane, vcx) = bench(cx);
-            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
-                available: true,
-                response_auto_copy: true,
-                ..Default::default()
-            });
-            stores.interface.update(vcx, |s, cx| s.refresh(cx));
-            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                asked("u1", 1),
-                answered("a1", "Broad beans.", 2)
-            ])));
-            let open = |vcx: &mut VisualTestContext, id: &str| {
-                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
-                vcx.run_until_parked();
-                _pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
-            };
-            let store = open(vcx, "chat-a");
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()));
-            drop(store);
-
-            open(vcx, "chat-b");
-            let store = open(vcx, "chat-a");
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            assert_eq!(
-                vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
-                Some("Broad beans.")
-            );
-        }
-
-        /// What Auto-Copy acted on follows a chat saved under a new id: told
-        /// again under that id, an answer is not acted on twice, and it is
-        /// let go under that id once no window has it open.
-        #[gpui_kit::test]
-        fn a_saved_chats_acted_answers_follow_it_to_its_new_id(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
-                available: true,
-                response_auto_copy: true,
-                ..Default::default()
-            });
-            stores.interface.update(vcx, |s, cx| s.refresh(cx));
-            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([asked("u1", 1)])));
-            let open = |vcx: &mut VisualTestContext, id: &str| {
-                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
-                vcx.run_until_parked();
-                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
-            };
-            let finishes = |store: &Entity<crate::stores::chat::ChatStore>,
-                            chat: &str,
-                            vcx: &mut VisualTestContext| {
-                store.update(vcx, |s, cx| {
-                    for event in [
-                        turn_started(chat, "a1", &[]),
-                        conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
-                            chat_id: chat.into(),
-                            message_id: "a1".into(),
-                            text: "Broad beans.".into(),
-                            reasoning: None,
-                            usage: None,
-                        }),
-                    ] {
-                        s.on_event(&event, cx);
-                    }
-                });
-                vcx.run_until_parked();
-            };
-            let clipboard =
-                |vcx: &mut VisualTestContext| vcx.read_from_clipboard().and_then(|c| c.text());
-            let sentinel = |vcx: &mut VisualTestContext| {
-                vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()))
-            };
-            let store = open(vcx, "chat-a");
-            finishes(&store, "chat-a", vcx);
-            assert_eq!(clipboard(vcx).as_deref(), Some("Broad beans."));
-            sentinel(vcx);
-            store.update(vcx, |s, cx| s.remap("chat-a", "chat-b", cx));
-            finishes(&store, "chat-b", vcx);
-            assert_eq!(
-                clipboard(vcx).as_deref(),
-                Some("Something else"),
-                "acted on again under the new id"
-            );
-            drop(store);
-
-            open(vcx, "chat-c");
-            let store = open(vcx, "chat-b");
-            finishes(&store, "chat-b", vcx);
-            assert_eq!(clipboard(vcx).as_deref(), Some("Broad beans."));
-        }
-
-        /// An answer waiting for Auto-Playback in a chat left and opened
-        /// again is not queued a second time when its finish is told again.
-        #[gpui_kit::test]
-        fn an_answer_waiting_is_not_queued_twice_after_its_chat_is_reopened(
-            cx: &mut TestAppContext,
-        ) {
-            let (daemon, stores, pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
-            );
-            speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            drop(store);
-            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
-            vcx.run_until_parked();
-            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
-            vcx.run_until_parked();
-            let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
-            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
-            // Each reading answers at once and has ended by the next.
-            daemon.returns::<methods::SpeechToggle>(reading(0, None));
-            speech_is(reading(1, None), &daemon, &stores, vcx);
-            assert_eq!(read_aloud(&daemon), ["a1"]);
-        }
-
-        /// A branch switch refused while a finished answer's read is out
-        /// leaves that read counting: the answer is still read once it
-        /// answers, after the next turn has started.
-        #[gpui_kit::test]
-        fn a_refused_branch_switch_keeps_a_finished_answers_read(cx: &mut TestAppContext) {
-            let (daemon, _stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
-            );
-            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                asked("u1", 1),
-                answered("a1", "Broad beans go in first.", 2),
-                asked("u2", 3)
-            ])));
-            let read = daemon.hold::<methods::ChatsGet>();
-            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
-            daemon.once::<methods::ChatsSetCurrent>(Err(conduit_protocol::RpcError::internal(
-                "the branch is gone",
-            )));
-            store.update(vcx, |s, cx| s.set_current("u1", None, cx).detach());
-            vcx.run_until_parked();
-            store.update(vcx, |s, cx| {
-                s.on_event(&turn_started("chat-a", "a2", &[]), cx);
-            });
-            vcx.run_until_parked();
-            read.release();
-            vcx.run_until_parked();
-            assert_eq!(read_aloud(&daemon), ["a1"]);
-        }
-
-        /// A comparison's other answer waits for the read after its end
-        /// too, when the next turn starts first.
-        #[gpui_kit::test]
-        fn a_comparisons_other_answer_waits_for_its_read_past_the_next_turn(
-            cx: &mut TestAppContext,
-        ) {
-            let (daemon, _stores, pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
-            );
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "chat-a", "userMessageId": "u2", "assistantMessageId": "a2"
-                }))
-                .unwrap(),
-            );
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Which beans next?".into(), vec![], window, cx)
-            });
-            vcx.run_until_parked();
-            let stored = |b2: &str| {
-                chat_a(serde_json::json!([
-                    asked("u1", 1), answered("a1", "Broad beans.", 2),
-                    asked("u2", 3),
-                    {"id": "a2", "role": "assistant", "content": "Runners.", "timestampMs": 4,
-                        "model": "k", "versions": [
-                            {"id": "b2", "content": b2, "timestampMs": 4, "model": "k"}
-                        ]}
-                ]))
-            };
-            daemon.returns::<methods::ChatsGet>(stored("French"));
-            daemon.returns::<methods::SpeechToggle>(reading(0, None));
-            turn_ends(&store, "a2", &["b2"], "Runners.", vcx);
-            // The read after b2's end finds all of it, but answers only once
-            // the next turn has started.
-            daemon.returns::<methods::ChatsGet>(stored("French beans, then peas."));
-            let read = daemon.hold::<methods::ChatsGet>();
-            completes(&store, "b2", "French beans, then peas.", vcx);
-            store.update(vcx, |s, cx| {
-                s.on_event(&turn_started("chat-a", "a3", &[]), cx);
-            });
-            vcx.run_until_parked();
-            read.release();
-            vcx.run_until_parked();
-            assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
-        }
-
-        /// An answer that finished waits for the read that follows its end,
-        /// even when the next turn starts first and takes its overlay: the
-        /// stored copy until then is the one saved mid-stream.
-        #[gpui_kit::test]
-        fn a_finished_answer_waits_for_its_read_past_the_next_turn(cx: &mut TestAppContext) {
-            let (daemon, _stores, _pane, vcx, store) = auto_playback(
-                cx,
-                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
-            );
-            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
-            // The read after a1's end finds all of it, but answers only
-            // once a2 has started.
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                asked("u1", 1),
-                answered("a1", "Broad beans go in first.", 2),
-                asked("u2", 3)
-            ])));
-            let read = daemon.hold::<methods::ChatsGet>();
-            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
-            store.update(vcx, |s, cx| {
-                s.on_event(&turn_started("chat-a", "a2", &[]), cx);
-            });
-            vcx.run_until_parked();
-            read.release();
-            vcx.run_until_parked();
-            assert_eq!(read_aloud(&daemon), ["a1"]);
         }
 
         /// A send that waits for the network says so to a screen reader as
@@ -10183,10 +9446,11 @@ mod tests {
             assert_eq!(discarded[0]["id"], "r1");
         }
 
-        /// A second message refused while the first new chat is still being
-        /// made keeps its recordings with the draft it gives back.
+        /// A second message sent while the first new chat is still being made,
+        /// which the chat's queue then refuses, keeps its recordings with the
+        /// draft it gives back.
         #[gpui_kit::test]
-        fn a_send_refused_while_a_new_chat_starts_keeps_its_recordings(cx: &mut TestAppContext) {
+        fn a_message_the_new_chat_refuses_keeps_its_recordings(cx: &mut TestAppContext) {
             let (daemon, _stores, pane, vcx) = bench(cx);
             let listed = |id: &str| -> conduit_protocol::RecordingList {
                 serde_json::from_value(serde_json::json!({
@@ -10222,18 +9486,19 @@ mod tests {
             // The first message is on its way, its new chat not made yet.
             let held = daemon.hold::<methods::TurnsSend>();
             submit("Plan the trip", vcx);
-            // Another recording, then a second message: refused for now.
+            // Another recording, then a second message, which waits.
             dictation.update(vcx, |d, cx| d.refresh_recordings(cx));
             vcx.run_until_parked();
             submit("And the packing list", vcx);
+            assert_eq!(composer_text(&pane, vcx), "");
+            held.release();
+            vcx.run_until_parked();
             assert_eq!(composer_text(&pane, vcx), "And the packing list");
             assert_eq!(
                 dictation.read_with(vcx, |d, _| d.recordings.len()),
                 1,
                 "the refused message's recording is no longer listed"
             );
-            held.release();
-            vcx.run_until_parked();
             let discarded = daemon.calls::<methods::RecordingsDiscard>();
             assert_eq!(discarded.len(), 1);
             assert_eq!(

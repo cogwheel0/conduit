@@ -261,6 +261,11 @@ impl MainWindow {
                     crate::sync_keyboard_access(cx);
                     this.shows_hermes = false;
                     this.follow_hermes(cx);
+                    // The daemon pulls when it is asked for the list, and at
+                    // no other time.
+                    if this.stores.session.read(cx).route(cx) == Route::Main {
+                        this.stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+                    }
                 }
             }),
             cx.observe_window_appearance(window, {
@@ -479,11 +484,8 @@ impl MainWindow {
         self.stores
             .navigation
             .update(cx, |n, cx| n.new_chat(temporary, cx));
-        self.chat_pane.update(cx, |p, cx| {
-            // Also in the new chat already shown.
-            p.composer_store.update(cx, |c, cx| c.look_for_model(cx));
-            p.focus_composer(window, cx)
-        });
+        self.chat_pane
+            .update(cx, |p, cx| p.focus_composer(window, cx));
     }
 
     /// A pinned model in the sidebar: a new chat, with that model picked
@@ -2513,6 +2515,22 @@ pub(crate) mod chat_menu_tests {
             let input = m.chat_pane.read(cx).composer.read(cx).input.clone();
             gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
         })
+    }
+
+    #[gpui_kit::test]
+    fn the_chats_are_listed_again_as_the_window_comes_back(cx: &mut TestAppContext) {
+        use conduit_protocol::methods::ChatsList;
+        let daemon = chats();
+        let (_, _, vcx) = bench(&daemon, cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let before = daemon.calls::<ChatsList>().len();
+        vcx.deactivate_window();
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<ChatsList>().len(), before);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<ChatsList>().len(), before + 1);
     }
 
     pub(crate) fn bench<'a>(

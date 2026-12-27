@@ -88,8 +88,15 @@ RequestOptions? nextSameOriginRedirectRequest({
 /// what may is [isCredentialSafeRedirectTarget]'s to say. Only a read follows
 /// it ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
 /// never arrives. A redirect elsewhere, to a sign-in page say, is none.
-bool redirectsToHttps(Response<dynamic>? response) {
-  if (response?.statusCode == HttpStatus.seeOther) return false;
+///
+/// Nor is a 303, which says that what was sent has arrived.
+bool redirectsToHttps(Response<dynamic>? response) =>
+    response?.statusCode != HttpStatus.seeOther &&
+    sameAddressAtHttps(response);
+
+/// [redirectsToHttps] for an answer to a read, to which a 303 says no more than
+/// the other redirects.
+bool sameAddressAtHttps(Response<dynamic>? response) {
   final from = response?.requestOptions.uri;
   final to = _httpsOfItsHost(response);
   return to != null && to.path == from!.path && to.query == from.query;
@@ -146,14 +153,30 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 /// is and will be: an account saved again, or routed another way, gets a new
 /// client, and its server is the same.
 abstract final class HttpsOnlyOrigins {
-  static final Set<String> _seen = {};
+  /// Where each sent the last such request on to, at the same path.
+  static final Map<String, Uri> _seen = {};
+
+  /// [url], a server's address, at the https one its requests were last sent on
+  /// to; null when none was, or one of another server at its origin was since.
+  /// Another route may be sent on than one asked now.
+  static String? httpsOf(String url) {
+    final from = Uri.parse(url.split(RegExp('[?#]')).first);
+    final to = from.hasAuthority ? _seen[from.origin] : null;
+    final path = from.path.endsWith('/') ? from.path : '${from.path}/';
+    return to == null || !to.path.startsWith(path)
+        ? null
+        : from.replace(scheme: 'https', port: to.port).toString();
+  }
 
   /// Notes the origin of [response] if that sends the request on. For a client
   /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
   /// of its own may be all the app asks a server before a file.
   static void note(Response<dynamic> response) {
-    if (redirectsToHttps(response)) {
-      _seen.add(response.requestOptions.uri.origin);
+    final method = response.requestOptions.method.toUpperCase();
+    if (method == 'GET' || method == 'HEAD'
+        ? sameAddressAtHttps(response)
+        : redirectsToHttps(response)) {
+      _seen[response.requestOptions.uri.origin] = _httpsOfItsHost(response)!;
     }
   }
 
@@ -181,7 +204,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     if (data is! FormData || data.files.isEmpty) return handler.next(options);
     noteHandedOver(options);
     if (!options.uri.isScheme('http') ||
-        !HttpsOnlyOrigins._seen.contains(options.uri.origin)) {
+        !HttpsOnlyOrigins._seen.containsKey(options.uri.origin)) {
       return handler.next(options);
     }
     final Response<void> answer;

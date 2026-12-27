@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show composerRedirectOfferedProvider;
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -16,6 +18,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -285,16 +288,7 @@ void main() {
   for (final switched in [false, true]) {
     testWidgets("a pick in Steer's menu acts only for the chat that opened "
         'it (another chat on screen meanwhile: $switched)', (tester) async {
-      final service = HermesDesktopApiService(
-        config: HermesConfig(
-          enabled: true,
-          baseUrl: 'https://hermes.example',
-          mode: HermesBackendMode.desktopGateway,
-          desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-          desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
-        ),
-        dio: Dio()..httpClientAdapter = _Unanswered(),
-      );
+      final service = _desktopService();
       addTearDown(service.close);
       await _pumpComposer(
         tester,
@@ -339,6 +333,76 @@ void main() {
       expect(sendNext.properties.enabled, switched);
     });
   }
+
+  testWidgets('words with a file stay in the box while a Hermes turn runs, and '
+      'say why', (tester) async {
+    final service = _desktopService();
+    addTearDown(service.close);
+    await _pumpComposer(
+      tester,
+      capabilities: const HermesCapabilities(),
+      desktopGateway: true,
+      turnState: HermesDesktopTurnState.running,
+      redirectOffered: true,
+      isStreaming: true,
+      overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ModernChatInput)),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_hermesChat('stored-1'));
+    container.read(hermesActiveSessionProvider.notifier).set('stored-1');
+    final folder = Directory.systemTemp.createTempSync('conduit_box_');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final file = File('${folder.path}/tides.txt')..writeAsStringSync('Hi!');
+    final tray = container.read(attachedFilesProvider.notifier)
+      ..addFiles([LocalAttachment(file: file, displayName: 'tides.txt')])
+      ..updateFileState(
+        file.path,
+        FileUploadState(
+          file: file,
+          fileName: 'tides.txt',
+          fileSize: 3,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: 'hermes-local:tides',
+        ),
+      );
+    const words = 'What does the file say?';
+    await tester.enterText(find.byType(TextField), words);
+    await tester.pumpAndSettle();
+    final why = find.text(
+      lookupAppLocalizations(const Locale('en'))
+          .chatDataControlsResponseRunning,
+    );
+    final sendNext = find.byKey(const ValueKey('composer-hermes-send-next'));
+    Future<void> pressSend() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
+
+    // Words that went out wait on Hermes, which never answers here: Send Next
+    // stays off until it does.
+    bool wentOut() => !tester.widget<Semantics>(sendNext).properties.enabled!;
+
+    await pressSend();
+    expect(find.text(words), findsOneWidget);
+    expect(container.read(attachedFilesProvider), hasLength(1));
+    expect(find.byKey(const ValueKey('primary-btn-stop')), findsOneWidget);
+    expect(why, findsOneWidget);
+    expect(sendNext, findsNothing);
+
+    tray.clearAll();
+    await tester.pumpAndSettle();
+    expect(why, findsNothing);
+    expect(wentOut(), isFalse);
+    await pressSend();
+    expect(wentOut(), isTrue);
+  });
 
   // The narrowest phone (320 points) at the largest accessibility text size,
   // in every language: Steer and Send Next stay clear of Stop, with or
@@ -475,6 +539,17 @@ Conversation _hermesChat(String session) => markNativeHermesConversation(
     updatedAt: DateTime.utc(2026, 12, 1),
     metadata: {'hermesSessionId': session},
   ),
+);
+
+HermesDesktopApiService _desktopService() => HermesDesktopApiService(
+  config: HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example',
+    mode: HermesBackendMode.desktopGateway,
+    desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+    desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+  ),
+  dio: Dio()..httpClientAdapter = _Unanswered(),
 );
 
 /// An HTTP client whose requests Hermes never answers.

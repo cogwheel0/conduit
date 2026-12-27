@@ -97,7 +97,9 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
-    Future<bool> Function({bool refused})? serverAnswers,
+    Future<bool> Function({bool refused, bool sentOn})? serverAnswers,
+    Future<bool> Function()? needsHttps,
+    bool Function()? isCurrent,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -109,7 +111,9 @@ class OutboxDrainer {
        _completion = completion,
        _adapters = adapters,
        _isTerminal = terminalClassifier ?? _defaultTerminal,
-       _serverAnswers = serverAnswers;
+       _serverAnswers = serverAnswers,
+       _needsHttps = needsHttps,
+       _isCurrent = isCurrent;
 
   /// §7.2 pool of 2, matching legacy parallelism.
   static const int kPoolSize = 2;
@@ -151,7 +155,28 @@ class OutboxDrainer {
 
   /// Whether the server itself answers now: until then no refusal is its own
   /// ([RefusalUnconfirmed]).
-  final Future<bool> Function({bool refused})? _serverAnswers;
+  final Future<bool> Function({bool refused, bool sentOn})? _serverAnswers;
+
+  /// Whether only the server's https address helps, asked about what would wait
+  /// for the server.
+  final Future<bool> Function()? _needsHttps;
+
+  /// Its answer in this drain, for all that would wait in it.
+  Future<bool>? _httpsThisDrain;
+
+  /// Whether the server and the database in use are still this drainer's.
+  final bool Function()? _isCurrent;
+
+  /// Null once they are not: its ops are another drainer's then, which takes up
+  /// what was under way. Nothing is asked of its server, or written over what
+  /// it made of them.
+  Future<bool?> _waitsForHttps() async {
+    bool current() => _isCurrent?.call() ?? true;
+    if (!current()) return null;
+    final https = await (_httpsThisDrain ??=
+        _needsHttps?.call() ?? Future.value(false));
+    return current() ? https : null;
+  }
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -298,6 +323,7 @@ class OutboxDrainer {
     }
     _draining = true;
     _heldThisDrain.clear();
+    _httpsThisDrain = null;
     final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
@@ -769,6 +795,9 @@ class OutboxDrainer {
     }
     if (error is RefusalUnconfirmed) return _waitForServer(op);
     if (error is OfflineOutboxDeferral) {
+      final https = await _waitsForHttps();
+      if (https == null) return;
+      if (https) return _waitForServer(op, httpsOnly: true);
       await _db.outboxDao.markOfflineDeferred(
         op.seq,
         nextAttemptAt: _retryAt(
@@ -828,18 +857,18 @@ class OutboxDrainer {
         (completion
             ? !identical(error, chatIsGone)
             : kind == OutboxKind.updateChat);
+    final notTaken =
+        error is DioException && redirectsToHttps(error.response) ||
+        error is ChatCompletionHttpException && error.httpsOnly;
     final waits =
         (completion || refused) &&
         !settled &&
-        !await (_serverAnswers?.call(refused: refused) ??
+        !await (_serverAnswers?.call(refused: refused, sentOn: notTaken) ??
             Future.value(true)) &&
         // What is no refusal waits only for a proxy known to ask.
         (refused || !_isOnline());
     // It may have been stopped while that was asked.
     if (completion && await _handledAsStopped(op)) return;
-    final notTaken =
-        error is DioException && redirectsToHttps(error.response) ||
-        error is ChatCompletionHttpException && error.httpsOnly;
     if (waits || notTaken) {
       return _waitForServer(op, notTaken: notTaken, httpsOnly: !waits);
     }
@@ -899,6 +928,11 @@ class OutboxDrainer {
     bool notTaken = false,
     bool httpsOnly = false,
   }) async {
+    if (!httpsOnly) {
+      final https = await _waitsForHttps();
+      if (https == null) return;
+      httpsOnly = https;
+    }
     final now = _clock.nowEpochSeconds();
     final at = httpsOnly
         ? now + _httpsOnlyRetrySeconds

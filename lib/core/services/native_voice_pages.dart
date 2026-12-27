@@ -17,6 +17,36 @@ NativeSheetItemConfig buildNativeAutoSendItem(
   disabled: shown.on == null,
 );
 
+/// Auto-Playback Response on the Voice page, set as Auto-Send is.
+const nativeAccountReadFinishedId = 'tts-read-finished-account';
+const nativeDeviceReadFinishedId = 'tts-read-finished-device';
+
+NativeSheetItemConfig buildNativeReadFinishedItem(
+  AppLocalizations l10n,
+  AccountOrDeviceSwitch shown,
+) => NativeSheetItemConfig(
+  id: shown.account ? nativeAccountReadFinishedId : nativeDeviceReadFinishedId,
+  title: l10n.readFinishedAnswers,
+  subtitle: l10n.readFinishedAnswersDescription,
+  sfSymbol: 'play.circle',
+  kind: NativeSheetItemKind.toggle,
+  value: shown.on ?? false,
+  disabled: shown.on == null,
+);
+
+/// Sets the switch of row [id], the account's or the device's as it was shown.
+Future<void> setNativeVoiceSwitch(
+  T Function<T>(ProviderListenable<T> provider) read,
+  String id,
+  bool on,
+) => switch (id) {
+  nativeAccountAutoSendId || nativeDeviceAutoSendId =>
+    read(dictationAutoSendProvider.notifier)
+        .set(on, account: id == nativeAccountAutoSendId),
+  _ => read(readFinishedAnswersProvider.notifier)
+      .set(on, account: id == nativeAccountReadFinishedId),
+};
+
 extension _NativeVoicePages on NativeSheetHydrationService {
   /// The Voice pages, with [detailId] as the one patched: iOS redraws only
   /// the page a patch is for, so the page on screen must be that one.
@@ -47,6 +77,12 @@ extension _NativeVoicePages on NativeSheetHydrationService {
       autoSend: providerOnly
           ? null
           : buildNativeAutoSendItem(l10n, _followAutoSend()),
+      readFinished: providerOnly
+          ? null
+          : buildNativeReadFinishedItem(
+              l10n,
+              _ref.read(readFinishedAnswersSwitchProvider),
+            ),
       // The provider's page shows no engines.
       availability: providerOnly
           ? const NativeVoiceEngineAvailability()
@@ -102,10 +138,14 @@ extension _NativeVoicePages on NativeSheetHydrationService {
     // Left while its voices loaded.
     if (!_voiceOnScreen) return _ref.read(dictationAutoSendSwitchProvider);
     if (_autoSend == null) {
-      readDictationAutoSendAnew(_ref.invalidate);
+      readAccountSwitchesAnew(_ref.invalidate);
       // Not this service's own listener, which pauses while nobody watches it.
       _autoSend = _ref.container.listen(
         dictationAutoSendSwitchProvider,
+        (_, _) => unawaited(hydrateDetail(NativeSheetRoutes.voice)),
+      );
+      _readFinished = _ref.container.listen(
+        readFinishedAnswersSwitchProvider,
         (_, _) => unawaited(hydrateDetail(NativeSheetRoutes.voice)),
       );
       _previewAllowed = _ref.container.listen(
@@ -120,6 +160,8 @@ extension _NativeVoicePages on NativeSheetHydrationService {
     _voiceOnScreen = false;
     _autoSend?.close();
     _autoSend = null;
+    _readFinished?.close();
+    _readFinished = null;
     _previewAllowed?.close();
     _previewAllowed = null;
   }

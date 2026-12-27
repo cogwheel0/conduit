@@ -22,6 +22,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -80,6 +81,8 @@ import '../../direct_connections/views/direct_mcp_content_sheet.dart';
 
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
@@ -112,6 +115,7 @@ import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/horizontal_gesture_ownership.dart';
 import '../../../shared/widgets/horizontal_overflow_fade.dart';
+import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 
@@ -134,6 +138,7 @@ import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 import '../views/native_chat_page_link.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
     show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
+import 'composer_keys.dart';
 import 'composer_notice_area.dart' show composerSystemInset;
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
@@ -146,300 +151,9 @@ import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 
 part 'composer_busy_controls.dart';
+part 'composer_key_actions.dart';
 part 'composer_native_icon_button.dart';
-
-/// Native platform views are recomposited for every animated cursor-opacity
-/// frame. Keep the normal animated caret everywhere else, but use a discrete
-/// blink while the iOS 26 glass view is present.
-@visibleForTesting
-bool composerCursorOpacityAnimates({required bool usesNativePlatformView}) =>
-    !usesNativePlatformView;
-
-/// Whether the composer should delegate its edit menu to UIKit.
-@visibleForTesting
-bool composerUsesNativeSystemSelectionMenu({
-  required bool isIOS,
-  required bool systemMenuSupported,
-}) => isIOS && systemMenuSupported;
-
-@visibleForTesting
-TextEditingValue composerTextValueAfterInsertion(
-  TextEditingValue current,
-  String content,
-) {
-  final selection = current.selection;
-  final inserted = insertContentAtSelection(
-    current.text,
-    selectionStart: selection.isValid ? selection.start : null,
-    selectionEnd: selection.isValid ? selection.end : null,
-    content: content,
-  );
-  return TextEditingValue(
-    text: inserted.text,
-    selection: TextSelection.collapsed(offset: inserted.caret),
-    composing: TextRange.empty,
-  );
-}
-
-@visibleForTesting
-TextEditingValue composerTextValueAfterTranscription(
-  TextEditingValue current,
-  String content,
-) {
-  if (content.isEmpty) return current;
-  final text = current.text;
-  final separator = text.isEmpty || RegExp(r'\s$').hasMatch(text) ? '' : ' ';
-  return composerTextValueAfterInsertion(
-    current.copyWith(selection: TextSelection.collapsed(offset: text.length)),
-    '$separator$content',
-  );
-}
-
-@visibleForTesting
-bool directMcpInsertionFitsComposer(TextEditingValue current, String content) {
-  final selection = current.selection;
-  return core.directMcpInsertionFitsComposer(
-    current.text,
-    selectionStart: selection.isValid ? selection.start : null,
-    selectionEnd: selection.isValid ? selection.end : null,
-    content: content,
-  );
-}
-
-/// Returns a stable UIKit edit-menu model for the composer.
-///
-/// Keep composer actions limited to operations that mutate the editable field.
-/// In particular, "Ask Conduit" belongs to selected response text: adding it
-/// here both reinserted the selection into the same field and created a fresh
-/// callback identity whenever selection handles moved, forcing UIKit to
-/// re-present the menu.
-@visibleForTesting
-List<IOSSystemContextMenuItem> buildComposerSystemContextMenuItems({
-  required List<IOSSystemContextMenuItem> defaultItems,
-  required bool ensurePaste,
-}) {
-  final items = List<IOSSystemContextMenuItem>.from(defaultItems);
-  if (!ensurePaste ||
-      items.any((item) => item is IOSSystemContextMenuItemPaste)) {
-    return items;
-  }
-
-  final insertionIndex = items.indexWhere(
-    (item) =>
-        item is IOSSystemContextMenuItemSelectAll ||
-        item is IOSSystemContextMenuItemLookUp ||
-        item is IOSSystemContextMenuItemSearchWeb ||
-        item is IOSSystemContextMenuItemShare ||
-        item is IOSSystemContextMenuItemLiveText,
-  );
-  const pasteItem = IOSSystemContextMenuItemPaste();
-  if (insertionIndex >= 0) {
-    items.insert(insertionIndex, pasteItem);
-  } else {
-    items.add(pasteItem);
-  }
-  return items;
-}
-
-/// Whether the composer takes a pasted image for the selected model, read
-/// through [read]: the native chat page offers paste by it too.
-bool composerAcceptsImageInput(ComposerRead read) {
-  final model = read(selectedModelProvider);
-  if (model == null) return false;
-  if (isHermesModel(model)) {
-    // Hermes image input is opt-in. Older servers and capabilities still in
-    // flight must remain text-only rather than accepting an attachment the
-    // transport cannot faithfully deliver.
-    return read(hermesCapabilitiesProvider).asData?.value.inputImages == true;
-  }
-  return attachingAllowedFor(read, model) &&
-      read(visionCapableModelsProvider).contains(model.id);
-}
-
-/// Whether the selected model may accept locally pasted/picked images.
-/// Reserved direct identities fail closed when their mutable registry binding
-/// has been removed or replaced.
-bool directModelAcceptsImageInput(Model? model, DirectModelRegistry registry) {
-  if (model == null || !hasReservedDirectIdentity(model)) return true;
-  return registry.resolve(model) != null && model.isMultimodal == true;
-}
-
-/// Restricts local file picking to what the selected transport can consume.
-///
-/// OpenWebUI performs server-backed document ingestion, while Hermes and
-/// Direct perform bounded local extraction. Direct also accepts image payloads
-/// when the selected model advertises multimodal input.
-List<String>? localFilePickerExtensionsForModel(
-  Model? selectedModel, {
-  bool desktopHermes = false,
-  bool hermesResponsesFiles = false,
-}) {
-  if (selectedModel == null) return null;
-  if (isHermesModel(selectedModel)) {
-    if (desktopHermes) return null;
-    final extensions = <String>{...kHermesLocalDocumentPickerExtensions};
-    if (hermesResponsesFiles) extensions.add('pdf');
-    return extensions.toList(growable: false)..sort();
-  }
-  if (hasReservedDirectIdentity(selectedModel)) {
-    final extensions = <String>{...kDirectLocalDocumentPickerExtensions};
-    if (selectedModel.capabilities?['pdf_input'] == true) {
-      extensions.add('pdf');
-    }
-    if (selectedModel.isMultimodal == true) {
-      extensions.addAll(
-        allSupportedImageFormats.map((extension) => extension.substring(1)),
-      );
-    }
-    return extensions.toList(growable: false)..sort();
-  }
-  return null;
-}
-
-/// Computes the height of the panel that replaces the visible IME.
-///
-/// The chat's outer safe area becomes active when Android hides the IME. The
-/// panel excludes that newly reserved region while retaining the small overlap
-/// needed to keep the composer on the same physical baseline.
-double fallbackAttachmentPanelHeight({
-  required double keyboardHeight,
-  required double bottomSafeInset,
-  required double retainedSafeAreaOverlap,
-  required double availableHeight,
-}) {
-  final effectiveSafeInset = (bottomSafeInset - retainedSafeAreaOverlap)
-      .clamp(0.0, double.infinity)
-      .toDouble();
-  if (keyboardHeight > 0) {
-    return (keyboardHeight - effectiveSafeInset)
-        .clamp(0.0, double.infinity)
-        .toDouble();
-  }
-
-  final preferredHeight = (availableHeight * 0.38)
-      .clamp(260.0, 320.0)
-      .toDouble();
-  return (preferredHeight - effectiveSafeInset)
-      .clamp(0.0, double.infinity)
-      .toDouble();
-}
-
-/// Shared visibility rule used by both compact and expanded '+' branches.
-/// Save as Note lives only in the '+' panel, so a draft that can be kept
-/// as a note shows the button on any backend.
-bool shouldShowComposerOverflowButton({
-  required bool isHermesComposer,
-  required bool isDirectComposer,
-  required bool directSupportsImages,
-  bool directHasOverflowActions = false,
-  bool hermesHasLocalAttachmentActions = false,
-  bool isLibreChatComposer = false,
-  bool libreChatHasOverflowActions = false,
-  bool draftNoteAvailable = false,
-}) {
-  if (draftNoteAvailable) return true;
-  if (isLibreChatComposer) return libreChatHasOverflowActions;
-  if (isHermesComposer) return hermesHasLocalAttachmentActions;
-  return !isDirectComposer || directSupportsImages || directHasOverflowActions;
-}
-
-/// Builds the actions rendered by the iOS keyboard attachment panel.
-///
-/// Kept platform-independent so its model-specific restrictions and action
-/// payload can be covered by widget tests without an iOS host process.
-List<IosKeyboardAttachmentActionConfig> buildIosKeyboardAttachmentActions({
-  required AppLocalizations l10n,
-  required ComposerOverflowAttachmentAvailability attachmentAvailability,
-  required bool hermesMode,
-  required bool directMode,
-  required bool webSearchAvailable,
-  required bool webSearchEnabled,
-  required bool imageGenerationAvailable,
-  required bool imageGenerationEnabled,
-  required List<Tool> availableTools,
-  required List<String> selectedToolIds,
-  required List<ToggleFilter> availableFilters,
-  required List<String> selectedFilterIds,
-  ComposerPersonalConnections connections = ComposerPersonalConnections.none,
-  bool toolSettingsAvailable = false,
-  bool compareModelsAvailable = false,
-  bool hasMessage = true,
-  bool draftNoteAvailable = false,
-  CodeInterpreterOffer? codeInterpreter,
-}) {
-  final items = buildComposerOverflowItems(
-    l10n: l10n,
-    attachmentAvailability: attachmentAvailability,
-    // Web search is also a native Ollama Cloud capability. The availability
-    // provider has already resolved whether the active direct model can use it.
-    webSearchAvailable: !hermesMode && webSearchAvailable,
-    webSearchEnabled: webSearchEnabled,
-    imageGenerationAvailable: !hermesMode && imageGenerationAvailable,
-    imageGenerationEnabled: imageGenerationEnabled,
-    availableTools: hermesMode ? const <Tool>[] : availableTools,
-    selectedToolIds: selectedToolIds,
-    availableFilters: hermesMode || directMode
-        ? const <ToggleFilter>[]
-        : availableFilters,
-    selectedFilterIds: selectedFilterIds,
-    // Personal tool servers and terminals belong to the Open WebUI account.
-    connections: hermesMode || directMode
-        ? ComposerPersonalConnections.none
-        : connections,
-    // Personal valves are an Open WebUI server feature.
-    toolSettingsAvailable: !hermesMode && !directMode && toolSettingsAvailable,
-    // Comparing models is an Open WebUI server feature.
-    compareModelsAvailable:
-        !hermesMode && !directMode && compareModelsAvailable,
-    hasMessage: hasMessage,
-    // Notes are the app's own, so every backend can keep a draft as one.
-    draftNoteAvailable: draftNoteAvailable,
-    codeInterpreter: codeInterpreter,
-  );
-
-  return items
-      .where((item) {
-        if (item.id == ComposerOverflowActionIds.saveDraftAsNote) return true;
-        if (hermesMode) {
-          return item.enabled &&
-              (item.id == ComposerOverflowActionIds.file ||
-                  item.id == ComposerOverflowActionIds.photo ||
-                  item.id == ComposerOverflowActionIds.camera);
-        }
-        if (!directMode) {
-          return item.id != ComposerOverflowActionIds.mcpContent;
-        }
-        return item.enabled &&
-            (item.section == ComposerOverflowSection.tools ||
-                item.id == ComposerOverflowActionIds.file ||
-                item.id == ComposerOverflowActionIds.photo ||
-                item.id == ComposerOverflowActionIds.camera ||
-                item.id == ComposerOverflowActionIds.mcpContent ||
-                item.id == ComposerOverflowActionIds.webSearch ||
-                item.id == ComposerOverflowActionIds.imageGeneration);
-      })
-      .map(
-        (item) => IosKeyboardAttachmentActionConfig(
-          id: item.id,
-          label: item.label,
-          subtitle: item.subtitle,
-          sfSymbol: item.sfSymbol,
-          section: item.section.nativeValue,
-          // Headings come from the app's strings, never the native side.
-          sectionTitle: item.section.titleFor(l10n),
-          kind: item.kind == ComposerOverflowItemKind.toggle
-              ? IosKeyboardAttachmentActionKind.toggle
-              : IosKeyboardAttachmentActionKind.command,
-          stateLabel: item.kind == ComposerOverflowItemKind.toggle
-              ? (item.selected ? l10n.switchOnLabel : l10n.switchOffLabel)
-              : null,
-          enabled: item.enabled,
-          selected: item.selected,
-          dismissesKeyboard: item.dismissesKeyboard,
-        ),
-      )
-      .toList(growable: false);
-}
+part 'composer_rules.dart';
 
 class ModernChatInput extends ConsumerStatefulWidget {
   final Function(String) onSendMessage;
@@ -724,6 +438,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _showPromptOverlay = false;
   bool _showExpandButton = false;
   bool _expandModalOpen = false;
+  final _readingDirection = ValueNotifier(ChatTextDirection.auto);
   String _currentPromptCommand = '';
   TextRange? _currentPromptRange;
   int _promptSelectionIndex = 0;
@@ -758,9 +473,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   final ClipboardAttachmentService _clipboardService =
       ClipboardAttachmentService();
 
+  late final ComposerKeysPlace _keyboardShortcuts;
+
   @override
   void initState() {
     super.initState();
+    _keyboardShortcuts = _takeKeyboardShortcuts();
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
@@ -842,6 +560,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ref.read,
             previousId: previous.chatId,
             nextId: next.chatId,
+            saved: previous.temporary && !next.temporary,
           );
       unawaited(
         _draftBinding!.bind(
@@ -872,6 +591,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
+      if (hasFocus) _keyboardShortcuts.used();
       if (hasFocus != _hasComposerFocus) {
         setState(() {
           _hasComposerFocus = hasFocus;
@@ -929,6 +649,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   @override
   void dispose() {
+    _readingDirection.dispose();
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
 
@@ -936,6 +657,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
     }
+    _keyboardShortcuts.leave();
     _controller.removeListener(_tellNativePageDraft);
     _insertions.hideComposer(_shownTargetId, _holdsText);
     unawaited(_draftBinding?.dispose());
@@ -980,6 +702,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final direction = ReadingDirectionScope.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _readingDirection.value = direction;
+    });
     if (!_fallbackPanelWaitingForKeyboard ||
         !_isFallbackAttachmentPanelVisible) {
       return;
@@ -1258,16 +984,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
-  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
-  /// none, the text as shown -- a mention made before switching to it would
-  /// reach LibreChat as markup.
-  String _outgoingText() {
-    final model = ref.read(selectedModelProvider);
-    return (model != null && isLibreChatModel(model)
-            ? _controller.text
-            : _controller.toWireFormat())
-        .trim();
-  }
+  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
+  /// backend does not read it ([mentionsGoAsMarkup]).
+  String _outgoingText() =>
+      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+              ? _controller.toWireFormat()
+              : _controller.text)
+          .trim();
 
   void _sendMessage() {
     if (_startingVoice || _isTranscribing || _isRecoveringRecording) return;
@@ -1327,15 +1050,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
 
-    final wireText = _outgoingText();
-
     final post = widget.onPostDraft;
     if (post != null) {
-      unawaited(_postDraft(wireText, post));
+      // A channel is Open WebUI's, whichever model is selected.
+      unawaited(_postDraft(_controller.toWireFormat().trim(), post));
       return;
     }
 
-    widget.onSendMessage(wireText);
+    widget.onSendMessage(_outgoingText());
     _controller.clearMentions();
     _controller.clear();
     _focusNode.unfocus();
@@ -1930,6 +1652,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
+    final edits = _draftBinding?.draftEdits;
     final recordings = _savedRecordingIds(originDraft);
     final committed = await send(
       wireText,
@@ -1937,7 +1660,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       (handle) => _draftSendOwner = handle,
     );
     if (committed != null) {
-      await _draftBinding?.markSent(originDraft, sentSnapshot);
+      await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
       unawaited(_discardSentRecordings(originDraft, recordings));
     }
     // Clear only the composer that sent the turn: same account, showing the
@@ -4197,7 +3920,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     final isGenerating = busy.answering;
     final canStop = busy.stop;
-    final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
     // Watched: what the account may add, and what a Hermes server takes, can
     // change while the panel is open.
@@ -4295,9 +4017,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final Brightness brightness = Theme.of(context).brightness;
 
     // Keep mention highlight colors in sync with the theme.
-    final mentionColor = context.conduitTheme.buttonPrimary;
-    _controller.mentionColor = mentionColor;
-    _controller.mentionBackground = mentionColor.withValues(alpha: 0.12);
+    final theme = context.conduitTheme;
+    _controller.mentionColor = theme.mentionText;
+    _controller.mentionBackground = theme.mentionBackground;
 
     final bool hasComposerFocus = _hasComposerFocus;
     final bool isActive = hasComposerFocus || _hasText || _isRecording;
@@ -4481,12 +4203,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       sendingDraft: _sendingDraft,
       voiceCall: voiceCallOffered,
     );
+    final keptForFiles =
+        hasFiles && busy.hermes != ComposerBusyHermes.none && !_sendingDraft;
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
             _maxCompactComposerControlScale &&
         quickPills.isEmpty &&
         !_isMultiline &&
         !busyActions.queue &&
+        !keptForFiles &&
         !(busy.hermes != ComposerBusyHermes.none && _hasText);
     final bool showInlineMicAction =
         !_isRecording && !_hasText && voiceAvailable && !isGenerating;
@@ -4526,7 +4251,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       sendOnEnter: sendOnEnter,
                       voiceAvailable: voiceAvailable,
                       isGenerating: isGenerating,
-                      desktopTurnRunning: desktopTurnRunning,
                       allUploadsComplete: allUploadsComplete,
                       placeholderBase: placeholderBase,
                       placeholderFocused: placeholderFocused,
@@ -4548,6 +4272,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ),
           ),
         ),
+        if (keptForFiles) _buildKeptForFiles(l10n),
         Padding(
           key: const ValueKey('composer-expanded-buttons'),
           padding: const EdgeInsets.fromLTRB(
@@ -4672,7 +4397,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                     sendOnEnter: sendOnEnter,
                     voiceAvailable: voiceAvailable,
                     isGenerating: isGenerating,
-                    desktopTurnRunning: desktopTurnRunning,
                     allUploadsComplete: allUploadsComplete,
                     placeholderBase: placeholderBase,
                     placeholderFocused: placeholderFocused,
@@ -5030,7 +4754,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required bool sendOnEnter,
     required bool voiceAvailable,
     required bool isGenerating,
-    required bool desktopTurnRunning,
     required bool allUploadsComplete,
     required Color placeholderBase,
     required Color placeholderFocused,
@@ -5087,13 +4810,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   _confirmPromptSelection();
                   return null;
                 }
-                if (desktopTurnRunning) {
-                  unawaited(
-                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
-                  );
-                } else {
-                  _sendMessage();
-                }
+                _sendMessage();
                 return null;
               },
             ),
@@ -5273,7 +4990,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
-    return _flightDraft.source(_controller, field);
+    return _flightDraft.source(
+      _controller,
+      TypedTextDirection(controller: _controller, child: field),
+    );
   }
 
   Widget _buildOverflowButton({
@@ -5735,7 +5455,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         : theme.textSecondary.withValues(alpha: enabled ? 1.0 : Alpha.disabled);
 
     final Color glyphColor =
-        iconColor ?? (isActive ? theme.buttonPrimary : textColor);
+        iconColor ?? (isActive ? theme.accentText : textColor);
 
     return Semantics(
       key: key,
@@ -6049,10 +5769,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }) {
     final theme = context.conduitTheme;
     final recordingBorderColor = theme.buttonPrimary.withValues(alpha: 0.56);
-    final recordingSurfaceColor = Color.alphaBlend(
-      theme.buttonPrimary.withValues(alpha: 0.045),
-      theme.surfaceContainerHighest,
-    );
 
     if (conduitSupportsNativeGlass() && _isRouteVisible) {
       return Stack(
@@ -6092,8 +5808,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: isRecording
-            ? recordingSurfaceColor
-            : theme.surfaceContainerHighest,
+            ? theme.composerRecordingSurface
+            : theme.composerSurface,
         borderRadius: borderRadius,
       ),
       // Paint the state border over the surface instead of letting
@@ -6253,6 +5969,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       builder: (modalContext) => ExpandedTextEditorSheet(
         controller: modalController,
         hint: widget.placeholder,
+        direction: _readingDirection,
         onClose: () {
           FocusScope.of(modalContext).unfocus();
           Navigator.of(modalContext).pop(false);
@@ -6292,7 +6009,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final generation = ++_voiceStartGeneration;
     // An account's setting takes a request, and can have been changed on the web
     // since the last dictation.
-    readDictationAutoSendAnew(ref.invalidate);
+    readAccountSwitchesAnew(ref.invalidate);
     _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
@@ -6338,6 +6055,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         return;
       }
       // Centralized permission + start
+      final speech = ref.read(composerSpeechProvider)();
       final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
         await _voiceInputService.endComposer(recording.sink);
@@ -6373,7 +6091,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             },
             onError: (Object error) async {
               run.noteFailure();
-              final saved = await recording.noteFailure(error);
+              final saved = await recording.noteFailure(error, server: speech);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;

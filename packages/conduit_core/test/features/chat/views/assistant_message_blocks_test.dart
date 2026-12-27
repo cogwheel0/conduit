@@ -581,6 +581,24 @@ void main() {
     );
   });
 
+  test('a link by reference gets its address once the definition arrives, in '
+      'a block that was closed before', () {
+    final live = StreamingContentBlocks();
+    String shown(String content, {bool streaming = true}) => live
+        .blocks(content, sourceNumbers: const [], streaming: streaming)
+        .whereType<TextMessageBlock>()
+        .map((block) => block.markdown)
+        .join('\n\n');
+    const answer = 'See [the table][t].\n\nMore words.\n\nThe end.\n\n';
+    expect(shown(answer), startsWith('See [the table][t].'));
+    for (final streaming in [true, false]) {
+      expect(
+        shown('$answer[t]: https://a.example/table\n', streaming: streaming),
+        'See [the table](https://a.example/table).\n\nMore words.\n\nThe end.',
+      );
+    }
+  });
+
   test('a streaming answer with a compaction re-reads only the text after '
       'it, frame by frame', () {
     final output = <Map<String, dynamic>>[

@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         UsesModel,
         captureChatSendOwner,
         chatMessagesProvider,
+        chatOfDraftIsOpen,
         chatOwnsSelection,
         chatSendOwnerIsCurrent,
         isChatStreamingProvider,
@@ -245,14 +246,15 @@ void chooseModelByHand(dynamic ref, Model model) {
 /// A picker can stay open while another chat opens under it, say from a
 /// notification, or while the account changes. Its pick is for the chat it
 /// opened for, so it is then dropped: it neither changes the chat now open
-/// nor is saved on it.
+/// nor is saved on it. A new chat that its first message has made since is the
+/// chat the picker opened for.
 bool applyChatModelPick(
   dynamic ref,
   Model model, {
   required ChatSendOwner target,
 }) {
-  if (!chatSendOwnerIsCurrent(ref, target) ||
-      !chatAcceptsModel(target.chat.conversation, model)) {
+  if (!chatSendOwnerIsCurrent(ref, target) && !chatOfDraftIsOpen(ref, target) ||
+      !chatAcceptsModel(ref.read(activeConversationProvider), model)) {
     return false;
   }
   chooseModelByHand(ref, model);
@@ -303,6 +305,17 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
 
   // The queue outlives [ref], which may belong to a sheet closing now.
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);
+}
+
+/// Saves the pick made in the open chat before its server had it: it has an id
+/// there now, and was saved with the model its first message went to.
+void savePickMadeBefore(ProviderContainer container) {
+  final chat = container.read(activeConversationProvider);
+  final pick = container
+      .read(isManualModelSelectionProvider.notifier)
+      .pickIn(chat);
+  if (chat == null || pick == null || pick.id == chat.model) return;
+  unawaited(saveChatModelChoice(container, pick));
 }
 
 /// Saves chats' model lists, one save at a time.

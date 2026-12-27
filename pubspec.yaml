@@ -158,11 +158,17 @@ dependencies:
   flutter_webrtc: ^1.6.2+hotfix.4
   video_player: ^2.14.1
 
-# Required while mermaid_flutter declares mermaid_core from the hosted source:
-# Pub cannot combine that source with Conduit's unpublished path package, even
-# though both versions are 0.1.0. Remove once the upstream dependency is hosted
-# or points to the adjacent workspace package.
+# The Mermaid packages name each other, and the KaTeX port, by their pub.dev
+# versions. Conduit builds them from the submodules, so that they are the
+# sources its tests ran on and nothing of theirs is downloaded.
+#
+# Mermaid stays at 0.5.0: from 0.6.0 on, a large mind map takes seconds, on
+# Flutter's UI thread.
 dependency_overrides:
+  elk:
+    path: third_party/mermaid/packages/elk
+  katex_dart:
+    path: third_party/katex/packages/katex_dart
   mermaid_core:
     path: third_party/mermaid/packages/mermaid_core
 
@@ -207,6 +213,18 @@ flutter:
     - assets/chartjs.min.js
     - assets/flutter_tex.js
     - assets/flutter_tex.css
+    - assets/mathjax_font/LICENSE
+    - assets/mathjax_font/arrows.js
+    - assets/mathjax_font/calligraphic.js
+    - assets/mathjax_font/double-struck.js
+    - assets/mathjax_font/fraktur.js
+    - assets/mathjax_font/math.js
+    - assets/mathjax_font/monospace.js
+    - assets/mathjax_font/sans-serif.js
+    - assets/mathjax_font/script.js
+    - assets/mathjax_font/shapes.js
+    - assets/mathjax_font/symbols-b-i.js
+    - assets/mathjax_font/symbols.js
     - assets/vad/
     - assets/server_plugins/openwebui_conduit_push.py.gz
 

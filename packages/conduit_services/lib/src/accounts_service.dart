@@ -121,7 +121,7 @@ final class AccountsService {
             previous.kind == backend.PrimaryAccountKind.libreChat &&
             previous.id != null &&
             previous != next) {
-          _container.read(contextAttachmentsProvider.notifier).clear();
+          _container.read(contextAttachmentsProvider.notifier).clearEverywhere();
         }
         _announceSoon();
       }),
@@ -848,7 +848,11 @@ final class AccountsService {
 
   /// Signs out of [request]'s account and removes it with its local data,
   /// handing over to the next account when it was the active one.
-  Future<AccountChangeResult> remove(AccountRef request) async {
+  Future<AccountChangeResult> remove(AccountRef request) => _container
+      .read(replyStopsProvider)
+      .inOneLeave(() => _remove(request));
+
+  Future<AccountChangeResult> _remove(AccountRef request) async {
     if (LibreChatAccount.isLibreChatAccountId(request.accountId)) {
       return _removeLibreChat(request.accountId, force: request.force);
     }
@@ -870,7 +874,7 @@ final class AccountsService {
     if (_primary() == PrimaryAccount.libreChat) {
       final active = _container.read(activeLibreChatAccountProvider);
       if (active != null) {
-        return _removeLibreChat(active.id, force: request.force);
+        return remove(AccountRef(accountId: active.id, force: request.force));
       }
     }
     final storage = _container.read(optimizedStorageServiceProvider);

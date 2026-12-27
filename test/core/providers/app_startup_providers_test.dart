@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/flutter_app_lifecycle.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/conduit_core.dart'
     show AppLifecyclePhase, AppLifecyclePort;
@@ -40,6 +41,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -242,6 +244,37 @@ void main() {
     expect(runCalls, 1);
   });
 
+  testWidgets('the start takes the link the system opened the app with, and '
+      'those that come later', (tester) async {
+    const channel = MethodChannel('conduit/links');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var taken = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'takeLink') taken++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = await _createAuthenticatedWarmupContainer(
+      authNavigationOverride: authNavigationStateProvider.overrideWithValue(
+        AuthNavigationState.needsLogin,
+      ),
+    );
+    container.read(appStartupFlowProvider.notifier).activateForTesting();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    check(taken).equals(1);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('linkWaiting')),
+      (_) {},
+    );
+    check(taken).equals(2);
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   test('auth owner loss clears attachments through owned cleanup', () async {
     final stagingDirectory = Directory(
       '${Directory.systemTemp.path}/conduit-native-paste',
@@ -285,6 +318,16 @@ void main() {
           content: 'private',
           url: 'https://example.com/private',
         );
+    // Both wait with the new chat while another one is open.
+    final open = Conversation(
+      id: 'direct-local:open',
+      title: 'Open',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    container.read(draftBoxesProvider).opening(open);
+    container.read(activeConversationProvider.notifier).set(open);
+    check(container.read(contextAttachmentsProvider)).isEmpty();
     container.read(userScopedProviderCleanupProvider);
 
     container.read(_authOwnerSignalProvider.notifier).signOut();
@@ -298,7 +341,10 @@ void main() {
     await uploads.retired.future;
 
     check(container.read(attachedFilesProvider)).isEmpty();
+    check(container.read(attachedFilesProvider.notifier).everywhere).isEmpty();
     check(container.read(contextAttachmentsProvider)).isEmpty();
+    check(container.read(contextAttachmentsProvider.notifier).everywhere)
+        .isEmpty();
     check(await image.exists()).isFalse();
     check(uploads.debugTrackedPathGenerationCount).equals(0);
   });

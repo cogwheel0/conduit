@@ -246,7 +246,12 @@ impl Stores {
         let call = {
             let connection = connection.clone();
             let rpc = rpc.clone();
-            cx.new(|cx| call::CallStore::new(rpc, connection, cx))
+            let accounts = accounts.clone();
+            cx.new(|cx| {
+                let mut call = call::CallStore::new(rpc, connection, cx);
+                call.accounts = Some(accounts);
+                call
+            })
         };
         let calendar = cx.new(|_| calendar::CalendarStore::new(rpc.clone()));
         let tasks = cx.new(|_| tasks::TasksStore::new(rpc.clone()));
@@ -399,6 +404,8 @@ impl Stores {
             .update(cx, |a, cx| a.read_failed_hermes_again(true, cx));
         self.hermes_rooms
             .update(cx, |h, cx| h.read_failed_lists_again(true, cx));
+        self.hermes_admin
+            .update(cx, |h, cx| h.read_failed_jobs_again(cx));
     }
 
     /// Try Again on `area`'s message `hint`. Of Hermes's lists, what failed

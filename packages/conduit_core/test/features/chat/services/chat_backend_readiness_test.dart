@@ -299,6 +299,15 @@ Conversation _nativeHermesChat() => markNativeHermesConversation(
   ),
 );
 
+Conversation _chat(String id, {List<ChatMessage> messages = const []}) =>
+    Conversation(
+      id: id,
+      title: 'Tides',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      messages: messages,
+    );
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -389,12 +398,7 @@ void main() {
     test('a chat kept on the device goes on with a connection of the device '
         'alone, whoever is signed in', () {
       final chat = withChatStorageProvenance(
-        Conversation(
-          id: 'direct-local:tides',
-          title: 'Tides',
-          createdAt: DateTime.utc(2026),
-          updatedAt: DateTime.utc(2026),
-        ),
+        _chat('direct-local:tides'),
         ChatStorageKind.directLocal,
       );
       final registry = DirectModelRegistry();
@@ -724,13 +728,7 @@ void main() {
     }) {
       final shown = transcript ?? [question, answer];
       final chat = withChatStorageProvenance(
-        Conversation(
-          id: 'chat-1',
-          title: 'Rivers',
-          createdAt: DateTime.utc(2026, 11, 2),
-          updatedAt: DateTime.utc(2026, 11, 2),
-          messages: shown,
-        ),
+        _chat('chat-1', messages: shown),
         ChatStorageKind.openWebUi,
       );
       final container = containerWith(
@@ -751,19 +749,16 @@ void main() {
 
     test('an unconfigured Hermes in the composer does not refuse it', () {
       final container = comparison(signedIn: true);
+      final chat = container.read(activeConversationProvider);
       final model = regenerationModelFor(
         container,
         question: question,
+        turn: TurnModel.chosenNow(container, chat),
         answer: answer,
       );
       check(model).isNotNull().has((it) => it.id, 'id').equals('model-a');
-      check(
-        chatBackendNotReady(
-          container,
-          model!,
-          conversation: container.read(activeConversationProvider),
-        ),
-      ).isNull();
+      check(chatBackendNotReady(container, model!, conversation: chat))
+          .isNull();
     });
 
     // As the regenerate itself would find it (no Direct model by its id
@@ -867,30 +862,29 @@ void main() {
           .set('server');
     }
 
-    test('goes into it once it is open', () async {
+    test('goes into it once it is open, to the model it was sent to', () async {
       final container = await signingIn();
       final owner = captureChatSendOwner(container);
       final sent = durableSend(container, 'Any herons?', null);
       await pumpEventQueue();
       check(container.read(chatMessagesProvider)).isEmpty();
 
+      const other = Model(id: 'other-model', name: 'Other model');
+      container.read(selectedModelProvider.notifier).set(other);
       opens(container);
       check(chatSendOwnerIsCurrent(container, owner)).isTrue();
       await sent;
       final ops = await store.select(store.outboxOps).get();
-      check(ops.map((op) => op.kind)).contains('requestCompletion');
+      final asked = ops.singleWhere((op) => op.kind == 'requestCompletion');
+      check(asked.payload).contains(_openWebUiModel.id);
+      check(asked.payload).not((it) => it.contains(other.id));
+      check(container.read(selectedModelProvider)).equals(other);
     });
 
     for (final (what, change) in <(String, void Function(ProviderContainer))>[
       (
         'the account\'s address changes',
         (c) => c.read(_clientProvider.notifier).readdress(),
-      ),
-      (
-        'another model is picked',
-        (c) => c
-            .read(selectedModelProvider.notifier)
-            .set(const Model(id: 'other-model', name: 'Other model')),
       ),
       (
         'a folder is opened',
@@ -925,7 +919,14 @@ void main() {
       String,
       Future<void>? Function(ProviderContainer),
     )>[
-      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi')),
+      // In an open chat: over New Chat it takes nothing of the draft there.
+      (
+        'a spoken turn',
+        (c) {
+          c.read(activeConversationProvider.notifier).set(_chat('open-chat'));
+          return c.read(chatVoiceSendProvider)(c, 'Hi');
+        },
+      ),
       (
         'an edit sent again',
         (c) {
@@ -1100,12 +1101,7 @@ void main() {
       check(await asked(device, temporary: true)).isFalse();
       // An open chat goes by the store it is kept in: one its server has not
       // made yet has a temporary chat's id.
-      final unsent = Conversation(
-        id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
-        title: 'Tides',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-      );
+      final unsent = _chat('local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10');
       check(await asked(chat, open: unsent, certified: true)).isFalse();
       check(
         await asked(

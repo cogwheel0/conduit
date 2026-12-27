@@ -99,7 +99,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
+import '../../../support/attached_router.dart';
 
+part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
@@ -111,6 +113,7 @@ Future<void> _databaseIdle(WidgetTester tester, AppDatabase db) =>
     pumpDatabaseOperation(tester, () => db.customSelect('SELECT 1').get());
 
 void main() {
+  _editIconTests();
   test('pasted attachments acknowledge before terminal uploads', () async {
     final directory = await Directory.systemTemp.createTemp(
       'conduit_folder_paste_',
@@ -354,19 +357,17 @@ void main() {
       await tester.tap(find.text('Edit Folder'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        findsOneWidget,
+      final name = find.byKey(
+        const ValueKey<String>('folder-edit-name-field'),
       );
+      expect(name, findsOneWidget);
       expect(find.text('Server Work'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        'Renamed Work',
-      );
-      final formContext = tester.element(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-      );
+      await tester.enterText(name, 'Renamed Work');
+      final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
+      await tester.ensureVisible(emoji);
+      await tester.enterText(emoji, '🔥');
+      final formContext = tester.element(name);
       final savedMessage = AppLocalizations.of(formContext)!.saved;
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
@@ -377,14 +378,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(api.lastUpdatedName, 'Renamed Work');
-      expect(api.lastUpdatedMeta?['icon'], 'briefcase');
+      expect(api.lastUpdatedMeta?['icon'], 'fire');
       expect(api.lastUpdatedData, isNull);
       expect(find.text('Renamed Work'), findsOneWidget);
 
-      expect(
-        find.byKey(const ValueKey<String>('folder-edit-name-field')),
-        findsNothing,
-      );
+      expect(name, findsNothing);
       expect(find.text(savedMessage), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(savedMessage), findsOneWidget);
@@ -3170,7 +3168,7 @@ Widget _buildHarnessFromContainer(
         ),
     ],
   );
-  NavigationService.attachRouter(router);
+  attachRouterForTest(router);
 
   return UncontrolledProviderScope(
     container: container,

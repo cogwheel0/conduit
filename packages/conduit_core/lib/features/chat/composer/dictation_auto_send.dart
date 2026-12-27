@@ -61,7 +61,7 @@ DictationTarget dictationTarget(ComposerDraftRead read) {
 
 /// The Open WebUI account's Interface settings, null while it is not signed in.
 /// Its own read of them, as it is read anew more often than the others need
-/// ([readDictationAutoSendAnew]).
+/// ([readAccountSwitchesAnew]).
 final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   ref,
 ) async {
@@ -77,9 +77,9 @@ final _accountInterfaceSettingsProvider = FutureProvider<InterfaceSettings?>((
   );
 });
 
-/// Has the account's Auto-Send read again, as it may have been switched on the
+/// Has the account's switches read again, as they may have been set on the
 /// web or the Mac since. Until the answer is there, the last one counts.
-void readDictationAutoSendAnew(void Function(ProviderOrFamily) invalidate) =>
+void readAccountSwitchesAnew(void Function(ProviderOrFamily) invalidate) =>
     invalidate(_accountInterfaceSettingsProvider);
 
 /// The model whose switch counts in the open chat, or in a new one: the one the
@@ -99,7 +99,7 @@ Model? _nextModel(FeatureAvailabilityReader read) {
 /// not: by [_nextModel]. While that is not known, an open chat's saved model
 /// says it, and with no chat the Chats tab's account, if there is one or may
 /// be.
-bool _isAccountChat(FeatureAvailabilityReader read) {
+bool goesToOpenWebUi(FeatureAvailabilityReader read) {
   if (_nextModel(read) case final model?) {
     return answeredByOpenWebUi(read, model);
   }
@@ -115,25 +115,35 @@ bool _isAccountChat(FeatureAvailabilityReader read) {
   return server.isLoading || server.hasError || server.value != null;
 }
 
-/// The Auto-Send switch that counts in the open chat, as Settings shows it:
-/// the [account]'s, which the web client and the Mac use too, or this
-/// device's. [on] is null while the account's isn't known.
-typedef AutoSendSwitch = ({bool? on, bool account});
+/// The switch that counts in the open chat, as Settings shows it: the
+/// [account]'s, which the web client and the Mac use too, or this device's.
+/// [on] is null while the account's isn't known.
+typedef AccountOrDeviceSwitch = ({bool? on, bool account});
 
-final dictationAutoSendSwitchProvider = Provider<AutoSendSwitch>((ref) {
-  if (!_isAccountChat(ref.watch)) {
-    return (
-      on: ref.watch(
-        appSettingsProvider.select((settings) => settings.voiceAutoSendFinal),
-      ),
-      account: false,
-    );
-  }
+/// [setting] in a chat of the Open WebUI account's, [onDevice] in any other.
+AccountOrDeviceSwitch accountOrDeviceSwitch(
+  Ref ref,
+  InterfaceSwitch setting, {
+  required bool Function() onDevice,
+}) {
+  if (!goesToOpenWebUi(ref.watch)) return (on: onDevice(), account: false);
   final account = lastServerAnswerWhileRefreshed(
     ref.watch(_accountInterfaceSettingsProvider),
   );
-  return (on: account?[InterfaceSwitch.speechAutoSend], account: true);
-});
+  return (on: account?[setting], account: true);
+}
+
+typedef AutoSendSwitch = AccountOrDeviceSwitch;
+
+final dictationAutoSendSwitchProvider = Provider<AutoSendSwitch>(
+  (ref) => accountOrDeviceSwitch(
+    ref,
+    InterfaceSwitch.speechAutoSend,
+    onDevice: () => ref.watch(
+      appSettingsProvider.select((settings) => settings.voiceAutoSendFinal),
+    ),
+  ),
+);
 
 /// Auto-Send for dictation in the open chat ([dictationAutoSendSwitchProvider]).
 /// Off while the account's isn't known: nothing goes out unasked.
@@ -141,24 +151,39 @@ final dictationAutoSendProvider = NotifierProvider<DictationAutoSend, bool>(
   DictationAutoSend.new,
 );
 
-class DictationAutoSend extends Notifier<bool> {
+class DictationAutoSend extends AccountOrDeviceSetting {
   @override
-  bool build() => ref.watch(dictationAutoSendSwitchProvider).on ?? false;
+  InterfaceSwitch get inAccount => InterfaceSwitch.speechAutoSend;
+
+  @override
+  Provider<AccountOrDeviceSwitch> get shown => dictationAutoSendSwitchProvider;
+
+  @override
+  Future<void> setOnDevice(bool on) =>
+      ref.read(appSettingsProvider.notifier).setVoiceAutoSendFinal(on);
+}
+
+/// A setting that is the account's in its chats and this device's in others.
+abstract class AccountOrDeviceSetting extends Notifier<bool> {
+  InterfaceSwitch get inAccount;
+  Provider<AccountOrDeviceSwitch> get shown;
+  Future<void> setOnDevice(bool on);
+
+  @override
+  bool build() => ref.watch(shown).on ?? false;
 
   /// Sets the switch that was shown, the [account]'s or this device's, and
   /// completes once it is read back, or that has failed. Throws when it isn't
   /// stored. Nothing if the other one counts by now.
   Future<void> set(bool on, {required bool account}) async {
-    if (_isAccountChat(ref.read) != account) return;
-    if (!account) {
-      return ref.read(appSettingsProvider.notifier).setVoiceAutoSendFinal(on);
-    }
+    if (goesToOpenWebUi(ref.read) != account) return;
+    if (!account) return setOnDevice(on);
     final api = ref.read(apiServiceProvider);
     if (api == null || !ref.read(isAuthenticatedProvider2)) {
       throw StateError('No account is signed in');
     }
     await api.updateUserInterfaceSettings(
-      InterfaceSettingsChange(switches: {InterfaceSwitch.speechAutoSend: on}),
+      InterfaceSettingsChange(switches: {inAccount: on}),
     );
     ref.invalidate(rawUserSettingsProvider);
     ref.invalidate(_accountInterfaceSettingsProvider);

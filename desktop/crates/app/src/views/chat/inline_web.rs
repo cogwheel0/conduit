@@ -124,6 +124,8 @@ pub struct InlineWebView {
     page: Option<HeldPage<super::held_page::Web>>,
     seen: Cell<u64>,
     shown: Cell<bool>,
+    /// Where the page's upper edge is in the window, also above what shows.
+    top: Cell<Pixels>,
 }
 
 impl InlineWebView {
@@ -155,6 +157,7 @@ impl InlineWebView {
             page: Some(page),
             seen: Cell::new(0),
             shown: Cell::new(false),
+            top: Cell::default(),
         }))
     }
 
@@ -203,6 +206,7 @@ impl InlineWebView {
             page,
             seen: Cell::new(0),
             shown: Cell::new(false),
+            top: Cell::default(),
         }))
     }
 
@@ -238,6 +242,7 @@ impl InlineWebView {
             page: None,
             seen: Cell::new(0),
             shown: Cell::new(false),
+            top: Cell::default(),
         }))
     }
 
@@ -257,6 +262,7 @@ impl InlineWebView {
             page: None,
             seen: Cell::new(0),
             shown: Cell::new(false),
+            top: Cell::default(),
         }))
     }
 
@@ -315,9 +321,15 @@ impl InlineWebView {
         let _ = over;
     }
 
+    /// Where its page begins in the window, while it is drawn there.
+    pub fn top(&self) -> Option<Pixels> {
+        self.shown.get().then(|| self.top.get())
+    }
+
     /// Puts the view at `document` (window coordinates), showing only the
     /// part inside `clip`.
     fn place(&self, document: Bounds<Pixels>, clip: Bounds<Pixels>) {
+        self.top.set(document.top());
         let visible = document.intersect(&clip);
         if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
             self.hide();

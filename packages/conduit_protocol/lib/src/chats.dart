@@ -458,16 +458,17 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     required int timestampMs,
     String? model,
 
-    /// Its model's name when it answered, as [ChatMessageDto.modelName].
+    /// Its model's name when it answered, as [ChatMessageDto.modelName], and
+    /// the one its row shows, as `AnswerPresentationDto.displayName`.
     String? modelName,
+    String? displayName,
 
-    /// This version's own sources (a regenerated answer searches again),
-    /// then those of earlier answers it cites, as [ChatMessageDto.sources].
+    /// Its own sources, then those of earlier answers it cites, as
+    /// [ChatMessageDto.sources].
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
     ChatUsageDto? usage,
 
-    /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
-    /// keeps no status timeline.
+    /// Ready to draw, as [ChatMessageDto.blocks]; no status timeline.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
     /// This answer's artifacts, as [ChatMessageDto.artifacts].
@@ -479,8 +480,7 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     /// Its saved merged response, as [ChatMessageDto.merged].
     String? merged,
 
-    /// The server still reports it as being written (another column of a
-    /// comparison that is still answering).
+    /// Still being written (another column of a comparison).
     @Default(false) bool streaming,
 
     /// Set when this answer failed.
@@ -699,14 +699,14 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     /// then.
     @Default(false) bool offline,
 
-    /// The last failure, in the server's or the core's words. Absent when
-    /// [errorType] names it.
+    /// The last failure, in the server's words. Absent when it said none.
     String? error,
 
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-    /// the server takes messages at its https address only. A type a screen
+    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+    /// the server takes messages at its https address only, or `notAllowed`
+    /// when it stopped as the account may not do this there. A type a screen
     /// does not know reads as none. Absent otherwise.
     String? errorType,
 
@@ -1279,6 +1279,48 @@ abstract class ChatOlderResult with _$ChatOlderResult {
 
   factory ChatOlderResult.fromJson(Map<String, dynamic> json) =>
       _$ChatOlderResultFromJson(json);
+}
+
+/// Params for `chats.answerNames`: what the stored answers of [chatId] a
+/// window shows, their older versions too, are named by. Those being written
+/// need no asking for.
+@freezed
+abstract class AnswerNamesQuery with _$AnswerNamesQuery {
+  const factory AnswerNamesQuery({
+    required String chatId,
+    @Default(<AnswerToName>[]) List<AnswerToName> answers,
+  }) = _AnswerNamesQuery;
+
+  factory AnswerNamesQuery.fromJson(Map<String, dynamic> json) =>
+      _$AnswerNamesQueryFromJson(json);
+}
+
+/// What an answer is named by: its model and [modelName], as `chats.get` gave
+/// them. No id: an answer and an older version of it can have the same one.
+@freezed
+abstract class AnswerToName with _$AnswerToName {
+  const factory AnswerToName({required String model, String? modelName}) =
+      _AnswerToName;
+
+  factory AnswerToName.fromJson(Map<String, dynamic> json) =>
+      _$AnswerToNameFromJson(json);
+}
+
+/// Reply to `chats.answerNames`.
+@freezed
+abstract class AnswerNames with _$AnswerNames {
+  const factory AnswerNames({
+    /// The name for each of what was asked for, in that order, as
+    /// `AnswerPresentationDto.displayName`. Empty where the chat names its
+    /// answers itself: they keep the names they have.
+    @Default(<String>[]) List<String> names,
+
+    /// The names of the answers being written, by the ids `turn.started` gave.
+    @Default(<String, String>{}) Map<String, String> written,
+  }) = _AnswerNames;
+
+  factory AnswerNames.fromJson(Map<String, dynamic> json) =>
+      _$AnswerNamesFromJson(json);
 }
 
 /// Params for `chats.fork`: a new chat from the start of [chatId] to

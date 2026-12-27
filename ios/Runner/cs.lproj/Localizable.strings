@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Který odkaz má Conduit analyzovat?";
 "Choose an image for Conduit." = "Vyberte obrázek pro Conduit.";
 "appIntent.appNotReady" = "Aplikace není připravena";
+"appIntent.failed" = "Conduit to nedokázal provést. Zkuste to znovu.";
 "appIntent.onlyImagesSupported" = "Podporovány jsou pouze obrázky.";
 "appIntent.imageTooLarge" = "Obrázek je příliš velký (maximum je 20 MB).";
 "appIntent.openingChat" = "Otevírání chatu";
@@ -60,6 +61,7 @@
 "native.remove" = "Odebrat";
 "native.save" = "Uložit";
 "native.saveProfile" = "Uložit profil";
+"native.search" = "Hledat";
 "native.select" = "Vybrat";
 "native.selectDate" = "Vyberte datum";
 "native.selectDateTitle" = "Vybrat datum";

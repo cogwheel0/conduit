@@ -886,6 +886,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Auto-Playback Response",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Read each answer aloud when it's finished.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Transcript",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
@@ -2708,6 +2716,10 @@
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
   },
+  "noteRecovered": "This note was deleted on another device. Your changes were kept as a new note.",
+  "@noteRecovered": {
+    "description": "Said in a note that is open: it was deleted elsewhere while it had changes made here, which were kept as a new note."
+  },
   "madeItemCanvas": "Canvas",
   "@madeItemCanvas": {
     "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
@@ -3775,6 +3787,26 @@
   "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
+  },
+  "terminalShellsOtherChats": "In Other Chats",
+  "@terminalShellsOtherChats": {
+    "description": "Title over the terminal shells that were started in other chats than the page's, in the list of running shells. Title Case."
+  },
+  "terminalShellAnotherChat": "Another Chat",
+  "@terminalShellAnotherChat": {
+    "description": "Under a running shell of another chat whose title this device doesn't have. Title Case."
+  },
+  "terminalShellDeletedChat": "Deleted Chat",
+  "@terminalShellDeletedChat": {
+    "description": "Under a running shell whose chat was deleted. Title Case."
+  },
+  "terminalShellNoChat": "No Chat",
+  "@terminalShellNoChat": {
+    "description": "Under a running shell that was started on a terminal page beside no chat. Title Case."
+  },
+  "terminalShellElsewhere": "Elsewhere",
+  "@terminalShellElsewhere": {
+    "description": "Under a running shell that was started neither in a chat nor on a terminal page, but in a channel or a folder, say. Title Case."
   },
   "terminalShellsFailed": "Unable to list the running shells.",
   "@terminalShellsFailed": {
@@ -4891,6 +4923,18 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Other Emoji",
+  "@folderIconOther": {
+    "description": "Label of the field for a folder icon that is none of the listed ones: any one emoji."
+  },
+  "folderIconOtherHint": "Type or paste one emoji",
+  "@folderIconOtherHint": {
+    "description": "Hint in the folder icon field that takes one emoji."
+  },
+  "folderIconOtherDescription": "Used instead of the icon above.",
+  "@folderIconOtherDescription": {
+    "description": "Explains the Other Emoji field under the folder icon list on the iPhone: a typed emoji goes before the icon picked in the list."
+  },
   "folderIconDescription": "Choose the folder icon.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -5408,7 +5452,7 @@
   },
   "assistantSummarizePage": "Summarize page",
   "@assistantSummarizePage": {
-    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to the open chat, or to a new one when none is open, to summarize."
   },
   "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
   "@assistantScreenNotSent": {
@@ -10473,6 +10517,16 @@
   "@accountsAddressDifferentServer": {
     "description": "Error shown when a new address of an Open WebUI server answers as another server: the signed-in account is not recognized there."
   },
+  "accountsAddressSavedAs": "This address is already saved, as {server}. To use it, switch to your account there in Settings › Accounts.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Sign in to an account on this server first, so the address can be checked.",
   "@accountsAddressNeedsSignIn": {
     "description": "Error shown when a new address of an Open WebUI server cannot be checked: the server's accounts keep a saved sign-in but are not signed in."
@@ -10487,11 +10541,11 @@
   },
   "accountsAddressConfirmTitle": "Check this address?",
   "@accountsAddressConfirmTitle": {
-    "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked by sending it a saved account's session."
+    "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked with what is saved for the server."
   },
-  "accountsAddressConfirmMessage": "To make sure {host} is this server, Conduit sends it the session of an account saved here. Continue only if you trust this address.",
+  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it whatever of this is saved here for the server: an account's session, and its address's custom headers and client certificate. Continue only if you trust this address.",
   "@accountsAddressConfirmMessage": {
-    "description": "Body of the confirmation shown before a saved account's session is sent to a new address to check that it reaches the same Open WebUI server. {host} is the new address's host name, with its port when it has one.",
+    "description": "Body of the confirmation shown before a new address of a saved Open WebUI server gets a saved account's session, or the custom headers or client certificate of the server's address, to check that it reaches the same server. It is shown for each of them alone, too. {host} is the new address's host name, with its port when it has one.",
     "placeholders": {
       "host": {
         "type": "String",
@@ -10501,7 +10555,7 @@
   },
   "accountsAddressConfirmAction": "Check Address",
   "@accountsAddressConfirmAction": {
-    "description": "Confirms sending a saved account's session to a new address of an Open WebUI server, to check that it reaches the same server."
+    "description": "Confirms sending what is saved for an Open WebUI server to a new address of it, to check that it reaches the same server."
   },
   "serverHttpsOfferTitle": "Use https?",
   "@serverHttpsOfferTitle": {
@@ -10527,7 +10581,7 @@
   },
   "signInHttpsNeeded": "This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.",
   "@signInHttpsNeeded": {
-    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password. A button Use https is below. {address} is the full https address.",
+    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.",
     "placeholders": {
       "address": {
         "type": "String",
@@ -10983,6 +11037,10 @@
   "temporaryChatFileNotUploaded": "Your server has turned off temporary chats for your account, so this file wasn't uploaded. With Temporary Chat off, remove it and add it again.",
   "@temporaryChatFileNotUploaded": {
     "description": "On a file in the message box that was not uploaded, as its message is a new temporary chat the account may not have. Stays on the file after Temporary Chat is turned off, so it must be true then too; the file has no Retry."
+  },
+  "hermesTemporaryChatOff": "Hermes saves every chat. Turn off Temporary Chat to send.",
+  "@hermesTemporaryChatOff": {
+    "description": "Said when a new chat with a Hermes model is sent while the Temporary Chat switch is on: Hermes keeps every chat as a session. Temporary Chat is the switch's name."
   },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
@@ -12454,6 +12512,189 @@
   "@appIntentUnableSendImage": {
     "description": "iPhone: a shortcut could not send the image."
   },
+  "appIntentSentPage": "Webpage attached in Conduit",
+  "@appIntentSentPage": {
+    "description": "Shortcuts and Siri, iPhone and Mac: what Send Link to Conduit gives back when the page was attached."
+  },
+  "appIntentSentVideo": "YouTube video attached in Conduit",
+  "@appIntentSentVideo": {
+    "description": "As appIntentSentPage, when a YouTube video's transcript was attached."
+  },
+  "appIntentSentLinkUnread": "Opening Conduit with the link (its content couldn't be read)",
+  "@appIntentSentLinkUnread": {
+    "description": "As appIntentSentPage, when the page's words were not attached: the link is in the message instead."
+  },
+  "appIntentImageAttached": "Image attached in Conduit",
+  "@appIntentImageAttached": {
+    "description": "Shortcuts and Siri, iPhone and Mac: what Send Image to Conduit gives back."
+  },
+  "appIntentNoText": "No text provided.",
+  "@appIntentNoText": {
+    "description": "Shortcuts and Siri, iPhone and Mac: Send to Conduit was given no text."
+  },
+  "appIntentNoLink": "No link provided.",
+  "@appIntentNoLink": {
+    "description": "Shortcuts and Siri, iPhone and Mac: Send Link to Conduit was given no link."
+  },
+  "appIntentLinkPromptPage": "Please summarize or analyze this page:",
+  "@appIntentLinkPromptPage": {
+    "description": "Put in the message box of the new chat that Send Link to Conduit opens for a web page; the page's words are attached, or the link follows."
+  },
+  "appIntentLinkPromptVideo": "Please summarize or analyze this video:",
+  "@appIntentLinkPromptVideo": {
+    "description": "As appIntentLinkPromptPage, for a YouTube video."
+  },
+  "appIntentFailed": "Conduit couldn't do that. Try again.",
+  "@appIntentFailed": {
+    "description": "Shortcuts and Siri on the iPhone: the request failed, with no more to say about why."
+  },
+  "appIntentBusy": "Conduit is still working on earlier requests. Try again.",
+  "@appIntentBusy": {
+    "description": "Shortcuts and Siri on the iPhone: too many earlier requests are still running."
+  },
+  "appIntentAlreadyDone": "Conduit has already done this.",
+  "@appIntentAlreadyDone": {
+    "description": "Shortcuts and Siri on the iPhone: the same request arrived twice and was done the first time."
+  },
+  "appIntentEarlierUnsure": "Conduit may not have finished this. Check Conduit, then try again.",
+  "@appIntentEarlierUnsure": {
+    "description": "Shortcuts and Siri on the iPhone: the same request arrived again after the app was closed in the middle of the first one, so it may or may not have been done."
+  },
+  "appIntentPhraseAsk": "Ask with {applicationName}",
+  "@appIntentPhraseAsk": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartChat": "Start chat in {applicationName}",
+  "@appIntentPhraseStartChat": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseOpenComposer": "Open composer in {applicationName}",
+  "@appIntentPhraseOpenComposer": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartVoiceCall": "Start voice call in {applicationName}",
+  "@appIntentPhraseStartVoiceCall": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseCall": "Call with {applicationName}",
+  "@appIntentPhraseCall": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseVoiceChat": "Begin voice chat in {applicationName}",
+  "@appIntentPhraseVoiceChat": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendText": "Send text to {applicationName}",
+  "@appIntentPhraseSendText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseShareText": "Share text with {applicationName}",
+  "@appIntentPhraseShareText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeText": "Summarize this in {applicationName}",
+  "@appIntentPhraseSummarizeText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeLink": "Summarize link in {applicationName}",
+  "@appIntentPhraseSummarizeLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeLink": "Analyze link with {applicationName}",
+  "@appIntentPhraseAnalyzeLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendLink": "Send URL to {applicationName}",
+  "@appIntentPhraseSendLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendImage": "Send image to {applicationName}",
+  "@appIntentPhraseSendImage": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeImage": "Analyze image with {applicationName}",
+  "@appIntentPhraseAnalyzeImage": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSharePhoto": "Share photo to {applicationName}",
+  "@appIntentPhraseSharePhoto": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
   "iosProfileAvatar": "Avatar",
   "@iosProfileAvatar": {
     "description": "iPhone: the heading of the picture in the native profile sheet."
@@ -12509,6 +12750,10 @@
   "iosProfileSave": "Save profile",
   "@iosProfileSave": {
     "description": "iPhone: the button that saves the native profile sheet."
+  },
+  "iosSearch": "Search",
+  "@iosSearch": {
+    "description": "Placeholder of the search field over a long list on the iPhone, such as the languages or the voices."
   },
   "iosSelect": "Select",
   "@iosSelect": {
@@ -14609,7 +14854,7 @@
   },
   "earlierMessagesTitle": "Send earlier messages to {server}?",
   "@earlierMessagesTitle": {
-    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.",
+    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to a server that has not had it: the account's, or a Direct connection's. The buttons say Send and Cancel.",
     "placeholders": {
       "server": {
         "type": "String"
@@ -14618,7 +14863,7 @@
   },
   "earlierMessagesMessage": "{model} runs on {server}. To go on here, everything said so far in this chat is sent there.",
   "@earlierMessagesMessage": {
-    "description": "Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
+    "description": "Under earlierMessagesTitle. The model just asked runs on that server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
     "placeholders": {
       "model": {
         "type": "String"
@@ -14634,10 +14879,196 @@
   },
   "earlierMessagesDocuments": "The text of your documents stays on this device.",
   "@earlierMessagesDocuments": {
-    "description": "The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them."
+    "description": "The last sentence of the question, where the chat has documents and goes to the account's server: only their names go to the server, not what this device read from them."
+  },
+  "earlierMessagesDocumentsSent": "The text of your documents is sent too.",
+  "@earlierMessagesDocumentsSent": {
+    "description": "The last sentence of the question in place of earlierMessagesDocuments, where the messages go to a Direct connection: what this device read from the chat's documents goes there with them."
+  },
+  "hermesKeepsTitle": "Send to {server}?",
+  "@hermesKeepsTitle": {
+    "description": "Title of the question before the first message of a temporary chat goes to Hermes Desktop, which is sent that message alone. hermesKeepsMessage is under it. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesKeepsMessage": "Hermes keeps the question and the answer in a session of its own until somebody deletes it there.",
+  "@hermesKeepsMessage": {
+    "description": "What becomes of a question in a temporary chat that Hermes answers. Alone under hermesKeepsTitle, or the last sentence after earlierMessagesMessage. A session is Hermes's word for a chat."
   },
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "fileMayHaveArrived": "The upload broke off. The file may already be on the server.",
+  "@fileMayHaveArrived": {
+    "description": "Under a file in the message box whose upload ended without an answer, beside a button retry: the connection broke off, or the app was closed, after the file may have arrived. Uploading it again can leave it on the server twice."
+  },
+  "mermaidPreviewTitle": "Mermaid Preview",
+  "@mermaidPreviewTitle": {
+    "description": "Title of the sheet that shows a Mermaid diagram full size."
+  },
+  "mermaidPreviewOpen": "Open Mermaid Preview",
+  "@mermaidPreviewOpen": {
+    "description": "Accessibility label of the button that opens a Mermaid diagram full size."
+  },
+  "mermaidPreviewClose": "Close Mermaid Preview",
+  "@mermaidPreviewClose": {
+    "description": "Accessibility label of the button that closes a full-size Mermaid diagram."
+  },
+  "mermaidDiagramInteractive": "Interactive Mermaid diagram",
+  "@mermaidDiagramInteractive": {
+    "description": "Accessibility label of a full-size Mermaid diagram that can be moved and zoomed."
+  },
+  "mermaidRenderFailed": "Couldn't draw this Mermaid diagram.",
+  "@mermaidRenderFailed": {
+    "description": "Shown in place of a Mermaid diagram that could not be drawn."
+  },
+  "mermaidPanZoomLock": "Lock Pan and Zoom",
+  "@mermaidPanZoomLock": {
+    "description": "Accessibility label of the button that keeps a full-size diagram from moving and zooming under a finger."
+  },
+  "mermaidPanZoomEnable": "Enable Pan and Zoom",
+  "@mermaidPanZoomEnable": {
+    "description": "Accessibility label of the button that lets a full-size diagram move and zoom under a finger again."
+  },
+  "mermaidPanUp": "Pan Up",
+  "@mermaidPanUp": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram up."
+  },
+  "mermaidPanDown": "Pan Down",
+  "@mermaidPanDown": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram down."
+  },
+  "mermaidPanLeft": "Pan Left",
+  "@mermaidPanLeft": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram left."
+  },
+  "mermaidPanRight": "Pan Right",
+  "@mermaidPanRight": {
+    "description": "Accessibility label of the button that moves the view of a full-size diagram right."
+  },
+  "mermaidZoomOut": "Zoom Out",
+  "@mermaidZoomOut": {
+    "description": "Accessibility label of the button that makes a full-size diagram smaller."
+  },
+  "mermaidResetPosition": "Reset Diagram Position",
+  "@mermaidResetPosition": {
+    "description": "Accessibility label of the button that puts a full-size diagram back where it opened."
+  },
+  "chartRenderFailed": "Couldn't draw this chart: {error}",
+  "@chartRenderFailed": {
+    "description": "Shown in place of a chart whose code failed; error is what the code reported.",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfFirstPagePreview": "Preview of first page: {title}",
+  "@pdfFirstPagePreview": {
+    "description": "Accessibility label of the picture of a PDF's first page.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfOpen": "Open PDF: {title}",
+  "@pdfOpen": {
+    "description": "Accessibility label of a PDF card that opens the whole document.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoadFailed": "Couldn't load PDF: {title}",
+  "@pdfLoadFailed": {
+    "description": "Accessibility label of a PDF card whose document could not be loaded.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoading": "Loading PDF: {title}",
+  "@pdfLoading": {
+    "description": "Accessibility label of a PDF card while its document loads.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPagePosition": "Page {page} of {count}",
+  "@pdfPagePosition": {
+    "description": "Accessibility label of a page in an open PDF.",
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNoPages": "No pages to display.",
+  "@pdfNoPages": {
+    "description": "Shown when an opened PDF has no pages."
+  },
+  "hermesDashboardHeadersUnsupported": "Dashboard sign-in can't send custom headers on this device. Use native PKCE, or remove the headers.",
+  "@hermesDashboardHeadersUnsupported": {
+    "description": "Shown in place of the Hermes dashboard sign-in when the connection has custom request headers this device cannot send with it."
+  },
+  "ttsVoicePersonal": "Personal Voice",
+  "@ttsVoicePersonal": {
+    "description": "Badge in the Playback Voice picker on a voice the user made of their own with Apple's Personal Voice."
+  },
+  "ttsVoiceNovelty": "Novelty",
+  "@ttsVoiceNovelty": {
+    "description": "Badge in the Playback Voice picker on one of the system's joke voices."
+  },
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute needs iOS 27 and an eligible device.",
+  "@applePccNeedsNewerIos": {
+    "description": "Why Apple Private Cloud Compute cannot be used: iOS is too old or the device cannot run it."
+  },
+  "applePccNotInBuild": "Apple Private Cloud Compute isn't available in this version of Conduit.",
+  "@applePccNotInBuild": {
+    "description": "Why Apple Private Cloud Compute cannot be used: this build of the app does not have it."
+  },
+  "applePccNotReady": "Apple Private Cloud Compute isn't ready on this device yet.",
+  "@applePccNotReady": {
+    "description": "Why Apple Private Cloud Compute cannot be used right now: the system has not set it up yet."
+  },
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device needs iOS 26 and a device with Apple Intelligence.",
+  "@appleOnDeviceNeedsNewerIos": {
+    "description": "Why Apple On-Device cannot be used: iOS is too old or the device has no Apple Intelligence."
+  },
+  "appleIntelligenceUnsupported": "This device can't run Apple Intelligence.",
+  "@appleIntelligenceUnsupported": {
+    "description": "Why Apple On-Device cannot be used: the device cannot run Apple Intelligence."
+  },
+  "appleIntelligenceOff": "Turn on Apple Intelligence to use Apple On-Device.",
+  "@appleIntelligenceOff": {
+    "description": "Why Apple On-Device cannot be used: Apple Intelligence is switched off in the system's settings."
+  },
+  "appleOnDeviceNotReady": "Apple's on-device model is still downloading or isn't ready yet.",
+  "@appleOnDeviceNotReady": {
+    "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
+  },
+  "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesFilesHttpsOnly": {
+    "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
+  },
+  "shortcutFocusMessageBox": "Go to Message Field",
+  "@shortcutFocusMessageBox": {
+    "description": "A keyboard shortcut's name in the system's list of shortcuts: puts the cursor in the message box."
+  },
+  "shortcutDictate": "Start or Stop Dictation",
+  "@shortcutDictate": {
+    "description": "A keyboard shortcut's name in the system's list of shortcuts: starts dictation, or stops it."
   }
 }
