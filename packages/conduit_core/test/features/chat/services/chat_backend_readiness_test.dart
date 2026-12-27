@@ -299,6 +299,15 @@ Conversation _nativeHermesChat() => markNativeHermesConversation(
   ),
 );
 
+Conversation _chat(String id, {List<ChatMessage> messages = const []}) =>
+    Conversation(
+      id: id,
+      title: 'Tides',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      messages: messages,
+    );
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -389,12 +398,7 @@ void main() {
     test('a chat kept on the device goes on with a connection of the device '
         'alone, whoever is signed in', () {
       final chat = withChatStorageProvenance(
-        Conversation(
-          id: 'direct-local:tides',
-          title: 'Tides',
-          createdAt: DateTime.utc(2026),
-          updatedAt: DateTime.utc(2026),
-        ),
+        _chat('direct-local:tides'),
         ChatStorageKind.directLocal,
       );
       final registry = DirectModelRegistry();
@@ -724,13 +728,7 @@ void main() {
     }) {
       final shown = transcript ?? [question, answer];
       final chat = withChatStorageProvenance(
-        Conversation(
-          id: 'chat-1',
-          title: 'Rivers',
-          createdAt: DateTime.utc(2026, 11, 2),
-          updatedAt: DateTime.utc(2026, 11, 2),
-          messages: shown,
-        ),
+        _chat('chat-1', messages: shown),
         ChatStorageKind.openWebUi,
       );
       final container = containerWith(
@@ -925,7 +923,14 @@ void main() {
       String,
       Future<void>? Function(ProviderContainer),
     )>[
-      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi')),
+      // In an open chat: over New Chat it takes nothing of the draft there.
+      (
+        'a spoken turn',
+        (c) {
+          c.read(activeConversationProvider.notifier).set(_chat('open-chat'));
+          return c.read(chatVoiceSendProvider)(c, 'Hi');
+        },
+      ),
       (
         'an edit sent again',
         (c) {
@@ -1100,12 +1105,7 @@ void main() {
       check(await asked(device, temporary: true)).isFalse();
       // An open chat goes by the store it is kept in: one its server has not
       // made yet has a temporary chat's id.
-      final unsent = Conversation(
-        id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
-        title: 'Tides',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-      );
+      final unsent = _chat('local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10');
       check(await asked(chat, open: unsent, certified: true)).isFalse();
       check(
         await asked(

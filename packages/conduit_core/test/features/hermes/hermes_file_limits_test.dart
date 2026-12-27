@@ -10,6 +10,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
@@ -69,6 +70,8 @@ void main() {
             (ref) async => const HermesCapabilities(inputFiles: true),
           ),
           selectedModelProvider.overrideWith(_Selected.new),
+          temporaryChatEnforcedProvider.overrideWithValue(false),
+          appSettingsProvider.overrideWithValue(const AppSettings()),
         ],
       );
       addTearDown(container.dispose);

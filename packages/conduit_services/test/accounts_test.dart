@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart'
@@ -256,13 +257,21 @@ void main() {
     expect(active(list).user?.name, 'Bob');
   });
 
-  /// Keeps settings for the account about to be left; the result checks that
-  /// they went with it. They hold the keys of its own tool servers.
+  /// Keeps settings and a note in the message box for the account about to be
+  /// left; the result checks that they went with it. The settings hold the keys
+  /// of its own tool servers.
   void Function() settingsKept() {
     final cache = runtime.container.read(openWebUiUserSettingsCacheProvider)
       ..remember('left', const <String, dynamic>{});
     expect(cache.copyFor('left'), isNotNull);
-    return () => expect(cache.copyFor('left'), isNull);
+    final notes = runtime.container.read(contextAttachmentsProvider.notifier)
+      ..addNote(noteId: 'left', displayName: 'Left');
+    expect(notes.everywhere, isNotEmpty);
+    return () {
+      expect(cache.copyFor('left'), isNull);
+      expect(runtime.container.read(contextAttachmentsProvider), isEmpty);
+      expect(notes.everywhere, isEmpty);
+    };
   }
 
   test('switching restores the other account\'s session', () async {
