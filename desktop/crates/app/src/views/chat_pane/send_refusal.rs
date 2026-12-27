@@ -7,7 +7,7 @@ use conduit_protocol::{ModelList, QueueState};
 
 use crate::l10n::L10n;
 use crate::stores::chat::{ChatAction, EarlierMessages};
-use crate::stores::composer::find_model;
+use crate::stores::composer::{find_model, model_label};
 use crate::views::words::tailscale_always_words;
 
 /// The send's refusal `args`: a comparison the core refused names its
@@ -177,13 +177,14 @@ fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (S
     names_of(&ids, models, l10n)
 }
 
-/// [`model_names`] of a list.
+/// [`model_names`] of a list, as the list labels them: a connection's model can
+/// be called as one of the server's own is.
 pub(crate) fn names_of(ids: &[String], models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
     let mut names: Vec<String> = vec![];
     for id in ids {
         let name = models
             .and_then(|list| find_model(list, id))
-            .map(|m| m.name.trim().to_string())
+            .map(|m| model_label(m).trim().to_string())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| id.clone());
         if !names.contains(&name) {
@@ -206,6 +207,26 @@ pub(crate) fn names_of(ids: &[String], models: Option<&ModelList>, l10n: &L10n) 
 mod tests {
     use super::*;
     use crate::stores::chat::empty_queue;
+
+    #[test]
+    fn a_connections_model_is_told_from_the_servers_own_of_that_name() {
+        let model = |id: &str, connection: Option<&str>| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": "Tide", "connection": connection,
+            }))
+            .unwrap()
+        };
+        let list = ModelList {
+            models: vec![model("own", None), model("pier", Some("Pier"))],
+            ..Default::default()
+        };
+        let named = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            names_of(&ids, Some(&list), &L10n::new("en"))
+        };
+        assert_eq!(named(&["pier"]), ("Tide \u{b7} Pier".into(), 1));
+        assert_eq!(named(&["own", "pier"]).1, 2);
+    }
 
     /// Continue Response refused for want of the account's settings says so;
     /// a reason this build does not know keeps the plain words.

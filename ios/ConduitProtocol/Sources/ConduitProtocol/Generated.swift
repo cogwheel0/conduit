@@ -34818,6 +34818,9 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// comes from, as Open WebUI names it (`<device> · <connection>`); null
   /// for every other model.
   public var device: String?
+  /// Compare Models offers it (the core's `comparisonOffers`): one of the
+  /// account's own that the pickers show, which a comparison can hold.
+  public var comparable: Bool
 
   public init(
     id: String,
@@ -34830,7 +34833,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
-    device: String? = nil
+    device: String? = nil,
+    comparable: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -34843,6 +34847,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = logo
     self.agent = agent
     self.device = device
+    self.comparable = comparable
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34857,6 +34862,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case logo
     case agent
     case device
+    case comparable
   }
 
   public init(from decoder: Decoder) throws {
@@ -34872,6 +34878,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
+    self.comparable = try container.decodeIfPresent(Bool.self, forKey: .comparable) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34887,6 +34894,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
+    try container.encode(self.comparable, forKey: .comparable)
   }
 }
 
@@ -60224,7 +60232,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0xfc0bb9255144, // dto ModelSummary
+  0x9fe0856786d3, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport

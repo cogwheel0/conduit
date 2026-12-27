@@ -274,12 +274,13 @@ console.log(JSON.stringify([
       final did = runNode('''
 const texts = [], told = [], hears = {}, colours = {none: [0, 0],
   black: [0, 255], white: [255, 255]};
-let size = 3, at = -1, paint, drawn = [], changed, next = [], watched = true;
+let at = -1, paint, drawn = [], changed, next = [], watched = true;
+let records = [];
 const style = (color) => ({backgroundColor: 'none', backgroundImage: 'none',
   opacity: '1', visibility: 'visible', color, fill: color});
 const element = (color) => ({style: style(color), getClientRects: () => [1]});
 const document = {currentScript: {remove() {}}, body: element('black'),
-  readyState: 'loading', getElementsByTagName: () => ({length: size}),
+  readyState: 'loading',
   createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
     set fillStyle(colour) { paint = colours[colour]; },
     getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
@@ -293,26 +294,75 @@ new Function('document', 'parent', 'addEventListener', 'matchMedia',
     [darkest, lightest].map(Math.round))},
   (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
   (element) => element.style,
-  class { constructor(hear) { changed = hear; } observe() {}
+  class { constructor(hear) { changed = hear; }
+    // Only what is asked for is heard of.
+    observe(_, {characterData, characterDataOldValue}) {
+      const hear = changed;
+      changed = (records) => hear(records.filter(({type}) =>
+        type !== 'characterData' || characterData && characterDataOldValue));
+    }
     disconnect() { watched = false; } },
   (run) => next.push(run));
-const write = (color) => {
-  texts.push({data: 'Tide', parentElement: element(color)}); size++; };
+const change = (addedNodes, removedNodes = []) =>
+  records.push({addedNodes, removedNodes});
+const text = (data = 'Tide') => ({nodeType: 3, data});
+const one = (inside = 0) => ({nodeType: 1, inside,
+  getElementsByTagName() { return {length: this.inside}; }});
+const put = (color, removed) => {
+  texts.push({data: 'Tide', parentElement: element(color)});
+  change([text()], removed); };
+const write = (color) => { change([one()]); put(color); };
 const steps = {}, step = (name, act) => {
   told.length = 0;
   act();
-  if (watched) changed();
+  if (watched) changed(records);
+  records = [];
   const soon = told.length;
   for (const run of next.splice(0)) run();
   steps[name] = [soon, ...told];
 };
 step('nothing yet', () => {});
-step('a canvas', () => { drawn = [{...element('black'), named: 'canvas'}]; });
+step('a canvas', () => {
+  drawn = [{...element('black'), named: 'canvas'}];
+  change([one()]);
+});
 step('text', () => write('white'));
-step('it moves', () => {});
-step('more text', () => { write('black'); changed(); });
+step('it moves', () => {
+  const moving = one();
+  change([moving]);
+  changed(records);
+  for (const run of next.splice(0)) run();
+  told.length = 0;
+  records = [];
+  change([], [moving]);
+  change([moving]);
+});
+step('it comes back with more in it', () => {
+  const list = one(2);
+  change([list]);
+  changed(records);
+  for (const run of next.splice(0)) run();
+  told.length = 0;
+  records = [];
+  change([], [list]);
+  list.inside = 5;
+  change([list]);
+});
+step('a clock ticks', () => change([text('12:01')], [text('12:00')]));
+step('blank text', () => change([text(' ')]));
+// As frameworks write: into the text node that is there.
+const fill = (oldValue, data) => records.push({type: 'characterData', oldValue,
+  target: text(data), addedNodes: [], removedNodes: []});
+step('a clock writes into its text', () => fill('12:00', '12:01'));
+step('text is emptied', () => fill('12:01', ' '));
+step('an empty text is filled', () => fill(' ', 'Tide'));
+step('text in an element that is there', () => put('white'));
+step('text in place of blanks', () => put('white', [text(' ')]));
+step('an element in place of another', () =>
+  change([one()], [one()]));
+step('more text', () => { write('black'); changed(records); });
 step('a sheet', () => {
-  texts[0].parentElement = element('black');
+  for (const text of texts) text.parentElement = element('black');
   hears.load({target: {localName: 'link'}});
 });
 step('a picture', () => hears.load({target: {localName: 'img'}}));
@@ -334,6 +384,15 @@ console.log(JSON.stringify(steps));
         'a canvas': [0],
         'text': [0, [255, 255]],
         'it moves': [0],
+        'it comes back with more in it': [0, [255, 255]],
+        'a clock ticks': [0],
+        'blank text': [0],
+        'a clock writes into its text': [0],
+        'text is emptied': [0],
+        'an empty text is filled': [0, [255, 255]],
+        'text in an element that is there': [0, [255, 255]],
+        'text in place of blanks': [0, [255, 255]],
+        'an element in place of another': [0, [255, 255]],
         'more text': [0, [0, 255]],
         'a sheet': [0, [0, 0]],
         'a picture': [0],

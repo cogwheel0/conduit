@@ -7,6 +7,15 @@ mixin _ChatsRawApi on _ApiServiceBase {
   // read-only GETs through the existing Dio instance, so ApiAuthInterceptor
   // bearer/custom-header behavior applies unchanged.
 
+  /// Whether the server is [ServerVersionCompat.chatListReadVersion] or later;
+  /// false while its version is not known.
+  bool get pagesChatsAsKnown =>
+      ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.chatListReadVersion,
+      ) ??
+      false;
+
   /// GET `/api/v1/chats/?page={page}&include_pinned={..}&include_folders={..}`
   ///
   /// Raw `ChatTitleIdResponse` maps: `{id, title, updated_at, created_at,

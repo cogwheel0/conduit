@@ -475,10 +475,21 @@ impl ChatComposer {
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
-                        if this.text(cx).is_empty() {
+                        let typed = this.text(cx);
+                        if typed.is_empty() {
                             this.set_text(text, window, cx);
-                        } else {
+                        } else if typed.trim().is_empty() {
                             this.restore_with(text, &[], window, cx);
+                            this.text_changed(cx);
+                        } else {
+                            // Someone may be typing: the caret stays with it.
+                            let state = this.input.read(cx);
+                            let after = state.value().len() - state.cursor();
+                            this.restore_with(text, &[], window, cx);
+                            this.input.update(cx, |s, cx| {
+                                let caret = s.value().len() - after;
+                                s.set_selected_range(caret..caret, cx);
+                            });
                             this.text_changed(cx);
                         }
                     }
@@ -2697,7 +2708,7 @@ impl ChatComposer {
             item(
                 &mut rows,
                 ellipsis(l10n.chat_compare_models_action()),
-                !has_text,
+                !has_text || self.composer.read(cx).comparable_models().is_empty(),
                 None,
                 ComposerMenu::CompareModels,
             );
@@ -3052,18 +3063,7 @@ impl ChatComposer {
     /// are chosen), and choosing a checked one unchecks it.
     fn choose_compare_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
-        let first = store.next_model().map(|m| m.id.clone());
-        let others: Vec<ModelSummary> = store
-            .models
-            .as_ref()
-            .map(|l| {
-                l.models
-                    .iter()
-                    .filter(|m| Some(&m.id) != first.as_ref())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+        let others = store.comparable_models();
         if others.is_empty() {
             return;
         }

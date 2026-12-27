@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Diese Aufnahme konnte nicht verworfen werden. Versuche es erneut.",
   "recordingCaptureInterrupted": "Aufnahme unterbrochen. Das gespeicherte Audio ist möglicherweise unvollständig.",
   "transcribeOnDeviceNeedsNewerIos": "Erfordert iOS 26 oder neuer",
+  "transcribeOnDeviceNeedsNewerAndroid": "Erfordert Android 12 oder neuer",
   "transcribeOnDeviceLanguageNotSupported": "Für diese Sprache nicht verfügbar",
   "transcribeOnDeviceNotAvailable": "Auf diesem Gerät nicht verfügbar",
   "transcribeOnDeviceSpeechRecognitionOff": "Spracherkennung ist für Conduit in den Einstellungen deaktiviert",

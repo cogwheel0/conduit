@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Impossibile eliminare questa registrazione. Riprova.",
   "recordingCaptureInterrupted": "Registrazione interrotta. L’audio salvato potrebbe essere incompleto.",
   "transcribeOnDeviceNeedsNewerIos": "Richiede iOS 26 o versioni successive",
+  "transcribeOnDeviceNeedsNewerAndroid": "Richiede Android 12 o versioni successive",
   "transcribeOnDeviceLanguageNotSupported": "Non disponibile per questa lingua",
   "transcribeOnDeviceNotAvailable": "Non disponibile su questo dispositivo",
   "transcribeOnDeviceSpeechRecognitionOff": "Il riconoscimento vocale è disattivato per Conduit in Impostazioni",
