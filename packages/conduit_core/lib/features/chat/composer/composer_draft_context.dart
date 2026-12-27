@@ -7,6 +7,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -281,5 +283,14 @@ final newChatDraftStoresProvider = Provider<Object>(
     _accountsSettled(ref.watch),
     _accountDraftOwner(ref.watch),
     ref.watch(hermesConnectionsProvider),
+    _directIsSelected(ref),
   ),
 );
+
+bool _directIsSelected(Ref ref) {
+  final model = ref.watch(selectedModelProvider);
+  if (model == null || !isLocallyMintedDirectModel(model)) return false;
+  // The registry of Direct models changes without a word: discovery tells.
+  ref.watch(directModelDiscoveryProvider);
+  return _isDirect(ref.watch, model);
+}
