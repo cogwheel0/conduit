@@ -16,7 +16,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 class _NoNotes extends ApiService {
-  _NoNotes()
+  _NoNotes(this.answers)
     : super(
         serverConfig: const ServerConfig(
           id: 'harbour',
@@ -26,24 +26,35 @@ class _NoNotes extends ApiService {
         workerManager: WorkerManager(),
       );
 
-  final asked = <String>[];
+  /// The status of each answer, null for a connection that dropped; the last
+  /// one stands for all after it.
+  final List<int?> answers;
+  int asked = 0;
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
-    asked.add(id);
+    final status = answers[asked < answers.length ? asked : answers.length - 1];
+    asked++;
     final request = RequestOptions(path: '/api/v1/notes/$id');
     throw DioException(
       requestOptions: request,
-      type: DioExceptionType.badResponse,
-      response: Response<Object?>(requestOptions: request, statusCode: 404),
+      type: status == null
+          ? DioExceptionType.unknown
+          : DioExceptionType.badResponse,
+      response: status == null
+          ? null
+          : Response<Object?>(requestOptions: request, statusCode: status),
     );
   }
 }
 
 void main() {
-  test('a note gone from the server is told at once, and asked for once', () {
+  /// Opens a note the server gives [answers] for: what is told, how often it
+  /// was asked for and after how long, and that nothing is asked after that.
+  ({int? status, int asked, Duration after}) opened(List<int?> answers) {
+    late ({int? status, int asked, Duration after}) result;
     fakeAsync((async) {
-      final api = _NoNotes();
+      final api = _NoNotes(answers);
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) => null),
@@ -62,22 +73,46 @@ void main() {
       );
       final provider = noteByIdProvider('gone-note');
       final subscription = container.listen(provider, (_, _) {});
-      Object? told;
+      (Object, Duration)? told;
       unawaited(
         container
             .read(provider.future)
-            .then<void>((_) {}, onError: (Object error) => told = error),
+            .then<void>(
+              (_) {},
+              onError: (Object error) => told = (error, async.elapsed),
+            ),
       );
 
-      async.flushMicrotasks();
-      check(told).isA<DioException>();
-      check(container.read(provider).isLoading).isFalse();
-
       async.elapse(const Duration(minutes: 2));
-      check(api.asked).deepEquals(['gone-note']);
+      final (error, after) = told!;
+      check(container.read(provider).isLoading).isFalse();
+      result = (
+        status: (error as DioException).response?.statusCode,
+        asked: api.asked,
+        after: after,
+      );
       subscription.close();
       container.dispose();
       api.dispose();
     });
+    return result;
+  }
+
+  test('an answer is told at once, and nothing is asked again', () {
+    for (final status in [404, 403, 500, 502]) {
+      check(opened([status]))
+          .equals((status: status, asked: 1, after: Duration.zero));
+    }
+  });
+
+  test('a dropped connection is tried again, twice at most', () {
+    check(
+      opened([null, 404]),
+    ).equals((status: 404, asked: 2, after: const Duration(milliseconds: 200)));
+    check(opened([null])).equals((
+      status: null,
+      asked: 3,
+      after: const Duration(milliseconds: 600),
+    ));
   });
 }

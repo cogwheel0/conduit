@@ -15,6 +15,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show tailscaleRefusalIn;
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -840,12 +842,21 @@ class NotesList extends _$NotesList {
   }
 }
 
-// While Riverpod retries, the note counts as loading: one that is gone kept its
-// reader waiting through every retry. Each opening asks anew.
-Duration? _doNotRetryNoteLoad(int retryCount, Object error) => null;
+// While Riverpod retries, the note counts as loading, so only a dropped
+// connection is tried again, twice and soon: an answer stands, and a timeout
+// has kept the reader waiting already. Each opening asks anew.
+Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
+    retryCount < 2 &&
+        error is DioException &&
+        error.response == null &&
+        (error.type == DioExceptionType.connectionError ||
+            error.type == DioExceptionType.unknown) &&
+        tailscaleRefusalIn(error) == null
+    ? Duration(milliseconds: 200 * (retryCount + 1))
+    : null;
 
 /// Provider for a single note by ID.
-@Riverpod(keepAlive: true, retry: _doNotRetryNoteLoad)
+@Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)
 Future<Note?> noteById(Ref ref, String id) async {
   if (!ref.watch(isAuthenticatedProvider2)) {
     return null;

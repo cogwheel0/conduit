@@ -201,6 +201,10 @@ void main() {
     ]) {
       api.fails = failure;
       final l10n = await open(tester);
+      // A dropped connection is tried again first.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
       expect(
         find.text(reached ? l10n.noteNotFound : l10n.noteNotOnDevice),
         findsOneWidget,
