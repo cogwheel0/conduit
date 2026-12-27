@@ -13,7 +13,7 @@
 
 use chrono::{DateTime, Local, TimeZone};
 
-use super::sidebar_model::{Stamp, stamp_for};
+use super::sidebar_model::{Stamp, room_stamp_for, stamp_for};
 use crate::l10n::L10n;
 
 /// What else dates a row, besides its own stamp.
@@ -36,10 +36,26 @@ pub fn stamp(ms: i64, now: &DateTime<Local>, l: &L10n) -> (String, String) {
     stamp_in(ms, now, Dated::Alone, l)
 }
 
+/// [`stamp`] for a Hermes room's row, which has a rule of its own
+/// ([`room_stamp_for`]).
+pub fn room_stamp(ms: i64, now: &DateTime<Local>, l: &L10n) -> (String, String) {
+    written(room_stamp_for(ms, now), ms, now, Dated::Alone, l)
+}
+
 /// [`stamp`] for a row that `dated` says more about.
 pub fn stamp_in(ms: i64, now: &DateTime<Local>, dated: Dated, l: &L10n) -> (String, String) {
+    written(stamp_for(ms, now), ms, now, dated, l)
+}
+
+fn written(
+    stamp: Stamp,
+    ms: i64,
+    now: &DateTime<Local>,
+    dated: Dated,
+    l: &L10n,
+) -> (String, String) {
     let locale = l.locale();
-    match stamp_for(ms, now) {
+    match stamp {
         Stamp::Time => {
             let time = format(ms, Form::Time, locale);
             (time.clone(), time)

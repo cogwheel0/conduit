@@ -73,6 +73,7 @@ import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
+import '../../chat/services/message_link_opener.dart';
 import '../../chat/services/voice_input_service.dart';
 import '../../chat/widgets/voice_input_refusal_notice.dart';
 import '../providers/notes_providers.dart';
@@ -812,7 +813,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return;
         }
         setState(() => _isLoading = false);
-        _showError(e.toString());
+        // The page itself says that the note is gone.
+        if (e is DioException && e.response?.statusCode == 404) return;
+        _showError(AppLocalizations.of(context)!.errorMessage);
       }
     }
   }
@@ -2044,8 +2047,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   Widget _buildFloatingMetadataBar(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    final dateFormat = DateFormat.MMMd();
-    final timeFormat = DateFormat.jm();
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final dateFormat = DateFormat.MMMd(locale);
+    final timeFormat = MediaQuery.alwaysUse24HourFormatOf(context)
+        ? DateFormat.Hm(locale)
+        : DateFormat.jm(locale);
     final createdDate = _note != null
         ? '${dateFormat.format(_note!.createdDateTime)} ${timeFormat.format(_note!.createdDateTime)}'
         : '';
@@ -2590,7 +2596,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         focusNode: _contentFocusNode,
         readOnly: _readOnly,
         embedBuilder: _buildEmbed,
-        contextMenuBuilder: AdaptiveDocumentSelectionMenu.richText,
+        contextMenuBuilder: (context, state) =>
+            AdaptiveDocumentSelectionMenu.richText(
+              context,
+              state,
+              openLinkLabel: l10n.openLink,
+              openLink: _openLink,
+            ),
+        // Set while editing too, Fleather would take a long press on a link
+        // from the text's own selection.
+        onLaunchUrl: _readOnly ? _openLink : null,
         // Lives inside the page's SingleChildScrollView; the editor must not
         // scroll independently so the whole note grows with the content. Give
         // Fleather the parent controller so context-menu actions can reveal the
@@ -2630,6 +2645,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         ],
       ),
     );
+  }
+
+  void _openLink(String? url) {
+    if (url == null) return;
+    unawaited(openMessageLink(context, ref, url, scope: 'notes/editor'));
   }
 
   /// A file the page links on a line of its own shows as a card, as on the

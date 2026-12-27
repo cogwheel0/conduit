@@ -206,10 +206,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let rows = cx
         .update(|cx| {
             composer(cx).and_then(|c| {
-                c.read(cx)
-                    .models
-                    .as_ref()
-                    .map(|l| picker_rows(l, "", true, "Coding Agents"))
+                c.read(cx).models.as_ref().map(|l| {
+                    picker_rows(l, "", true, "Coding Agents", &crate::l10n::L10n::new("en"))
+                })
             })
         })
         .unwrap_or_default();

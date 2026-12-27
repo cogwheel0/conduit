@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use conduit_protocol::{ModelList, QueueState};
 
 use crate::l10n::L10n;
-use crate::stores::chat::ChatAction;
-use crate::stores::composer::find_model;
+use crate::stores::chat::{ChatAction, EarlierMessages};
+use crate::stores::composer::{find_model, model_label};
 use crate::views::words::tailscale_always_words;
 
 /// The send's refusal `args`: a comparison the core refused names its
@@ -75,7 +75,8 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
         "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
         "directChatOtherModel" => l10n.chat_stays_on_device_needs_direct_model(),
         "modelCannotAnswer" => l10n.chat_model_cannot_answer(),
-        "modelsUnread" => l10n.error_message(),
+        "temporaryChatCannotGoOn" => l10n.temporary_chat_cannot_go_on(),
+        "modelsUnread" => l10n.unable_to_load_models(),
         _ => return None,
     })
 }
@@ -110,6 +111,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .as_ref()
         .and_then(|args| match args.get("reason").map(String::as_str) {
             Some("fileRefused") => file_refusal_text(args, l10n),
+            Some("earlierMessagesNotSent") => EarlierMessages::of(args).map(|e| e.goes_to(l10n)),
             None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
             reason => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
         })
@@ -175,13 +177,14 @@ fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (S
     names_of(&ids, models, l10n)
 }
 
-/// [`model_names`] of a list.
+/// [`model_names`] of a list, as the list labels them: a connection's model can
+/// be called as one of the server's own is.
 pub(crate) fn names_of(ids: &[String], models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
     let mut names: Vec<String> = vec![];
     for id in ids {
         let name = models
             .and_then(|list| find_model(list, id))
-            .map(|m| m.name.trim().to_string())
+            .map(|m| model_label(m).trim().to_string())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| id.clone());
         if !names.contains(&name) {
@@ -204,6 +207,26 @@ pub(crate) fn names_of(ids: &[String], models: Option<&ModelList>, l10n: &L10n) 
 mod tests {
     use super::*;
     use crate::stores::chat::empty_queue;
+
+    #[test]
+    fn a_connections_model_is_told_from_the_servers_own_of_that_name() {
+        let model = |id: &str, connection: Option<&str>| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": "Tide", "connection": connection,
+            }))
+            .unwrap()
+        };
+        let list = ModelList {
+            models: vec![model("own", None), model("pier", Some("Pier"))],
+            ..Default::default()
+        };
+        let named = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            names_of(&ids, Some(&list), &L10n::new("en"))
+        };
+        assert_eq!(named(&["pier"]), ("Tide \u{b7} Pier".into(), 1));
+        assert_eq!(named(&["own", "pier"]).1, 2);
+    }
 
     /// Continue Response refused for want of the account's settings says so;
     /// a reason this build does not know keeps the plain words.
@@ -344,7 +367,23 @@ mod tests {
             said(&[("reason", "directChatOtherModel")]),
             l10n.chat_stays_on_device_needs_direct_model()
         );
-        assert_eq!(said(&[("reason", "modelsUnread")]), l10n.error_message());
+        assert_eq!(
+            said(&[("reason", "modelsUnread")]),
+            l10n.unable_to_load_models()
+        );
+        assert_eq!(
+            said(&[("reason", "temporaryChatCannotGoOn")]),
+            l10n.temporary_chat_cannot_go_on()
+        );
+        assert_eq!(
+            said(&[
+                ("reason", "earlierMessagesNotSent"),
+                ("agreement", "up-to-m4"),
+                ("model", "Kestrel"),
+                ("server", "Harbour"),
+            ]),
+            l10n.earlier_messages_message("Kestrel", "Harbour")
+        );
         assert_eq!(
             said(&[("model", "")]),
             l10n.chat_backend_model_unavailable()

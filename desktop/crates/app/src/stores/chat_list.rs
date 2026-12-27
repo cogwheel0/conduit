@@ -30,13 +30,18 @@ use std::time::Duration;
 
 use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
-    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchHit,
-    ChatSearchQuery, ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder,
-    Event, FolderRef, FolderSummary, HermesSessionSearch, HermesSessionSearchResults,
-    ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag,
-    SharedChatList, ShownChat, SyncState, TagList, events, methods,
+    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
+    ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
+    FolderSummary, HermesSessionSearch, HermesSessionSearchResults, ModelListQuery, ModelSummary,
+    MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, SharedChatList, ShownChat,
+    SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
+
+mod search;
+
+pub use search::SideSearch;
+use search::{connections_of, merged_search};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
@@ -54,65 +59,6 @@ pub const SEARCH_LIMIT: i64 = 50;
 
 /// The most Hermes sessions a search lists (the gateway's own default).
 pub const HERMES_SEARCH_LIMIT: i64 = 20;
-
-/// What a search shows of the parts that have answered: the account's
-/// hits, then the Hermes sessions found, as chats to open
-/// (`local:hermes_<session>`). Nothing until the account has answered;
-/// with its search failed, the sessions found still show.
-fn merged_search(
-    account: &Option<Result<ChatSearchResults, RpcError>>,
-    hermes: &Option<Result<HermesSessionSearchResults, RpcError>>,
-) -> Option<Result<ChatSearchResults, RpcError>> {
-    let hits: Vec<ChatSearchHit> = match hermes {
-        Some(Ok(found)) if found.offered => hermes_hits(found),
-        _ => vec![],
-    };
-    match account.as_ref()? {
-        Ok(results) => {
-            let mut results = results.clone();
-            results.hits.extend(hits);
-            Some(Ok(results))
-        }
-        Err(_) if !hits.is_empty() => Some(Ok(ChatSearchResults {
-            hits,
-            complete: false,
-        })),
-        Err(_) if hermes.is_none() => None,
-        Err(e) => Some(Err(e.clone())),
-    }
-}
-
-/// The Hermes sessions found, as chats to open (`local:hermes_<session>`).
-fn hermes_hits(found: &HermesSessionSearchResults) -> Vec<ChatSearchHit> {
-    found
-        .hits
-        .iter()
-        .map(|hit| ChatSearchHit {
-            chat_id: hit.chat_id.clone(),
-            title: hit.title.clone(),
-            snippet: hit.snippet.clone(),
-            updated_at_ms: hit.updated_at_ms.unwrap_or(0),
-            summary: None,
-        })
-        .collect()
-}
-
-/// One history's own part of a search, with Hermes beside the account
-/// ([`ChatListStore::side_search`]): each side says what is true of its
-/// own search, whatever the other's did.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SideSearch {
-    /// Its part has not answered yet.
-    Waiting,
-    /// Its part failed (for Hermes: also no search offered).
-    Failed,
-    /// Its hits; `complete` is false while the account's index is still
-    /// being built (Hermes's answer is whole).
-    Found {
-        hits: Vec<ChatSearchHit>,
-        complete: bool,
-    },
-}
 
 /// A chat's read as the app quits ([`ChatListStore::mark_left_on_quit`]).
 pub type QuitRead = futures::future::BoxFuture<'static, Result<(), RpcError>>;
@@ -261,6 +207,9 @@ pub struct ChatListStore {
     /// account's chats, and the Hermes connection's sessions.
     search_account: Option<Result<ChatSearchResults, RpcError>>,
     search_hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+    /// The connection each Hermes hit in [`Self::results`] was read from, by
+    /// chat id: they stay up while the next search runs.
+    hit_connections: HashMap<String, String>,
     /// The Hermes sessions could not be searched (the account's hits still
     /// show).
     pub hermes_search_failed: bool,
@@ -317,6 +266,7 @@ impl ChatListStore {
             searching: false,
             search_account: None,
             search_hermes: None,
+            hit_connections: HashMap::new(),
             hermes_search_failed: false,
             hermes_connection: None,
             revision: 0,
@@ -723,30 +673,6 @@ impl ChatListStore {
             .map(|l| with_folder_contents(l, &self.folder_contents))
     }
 
-    /// The search's part for one history (`hermes`: Hermes's sessions,
-    /// else the account's chats), as that part answered.
-    pub fn side_search(&self, hermes: bool) -> SideSearch {
-        if hermes {
-            match &self.search_hermes {
-                None => SideSearch::Waiting,
-                Some(Ok(found)) if found.offered => SideSearch::Found {
-                    hits: hermes_hits(found),
-                    complete: true,
-                },
-                Some(_) => SideSearch::Failed,
-            }
-        } else {
-            match &self.search_account {
-                None => SideSearch::Waiting,
-                Some(Ok(results)) => SideSearch::Found {
-                    hits: results.hits.clone(),
-                    complete: results.complete,
-                },
-                Some(Err(_)) => SideSearch::Failed,
-            }
-        }
-    }
-
     /// Every chat the list's rows are drawn from, as [`Self::merged`] puts
     /// them together (the page, what open folders hold beyond it; archived
     /// chats while they show), without copying the list: what the rows
@@ -966,6 +892,7 @@ impl ChatListStore {
         match merged_search(&self.search_account, &self.search_hermes) {
             Some(Ok(results)) => {
                 self.results = Some(results);
+                self.hit_connections = connections_of(&self.search_hermes);
                 self.search_error = None;
                 self.searched = query.to_string();
             }
@@ -1770,17 +1697,17 @@ impl ShownReport {
         self.sends += 1;
     }
 
-    /// Tells the daemon the view shows `shown`, unless it was the last chat
-    /// told. `of` finds this report in the view, for the daemon's answer.
+    /// Tells the daemon the view shows `shown`: false where it was told that
+    /// last. `of` finds this report in the view, for the daemon's answer.
     pub fn report<V: 'static>(
         &mut self,
         shown: Option<String>,
         rpc: &Rpc,
         cx: &mut Context<V>,
         of: fn(&mut V) -> &mut ShownReport,
-    ) {
+    ) -> bool {
         if self.sent.as_ref() == Some(&shown) {
-            return;
+            return false;
         }
         self.sent = Some(shown.clone());
         self.sends += 1;
@@ -1792,16 +1719,16 @@ impl ShownReport {
         cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
                 log::warn!("chats.setShown: {e}");
-                this.update(cx, |view, _| {
+                let _ = this.update(cx, |view, _| {
                     let report = of(view);
                     if report.sends == send {
                         report.sent = None;
                     }
-                })
-                .ok();
+                });
             }
         })
         .detach();
+        true
     }
 }
 

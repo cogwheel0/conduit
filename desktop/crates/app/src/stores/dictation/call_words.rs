@@ -17,16 +17,21 @@ impl DictationStore {
         }
     }
 
-    /// The language this Mac's own recognizer listens in: the one chosen, else
-    /// the Mac's. None while a server transcribes.
+    /// The language this Mac listens in: the one chosen, else the Mac's for its
+    /// own recognizer. For Whisper the daemon says it, English with a model that
+    /// hears no other; without one Whisper finds it by itself, unsaid. None while
+    /// a server transcribes.
     fn heard_in(&self) -> Option<String> {
-        if self.engine != "device" {
-            return None;
-        }
         let chosen = self.status.as_ref().and_then(|s| s.language.clone());
-        #[cfg(target_os = "macos")]
-        let chosen = chosen.or_else(|| Some(crate::voice::mac::current_locale()));
-        chosen
+        match self.engine.as_str() {
+            "device" => {
+                #[cfg(target_os = "macos")]
+                let chosen = chosen.or_else(|| Some(crate::voice::mac::current_locale()));
+                chosen
+            }
+            "local" => chosen,
+            _ => None,
+        }
     }
 }
 
@@ -38,7 +43,7 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     #[test]
-    fn a_call_is_told_the_language_only_of_this_macs_own_recognizer() {
+    fn a_call_is_told_the_language_this_mac_listened_in() {
         let mut store = DictationStore::new(FakeDaemon::new().rpc(), None);
         store.engine = "device".into();
         store.status = Some(DictationStatus {
@@ -50,13 +55,21 @@ mod tests {
         assert_eq!(heard.text.as_deref(), Some("Ähm."));
         assert_eq!(heard.language.as_deref(), Some("de"));
 
+        store.engine = "local".into();
+        assert_eq!(
+            store.words_report(3, "Ähm.", true).language.as_deref(),
+            Some("de")
+        );
+
         store.engine = "server".into();
         assert_eq!(store.words_report(3, "Ähm.", true).language, None);
 
+        store.status = None;
+        store.engine = "local".into();
+        assert_eq!(store.heard_in(), None);
         #[cfg(target_os = "macos")]
         {
             store.engine = "device".into();
-            store.status = None;
             assert_eq!(store.heard_in(), Some(crate::voice::mac::current_locale()));
         }
     }

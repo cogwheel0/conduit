@@ -7,6 +7,15 @@ mixin _ChatsRawApi on _ApiServiceBase {
   // read-only GETs through the existing Dio instance, so ApiAuthInterceptor
   // bearer/custom-header behavior applies unchanged.
 
+  /// Whether the server is [ServerVersionCompat.chatListReadVersion] or later;
+  /// false while its version is not known.
+  bool get pagesChatsAsKnown =>
+      ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.chatListReadVersion,
+      ) ??
+      false;
+
   /// GET `/api/v1/chats/?page={page}&include_pinned={..}&include_folders={..}`
   ///
   /// Raw `ChatTitleIdResponse` maps: `{id, title, updated_at, created_at,
@@ -342,7 +351,18 @@ mixin _ChatsRawApi on _ApiServiceBase {
         if (again) rethrow;
       }
     }
-    return _keepsAnswersLeftOut;
+    return ServerVersionCompat.keepsAnswersLeftOut(_saidVersion);
+  }
+
+  /// [ServerVersionCompat.keepsMessagesLeftOut] of the server, asked now as the
+  /// session of [authSnapshot]. Null as well when it can't be asked.
+  Future<bool?> keepsMessagesLeftOut({ApiAuthSnapshot? authSnapshot}) async {
+    try {
+      await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
+      return ServerVersionCompat.keepsMessagesLeftOut(_saidVersion);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// [ServerVersionCompat.mergesMessageFields] of the server, asked now as the
@@ -350,7 +370,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   Future<bool> mergesMessageFields({ApiAuthSnapshot? authSnapshot}) async {
     try {
       await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
-      return _mergesMessageFields;
+      return ServerVersionCompat.mergesMessageFields(_saidVersion);
     } catch (_) {
       return false;
     }

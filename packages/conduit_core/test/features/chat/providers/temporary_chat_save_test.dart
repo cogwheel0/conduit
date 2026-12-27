@@ -4,22 +4,34 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show QueryExecutor;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -87,13 +99,41 @@ void main() {
       List<ChatMessage>? messages,
       Map<String, dynamic> chatParams = const {},
       bool listed = true,
+      Map<String, dynamic>? permissions,
+      SyncApiClient? sync,
+      DatabaseManager? databases,
+      Override? store,
     }) {
       api = withApi ?? _CreatingApi();
       final container = ProviderContainer(
         overrides: [
-          ...openWebUiStorageOpenOverrides(),
+          if (store == null)
+            ...openWebUiStorageOpenOverrides(
+              database: databases?.openForServerId('save-test'),
+            )
+          else
+            store,
+          if (databases != null)
+            databaseManagerProvider.overrideWithValue(databases),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(realApi ?? api),
+          if (sync != null) ...[
+            syncApiClientProvider.overrideWithValue(sync),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            isOnlineProvider.overrideWithValue(true),
+            currentUserProvider2.overrideWithValue(
+              const User(
+                id: 'user-1',
+                username: 'robin',
+                email: 'robin@example.com',
+                role: 'user',
+              ),
+            ),
+          ],
+          if (permissions != null)
+            accountPermissionsProvider.overrideWith(
+              () => _Permissions(permissions),
+            ),
           foldersProvider.overrideWith(() => _Folders(listed)),
           conversationsProvider.overrideWith(_Listed.new),
           temporaryChatEnforcedProvider.overrideWith(
@@ -115,9 +155,7 @@ void main() {
       addTearDown(container.dispose);
       container
           .read(chatMessagesProvider.notifier)
-          .setMessages(
-            empty ? const <ChatMessage>[] : messages ?? transcript,
-          );
+          .setMessages(empty ? const <ChatMessage>[] : messages ?? transcript);
       // Auto-dispose: without a listener the toggle would reset between reads.
       container.listen(temporaryChatEnabledProvider, (_, _) {});
       container.read(temporaryChatEnabledProvider.notifier).set(true);
@@ -331,6 +369,501 @@ void main() {
       });
     }
 
+    group('a message deleted while the server makes the chat', () {
+      // As a temporary chat holds them: a question knows its answer, an answer
+      // not the next question.
+      final birds = [
+        _message('user', 'Two herons?').copyWith(
+          metadata: const {
+            'childrenIds': ['assistant-11'],
+          },
+        ),
+        _message('assistant', 'Two herons.'),
+        _message('user', 'Any gulls?').copyWith(
+          contextSummary: 'They count herons.',
+          metadata: const {
+            'childrenIds': ['assistant-5'],
+          },
+        ),
+        _message('assistant', 'Nine.'),
+      ];
+      const left = [('Any gulls?', null), ('Nine.', null)];
+      List<(String, String?)> told(Iterable<ChatMessage> messages) => [
+        for (final message in messages)
+          (message.content, message.contextSummary),
+      ];
+      late _StepApi server;
+      late FakeSyncApiClient sync;
+
+      Future<ProviderContainer> start({
+        bool offline = false,
+        Map<String, dynamic>? permissions,
+        List<ChatMessage>? messages,
+        DatabaseManager? databases,
+      }) async {
+        server = _StepApi();
+        sync = FakeSyncApiClient(FakeOpenWebUiServer());
+        if (offline) sync.failWriteIds.addAll(['server-1', 'server-2']);
+        final ref = container(
+          withApi: server,
+          messages: messages ?? birds,
+          databases: databases,
+          sync: sync,
+          permissions: permissions,
+        );
+        await ref.read(conversationsProvider.future);
+        return ref;
+      }
+
+      Future<void> delete(ProviderContainer ref, String text) =>
+          deleteChatMessageGroup(ref, [
+            ref
+                .read(chatMessagesProvider)
+                .firstWhere((message) => message.content == text)
+                .id,
+          ]);
+
+      /// Chat [id] is out of the list, and the server is still to delete it.
+      Future<void> checkWaits(ProviderContainer ref, String id) async {
+        final store = ref.read(appDatabaseProvider)!;
+        check((await store.chatsDao.getChat(id))?.deleted).equals(true);
+        check((await store.outboxDao.pendingForChat(id)).map((op) => op.kind))
+            .deepEquals(['deleteChat']);
+      }
+
+      for (final (deleted, switched, kept) in [
+        ('Two herons?', false, left),
+        ('Two herons.', false, [('Two herons?', null), ...left]),
+        ('Two herons?', true, left),
+      ]) {
+        test('is gone from the saved chat too: $deleted'
+            '${switched ? ', whose temporary one was left' : ''}', () async {
+          final ref = await start();
+          Conversation? aside;
+          final saving = saveTemporaryChat(
+            ref,
+            onSavedAside: (saved) => aside = saved,
+          );
+          await server.asked(1);
+          await delete(ref, deleted);
+          if (switched) {
+            ref
+                .read(activeConversationProvider.notifier)
+                .set(temporary('local:temp-2'));
+          }
+          server.answer(1);
+          await server.asked(2);
+          server.answer(2);
+
+          check(await saving).equals(
+            switched
+                ? TemporaryChatSaveOutcome.savedAside
+                : TemporaryChatSaveOutcome.saved,
+          );
+          check(told(server.created[1].messages)).deepEquals(kept);
+          check(server.created[1].title).equals(kept.first.$1);
+          await pumpEventQueue();
+          check(sync.deleteChatCalls).equals(1);
+          final store = ref.read(appDatabaseProvider)!;
+          check(await store.chatsDao.getChat('server-1')).isNull();
+          check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
+              .deepEquals(['server-2']);
+          if (switched) {
+            check(aside?.id).equals('server-2');
+            return;
+          }
+          final shown = ref.read(activeConversationProvider)!;
+          check(shown.id).equals('server-2');
+          check(told(shown.messages)).deepEquals(kept);
+        });
+      }
+
+      test('stays deleted in the temporary chat when the server is gone by '
+          'then, and the chat it made goes once it is back', () async {
+        final ref = await start(offline: true);
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        server.answer(1);
+        await server.asked(2);
+        server.refuse(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.failed);
+        final shown = ref.read(activeConversationProvider)!;
+        check(shown.id).equals('local:temp-1');
+        check(told(shown.messages)).deepEquals(left);
+        check(ref.read(temporaryChatEnabledProvider)).isTrue();
+        check(ref.read(conversationsProvider).requireValue).isEmpty();
+        await pumpEventQueue();
+        await checkWaits(ref, 'server-1');
+
+        sync.failWriteIds.clear();
+        await ref.read(syncEngineProvider.notifier).drainNow();
+        final store = ref.read(appDatabaseProvider)!;
+        check(await store.chatsDao.getChat('server-1')).isNull();
+        check(await store.outboxDao.pendingForChat('server-1')).isEmpty();
+      });
+
+      test('comes back rather than nothing is saved, when the temporary chat '
+          'was left and the server refuses', () async {
+        final ref = await start();
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        ref
+            .read(activeConversationProvider.notifier)
+            .set(temporary('local:temp-2'));
+        server.answer(1);
+        await server.asked(2);
+        server.refuse(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
+        check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
+            .deepEquals(['server-1']);
+        await pumpEventQueue();
+        check(sync.deleteChatCalls).equals(0);
+      });
+
+      test('and another while it makes it again: nothing is saved, and the '
+          'temporary chat stays as it is', () async {
+        final ref = await start(offline: true);
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        server.answer(1);
+        await server.asked(2);
+        await delete(ref, 'Nine.');
+        server.answer(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.failed);
+        check(server.created).length.equals(2);
+        final shown = ref.read(activeConversationProvider)!;
+        check(shown.id).equals('local:temp-1');
+        check(told(shown.messages)).deepEquals([('Any gulls?', null)]);
+        check(ref.read(conversationsProvider).requireValue).isEmpty();
+        await pumpEventQueue();
+        await checkWaits(ref, 'server-1');
+        await checkWaits(ref, 'server-2');
+      });
+
+      // What the person does while the server makes the chat, the first time.
+      void editGulls(ProviderContainer ref, {String? answer}) {
+        final shown = ref.read(chatMessagesProvider);
+        ref.read(chatMessagesProvider.notifier).setMessages([
+          ...shown.take(2),
+          _message('user', 'Any terns?').copyWith(id: 'user-terns'),
+          _message(
+            'assistant',
+            answer ?? '',
+          ).copyWith(id: 'assistant-terns', isStreaming: answer == null),
+        ]);
+      }
+
+      const edited = [
+        ('Two herons?', null),
+        ('Two herons.', null),
+        ('Any terns?', null),
+        ('One.', null),
+      ];
+
+      test('or cut off by an edit is gone too, and what was asked instead is '
+          'saved', () async {
+        final ref = await start();
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        editGulls(ref, answer: 'One.');
+        server.answer(1);
+        await server.asked(2);
+        server.answer(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.saved);
+        check(told(server.created[1].messages)).deepEquals(edited);
+        final shown = ref.read(activeConversationProvider)!;
+        check(shown.id).equals('server-2');
+        check(told(shown.messages)).deepEquals(edited);
+      });
+
+      for (final mayDelete in [true, false]) {
+        test(
+          'or cut off by an edit whose answer still runs: the chat stays as '
+          'it is${mayDelete ? '' : ', also where no chat may be deleted'}',
+          () async {
+            final ref = await start(
+              offline: true,
+              permissions: {
+                'chat': {'delete': mayDelete},
+              },
+            );
+            final saving = saveTemporaryChat(ref);
+            await server.asked(1);
+            editGulls(ref);
+            server.answer(1);
+
+            check(await saving).equals(TemporaryChatSaveOutcome.failed);
+            check(server.created).length.equals(1);
+            check(ref.read(activeConversationProvider)!.id)
+                .equals('local:temp-1');
+            check(ref.read(chatMessagesProvider).last.isStreaming).isTrue();
+            await pumpEventQueue();
+            if (mayDelete) {
+              await checkWaits(ref, 'server-1');
+            } else {
+              // It can't go, so it is no secret.
+              check(
+                ref.read(conversationsProvider).requireValue.map((c) => c.id),
+              ).deepEquals(['server-1']);
+            }
+          },
+        );
+      }
+
+      test('while the text of a document is kept here is gone too', () async {
+        final document = birds.first.copyWith(
+          files: const [
+            {
+              'source': 'direct_local',
+              'name': 'tides.txt',
+              'direct_extracted_text': 'High tide at six.',
+            },
+          ],
+        );
+        final ref = await start(messages: [document, ...birds.skip(1)]);
+        final store = ref.read(appDatabaseProvider)!;
+        final held = Completer<void>();
+        final keeping = Completer<void>();
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        final lock = store.transaction(() async {
+          keeping.complete();
+          await held.future;
+        });
+        await keeping.future;
+        server.answer(1);
+        await pumpEventQueue();
+        check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+        await delete(ref, 'Nine.');
+        held.complete();
+        await lock;
+        await server.asked(2);
+        server.answer(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.saved);
+        const kept = [
+          ('Two herons?', null),
+          ('Two herons.', null),
+          ('Any gulls?', 'They count herons.'),
+        ];
+        check(told(server.created[1].messages)).deepEquals(kept);
+        check(told(ref.read(activeConversationProvider)!.messages))
+            .deepEquals(kept);
+        final texts = await store.messagesDao.getForChat('server-2');
+        check(texts.single.payload).contains('High tide at six.');
+      });
+
+      for (final serverRefuses in [false, true]) {
+        test(
+          'with a store that takes no delete: '
+          '${serverRefuses ? 'nothing is called saved' : 'the server is asked at once'}',
+          () async {
+            final ref = await start();
+            server.refusesDelete = serverRefuses;
+            final store = ref.read(appDatabaseProvider)!;
+            await store.customStatement('DROP TABLE outbox_ops');
+            final saving = saveTemporaryChat(ref);
+            await server.asked(1);
+            await delete(ref, 'Two herons?');
+            server.answer(1);
+            await server.asked(2);
+            server.answer(2);
+
+            if (serverRefuses) {
+              check(await saving).equals(TemporaryChatSaveOutcome.failed);
+              final shown = ref.read(activeConversationProvider)!;
+              check(shown.id).equals('local:temp-1');
+              check(told(shown.messages)).deepEquals(left);
+              await pumpEventQueue();
+              check(
+                ref.read(conversationsProvider).requireValue.map((c) => c.id),
+              ).unorderedEquals(['server-1', 'server-2']);
+            } else {
+              check(await saving).equals(TemporaryChatSaveOutcome.saved);
+              check(server.deleted).deepEquals(['server-1']);
+              check(
+                ref.read(conversationsProvider).requireValue.map((c) => c.id),
+              ).deepEquals(['server-2']);
+            }
+          },
+        );
+      }
+
+      for (final refused in [false, true]) {
+        test('from an account whose database closes meanwhile: the first chat '
+            'still waits there to be deleted'
+            '${refused ? ', also once the save has failed' : ''}', () async {
+          final folder = Directory.systemTemp.createTempSync('save-test');
+          addTearDown(() => folder.deleteSync(recursive: true));
+          final file = File('${folder.path}/account.db');
+          final databases = DatabaseManager(
+            openDatabase: (_) => AppDatabase(NativeDatabase(file)),
+            databaseDirectory: () async => folder,
+          );
+          final ref = await start(offline: true, databases: databases);
+          final saving = saveTemporaryChat(ref);
+          await server.asked(1);
+          await delete(ref, 'Two herons?');
+          server.answer(1);
+          await server.asked(2);
+          // As a switch to another account has it closed.
+          final closed = databases.closeActive();
+          await pumpEventQueue();
+          refused ? server.refuse(2) : server.answer(2);
+
+          check(await saving).equals(
+            refused
+                ? TemporaryChatSaveOutcome.failed
+                : TemporaryChatSaveOutcome.saved,
+          );
+          check(server.deleted).isEmpty();
+          await closed;
+          final again = AppDatabase(NativeDatabase(file));
+          addTearDown(again.close);
+          check((await again.chatsDao.getChat('server-1'))?.deleted)
+              .equals(true);
+          check(
+            (await again.outboxDao.pendingForChat('server-1'))
+                .map((op) => op.kind),
+          ).deepEquals(['deleteChat']);
+        });
+      }
+
+      test('stays in the first chat when another device wrote in it, and both '
+          'are listed', () async {
+        final ref = await start();
+        server.turnElsewhere = 'user-elsewhere';
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        server.answer(1);
+        await server.asked(2);
+        server.answer(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.saved);
+        check(told(ref.read(activeConversationProvider)!.messages))
+            .deepEquals(left);
+        check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
+            .unorderedEquals(['server-1', 'server-2']);
+        await pumpEventQueue();
+        check(sync.deleteChatCalls).equals(0);
+      });
+
+      test('and the page cleared as it goes to a new chat: what was left is '
+          'saved', () async {
+        final ref = await start();
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        // As the page's own New Chat does, in this order.
+        ref.read(chatMessagesProvider.notifier).setMessages(const []);
+        ref.read(activeConversationProvider.notifier).clear();
+        server.answer(1);
+        await server.asked(2);
+        server.answer(2);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
+        check(told(server.created[1].messages)).deepEquals(left);
+      });
+
+      // Left before the save has ended, the chat would be nowhere.
+      for (final (last, changedAgain) in [
+        ('server-1', false),
+        ('server-2', true),
+      ]) {
+        for (final byServer in [false, true]) {
+          test('and the save ends before its last copy goes: $last, deleted '
+              'by ${byServer ? 'the server' : 'the outbox'}', () async {
+            final deletes = _Deletes();
+            final databases = DatabaseManager(
+              openDatabase: (_) =>
+                  AppDatabase(NativeDatabase.memory().interceptWith(deletes)),
+              databaseDirectory: () async => Directory.systemTemp,
+            );
+            final ref = await start(databases: databases);
+            if (byServer) {
+              await ref
+                  .read(appDatabaseProvider)!
+                  .customStatement('DROP TABLE outbox_ops');
+            }
+            var ended = false;
+            bool? endedFirst;
+            void leave(String id) {
+              if (id != last) return;
+              endedFirst ??= ended;
+              ref
+                  .read(activeConversationProvider.notifier)
+                  .set(temporary('local:temp-2'));
+            }
+
+            if (byServer) {
+              server.onDelete = leave;
+            } else {
+              deletes.onDelete = leave;
+            }
+            final saving = saveTemporaryChat(ref)
+                .whenComplete(() => ended = true);
+            await server.asked(1);
+            await delete(ref, 'Two herons?');
+            server.answer(1);
+            await server.asked(2);
+            if (changedAgain) {
+              await delete(ref, 'Nine.');
+              server.answer(2);
+            } else {
+              server.refuse(2);
+            }
+
+            check(await saving).equals(TemporaryChatSaveOutcome.failed);
+            await pumpEventQueue();
+            check(endedFirst).equals(true);
+          });
+        }
+      }
+
+      test('comes back for an account that may not delete chats', () async {
+        final ref = await start(
+          permissions: {
+            'chat': {'delete': false},
+          },
+        );
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        server.answer(1);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.saved);
+        check(server.created).length.equals(1);
+        final shown = ref.read(activeConversationProvider)!;
+        check(shown.id).equals('server-1');
+        check(told(shown.messages)).deepEquals(told(birds));
+        await pumpEventQueue();
+        check(sync.deleteChatCalls).equals(0);
+      });
+
+      test('and every other one too: no chat is saved', () async {
+        final ref = await start(offline: true);
+        final saving = saveTemporaryChat(ref);
+        await server.asked(1);
+        await delete(ref, 'Two herons?');
+        await delete(ref, 'Any gulls?');
+        server.answer(1);
+
+        check(await saving).equals(TemporaryChatSaveOutcome.skipped);
+        check(server.created).length.equals(1);
+        check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+        await pumpEventQueue();
+        await checkWaits(ref, 'server-1');
+      });
+    });
+
     test('another account during the request drops the save', () async {
       final gate = Completer<void>();
       final ref = container(withApi: _CreatingApi(gate: gate.future));
@@ -347,6 +880,20 @@ void main() {
       check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
     });
 
+    test('a database that does not open fails the save, and the chat stays '
+        'temporary', () async {
+      final ref = container(
+        store: appDatabaseProvider.overrideWith(
+          (ref) => throw StateError('disk full'),
+        ),
+      );
+
+      check(await saveTemporaryChat(ref))
+          .equals(TemporaryChatSaveOutcome.failed);
+      check(api.created).isEmpty();
+      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+    });
+
     test('a rule against it that arrives during the save stops it', () async {
       final ref = container();
       final saving = saveTemporaryChat(ref);
@@ -356,23 +903,26 @@ void main() {
       check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
     });
 
-    test('a page that goes while the server is asked leaves its chat saved, one '
-        'that went before does not', () async {
-      final gate = Completer<void>();
-      final ref = container(withApi: _CreatingApi(gate: gate.future));
-      check(await saveTemporaryChat(ref, isCurrentOwner: () => false))
-          .equals(TemporaryChatSaveOutcome.skipped);
-      check(api.created).isEmpty();
+    test(
+      'a page that goes while the server is asked leaves its chat saved, one '
+      'that went before does not',
+      () async {
+        final gate = Completer<void>();
+        final ref = container(withApi: _CreatingApi(gate: gate.future));
+        check(await saveTemporaryChat(ref, isCurrentOwner: () => false))
+            .equals(TemporaryChatSaveOutcome.skipped);
+        check(api.created).isEmpty();
 
-      var pageThere = true;
-      final saving = saveTemporaryChat(ref, isCurrentOwner: () => pageThere);
-      await api.requested.future;
-      pageThere = false;
-      gate.complete();
+        var pageThere = true;
+        final saving = saveTemporaryChat(ref, isCurrentOwner: () => pageThere);
+        await api.requested.future;
+        pageThere = false;
+        gate.complete();
 
-      check(await saving).equals(TemporaryChatSaveOutcome.saved);
-      check(ref.read(activeConversationProvider)!.id).equals('server-chat');
-    });
+        check(await saving).equals(TemporaryChatSaveOutcome.saved);
+        check(ref.read(activeConversationProvider)!.id).equals('server-chat');
+      },
+    );
 
     test(
       'a refused save reports failure and leaves the chat temporary',
@@ -475,6 +1025,101 @@ class _CreatingApi extends ApiService {
       folderId: folderId,
     );
   }
+}
+
+/// A server that makes `server-1`, `server-2`, each once it is told to.
+class _StepApi extends _CreatingApi {
+  final _asked = [Completer<void>(), Completer<void>()];
+  final _answers = [Completer<void>(), Completer<void>()];
+
+  /// Completes when the [nth] chat has been asked for.
+  Future<void> asked(int nth) => _asked[nth - 1].future;
+  void answer(int nth) => _answers[nth - 1].complete();
+  void refuse(int nth) =>
+      _answers[nth - 1].completeError(StateError('server gone'));
+
+  @override
+  Future<Conversation> createConversation({
+    required String title,
+    required List<ChatMessage> messages,
+    String? model,
+    String? systemPrompt,
+    String? folderId,
+    Map<String, dynamic>? chatParams,
+  }) async {
+    final made = await super.createConversation(
+      title: title,
+      messages: messages,
+      folderId: folderId,
+      chatParams: chatParams,
+    );
+    final nth = created.length;
+    _asked[nth - 1].complete();
+    await _answers[nth - 1].future;
+    return made.copyWith(id: 'server-$nth');
+  }
+
+  /// A turn another device adds to the first chat.
+  String? turnElsewhere;
+  bool refusesDelete = false;
+  void Function(String id)? onDelete;
+  final deleted = <String>[];
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final messages = created[int.parse(id.split('-').last) - 1].messages;
+    return {
+      'id': id,
+      'chat': {
+        'history': {
+          'messages': {
+            for (final messageId in [
+              for (final message in messages) message.id,
+              if (id == 'server-1') ?turnElsewhere,
+            ])
+              messageId: {'id': messageId, 'role': 'user', 'content': ''},
+          },
+        },
+      },
+    };
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    onDelete?.call(id);
+    if (refusesDelete) throw StateError('server refused');
+    deleted.add(id);
+  }
+}
+
+/// Tells of a chat's delete as it is written, in its transaction.
+class _Deletes extends QueryInterceptor {
+  void Function(String id)? onDelete;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.startsWith('UPDATE "chats" SET') &&
+        statement.contains('"deleted" = ?')) {
+      onDelete?.call(args.last! as String);
+    }
+    return executor.runUpdate(statement, args);
+  }
+}
+
+class _Permissions extends AccountPermissions {
+  _Permissions(this._answer);
+
+  final Map<String, dynamic> _answer;
+
+  @override
+  Map<String, dynamic>? build() => _answer;
 }
 
 /// A server that creates every chat, and what it was sent.

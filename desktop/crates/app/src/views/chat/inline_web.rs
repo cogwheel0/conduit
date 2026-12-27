@@ -58,6 +58,12 @@ pub fn frame_start() -> AnyElement {
         // The first thing painted, so everything is laid out by now, and
         // what floats over the window is noted.
         |_, _, window, cx| {
+            #[cfg(target_os = "macos")]
+            window.on_mouse_event(|_: &gpui_kit::ScrollEvent, phase, _, _| {
+                if phase == gpui_kit::DispatchPhase::Capture {
+                    super::page_scroll::chat_saw();
+                }
+            });
             let over = conduit_components::views::overlays::overlays(window, cx);
             let key = window_key(window);
             FRAMES.with(|f| {
@@ -162,6 +168,44 @@ impl InlineWebView {
         None
     }
 
+    /// A page at `address`, held to `rules` (content rules as JSON), or with
+    /// none given to nothing. `builder` must have no page, and brings the
+    /// scripts its frames need.
+    #[cfg(target_os = "macos")]
+    pub fn at(
+        address: &str,
+        rules: Option<&str>,
+        html: &str,
+        builder: wry::WebViewBuilder,
+        window: &Window,
+        ready: impl FnOnce(&wry::WebView) -> bool,
+    ) -> Option<Rc<Self>> {
+        use super::held_page;
+        use wry::WebViewExtMacOS as _;
+        let inner = mac::Inner::new(builder, window)?;
+        let mac::Content::Web(web) = &inner.content else {
+            return None;
+        };
+        if !ready(web) {
+            return None;
+        }
+        let rules: Option<serde_json::Value> = match rules {
+            Some(rules) => Some(serde_json::from_str(rules).ok()?),
+            None => None,
+        };
+        let page = rules.map(|rules| held_page::hold_at(Some(address.to_string()), web, &rules));
+        match &page {
+            Some(page) => page.load(html),
+            None => held_page::load_at(&web.webview(), html, Some(address)),
+        }
+        Some(Rc::new(Self {
+            inner,
+            page,
+            seen: Cell::new(0),
+            shown: Cell::new(false),
+        }))
+    }
+
     /// Loads `html`; a [`Self::held`] one once its rules are set.
     pub fn load(&self, html: &str) {
         #[cfg(target_os = "macos")]
@@ -252,6 +296,15 @@ impl InlineWebView {
                 self.inner.pause();
             }
         }
+    }
+
+    /// Gives the page the round corners of the card it fills: the card clips
+    /// only what GPUI draws.
+    pub fn round(&self, radius: Pixels) {
+        #[cfg(target_os = "macos")]
+        self.inner.round(radius);
+        #[cfg(not(target_os = "macos"))]
+        let _ = radius;
     }
 
     /// Leaves out of the view what `over` lies on.
@@ -357,10 +410,12 @@ fn placed(view: Rc<InlineWebView>) -> AnyElement {
                     let clip = free(window);
                     placed.place(bounds, clip);
                     // The native view takes the clicks over its part; GPUI
-                    // content under it must not.
+                    // content under it must not. What a page leaves of a
+                    // scroll is the chat's ([`super::page_scroll`]).
                     let visible = bounds.intersect(&clip);
-                    (visible.size.width > px(0.) && visible.size.height > px(0.))
-                        .then(|| window.insert_hitbox(visible, HitboxBehavior::BlockMouse))
+                    (visible.size.width > px(0.) && visible.size.height > px(0.)).then(|| {
+                        window.insert_hitbox(visible, HitboxBehavior::BlockMouseExceptScroll)
+                    })
                 },
                 |_, _, _, _| {},
             )
@@ -519,6 +574,30 @@ mod mac {
 
         pub fn set_hidden(&self, hidden: bool) {
             self.container.setHidden(hidden);
+        }
+
+        pub fn round(&self, radius: Pixels) {
+            use objc2::msg_send;
+            use objc2::runtime::AnyObject;
+            use wry::WebViewExtMacOS as _;
+            let web;
+            let view: &NSView = match &self.content {
+                Content::Web(webview) => {
+                    web = webview.webview();
+                    &web
+                }
+                Content::View(view) => view,
+            };
+            view.setWantsLayer(true);
+            // SAFETY: Core Animation calls on the view's own layer, on the main
+            // thread.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![view, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setCornerRadius: f64::from(f32::from(radius))];
+                    let _: () = msg_send![layer, setMasksToBounds: true];
+                }
+            }
         }
 
         pub fn leave_out(&self, over: &[Overlay]) {

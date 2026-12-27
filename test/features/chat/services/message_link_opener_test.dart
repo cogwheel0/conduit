@@ -18,7 +18,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show SharedChatLink;
+    show ChatLink;
 import 'package:conduit_core/models/channel_app.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -52,9 +52,13 @@ class _InactiveTts extends TextToSpeechController {
 /// Opens a shared chat only once [opening] says so.
 class _HeldShare extends ConversationSelection {
   final opening = Completer<SharedLinkOpening>();
+  final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) => opening.future;
+  Future<SharedLinkOpening> selectLink(ChatLink link) {
+    asked.add('${link.url}');
+    return opening.future;
+  }
 
   @override
   void cancelShared() {
@@ -189,6 +193,8 @@ void main() {
   late bool sessionTaken;
 
   setUp(() {
+    // Another file's router, closed since, can still be attached.
+    NavigationService.detachRouter();
     sessionTaken = true;
     temp = Directory.systemTemp.createTempSync('linked-file-test');
     shared = [];
@@ -401,6 +407,14 @@ void main() {
     });
   }
 
+  for (final path in ['/c/chat-1', '/s/share-1']) {
+    testWidgets('$path is a chat on the account\'s own server', (tester) async {
+      final share = _HeldShare()..opening.complete(SharedLinkOpening.canceled);
+      await openLink(tester, _Api(), url: path, share: () => share);
+      expect(share.asked, ['https://owui.example.test$path']);
+    });
+  }
+
   testWidgets('an image with no stored type opens in the viewer, and closes '
       'when another account signs in', (tester) async {
     final api = _Api(
@@ -576,30 +590,31 @@ void main() {
       });
     }
 
-    testWidgets('tapped while a shared chat is being opened is what opens', (
-      tester,
-    ) async {
-      final api = _Api()..holdsFirstRead = true;
-      late _HeldShare share;
-      await openLink(
-        tester,
-        api,
-        url: 'https://public.example.test/chat/s/share-1',
-        share: () => share = _HeldShare(),
-        afterTap: (tap) async {
-          final channel = tap('/channels/c-1');
-          // The shared chat's answer comes before the channel's.
-          if (!share.opening.isCompleted) {
-            share.opening.complete(SharedLinkOpening.opened);
-          }
-          await share.opening.future;
-          api.firstRead.complete();
-          await channel;
-        },
-      );
-      expect(await share.opening.future, SharedLinkOpening.canceled);
-      expect(opened(), ('c-1', null));
-    });
+    for (final chat in ['s/share-1', 'c/chat-1']) {
+      testWidgets('tapped while the chat of /$chat is being opened is what '
+          'opens', (tester) async {
+        final api = _Api()..holdsFirstRead = true;
+        late _HeldShare share;
+        await openLink(
+          tester,
+          api,
+          url: 'https://public.example.test/chat/$chat',
+          share: () => share = _HeldShare(),
+          afterTap: (tap) async {
+            final channel = tap('/channels/c-1');
+            // The shared chat's answer comes before the channel's.
+            if (!share.opening.isCompleted) {
+              share.opening.complete(SharedLinkOpening.opened);
+            }
+            await share.opening.future;
+            api.firstRead.complete();
+            await channel;
+          },
+        );
+        expect(await share.opening.future, SharedLinkOpening.canceled);
+        expect(opened(), ('c-1', null));
+      });
+    }
 
     testWidgets("opens from an app card's title and its button", (
       tester,

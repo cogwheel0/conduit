@@ -93,6 +93,7 @@ class _FloatingActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final button = _AdaptiveFloatingButton(
+      name: tooltip,
       nativeSymbol: nativeSymbol,
       icon: icon,
       onPressed: onPressed,
@@ -119,53 +120,49 @@ class _FloatingActionButton extends StatelessWidget {
       if (conduitSupportsNativeGlass() && !isLoading) {
         return AdaptiveTooltip(
           message: tooltip,
-          child: Semantics(
-            button: true,
-            label: tooltip,
-            child: AdaptivePopupMenuButton.icon<_NoteEnhancementAction>(
-              key: const ValueKey<String>('note-ai-native-glass-menu'),
-              icon: nativeSymbol,
-              items: items,
-              onSelected: (_, entry) {
-                final action = entry.value;
-                if (action != null) onEnhancementSelected?.call(action);
-              },
-              size: TouchTarget.button,
-              iconSize: IconSize.md,
-              buttonStyle: PopupButtonStyle.glass,
-            ),
+          excludeFromSemantics: true,
+          child: AdaptivePopupMenuButton.icon<_NoteEnhancementAction>(
+            key: const ValueKey<String>('note-ai-native-glass-menu'),
+            icon: nativeSymbol,
+            semanticLabel: tooltip,
+            items: items,
+            onSelected: (_, entry) {
+              final action = entry.value;
+              if (action != null) onEnhancementSelected?.call(action);
+            },
+            size: TouchTarget.button,
+            iconSize: IconSize.md,
+            buttonStyle: PopupButtonStyle.glass,
           ),
         );
       }
 
       return AdaptiveTooltip(
         message: tooltip,
-        child: Semantics(
-          button: true,
-          label: tooltip,
-          child: AdaptivePopupMenuButton.widget<_NoteEnhancementAction>(
-            items: items,
-            onSelected: (_, entry) {
-              final action = entry.value;
-              if (action != null) onEnhancementSelected?.call(action);
-            },
-            child: IgnorePointer(child: button),
-          ),
+        excludeFromSemantics: true,
+        child: AdaptivePopupMenuButton.widget<_NoteEnhancementAction>(
+          semanticLabel: tooltip,
+          items: items,
+          onSelected: (_, entry) {
+            final action = entry.value;
+            if (action != null) onEnhancementSelected?.call(action);
+          },
+          child: ExcludeSemantics(child: IgnorePointer(child: button)),
         ),
       );
     }
 
-    return Semantics(
-      button: true,
-      label: tooltip,
-      enabled: onPressed != null,
-      child: AdaptiveTooltip(message: tooltip, child: button),
+    return AdaptiveTooltip(
+      message: tooltip,
+      excludeFromSemantics: true,
+      child: button,
     );
   }
 }
 
 class _AdaptiveFloatingButton extends StatelessWidget {
   const _AdaptiveFloatingButton({
+    required this.name,
     required this.nativeSymbol,
     required this.icon,
     required this.onPressed,
@@ -173,6 +170,7 @@ class _AdaptiveFloatingButton extends StatelessWidget {
     this.color,
   });
 
+  final String name;
   final String nativeSymbol;
   final IconData icon;
   final VoidCallback? onPressed;
@@ -206,6 +204,7 @@ class _AdaptiveFloatingButton extends StatelessWidget {
                   child: AdaptiveProgressIndicator(
                     strokeWidth: BorderWidth.medium,
                     color: labelColor,
+                    semanticLabel: name,
                   ),
                 ),
               ),
@@ -216,6 +215,7 @@ class _AdaptiveFloatingButton extends StatelessWidget {
 
       return AdaptiveButton.sfSymbol(
         key: const ValueKey<String>('note-floating-native-glass-button'),
+        semanticLabel: name,
         onPressed: onPressed,
         enabled: onPressed != null,
         sfSymbol: SFSymbol(
@@ -260,12 +260,14 @@ class _AdaptiveFloatingButton extends StatelessWidget {
                   child: AdaptiveProgressIndicator(
                     strokeWidth: BorderWidth.medium,
                     color: labelColor,
+                    semanticLabel: name,
                   ),
                 )
               : Icon(
                   icon,
                   color: color == null ? labelColor : Colors.white,
                   size: IconSize.md,
+                  semanticLabel: name,
                 ),
         ),
       ),

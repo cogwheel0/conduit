@@ -2,6 +2,11 @@ import '../utils/server_version_compat.dart';
 
 import 'package:meta/meta.dart';
 
+/// What a chat says where the server would have the web client run the code.
+/// The apps' own words for it are `codeInterpreterBrowserEngine`.
+const String codeRunsInBrowserMessage =
+    "This server runs code in the web browser, which Conduit can't do yet.";
+
 /// Represents the available OAuth providers configured on the server.
 @immutable
 class OAuthProviders {

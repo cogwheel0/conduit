@@ -59,7 +59,8 @@ class McpAppEmbed extends ConsumerStatefulWidget {
   ConsumerState<McpAppEmbed> createState() => _McpAppEmbedState();
 }
 
-class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
+class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
+    with OpensLater {
   bool _opened = false;
   bool _started = false;
   String? _failure;
@@ -244,6 +245,11 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
         ),
       );
       final mayLoad = await TailscaleWebViewGate.embedReady();
+      if (!mayLoad && mounted && attempt == _attempt) {
+        openOnceRuleTaken(() {
+          if (attempt == _attempt) unawaited(_open());
+        });
+      }
       final held =
           await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;

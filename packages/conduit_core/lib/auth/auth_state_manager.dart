@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -9,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -726,6 +728,9 @@ class AuthStateManager extends _$AuthStateManager {
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
+              if (sessionHeaders != null) {
+                _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+              }
               _updateApiServiceToken(token);
               if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
@@ -3827,6 +3832,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     bool Function()? claimCommit,
     bool renewBrowserSignIn = false,
+    _AttemptThroughProxy? attempt,
   }) async {
     final storage = ref.read(optimizedStorageServiceProvider);
 
@@ -3897,15 +3903,12 @@ class AuthStateManager extends _$AuthStateManager {
       return false;
     }
 
-    if (!_canCommitAuth(canCommit)) {
-      DebugLogger.auth('Silent login skipped stale ownership snapshot');
-      return false;
-    }
+    if (!(attempt?.isStill(ownership.serverConfig) ?? true)) return false;
 
     // Attempt login based on auth type
     final authType = savedCredentials['authType'] ?? 'credentials';
     final tempApi = ref.read(savedCredentialAuthApiFactoryProvider)(
-      serverConfig: ownership.serverConfig,
+      serverConfig: attempt?.through ?? ownership.serverConfig,
       workerManager: ref.read(workerManagerProvider),
     );
 
@@ -3919,6 +3922,7 @@ class AuthStateManager extends _$AuthStateManager {
           accountId: ownership.serverConfig.id,
           savedToken: password,
           renew: renewBrowserSignIn,
+          attempt: attempt,
         );
       } finally {
         tempApi.dispose();
@@ -3942,6 +3946,7 @@ class AuthStateManager extends _$AuthStateManager {
         browserSession: BrowserSessionCommit.keep,
         canCommit: canCommit,
         claimCommit: claimCommit,
+        sessionHeaders: attempt?.through.customHeaders,
       );
     }
 
@@ -3956,6 +3961,7 @@ class AuthStateManager extends _$AuthStateManager {
           saved: savedCredentials,
           canCommit: canCommit,
           claimCommit: claimCommit,
+          attempt: attempt,
         );
       } finally {
         tempApi.dispose();
@@ -3971,7 +3977,12 @@ class AuthStateManager extends _$AuthStateManager {
     try {
       result = usesSavedJwt
           ? await _authenticateSavedJwt(tempApi, password)
-          : await _authenticateSavedCredentials(tempApi, username, password);
+          : await _authenticateSavedCredentials(
+              tempApi,
+              username,
+              password,
+              attempt: attempt,
+            );
       // A saved password on a server upgraded to 0.14.2 signs in this once:
       // the session it opens replaces the password, which is not kept.
       if (!usesSavedJwt) {
@@ -3993,6 +4004,7 @@ class AuthStateManager extends _$AuthStateManager {
       ),
       canCommit: canCommit,
       claimCommit: claimCommit,
+      sessionHeaders: attempt?.through.customHeaders,
     );
   }
 
@@ -4013,58 +4025,6 @@ class AuthStateManager extends _$AuthStateManager {
 
     final user = await _validateIssuedToken(api, tokenStr);
     return (token: tokenStr, user: user);
-  }
-
-  /// Signs a saved browser sign-in in again: with its saved session token
-  /// while the server still accepts it (unless [renew]), and otherwise with
-  /// a session renewed through the identity provider's refresh token, which
-  /// must sign in as the user the account signed in as.
-  Future<({String token, User user})> _authenticateSavedBrowserSignIn({
-    required ApiService api,
-    required String accountId,
-    required String savedToken,
-    required bool renew,
-  }) async {
-    final saved = savedToken.trim();
-    if (!renew && saved.isNotEmpty && _isValidTokenFormat(saved)) {
-      try {
-        final user = await _validateIssuedToken(
-          api,
-          saved,
-          proxyPageForNow: true,
-        );
-        return (token: saved, user: user);
-      } catch (error) {
-        if (!isConfirmedAuthFailure(error)) rethrow;
-        DebugLogger.auth('Saved browser sign-in session refused - renewing');
-      }
-    }
-
-    final storage = ref.read(optimizedStorageServiceProvider);
-    // Who the account was proved to be, kept apart from its session: one left
-    // over from a sign-in as someone else that never finished must not renew
-    // as them.
-    final provedUserId = (await storage.getOpenWebUiRegistryStrict())
-        .account(accountId)
-        ?.userId;
-    final renewal = await ref
-        .read(browserSignInServiceProvider)
-        .renew(accountId: accountId, api: api, storage: storage);
-    if (!_isValidTokenFormat(renewal.token)) {
-      throw const BrowserSignInException(BrowserSignInFailure.failed);
-    }
-    _acceptFreshlyIssuedServerToken(renewal.token, source: 'browser-renewal');
-    final user = await _validateIssuedToken(
-      api,
-      renewal.token,
-      proxyPageForNow: true,
-    );
-    if (user.id != renewal.session.owuiUserId ||
-        (provedUserId != null && user.id != provedUserId)) {
-      throw const BrowserSignInException(BrowserSignInFailure.userMismatch);
-    }
-    DebugLogger.auth('Browser sign-in session renewed');
-    return (token: renewal.token, user: user);
   }
 
   /// Open WebUI 0.12 answers a password or LDAP sign-in with a `next_step`
@@ -4289,6 +4249,7 @@ class AuthStateManager extends _$AuthStateManager {
     })?
     commitPersistenceAndPublish,
     ServerConfig? publishedFor,
+    Map<String, String>? sessionHeaders,
   }) async {
     if (!_claimAuthCommit(
       operation: 'Silent login',
@@ -4343,6 +4304,9 @@ class AuthStateManager extends _$AuthStateManager {
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
           _setIncompleteLogoutFenceInMemory(false);
+          if (sessionHeaders != null && ownership != null) {
+            _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+          }
           _updateApiServiceToken(token);
           if (!renewal) {
             ref.invalidate(activeServerProvider);
@@ -4391,6 +4355,7 @@ class AuthStateManager extends _$AuthStateManager {
         expectedSavedCredentials: expectedSavedCredentials,
         rememberedCredentials: rememberedCredentials,
         browserSession: browserSession,
+        sessionHeaders: sessionHeaders,
         canCommit: () => _canCommitAuth(canCommit),
         publish: publishSession,
         onRollbackUncertain: () {
@@ -4432,6 +4397,7 @@ class AuthStateManager extends _$AuthStateManager {
     required bool publishNetworkErrors,
     bool Function()? canCommit,
     Map<String, String>? attemptedCredentials,
+    void Function()? onEnded,
   }) async {
     var errorMessage = safeLoginFailureMessage(error, credentialRequest: true);
     final errorText = error.toString().toLowerCase();
@@ -4454,11 +4420,7 @@ class AuthStateManager extends _$AuthStateManager {
       errorMessage = browserFailure!.renewalErrorMessage;
     }
     // Open WebUI ended the session this app renews: signed out, for good.
-    final sessionEnd = error is OpenWebUiSessionEnded
-        ? error.reason
-        : RefusedOpenWebUiSession._meansSessionEnded(error, attemptedCredentials)
-        ? OpenWebUiSessionEndReason.ended
-        : null;
+    final sessionEnd = _sessionEndBy(error, attemptedCredentials);
     if (sessionEnd != null) {
       errorMessage = sessionEnd == OpenWebUiSessionEndReason.disabled
           ? openWebUiAppSessionsDisabledMessage
@@ -4516,6 +4478,23 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Silent login ignored stale credential auth failure');
         return false;
       }
+      // Not awaited: a message's own request can be waiting for this answer.
+      // The server is asked again then, as by any refusal.
+      final token = _current.isAuthenticated ? _current.token : null;
+      if (token != null) {
+        final sent = ref.read(messagesOnTheirWayProvider).sent;
+        if (sent != null) {
+          DebugLogger.auth('Session end waits for messages on their way');
+          unawaited(
+            sent.then((_) {
+              if (ref.mounted && _current.token == token) {
+                onAuthIssue(AuthFailureKind.sessionRejected);
+              }
+            }),
+          );
+          return false;
+        }
+      }
 
       // Only clear credentials if this is a real auth failure, not a network
       // issue — and only the exact credentials we attempted, so a concurrent
@@ -4555,6 +4534,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
 
       // Set credential error status to trigger login page
+      onEnded?.call();
       _update(
         (current) => current.copyWith(
           status: AuthStatus.credentialError,
@@ -5562,6 +5542,9 @@ class AuthStateManager extends _$AuthStateManager {
         .read(openWebUiValidatedIdentityLedgerProvider)
         .record(token: token, userId: user.id);
   }
+
+  void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
+      ref.read(savedSessionHeadersProvider).saved(server, headers);
 
   /// Preload the default model as soon as authentication succeeds.
   /// Update API service with current token

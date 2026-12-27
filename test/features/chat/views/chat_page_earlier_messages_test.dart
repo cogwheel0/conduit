@@ -228,6 +228,7 @@ void main() {
             onAssistantPlaceholderCreated,
             onCommitted,
             agreed,
+            askedBy,
           }) async {
             requireEarlierMessagesSent(ref, agreed);
             sentByQueue.add(text);

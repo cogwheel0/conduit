@@ -5,13 +5,15 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
-    show libreChatPromptsProvider;
+    show readLibreChatPrompts;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatSessionProvider, LibreChatSignedInState;
+    show
+        LibreChatSignedInState,
+        libreChatApiServiceProvider,
+        libreChatCapabilitiesProvider,
+        libreChatSessionProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/location_service.dart';
 
@@ -212,15 +214,13 @@ final class PromptsService {
     return user?.name ?? user?.username;
   }
 
+  /// The account's prompts, whatever model is selected: this list names no
+  /// chat, and the selection may be another window's. A Hermes chat's commands
+  /// are `hermes.catalog`'s.
   Future<List<Prompt>> _fetch() async {
-    // With Hermes Agent's model chosen, the `/` menu is its skills, as on
-    // mobile: `/review` sent to the agent runs that skill. With a LibreChat
-    // account in charge, its prompt library.
-    final selected = _container.read(selectedModelProvider);
-    final prompts = selected != null && isHermesModel(selected)
-        ? await _hermesSkills()
-        : _container.read(primaryAccountKindProvider) ==
-              PrimaryAccountKind.libreChat
+    final prompts =
+        _container.read(primaryAccountKindProvider) ==
+            PrimaryAccountKind.libreChat
         ? await _libreChatPrompts()
         : await (_fetchOverride ?? _fromServer)();
     _byCommand = <String, Prompt>{
@@ -229,19 +229,17 @@ final class PromptsService {
     return prompts;
   }
 
-  Future<List<Prompt>> _hermesSkills() async {
-    _container.invalidate(hermesSkillPromptsProvider);
-    try {
-      return await readSettled(_container, hermesSkillPromptsProvider.future);
-    } on Object {
-      return const <Prompt>[];
-    }
-  }
-
   Future<List<Prompt>> _libreChatPrompts() async {
-    _container.invalidate(libreChatPromptsProvider);
+    final api = _container.read(libreChatApiServiceProvider);
+    if (api == null) return const <Prompt>[];
     try {
-      return await readSettled(_container, libreChatPromptsProvider.future);
+      final allowed = await readSettled(
+        _container,
+        libreChatCapabilitiesProvider.future,
+      );
+      return allowed.prompts
+          ? await readLibreChatPrompts(api)
+          : const <Prompt>[];
     } on Object {
       return const <Prompt>[];
     }

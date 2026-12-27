@@ -99,13 +99,14 @@ void main() {
       );
 
       expect(found.offered, isTrue);
-      expect(found.hits, const [
+      expect(found.hits, [
         HermesSessionSearchHitDto(
           sessionId: 'tip-2',
           chatId: 'local:hermes_tip-2',
           title: 'Ferry times',
           snippet: 'the \u2068ferry\u2069 leaves at nine',
           updatedAtMs: 1764498000000,
+          connection: hermes.connection.row,
         ),
       ]);
       final (_, asked, _) = gateway.restCalls.single;
@@ -134,11 +135,12 @@ void main() {
       );
       expect(titles.offered, isFalse);
       expect(titles.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
-      expect(titles.hits, const [
+      expect(titles.hits, [
         HermesSessionSearchHitDto(
           sessionId: 'stored-1',
           chatId: 'local:hermes_stored-1',
           title: 'Ferry times',
+          connection: hermes.connection.row,
         ),
       ]);
 
@@ -329,6 +331,26 @@ void main() {
           {for (final s in done.sessions.sessions) s.id: s.unread},
           {'stored-1': false, 'stored-2': false, 'stored-3': true},
         );
+      },
+    );
+
+    test(
+      'Mark All as Read tells a proxy that found no server from a server that '
+      'failed',
+      () async {
+        for (final (status, code) in [
+          (502, ConduitErrorCodes.connectionFailed),
+          (503, ConduitErrorCodes.connectionFailed),
+          (504, ConduitErrorCodes.connectionFailed),
+          (500, ConduitErrorCodes.serverError),
+        ]) {
+          gateway.rest['GET /api/sessions'] = (_, _) =>
+              (status, {'detail': 'away'});
+          await expectLater(
+            hermes.markAllRead(),
+            throwsA(isA<RpcError>().having((e) => e.code, '$status', code)),
+          );
+        }
       },
     );
 

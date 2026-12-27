@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart'
     show LicenseParagraph, LicenseRegistry, TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:flutter_riverpod/misc.dart'
+    show ProviderBase, ProviderListenable, Refreshable;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -83,6 +84,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         applePccPlatformSupportedProvider,
         directConnectionProfilesProvider;
 
+import '../utils/native_librechat_server_pages.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
@@ -984,6 +986,7 @@ class NativeSheetHydrationService {
                     '${Uri.encodeComponent(serverId)}',
                 title: l10n.accountsServerAddresses,
               ),
+            ...readLibreChatServerLoadingPages(_ref.read, l10n),
             // Direct's pages and its accounts', and the editor adding one.
             ...directAccountsChildPages(
               l10n,
@@ -1187,7 +1190,11 @@ class NativeSheetHydrationService {
     const pageId = NativeSheetRoutes.profile;
     final user = _ref.read(currentUserProvider2);
     if (user == null) {
-      await _patchNativeDetailError(pageId, l10n.unableToLoadProfile);
+      await _patchNativeDetailError(
+        pageId,
+        l10n.unableToLoadProfile,
+        retry: l10n.retry,
+      );
       return;
     }
     final api = _ref.read(apiServiceProvider);
@@ -1226,7 +1233,11 @@ class NativeSheetHydrationService {
     final fresh = refreshed && !state.hasError ? state.asData?.value : null;
     final profile = fresh ?? cached;
     if (profile == null) {
-      await _patchNativeDetailError(pageId, l10n.unableToLoadProfile);
+      await _patchNativeDetailError(
+        pageId,
+        l10n.unableToLoadProfile,
+        retry: l10n.retry,
+      );
       return;
     }
     await _applyNativeDetail(
@@ -1251,10 +1262,13 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
-      final modelsFuture = _ref.read(modelsProvider.future);
-      final settings = await settingsFuture;
-      final models = await modelsFuture;
+      final (settings, models) = await (
+        _readHeld(
+          personalizationSettingsProvider,
+          personalizationSettingsProvider.future,
+        ),
+        _readHeld(modelsProvider, modelsProvider.future),
+      ).wait;
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
       );
@@ -1358,6 +1372,7 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         NativeSheetRoutes.personalization,
         l10n.unableToLoadOpenWebuiSettings,
+        retry: l10n.retry,
       );
     }
   }
@@ -1367,7 +1382,10 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
+      final settingsFuture = _readHeld(
+        personalizationSettingsProvider,
+        personalizationSettingsProvider.future,
+      );
       final settings = await settingsFuture;
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
@@ -1429,6 +1447,7 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         NativeSheetRoutes.aiMemory,
         l10n.unableToLoadOpenWebuiSettings,
+        retry: l10n.retry,
       );
     }
   }
@@ -1832,7 +1851,10 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settings = await _ref.read(personalizationSettingsProvider.future);
+      final settings = await _readHeld(
+        personalizationSettingsProvider,
+        personalizationSettingsProvider.future,
+      );
       if (!context.mounted) return;
       await _applyNativeDetail(
         buildNativeSystemPromptDetail(l10n, value: settings.systemPrompt ?? ''),
@@ -1847,6 +1869,7 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'system-prompt',
         l10n.unableToLoadOpenWebuiSettings,
+        retry: l10n.retry,
       );
     }
   }
@@ -1855,24 +1878,13 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
-    // Held while the page waits: Riverpod retries a failed read only while
-    // something listens, and the page would otherwise wait for it forever.
-    final listening = [
-      _ref.listen(personalizationSettingsProvider, (_, _) {}),
-      _ref.listen(userMemoriesProvider, (_, _) {}),
-    ];
     try {
-      // What could not be read is read again each time the page opens.
-      if (_ref.read(personalizationSettingsProvider).hasError) {
-        _ref.invalidate(personalizationSettingsProvider);
-      }
-      if (_ref.read(userMemoriesProvider).hasError) {
-        _ref.invalidate(userMemoriesProvider);
-      }
       final (settings, memories) = await (
-        _ref.read(personalizationSettingsProvider.future),
-        _ref
-            .read(userMemoriesProvider.future)
+        _readHeld(
+          personalizationSettingsProvider,
+          personalizationSettingsProvider.future,
+        ),
+        _readHeld(userMemoriesProvider, userMemoriesProvider.future)
             .then<List<ServerMemory>?>((memories) => memories)
             .onError<ServerMemoriesOffException>((_, _) => null),
       ).wait;
@@ -1939,20 +1951,8 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'personalization-memory',
         l10n.unableToLoadOpenWebuiSettings,
-        actions: [
-          NativeSheetItemConfig(
-            id: nativeMemoryRetryId,
-            title: l10n.retry,
-            sfSymbol: 'arrow.clockwise',
-            accent: true,
-            showsDisclosure: false,
-          ),
-        ],
+        retry: l10n.retry,
       );
-    } finally {
-      for (final subscription in listening) {
-        subscription.close();
-      }
     }
   }
 
@@ -1966,7 +1966,10 @@ class NativeSheetHydrationService {
       // another one has taken over by the time it arrives, the list is not
       // shown.
       final owner = notifier.captureOwner();
-      final memories = await _ref.read(userMemoriesProvider.future);
+      final memories = await _readHeld(
+        userMemoriesProvider,
+        userMemoriesProvider.future,
+      );
       final permitted = await _ref.read(memoriesPermittedProvider.future);
       if (!context.mounted) return;
       if (owner == null || !notifier.isCurrentOwner(owner) || !permitted) {
@@ -2027,6 +2030,7 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'memory-manage',
         l10n.unableToLoadOpenWebuiSettings,
+        retry: l10n.retry,
       );
     }
   }
@@ -2175,7 +2179,8 @@ class NativeSheetHydrationService {
   Future<void> _patchNativeDetailError(
     String detailId,
     String title, {
-    List<NativeSheetItemConfig> actions = const [],
+    /// What the row that loads the page again reads, where that can help.
+    String? retry,
   }) {
     return _surface.applyDetailPatch(
       detailId: detailId,
@@ -2187,9 +2192,41 @@ class NativeSheetHydrationService {
           sfSymbol: 'exclamationmark.triangle',
           kind: NativeSheetItemKind.info,
         ),
-        ...actions,
+        if (retry != null)
+          NativeSheetItemConfig(
+            id: '$nativeDetailRetryPrefix$detailId',
+            title: retry,
+            sfSymbol: 'arrow.clockwise',
+            accent: true,
+            showsDisclosure: false,
+          ),
       ],
     );
+  }
+
+  /// Loads the page [detailId] again, asked for on the page that said it
+  /// couldn't be loaded.
+  Future<void> retryDetail(String detailId, AppLocalizations l10n) =>
+      detailId == NativeSheetRoutes.profile
+      ? hydrateFlutterProfileDetail(l10n)
+      : hydrateDetail(detailId);
+
+  /// [provider]'s value, read again when the last read failed. Held while it
+  /// is read: Riverpod retries a failed read only while something listens, and
+  /// the page would otherwise wait for it forever.
+  Future<T> _readHeld<T>(
+    ProviderBase<AsyncValue<T>> provider,
+    Refreshable<Future<T>> future,
+  ) async {
+    final held = _ref.listen(provider, (_, _) {});
+    try {
+      final state = _ref.read(provider);
+      // One that loads is asked already, or is about to be again.
+      if (state.hasError && !state.isLoading) _ref.invalidate(provider);
+      return await _ref.read(future);
+    } finally {
+      held.close();
+    }
   }
 
   Future<void> _applyNativeDetail(

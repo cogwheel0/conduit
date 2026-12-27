@@ -20,13 +20,14 @@ const int kComparisonMinimumModels = 2;
 
 enum ComparisonAdmissionFailure {
   /// The turn cannot be a durable Open WebUI comparison: no database, reviewer
-  /// or temporary chat, or a Direct/Apple/Hermes model or chat.
+  /// or temporary chat, or a Direct/Apple/Hermes chat.
   unavailable,
 
   /// Fewer than two models were chosen.
   wrongModelCount,
 
-  /// A chosen model is not on the server's list.
+  /// A chosen model is not one of the server's: a Direct, Apple, Hermes or
+  /// LibreChat one, or no longer on its list.
   modelUnavailable,
 
   /// An image is attached and a chosen model cannot read images.
@@ -47,6 +48,7 @@ final class ComparisonAdmissionException implements Exception {
   const ComparisonAdmissionException(
     this.reason, {
     this.modelIds = const <String>[],
+    this.chosen = const <Model>[],
     this.conflict,
   });
 
@@ -55,6 +57,9 @@ final class ComparisonAdmissionException implements Exception {
   /// The models the reason is about.
   final List<String> modelIds;
 
+  /// The models chosen, which name one that is in no list any more.
+  final List<Model> chosen;
+
   /// Set for [ComparisonAdmissionFailure.settingsConflict].
   final ComparisonSettingsConflict? conflict;
 
@@ -62,45 +67,6 @@ final class ComparisonAdmissionException implements Exception {
   String toString() =>
       'ComparisonAdmissionException(${reason.name}, models: $modelIds)';
 }
-
-/// A folder draft can use a different model from the open chat.
-final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
-  (ref, model) =>
-      ref.watch(apiServiceProvider) != null &&
-      ref.watch(appDatabaseProvider) != null &&
-      ref.watch(isAuthenticatedProvider2) &&
-      ref.watch(openWebUiComparisonSwitchedOnProvider) &&
-      !ref.watch(reviewerModeProvider) &&
-      _comparisonTakes(ref.watch, model),
-);
-
-/// Whether a comparison is not for the chat on show, [active], or the new one
-/// when null: its answers are kept side by side in a stored chat.
-bool _comparisonWouldBeTemporary(
-  T Function<T>(ProviderListenable<T>) read,
-  Conversation? active,
-) => active == null ? _newChatIsTemporary(read) : isTemporaryChat(active.id);
-
-final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
-  final model = ref.watch(selectedModelProvider);
-  final active = ref.watch(activeConversationProvider);
-  return model != null &&
-      !_comparisonWouldBeTemporary(ref.watch, active) &&
-      (active == null || conversationUsesOpenWebUiStorage(active)) &&
-      ref.watch(_comparisonModelAvailable(model));
-});
-
-/// Advanced gates only the manual command: a pair saved before still compares.
-final comparisonCommandAvailableProvider = Provider<bool>((ref) {
-  if (!ref.watch(
-    appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
-  )) {
-    return false;
-  }
-  // Open WebUI answers a coding agent only in a chat it has to itself.
-  if (ref.watch(activeChatUsesTerminalAgentProvider)) return false;
-  return ref.watch(comparisonRuntimeAvailableProvider);
-});
 
 /// What a comparison turn needs from the composer, captured once.
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
@@ -181,20 +147,21 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       ref.read(reviewerModeProvider) ||
       _comparisonWouldBeTemporary(ref.read, activeAtSendStart) ||
       (activeAtSendStart != null &&
-          !conversationUsesOpenWebUiStorage(activeAtSendStart)) ||
-      models.any((model) => !_comparisonTakes(ref.read, model))) {
+          !conversationUsesOpenWebUiStorage(activeAtSendStart))) {
     throw const ComparisonAdmissionException(
       ComparisonAdmissionFailure.unavailable,
     );
   }
 
-  // A slot whose model the server does not list is refused up front, so a
-  // stale picker entry can never become a placeholder that nothing answers.
-  final missing = _comparisonUnlisted(ref.read, models);
+  // A slot whose model is another backend's, or that the server does not list,
+  // is refused up front by its name, so a stale picker entry can never become a
+  // placeholder that nothing answers.
+  final missing = comparisonLeavesOut(ref.read, models);
   if (missing.isNotEmpty) {
     throw ComparisonAdmissionException(
       ComparisonAdmissionFailure.modelUnavailable,
       modelIds: missing,
+      chosen: models,
     );
   }
 
@@ -218,6 +185,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
           for (final model in models)
             if (!supporting.contains(model.id)) model.id,
         ],
+        chosen: models,
       );
     }
   }
@@ -231,6 +199,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       throw ComparisonAdmissionException(
         ComparisonAdmissionFailure.interpreterUnsupported,
         modelIds: blocked,
+        chosen: models,
       );
     }
   }
@@ -255,6 +224,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       throw ComparisonAdmissionException(
         ComparisonAdmissionFailure.settingsConflict,
         modelIds: conflict.modelIds,
+        chosen: models,
         conflict: conflict,
       );
     }
@@ -330,6 +300,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       throw ComparisonAdmissionException(
         ComparisonAdmissionFailure.visionUnsupported,
         modelIds: blind,
+        chosen: models,
       );
     }
   }

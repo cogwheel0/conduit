@@ -7,11 +7,16 @@ import 'package:conduit_core/features/chat/composer/composer_recording_store.dar
     show ComposerRecordingFailure, ComposerRecordingFailureNote;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_protocol/conduit_protocol.dart'
+    show LocalTranscriptionUnavailable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/services/ios_native_dropdown_bridge.dart';
+import '../../../platform/device_speech_transcriber.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
@@ -41,6 +46,15 @@ final recordingShareProvider =
       (_) => SharePlus.instance.share,
     );
 
+/// Why Transcribe on Device cannot run here now, in the language dictation
+/// uses; null where it can.
+final recordingLocalUnavailableProvider =
+    FutureProvider.autoDispose<LocalTranscriptionUnavailable?>(
+      (ref) => DeviceSpeechTranscriber(NativeSttService()).whyUnavailable(
+        ref.watch(appSettingsProvider.select((s) => s.sttLanguageCode)),
+      ),
+    );
+
 enum _RecordingError { export, transcription, discard, capture }
 
 /// Recoverable audio is part of the unsent draft, never chat history. Keying
@@ -68,6 +82,11 @@ class ComposerRecordings extends ConsumerStatefulWidget {
 
 class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   final _nativeStt = NativeSttService();
+
+  /// The permission may have changed in the system's Settings.
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () => ref.invalidate(recordingLocalUnavailableProvider),
+  );
   int _transcriptionGeneration = 0;
   String? _busy;
 
@@ -125,7 +144,14 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
+  @override
   void dispose() {
+    _lifecycle.dispose();
     ++_transcriptionGeneration;
     if (_busy != null) {
       final owner = widget.owner;
@@ -224,9 +250,37 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       if (mounted && generation == _transcriptionGeneration) {
         setState(() => _busy = null);
         widget.onTranscribingChanged?.call(widget.owner, false);
+        // The first one asks for the permission.
+        if (onDevice) ref.invalidate(recordingLocalUnavailableProvider);
       }
     }
   }
+
+  /// Transcribe on Server and on Device, the latter dimmed with why where it
+  /// cannot run.
+  List<AdaptivePopupMenuItem<String>> _transcribeItems(
+    AppLocalizations l10n,
+    LocalTranscriptionUnavailable? unavailable,
+  ) => [
+    AdaptivePopupMenuItem(value: 'server', label: l10n.transcribeOnServer),
+    AdaptivePopupMenuItem(
+      value: 'device',
+      label: l10n.transcribeOnDevice,
+      enabled: unavailable == null,
+      subtitle: switch (unavailable) {
+        null => null,
+        LocalTranscriptionUnavailable.needsNewerSystem =>
+          defaultTargetPlatform == TargetPlatform.iOS
+              ? l10n.transcribeOnDeviceNeedsNewerIos
+              : l10n.transcribeOnDeviceNeedsNewerAndroid,
+        LocalTranscriptionUnavailable.languageNotSupported =>
+          l10n.transcribeOnDeviceLanguageNotSupported,
+        LocalTranscriptionUnavailable.permissionDenied =>
+          l10n.transcribeOnDeviceSpeechRecognitionOff,
+        _ => l10n.transcribeOnDeviceNotAvailable,
+      },
+    ),
+  ];
 
   Future<void> _discard(String id) async {
     if (_busy != null || _confirmingDiscard || !_ownsInput) return;
@@ -277,6 +331,10 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       ),
       data: (items) {
         if (items.isEmpty) return const SizedBox.shrink();
+        final transcribe = _transcribeItems(
+          l10n,
+          ref.watch(recordingLocalUnavailableProvider).value,
+        );
         return ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 200),
           child: SingleChildScrollView(
@@ -307,16 +365,10 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                           else
                             AdaptivePopupMenuButton.icon<String>(
                               icon: Icons.more_horiz,
+                              semanticLabel: l10n.more,
                               enabled: _busy == null && widget.activeId == null,
                               items: [
-                                AdaptivePopupMenuItem(
-                                  value: 'server',
-                                  label: l10n.transcribeOnServer,
-                                ),
-                                AdaptivePopupMenuItem(
-                                  value: 'device',
-                                  label: l10n.transcribeOnDevice,
-                                ),
+                                ...transcribe,
                                 AdaptivePopupMenuItem(
                                   value: 'export',
                                   label: l10n.exportRecording,
@@ -374,16 +426,8 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                               label: l10n.recordingDiscard,
                               isDestructive: true,
                             )
-                          else ...[
-                            AdaptivePopupMenuItem<String>(
-                              value: 'server',
-                              label: l10n.transcribeOnServer,
-                            ),
-                            AdaptivePopupMenuItem<String>(
-                              value: 'device',
-                              label: l10n.transcribeOnDevice,
-                            ),
-                          ],
+                          else
+                            ...transcribe,
                         ],
                         onSelected: (_, entry) =>
                             unawaited(switch (entry.value) {

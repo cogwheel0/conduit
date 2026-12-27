@@ -447,6 +447,33 @@ void main() {
       check(tester.takeException()).isNull();
     });
 
+  testWidgets('a page the Tailscale rule kept shut opens once the rule is '
+      'set', (tester) async {
+    final previous = InAppWebViewPlatform.instance;
+    InAppWebViewPlatform.instance = _PagesOfHeight();
+    addTearDown(() {
+      if (previous != null) InAppWebViewPlatform.instance = previous;
+    });
+    var fails = true;
+    holdEmbedsAsAtStart(fails: () => fails)();
+    await tester.pumpWidget(
+      _buildHarness(source: 'https://ai.internal.lan/app', open: true),
+    );
+    await tester.pump();
+    await tester.pump();
+    final failure = find.text('Unable to load embedded content.');
+    check(failure.evaluate()).isNotEmpty();
+    check(find.byType(InAppWebView).evaluate()).isEmpty();
+
+    fails = false;
+    askForEmbedRule();
+    await tester.pump();
+    await tester.pump();
+    check(failure.evaluate()).isEmpty();
+    check(find.byType(InAppWebView).evaluate()).isNotEmpty();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final late in [false, true])
     testWidgets('a new page gets its height when the page before it spoke '
         '${late ? 'after' : 'before'} the change', (tester) async {
@@ -677,16 +704,16 @@ void main() {
       await tester.tap(find.text('Walkthrough'));
       await tester.pump();
       check(cache.urls).length.equals(1);
-      check(find.byTooltip('Play').evaluate()).isEmpty();
+      check(find.bySemanticsLabel('Play').evaluate()).isEmpty();
 
       _container(tester).read(_activeToken.notifier).set('another-account');
       await tester.pump();
 
       // The first account's transfer is let go, and nothing of it is kept.
       check(cache.released).contains(cache.claims.single);
-      check(find.byTooltip('Play').evaluate()).length.equals(1);
+      check(find.bySemanticsLabel('Play').evaluate()).length.equals(1);
 
-      await tester.tap(find.byTooltip('Play'));
+      await tester.tap(find.bySemanticsLabel('Play'));
       await tester.pump();
       check(cache.urls).length.equals(2);
       check(cache.cacheIdentities.last)
@@ -707,7 +734,7 @@ void main() {
         final cache = _RecordingVideoCache();
         await tester.pumpWidget(_buildServerHarness(page, videoCache: cache));
 
-        await tester.tap(find.byTooltip('Play Audio'));
+        await tester.tap(find.bySemanticsLabel('Play Audio'));
         await tester.pump();
 
         check(cache.urls)
@@ -726,7 +753,7 @@ void main() {
         _container(tester).read(_activeToken.notifier).set('another-account');
         await tester.pump();
         check(cache.released).contains(cache.claims.single);
-        check(find.byTooltip('Play Audio').evaluate()).length.equals(1);
+        check(find.bySemanticsLabel('Play Audio').evaluate()).length.equals(1);
       });
 
       testWidgets(
@@ -738,7 +765,7 @@ void main() {
             _buildServerHarness(_audioElement(sources), videoCache: cache),
           );
 
-          await tester.tap(find.byTooltip('Play Audio'));
+          await tester.tap(find.bySemanticsLabel('Play Audio'));
           await tester.pump();
           cache.pending[0].completeError(const HttpException('404'));
           await tester.pump();
@@ -748,7 +775,7 @@ void main() {
           await tester.pump();
           check(find.text('Failed to load audio').evaluate()).length.equals(1);
 
-          await tester.tap(find.byTooltip('Retry'));
+          await tester.tap(find.bySemanticsLabel('Retry'));
           await tester.pump();
           check(cache.urls).deepEquals([...sources, sources.first]);
         },
@@ -798,7 +825,7 @@ void main() {
           );
           await step(
             tester,
-            () => tester.tap(find.byTooltip('Play Audio')),
+            () => tester.tap(find.bySemanticsLabel('Play Audio')),
             until: () => cache.fetched(1),
           );
           await step(
@@ -834,7 +861,7 @@ void main() {
             );
             check(find.text('Failed to load audio').evaluate()).length
                 .equals(1);
-            check(find.byTooltip('Retry').evaluate()).length.equals(1);
+            check(find.bySemanticsLabel('Retry').evaluate()).length.equals(1);
             check(cache.urls).deepEquals(sources);
           },
         );
@@ -881,7 +908,7 @@ void main() {
               audio.players[0].ready,
               until: () => audio.played(0),
             );
-            check(find.byTooltip('Pause').evaluate()).length.equals(1);
+            check(find.bySemanticsLabel('Pause').evaluate()).length.equals(1);
 
             // A read error mid-file arrives only as an error event.
             await step(
@@ -891,8 +918,8 @@ void main() {
             );
             check(find.text('Failed to load audio').evaluate()).length
                 .equals(1);
-            check(find.byTooltip('Retry').evaluate()).length.equals(1);
-            check(find.byTooltip('Pause').evaluate()).isEmpty();
+            check(find.bySemanticsLabel('Retry').evaluate()).length.equals(1);
+            check(find.bySemanticsLabel('Pause').evaluate()).isEmpty();
             check(cache.urls).deepEquals([sources.first]);
           },
         );

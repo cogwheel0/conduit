@@ -8,6 +8,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show directContextLengthOverridesProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show directModelAdvertisedContextLength;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesDefaultModelId;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -108,6 +110,7 @@ final class AnswerPresentations {
     required this.readOnly,
     required this.temporary,
     required this.botTitle,
+    this.answeredBy,
     required this.mergeTarget,
     required String? chatModel,
     required bool answering,
@@ -133,11 +136,24 @@ final class AnswerPresentations {
   final bool readOnly;
   final bool temporary;
   final String? botTitle;
+
+  /// The connection of a Hermes chat that is not on the one in use.
+  final String? answeredBy;
   final String? mergeTarget;
   final bool _terminal;
   final bool _busy;
   final int _firstQuestion;
   final int _last;
+
+  /// The name [message]'s answer goes by, where it says one. A Hermes agent's
+  /// id is the same on every connection.
+  String? modelNameOf(ChatMessage message) =>
+      _connectionOf(message) ?? answerModelNameOf(message);
+
+  String? _connectionOf(ChatMessage message) =>
+      message.role == 'assistant' && message.model == kHermesDefaultModelId
+      ? answeredBy
+      : null;
 
   List<String>? questionActionsAt(int index) {
     final question = messages[index];
@@ -238,7 +254,7 @@ final class AnswerPresentations {
     return AnswerPresentationDto(
       inlineActionIds: layout.inline,
       moreActionIds: layout.more,
-      displayName: model.displayName,
+      displayName: botTitle ?? _connectionOf(message) ?? model.displayName,
       matchedModelId: model.matchedModel?.id,
       canRegenerate: actions.any(
         (a) =>

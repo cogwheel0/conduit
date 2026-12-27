@@ -137,6 +137,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     required Map<String, String> saved,
     bool Function()? canCommit,
     bool Function()? claimCommit,
+    _AttemptThroughProxy? attempt,
   }) async {
     final accountId = ownership.serverConfig.id;
     final session = OpenWebUiNativeSession.tryDecode(saved['password']);
@@ -161,6 +162,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         BrowserSignInFailure.proxySignInRequired,
       );
     }
+    attempt?.issued = true;
     var committed = false;
     try {
       _acceptFreshlyIssuedServerToken(
@@ -199,6 +201,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         ),
         canCommit: canCommit,
         claimCommit: claimCommit,
+        sessionHeaders: attempt?.through.customHeaders,
       );
       if (committed) {
         await renewer.saved(accountId, spent: session.refreshToken);
@@ -1434,8 +1437,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   Future<({String token, User user})> _authenticateSavedCredentials(
     ApiService api,
     String username,
-    String password,
-  ) async {
+    String password, {
+    _AttemptThroughProxy? attempt,
+  }) async {
     await _noteKeptServerVersion(api.serverConfig);
     final response = await api.login(username, password);
     if (_unfinishedSignInStep(response) != null) {
@@ -1451,10 +1455,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       throw Exception('Invalid authentication token format');
     }
 
+    attempt?.issued = true;
     final user = await _validateIssuedToken(api, tokenStr);
+    attempt?.require(user);
     return (token: tokenStr, user: user);
   }
-
 
   /// The version in the config the app keeps for [server], told to every
   /// client of it ([OpenWebUiServerVersions]). Unread, it stays unknown:

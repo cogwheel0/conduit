@@ -36,6 +36,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart'
@@ -92,7 +93,7 @@ import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
-    show libreChatModelCatalogProvider;
+    show libreChatCatalogUnread, libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
@@ -103,6 +104,9 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_link_target.dart'
+    show openWebUiServerInCharge;
+import 'package:conduit_core/network/server_origin.dart' show joinServerAddress;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -135,6 +139,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/kept_replies.dart';
 
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
@@ -168,6 +173,7 @@ import 'package:conduit_core/features/chat/composer/composer_busy.dart'
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatSessionScopedDraftQueueOverrides;
 import 'package:conduit_core/services/chat_completion_transport.dart';
+import 'package:conduit_core/services/temporary_chat_summaries.dart';
 
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/answer_copies.dart';
@@ -244,6 +250,7 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
+import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';

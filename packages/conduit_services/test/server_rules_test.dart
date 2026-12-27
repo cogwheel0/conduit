@@ -45,12 +45,52 @@ void main() {
     expect(await answered.future, isTrue);
     expect(uncaught, isEmpty);
   });
+
+  test('a config that starts over while the permissions are read is waited '
+      'for, not asked for once more', () async {
+    final configs = <_HeldConfig>[];
+    final permissions = Completer<Map<String, dynamic>>();
+    final permissionsAsked = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [
+        backendConfigProvider.overrideWith(() {
+          configs.add(_HeldConfig());
+          return configs.last;
+        }),
+        userPermissionsProvider.overrideWith((ref) {
+          permissionsAsked.complete();
+          return permissions.future;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final off = readServerRule(
+      container,
+      () => container.read(backendConfigProvider).isLoading,
+      stale: (off) => off,
+    );
+    await pumpEventQueue();
+    configs.single.held.complete();
+    await permissionsAsked.future;
+    configs.single.held = Completer();
+    container.invalidate(backendConfigProvider);
+    permissions.complete(const {});
+    await pumpEventQueue();
+    configs.last.held.complete();
+
+    expect(await off, isFalse);
+    expect(configs.map((config) => config.refreshed), everyElement(0));
+  });
 }
 
 /// The server's config, read only once [held] completes.
 final class _HeldConfig extends BackendConfigNotifier {
   final asked = Completer<void>();
-  final held = Completer<void>();
+  Completer<void> held = Completer<void>();
+  int refreshed = 0;
+
+  @override
+  Future<void> refresh({bool firstWillDo = false}) async => refreshed++;
 
   @override
   Future<BackendConfig?> build() async {

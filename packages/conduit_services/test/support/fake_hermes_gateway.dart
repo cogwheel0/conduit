@@ -82,11 +82,15 @@ final class FakeHermesGateway {
       if (name == method) params,
   ];
 
-  void event(String sessionId, String type, Map<String, Object?> payload) {
+  void event(String sessionId, String type, Map<String, Object?> payload) =>
+      frame({'type': type, 'session_id': sessionId, 'payload': payload});
+
+  /// Sends an event with these [params], as they are.
+  void frame(Map<String, Object?> params) {
     final frame = jsonEncode({
       'jsonrpc': '2.0',
       'method': 'event',
-      'params': {'type': type, 'session_id': sessionId, 'payload': payload},
+      'params': params,
     });
     for (final socket in _sockets) {
       socket.add(frame);

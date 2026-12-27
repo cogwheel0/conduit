@@ -254,13 +254,15 @@ class OpenWebUiDeletePlan {
   const OpenWebUiDeletePlan({
     required this.rootId,
     required this.deletedIds,
-    required this.grandchildIds,
+    required this.movedIds,
     required this.deletedParentId,
   });
 
   final String rootId;
   final Set<String> deletedIds;
-  final List<String> grandchildIds;
+
+  /// What follows [deletedParentId] from now on.
+  final List<String> movedIds;
   final String? deletedParentId;
 }
 
@@ -274,15 +276,21 @@ class OpenWebUiRawDeleteResult {
   final String? currentId;
 }
 
-/// Builds the protocol-level delete plan shared by typed and raw adapters.
+/// Builds the delete plan shared by typed and raw adapters.
 ///
-/// OpenWebUI removes the selected message and its direct children, then
-/// reparents grandchildren to the selected message's parent.
+/// A question goes with its answers, an answer with its tools' rows. What
+/// followed them follows the deleted message's parent. Open WebUI's own delete
+/// also takes the next question along with an answer: `deleteKeepingReplies`
+/// keeps it there.
+///
+/// A child counts whether its parent lists it or not: a message sent from this
+/// device can be missing from that list until the chat is read again.
 OpenWebUiDeletePlan? buildOpenWebUiDeletePlan<T>(
   Map<String, T> messagesById,
   String messageId, {
   required String? Function(T message) parentIdOf,
   required Iterable<String> Function(T message) childrenIdsOf,
+  required String? Function(T message) roleOf,
 }) {
   final rootId = normalizeMessageId(messageId);
   if (rootId == null) {
@@ -293,30 +301,50 @@ OpenWebUiDeletePlan? buildOpenWebUiDeletePlan<T>(
     return null;
   }
 
-  final childIds = childrenIdsOf(message)
-      .where(messagesById.containsKey)
-      .toList(growable: false);
-  final grandchildIds = <String>[];
-  for (final childId in childIds) {
-    final child = messagesById[childId];
-    if (child == null) {
-      continue;
+  Iterable<String> childrenOf(String id) => {
+    for (final child in childrenIdsOf(messagesById[id] as T))
+      if (messagesById.containsKey(child)) child,
+    for (final MapEntry(:key, :value) in messagesById.entries)
+      if (parentIdOf(value) == id) key,
+  };
+  final isQuestion = roleOf(message) == 'user';
+  final deletedIds = {rootId};
+  final movedIds = <String>[];
+  void follow(String id) {
+    for (final childId in childrenOf(id)) {
+      final role = roleOf(messagesById[childId] as T);
+      if (role == 'tool' ||
+          isQuestion && role == 'assistant' && id == rootId) {
+        if (deletedIds.add(childId)) follow(childId);
+      } else {
+        movedIds.add(childId);
+      }
     }
-    grandchildIds.addAll(childrenIdsOf(child).where(messagesById.containsKey));
   }
+
+  follow(rootId);
 
   return OpenWebUiDeletePlan(
     rootId: rootId,
     deletedParentId: parentIdOf(message),
-    deletedIds: {rootId, ...childIds},
-    grandchildIds: grandchildIds,
+    deletedIds: deletedIds,
+    movedIds: movedIds,
   );
 }
 
-/// Returns the ids OpenWebUI 0.10 deletes for a message deletion request.
-///
-/// OpenWebUI removes the selected message and its direct children, then
-/// reparents grandchildren to the deleted message's parent.
+/// [buildOpenWebUiDeletePlan] for raw history messages.
+OpenWebUiDeletePlan? rawDeletePlan(
+  Map<String, Map<String, dynamic>> messagesById,
+  String messageId,
+) => buildOpenWebUiDeletePlan(
+  messagesById,
+  messageId,
+  parentIdOf: rawMessageParentId,
+  childrenIdsOf: rawMessageChildrenIds,
+  roleOf: rawMessageRole,
+);
+
+/// The ids that deleting [messageId] removes ([buildOpenWebUiDeletePlan]).
 Set<String> openWebUiDeletedMessageIds(
   Iterable<ChatMessage> messages,
   String messageId,
@@ -327,6 +355,7 @@ Set<String> openWebUiDeletedMessageIds(
     messageId,
     parentIdOf: chatMessageParentId,
     childrenIdsOf: chatMessageChildrenIds,
+    roleOf: (message) => message.role,
   );
   return plan?.deletedIds ?? const <String>{};
 }
@@ -348,6 +377,7 @@ List<ChatMessage> deleteOpenWebUiMessageFromChatMessages(
     rootId,
     parentIdOf: chatMessageParentId,
     childrenIdsOf: chatMessageChildrenIds,
+    roleOf: (message) => message.role,
   );
   if (plan == null) {
     return original;
@@ -360,8 +390,66 @@ List<ChatMessage> deleteOpenWebUiMessageFromChatMessages(
           candidate,
           deletedMessageId: plan.rootId,
           deletedParentId: plan.deletedParentId,
-          grandchildIds: plan.grandchildIds,
+          movedIds: plan.movedIds,
         ),
+  ];
+}
+
+/// [messages] without [gone] and nothing else, linked as [parents] says: the
+/// new parent of each message in it. What else followed one of [gone] follows
+/// the last message kept before it.
+List<ChatMessage> chatMessagesWithout(
+  List<ChatMessage> messages,
+  Set<String> gone, {
+  Map<String, String?> parents = const {},
+}) {
+  final byId = chatMessagesById(messages);
+  String? parentOf(ChatMessage message) => parents.containsKey(message.id)
+      ? parents[message.id]
+      : chatMessageParentId(message);
+  String? keptBefore(String? id) {
+    final seen = <String>{};
+    while (id != null && gone.contains(id) && seen.add(id)) {
+      final message = byId[id];
+      id = message == null ? null : parentOf(message);
+    }
+    return gone.contains(id) ? null : id;
+  }
+
+  final moved = {
+    for (final message in messages)
+      if (!gone.contains(message.id))
+        if (keptBefore(parentOf(message)) case final parent
+            when parent != chatMessageParentId(message))
+          message.id: parent,
+  };
+  if (gone.isEmpty && moved.isEmpty) return messages;
+  return [
+    for (final message in messages)
+      if (!gone.contains(message.id))
+        if (moved.containsKey(message.id) ||
+            moved.containsValue(message.id) ||
+            chatMessageChildrenIds(message)
+                .any((id) => gone.contains(id) || moved.containsKey(id)))
+          message.copyWith(
+            metadata: {
+              for (final MapEntry(:key, :value)
+                  in (message.metadata ?? const <String, dynamic>{}).entries)
+                if (key != 'parentId' || !moved.containsKey(message.id))
+                  key: value,
+              'parentId': ?moved[message.id],
+              'childrenIds': {
+                for (final id in chatMessageChildrenIds(message))
+                  if (!gone.contains(id) &&
+                      (!moved.containsKey(id) || moved[id] == message.id))
+                    id,
+                for (final MapEntry(:key, :value) in moved.entries)
+                  if (value == message.id) key,
+              }.toList(),
+            },
+          )
+        else
+          message,
   ];
 }
 
@@ -373,12 +461,7 @@ Set<String>? deleteOpenWebUiMessageFromRawMessages(
   Map<String, Map<String, dynamic>> messagesById,
   String messageId,
 ) {
-  final plan = buildOpenWebUiDeletePlan<Map<String, dynamic>>(
-    messagesById,
-    messageId,
-    parentIdOf: rawMessageParentId,
-    childrenIdsOf: rawMessageChildrenIds,
-  );
+  final plan = rawDeletePlan(messagesById, messageId);
   if (plan == null) {
     return null;
   }
@@ -392,15 +475,15 @@ Set<String>? deleteOpenWebUiMessageFromRawMessages(
         .where((id) => !plan.deletedIds.contains(id))
         .toList(growable: true);
     if (plan.deletedParentId != null && id == plan.deletedParentId) {
-      for (final grandchildId in plan.grandchildIds) {
-        if (!children.contains(grandchildId)) {
-          children.add(grandchildId);
+      for (final movedId in plan.movedIds) {
+        if (!children.contains(movedId)) {
+          children.add(movedId);
         }
       }
     }
     message['childrenIds'] = children;
 
-    if (plan.grandchildIds.contains(id)) {
+    if (plan.movedIds.contains(id)) {
       if (plan.deletedParentId == null) {
         message.remove('parentId');
       } else {
@@ -457,12 +540,7 @@ OpenWebUiRawDeleteResult? deleteOpenWebUiMessageFromRawHistory(
   Map<String, Map<String, dynamic>> messagesById,
   String messageId,
 ) {
-  final plan = buildOpenWebUiDeletePlan<Map<String, dynamic>>(
-    messagesById,
-    messageId,
-    parentIdOf: rawMessageParentId,
-    childrenIdsOf: rawMessageChildrenIds,
-  );
+  final plan = rawDeletePlan(messagesById, messageId);
   if (plan == null) {
     return null;
   }
@@ -483,7 +561,7 @@ ChatMessage _reparentAfterOpenWebUiDelete(
   ChatMessage message, {
   required String deletedMessageId,
   required String? deletedParentId,
-  required List<String> grandchildIds,
+  required List<String> movedIds,
 }) {
   final metadata = Map<String, dynamic>.from(
     message.metadata ?? const <String, dynamic>{},
@@ -493,12 +571,12 @@ ChatMessage _reparentAfterOpenWebUiDelete(
   if (deletedParentId != null && message.id == deletedParentId) {
     metadata['childrenIds'] = [
       ...chatMessageChildrenIds(message).where((id) => id != deletedMessageId),
-      ...grandchildIds,
+      ...movedIds,
     ];
     changed = true;
   }
 
-  if (grandchildIds.contains(message.id)) {
+  if (movedIds.contains(message.id)) {
     if (deletedParentId == null) {
       changed = metadata.remove('parentId') != null || changed;
     } else if (metadata['parentId'] != deletedParentId) {

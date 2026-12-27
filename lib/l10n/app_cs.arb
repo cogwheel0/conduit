@@ -559,6 +559,7 @@
   "recordingDiscardFailed": "Nahrávku se nepodařilo zahodit. Zkuste to znovu.",
   "recordingCaptureInterrupted": "Nahrávání bylo přerušeno. Uložený zvuk nemusí být úplný.",
   "transcribeOnDeviceNeedsNewerIos": "Vyžaduje iOS 26 nebo novější",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vyžaduje Android 12 nebo novější",
   "transcribeOnDeviceLanguageNotSupported": "Pro tento jazyk není k dispozici",
   "transcribeOnDeviceNotAvailable": "Na tomto zařízení není k dispozici",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznávání řeči je pro Conduit v Nastavení vypnuté",
@@ -983,31 +984,31 @@
   "@system": {
     "description": "Option indicating the device/system default."
   },
-  "english": "Angličtina",
+  "english": "English",
   "@english": {
     "description": "Language name: English."
   },
-  "deutsch": "Němčina",
+  "deutsch": "Deutsch",
   "@deutsch": {
     "description": "Language name: German."
   },
-  "francais": "Francouzština",
+  "francais": "Français",
   "@francais": {
     "description": "Language name: French."
   },
-  "italiano": "Italština",
+  "italiano": "Italiano",
   "@italiano": {
     "description": "Language name: Italian."
   },
-  "espanol": "Španělština",
+  "espanol": "Español",
   "@espanol": {
     "description": "Language name: Spanish."
   },
-  "nederlands": "Nizozemština",
+  "nederlands": "Nederlands",
   "@nederlands": {
     "description": "Language name: Dutch."
   },
-  "russian": "Ruština",
+  "russian": "Русский",
   "@russian": {
     "description": "Language name: Russian."
   },
@@ -1015,19 +1016,19 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Čínština (zjednodušená)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Čínština (tradiční)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
-  "korean": "Korejština",
+  "korean": "한국어",
   "@korean": {
     "description": "Language name: Korean."
   },
-  "japanese": "Japonština",
+  "japanese": "日本語",
   "@japanese": {
     "description": "Language name: Japanese."
   },
@@ -1035,11 +1036,11 @@
   "@czech": {
     "description": "Language name: Czech."
   },
-  "slovak": "Slovenština",
+  "slovak": "Slovenčina",
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "Polština",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -1204,6 +1205,10 @@
   "usageLoadDuration": "Čas načtení modelu",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Rychlost podle Hermesu (poslední volání modelu)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "Některé kroky nehlásily využití, takže tyto údaje mohou být nižší.",
   "@usageIncomplete": {
@@ -3211,6 +3216,8 @@
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
   },
+  "channelReplies": "{count, plural, =1{1 odpověď} few{{count} odpovědi} other{{count} odpovědí}}",
+  "channelNoReplies": "Zatím žádné odpovědi",
   "channelMessageReact": "Reagovat",
   "@channelMessageReact": {
     "description": "Context menu option to add a reaction"
@@ -6020,6 +6027,10 @@
   "sharedLinkUnavailable": "Tento sdílený chat nelze otevřít. Možná byl smazán, nebo s vámi není sdílený.",
   "sharedLinkOtherAccountTitle": "Sdílený chat na jiném účtu",
   "sharedLinkOtherAccountMessage": "Tento chat je na {server}, kde používáte jiný účet. Přepněte na něj v Nastavení › Účty, abyste chat otevřeli zde, nebo ho otevřete v prohlížeči.",
+  "openLink": "Otevřít odkaz",
+  "chatLinkUnavailable": "Tento chat nelze otevřít. Možná byl smazán, nebo k němu váš účet nemá přístup.",
+  "chatLinkOtherAccountTitle": "Chat na jiném účtu",
+  "chatLinkNotOnDevice": "Tento chat není v tomto zařízení a server {server} není dostupný. Zkontrolujte připojení a zkuste to znovu.",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Hluboké",
   "reasoningEffortLight": "Lehké",
@@ -6192,7 +6203,7 @@
   "chatForkFailed": "Chat se nepodařilo rozvětvit. Zkuste to znovu.",
   "codeInterpreter": "Interpret kódu",
   "codeInterpreterDescription": "Spouštějte kód na serveru pro analýzu dat a vytváření souborů.",
-  "codeInterpreterBrowserEngine": "Tento server spouští kód v prohlížeči, což Conduit neumí.",
+  "codeInterpreterBrowserEngine": "Tento server spouští kód ve webovém prohlížeči, což Conduit zatím neumí.",
   "codeInterpreterUnavailable": "Pro tento server, účet nebo model není dostupný.",
   "folderProjectSettings": "Nastavení projektu",
   "folderProjectSettingsDescription": "Výchozí hodnoty pro nové chaty v této složce. Server na každý chat v ní použije její znalosti a systémový prompt.",
@@ -7688,6 +7699,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Zpráva ve složce {folderName}",
   "showModelNameInComposer": "Zobrazovat název modelu v poli zprávy",
   "showModelNameInComposerDescription": "Prázdné pole zprávy uvádí název vybraného modelu místo Conduitu.",
   "workspaceEditorAccountChanged": "Přihlášený účet se změnil, takže vaše změna nebyla uložena.",
@@ -7982,7 +7994,7 @@
   "artifactSaveDeclined": "Změny se neukládají, jak jste si zvolili. Chcete-li je povolit, stránku zavřete a znovu otevřete.",
   "artifactSaveFailed": "Změna se neuložila.",
   "artifactSaveTitle": "Povolit stránce „{title}“ ukládat změny?",
-  "artifactSaveMessage": "Co na této stránce změníte, uloží se na vašem serveru. Uvidí to každý, kdo může stránku otevřít. Vaše odpověď platí, dokud stránku nezavřete.",
+  "artifactSaveMessage": "Co na této stránce změníte, uloží se na vašem serveru. Uvidí to každý, kdo může stránku otevřít. Přečíst si to může i model, když někdo stránku použije v chatu. Vaše odpověď platí, dokud stránku nezavřete.",
   "answerErrorUnreachable": "{name} není dostupný. Zkontrolujte připojení a zkuste to znovu.",
   "answerErrorTimedOut": "{name} odpovídal příliš dlouho. Zkuste to znovu.",
   "answerErrorCutOff": "Odpověď se zastavila dřív, než byla hotová. Zkuste to znovu.",
@@ -8011,6 +8023,7 @@
   "answerErrorCallCutOff": "Hovor byl přerušen. Chcete-li pokračovat, začněte nový.",
   "answerErrorCallRefused": "Hlasová služba hovor nepřijala. Zkontrolujte její modely a hlas v nastavení.",
   "answerErrorServerSays": "{name} hlásí: „{words}“",
+  "answerErrorProvider": "„Poskytovatel“",
   "labsTitle": "Laboratoř",
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
@@ -8136,6 +8149,9 @@
   "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.",
   "webPageServersUnread": "Tuto stránku nelze zobrazit, protože se nepodařilo načíst seznam uložených serverů. Restartujte Conduit.",
+  "tailscaleAlwaysNotSavedNotConnected": "Nezměněno: volba Vždy potřebuje Tailscale a Tailscale není připojen.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Nezměněno: volba Vždy potřebuje Tailscale, který však není součástí tohoto sestavení.",
+  "tailscaleAlwaysNotSavedNoRoute": "Nezměněno: volba Vždy potřebuje Tailscale, ale Tailscale nemá trasu k tomuto serveru.",
   "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec. Některá živá videa na jeho webových stránkách nefungují.",
   "toolSignInNotSetUp": "Přihlášení k tomuto nástroji není na serveru správně nastavené. Obraťte se na správce.",
   "toolSignInMessageSentWithout": "{tool} vyžaduje přihlášení, proto byla vaše zpráva odeslána bez tohoto nástroje.",

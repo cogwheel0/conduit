@@ -1,0 +1,242 @@
+// A long answer comes in above the screen with its first blocks and gets the
+// rest over the next frames. What is on screen stays under the finger, and the
+// answer's last line is the first one seen.
+import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _lines = 100;
+
+/// An answer of [_lines] short paragraphs, as the markdown renderer builds a
+/// settled one.
+Widget _shortLines() => ChunkedBlockColumn(
+  children: [
+    for (var line = 1; line <= _lines; line++)
+      SizedBox(height: 62, child: Text('line $line')),
+  ],
+);
+
+Widget _below() => Column(
+  children: [
+    for (var part = 0; part < 20; part++)
+      SizedBox(height: 200, child: Text('below $part')),
+  ],
+);
+
+/// A chat of [before] short messages, the answer, and a long message.
+Future<ScrollPosition> _openAtEnd(WidgetTester tester, int before) => _openRows(
+  tester,
+  before + 2,
+  (index) => index < before
+      ? const SizedBox(height: 60)
+      : index == before
+      ? _shortLines()
+      : _below(),
+);
+
+/// A chat of [count] messages drawn by [row], at its end.
+Future<ScrollPosition> _openRows(
+  WidgetTester tester,
+  int count,
+  Widget Function(int index) row,
+) async {
+  tester.view
+    ..physicalSize = const Size(411, 914)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final ids = [for (var i = 0; i < count; i++) 'message-$i'];
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: ChatTimelineViewport(
+          controller: ChatTimelineViewportController(),
+          ownerGeneration: 1,
+          messageIds: ids,
+          topContentInset: 60,
+          bottomPadding: 80,
+          horizontalPadding: 16,
+          cacheExtent: 1200,
+          physics: const AlwaysScrollableScrollPhysics(),
+          maintainVisibleAnchor: true,
+          followLatest: false,
+          pinAutomatic: false,
+          hideUntilSettled: false,
+          onPointerDown: () {},
+          onUserDragStart: () {},
+          onUserDragEnd: () {},
+          onMetricsChanged: (_) {},
+          onPinEndSpaceChanged: (_) {},
+          onTrailingRefresh: () async {},
+          onNativeScrollToTop: () async {},
+          rowBuilder: (_, index) => row(index),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  final position = tester
+      .state<ScrollableState>(find.byType(Scrollable))
+      .position;
+  position.jumpTo(position.maxScrollExtent);
+  await tester.pumpAndSettle();
+  return position;
+}
+
+/// The texts on screen, from the top, with where each starts.
+Map<String, double> _onScreen(WidgetTester tester) {
+  final shown =
+      [
+          for (final element in find.byType(Text).evaluate())
+            (
+              text: (element.widget as Text).data!,
+              rect: tester.getRect(find.byWidget(element.widget)),
+            ),
+        ].where((text) => text.rect.bottom > 0 && text.rect.top < 914).toList()
+        ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+  return {for (final text in shown) text.text: text.rect.top};
+}
+
+/// Moves a finger down, a step a frame, until [there] is so of what is on
+/// screen, and expects all of it to stay under the finger. [between] runs
+/// before each step.
+Future<void> _dragUntil(
+  WidgetTester tester,
+  ScrollPosition position,
+  bool Function(Map<String, double> shown) there, {
+  void Function(Map<String, double> shown)? between,
+}) async {
+  final finger = await tester.startGesture(const Offset(200, 300));
+  await finger.moveBy(const Offset(0, 30));
+  await tester.pump();
+
+  var last = _onScreen(tester);
+  while (!there(last)) {
+    between?.call(last);
+    final offset = position.pixels;
+    await finger.moveBy(const Offset(0, 25));
+    await tester.pump();
+    final now = _onScreen(tester);
+    final kept = now.keys.where(last.containsKey);
+    check(
+      because: 'at $offset, ${last.keys} then ${now.keys}',
+      kept,
+    ).isNotEmpty();
+    for (final text in kept) {
+      check(
+        because: 'at $offset, $text',
+        now[text]! - last[text]!,
+      ).isCloseTo(25, 1);
+    }
+    last = now;
+  }
+  await finger.up();
+  await tester.pumpAndSettle();
+}
+
+Widget _short(int index) => SizedBox(height: 60, child: Text('short $index'));
+
+void main() {
+  // Up to 50 messages the list grows down from the oldest one; in a longer
+  // chat it grows up and down from one in between.
+  for (final before in [1, 48, 49, 60]) {
+    testWidgets('a finger keeps what it moves, $before messages before', (
+      tester,
+    ) async {
+      final position = await _openAtEnd(tester, before);
+      await _dragUntil(
+        tester,
+        position,
+        (shown) => shown.containsKey('line ${_lines - 5}'),
+      );
+    });
+  }
+
+  testWidgets('a finger keeps what it moves into an answer above the row the '
+      'list grows from', (tester) async {
+    final position = await _openRows(
+      tester,
+      63,
+      (index) => index == 2 ? _shortLines() : _short(index),
+    );
+    await _dragUntil(
+      tester,
+      position,
+      (shown) => shown.containsKey('line ${_lines - 25}'),
+    );
+  });
+
+  // A row off screen, on the side of it that the list grows from, changes its
+  // height under the finger: a picture that arrives, a section that folds.
+  for (final (from, to) in [(200.0, 700.0), (700.0, 200.0)]) {
+    final change = to > from ? 'grows' : 'shrinks';
+    for (final above in [false, true]) {
+      testWidgets(
+        'a finger keeps what it moves while a row off screen $change, '
+        '${above ? 'above' : 'below'} the row the list grows from',
+        (tester) async {
+          final height = ValueNotifier(from);
+          addTearDown(height.dispose);
+          final row = ValueListenableBuilder(
+            valueListenable: height,
+            builder: (_, height, _) => SizedBox(height: height),
+          );
+          // Of 80 rows the list grows from the 30th. From there up, the row
+          // before the screen is under it, and from there down, over it.
+          final at = above ? 28 : 40;
+          final position = await _openRows(
+            tester,
+            80,
+            (index) => index == at ? row : _short(index),
+          );
+          var changed = false;
+          await _dragUntil(
+            tester,
+            position,
+            (shown) => shown.containsKey('short ${above ? 2 : 34}'),
+            between: (shown) {
+              if (changed || !shown.containsKey('short ${above ? 10 : 50}')) {
+                return;
+              }
+              // Its neighbour towards the screen isn't on it.
+              check(shown.keys)
+                  .not((it) => it.contains('short ${above ? 27 : 41}'));
+              height.value = to;
+              changed = true;
+            },
+          );
+          check(changed).isTrue();
+        },
+      );
+    }
+  }
+
+  testWidgets('a fling passes from below into the last line and goes on', (
+    tester,
+  ) async {
+    final position = await _openAtEnd(tester, 1);
+    position.jumpTo(position.pixels - 1700);
+    await tester.pump();
+    await tester.fling(
+      find.byType(ChatTimelineViewport),
+      const Offset(0, 100),
+      4000,
+      warnIfMissed: false,
+    );
+
+    var last = _onScreen(tester);
+    while (!last.containsKey('line ${_lines - 5}')) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final now = _onScreen(tester);
+      final kept = now.keys.where(last.containsKey);
+      check(because: '${last.keys} then ${now.keys}', kept).isNotEmpty();
+      final moved = now[kept.first]! - last[kept.first]!;
+      check(moved).isGreaterThan(0);
+      check(moved).isLessThan(70);
+      last = now;
+    }
+    check(position.isScrollingNotifier.value).isTrue();
+    await tester.pumpAndSettle();
+  });
+}

@@ -70,7 +70,7 @@ fn the_models_that_search_or_draw_alone_are_named(cx: &mut TestAppContext) {
     };
 
     store.update(cx, |s, cx| {
-        s.draft_params = serde_json::json!({"function_calling": "native"});
+        s.set_draft_params(serde_json::json!({"function_calling": "native"}), cx);
         s.toggle_compare_with(model("owl", "Owl"), cx);
     });
     assert!(said(cx).is_empty(), "no switch is on");
@@ -193,4 +193,68 @@ fn a_saved_chats_line_follows_its_settings_and_its_models(cx: &mut TestAppContex
     store.update(cx, |s, cx| s.models_changed(cx));
     cx.run_until_parked();
     assert_eq!(said(cx), ["Only Owl searches the web."]);
+}
+
+/// Compare Models lists what the core offers for it, not the model the message
+/// goes to, and is dimmed while that is nothing.
+#[gpui_kit::test]
+fn compare_models_offers_what_the_core_does(cx: &mut TestAppContext) {
+    let comparable = |id: &str, name: &str| ModelSummary {
+        comparable: true,
+        ..model(id, name)
+    };
+    let daemon = FakeDaemon::new();
+    let (view, cx, _) = composer_on(daemon.clone(), cx);
+    daemon.returns::<methods::ComposerOptions>(ComposerOptions {
+        compare_models: true,
+        ..Default::default()
+    });
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    for (models, offered) in [
+        (vec![comparable("k", "Kestrel")], vec![]),
+        (
+            vec![comparable("k", "Kestrel"), model("pier", "Pier")],
+            vec![],
+        ),
+        (
+            vec![
+                comparable("k", "Kestrel"),
+                model("pier", "Pier"),
+                comparable("owl", "Owl"),
+            ],
+            vec!["owl"],
+        ),
+    ] {
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models,
+            selected_id: Some("k".into()),
+            ..Default::default()
+        });
+        store.update(cx, |s, cx| {
+            s.switch_new_chat(None, false, false, "", cx);
+            s.refresh_models(cx)
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |c, window, cx| c.set_text("Which rope?", window, cx));
+        let ids = store.read_with(cx, |s, _| {
+            s.comparable_models()
+                .into_iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ids, offered);
+        let dimmed = cx.update(|window, cx| {
+            let label = format!("{}…", cx.l10n().chat_compare_models_action());
+            view.read(cx)
+                .plus_rows(window, cx)
+                .into_iter()
+                .find_map(|row| match row {
+                    PlusRow::Item {
+                        label: l, disabled, ..
+                    } if l == label => Some(disabled),
+                    _ => None,
+                })
+        });
+        assert_eq!(dimmed, Some(offered.is_empty()), "{offered:?}");
+    }
 }

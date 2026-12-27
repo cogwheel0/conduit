@@ -236,6 +236,7 @@ class TerminalPortPreviewPage extends StatefulWidget {
 }
 
 class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
+    with OpensLater
     implements TerminalPreviewWebViewHost {
   @override
   late final TerminalPortPreviewController preview =
@@ -260,10 +261,16 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
 
   Future<void> _start() async {
     await preview.start();
+    await _askRule();
+  }
+
+  Future<void> _askRule() async {
     final request = mounted ? preview.initialRequest : null;
     if (request == null) return;
     final mayLoad = await TailscaleWebViewGate.embedReady(request.uri);
-    if (mounted) setState(() => _mayLoad = mayLoad);
+    if (!mounted || _mayLoad == true) return;
+    if (!mayLoad) openOnceRuleTaken(() => unawaited(_askRule()));
+    setState(() => _mayLoad = mayLoad);
   }
 
   @override
@@ -557,7 +564,9 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
                     tooltip: l10n.terminalPortPreviewReload,
                     iosIcon: CupertinoIcons.refresh,
                     materialIcon: Icons.refresh_rounded,
-                    onPressed: ready && _controller != null
+                    onPressed: _mayLoad == false && !preview.unavailable
+                        ? () => unawaited(_askRule())
+                        : ready && _controller != null
                         ? () => unawaited(_reload())
                         : null,
                   ),

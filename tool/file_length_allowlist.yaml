@@ -13,41 +13,39 @@ files:
   desktop/crates/app/src/keymap.rs: 2454
   desktop/crates/app/src/lib.rs: 2056
   desktop/crates/app/src/menus.rs: 1660
-  desktop/crates/app/src/stores/chat.rs: 9421
+  desktop/crates/app/src/stores/chat.rs: 9344
   desktop/crates/app/src/stores/chat_list.rs: 3434
   desktop/crates/app/src/stores/composer.rs: 11159
   desktop/crates/app/src/stores/connection.rs: 1902
   desktop/crates/app/src/stores/hermes_admin.rs: 3021
   desktop/crates/app/src/stores/session.rs: 1745
   desktop/crates/app/src/views/admin/groups.rs: 3298
-  desktop/crates/app/src/views/admin/groups_view.rs: 1968
-  desktop/crates/app/src/views/admin/mod.rs: 3773
+  desktop/crates/app/src/views/admin/groups_view.rs: 1948
+  desktop/crates/app/src/views/admin/mod.rs: 3747
   desktop/crates/app/src/views/admin/settings.rs: 2417
   desktop/crates/app/src/views/admin/state.rs: 2441
   desktop/crates/app/src/views/approvals.rs: 2827
   desktop/crates/app/src/views/calendar/mod.rs: 1897
   desktop/crates/app/src/views/channels/mod.rs: 1569
-  desktop/crates/app/src/views/channels/timeline.rs: 1531
   desktop/crates/app/src/views/chat/blocks.rs: 2261
-  desktop/crates/app/src/views/chat/composer.rs: 7569
+  desktop/crates/app/src/views/chat/composer.rs: 7442
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
-  desktop/crates/app/src/views/chat/rows.rs: 4433
-  desktop/crates/app/src/views/chat/transcript.rs: 5245
-  desktop/crates/app/src/views/chat_pane.rs: 10551
+  desktop/crates/app/src/views/chat/rows.rs: 4307
+  desktop/crates/app/src/views/chat/transcript.rs: 5172
+  desktop/crates/app/src/views/chat_pane.rs: 10432
   desktop/crates/app/src/views/direct/form.rs: 1842
   desktop/crates/app/src/views/direct/pane.rs: 1859
   desktop/crates/app/src/views/hermes_connection.rs: 2919
   desktop/crates/app/src/views/hermes_mcp.rs: 1764
   desktop/crates/app/src/views/hermes_room.rs: 2491
   desktop/crates/app/src/views/hermes_room_sheets.rs: 1964
-  desktop/crates/app/src/views/main_window.rs: 4033
-  desktop/crates/app/src/views/quick_ask.rs: 1883
+  desktop/crates/app/src/views/main_window.rs: 3987
+  desktop/crates/app/src/views/quick_ask.rs: 1803
   desktop/crates/app/src/views/settings.rs: 4934
   desktop/crates/app/src/views/settings/account_security.rs: 1816
   desktop/crates/app/src/views/settings/connection_editor.rs: 1989
   desktop/crates/app/src/views/settings/hermes_agent.rs: 1774
-  desktop/crates/app/src/views/settings/server_sheet.rs: 2075
-  desktop/crates/app/src/views/sheet.rs: 1530
+  desktop/crates/app/src/views/settings/server_sheet.rs: 1699
   desktop/crates/app/src/views/sidebar.rs: 10753
   desktop/crates/app/src/views/sidebar_model.rs: 3530
   desktop/crates/app/src/views/tasks/editor.rs: 2169
@@ -70,12 +68,12 @@ files:
   lib/core/utils/native_sheet_utils.dart: 2591
   lib/features/auth/views/authentication_page.dart: 1580
   lib/features/auth/views/proxy_auth_page.dart: 1766
-  lib/features/auth/views/server_connection_page.dart: 2298
+  lib/features/auth/views/server_connection_page.dart: 2287
   lib/features/channels/views/channel_page.dart: 1971
   lib/features/chat/views/chat_page.dart: 7401
-  lib/features/chat/widgets/assistant_message_widget.dart: 3372
+  lib/features/chat/widgets/assistant_message_widget.dart: 3359
   lib/features/chat/widgets/chat_timeline_viewport.dart: 3372
-  lib/features/chat/widgets/modern_chat_input.dart: 6765
+  lib/features/chat/widgets/modern_chat_input.dart: 6733
   lib/features/navigation/views/folder_page.dart: 2687
   lib/features/navigation/widgets/chats_drawer.dart: 2004
   lib/features/notes/views/note_editor_page.dart: 3346
@@ -116,11 +114,10 @@ files:
   packages/conduit_core/lib/features/push/services/push_coordinator.dart: 2624
   packages/conduit_core/lib/services/api_service_base.dart: 2676
   packages/conduit_core/lib/services/conversation_parsing.dart: 1891
-  packages/conduit_core/lib/services/optimized_storage_service.dart: 6148
+  packages/conduit_core/lib/services/optimized_storage_service.dart: 6143
   packages/conduit_core/lib/services/settings_service.dart: 2017
   packages/conduit_core/lib/services/socket_service.dart: 2538
   packages/conduit_core/lib/services/streaming_helper.dart: 5492
-  packages/conduit_core/lib/sync/sync_engine.dart: 1611
   packages/conduit_core/test/database/daos/chats_dao_outbox_test.dart: 2149
   packages/conduit_core/test/database/daos/chats_dao_test.dart: 1682
   packages/conduit_core/test/database/daos/outbox_dao_test.dart: 1643
@@ -154,11 +151,11 @@ files:
   packages/conduit_protocol/lib/src/specs.dart: 3916
   packages/conduit_protocol/test/src/protocol_fixtures.dart: 6350
   packages/conduit_services/lib/src/admin_service.dart: 2308
-  packages/conduit_services/lib/src/chats_service.dart: 3592
+  packages/conduit_services/lib/src/chats_service.dart: 3550
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
   packages/conduit_services/lib/src/hermes_service.dart: 1908
   packages/conduit_services/lib/src/rpc_session.dart: 2422
-  packages/conduit_services/lib/src/turns_service.dart: 7275
+  packages/conduit_services/lib/src/turns_service.dart: 7222
   packages/conduit_services/lib/src/workspace_service.dart: 1693
   packages/conduit_services/test/admin_service_test.dart: 3106
   packages/conduit_services/test/hermes_test.dart: 1618

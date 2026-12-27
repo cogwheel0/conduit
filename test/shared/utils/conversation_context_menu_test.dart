@@ -18,6 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -73,9 +74,14 @@ final class _Client extends ApiService {
 
   final changes = <String>[];
 
+  /// What pinning fails with, when it does.
+  Object? pinFails;
+
   @override
-  Future<void> pinConversation(String id, bool pinned) async =>
-      changes.add('Pin $pinned');
+  Future<void> pinConversation(String id, bool pinned) async {
+    if (pinFails case final error?) throw error;
+    changes.add('Pin $pinned');
+  }
 
   @override
   Future<void> archiveConversation(String id, bool archived) async =>
@@ -119,7 +125,7 @@ void main() {
     );
 
     expect(find.text('Child'), findsOneWidget);
-    expect(find.byType(GestureDetector), findsOneWidget);
+    expect(find.byType(AdaptiveContextMenu), findsOneWidget);
   });
 
   testWidgets('secondary click opens and runs the existing action on iOS', (
@@ -395,6 +401,40 @@ void main() {
     await pumpDatabaseOperation(tester, () => marking);
 
     expect(client.changes, ['Unread']);
+  });
+
+  testWidgets('a pin the server gave no answer to says that, one it refused '
+      'that the pin failed', (tester) async {
+    final client = _Client((_) {});
+    addTearDown(client.dispose);
+    final (container: _, action: pin) = await pumpAction(
+      tester,
+      'Pin',
+      (_) => client,
+    );
+    final request = RequestOptions(path: '/api/v1/chats/srv-chat/pin');
+    for (final (error, said) in [
+      (
+        DioException.connectionError(requestOptions: request, reason: 'away'),
+        'Unable to connect to server. Please check your connection.',
+      ),
+      (
+        DioException.badResponse(
+          statusCode: 401,
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 401),
+        ),
+        'Failed to update pin',
+      ),
+    ]) {
+      client.pinFails = error;
+      final pinning = pin.onSelected();
+      await tester.pumpAndSettle();
+      expect(find.text(said), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await pinning;
+    }
   });
 
   for (final label in ['Pin', 'Archive']) {

@@ -23,6 +23,9 @@ final class _Server implements HttpClientAdapter {
   /// What an answer streams from, when it does not come at once.
   StreamController<Uint8List>? streams;
 
+  /// What an answer to a request tells besides its words, when it streams.
+  List<Map<String, dynamic>>? Function(Map<String, dynamic> request)? tells;
+
   Future<void> hold(_Wait wait) async {
     if (held == wait) await _wait();
   }
@@ -72,6 +75,28 @@ final class _Server implements HttpClientAdapter {
         if (streams case final streams?) {
           return ResponseBody(
             streams.stream,
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/event-stream'],
+            },
+          );
+        }
+        if (tells?.call(completions.last) case final told?) {
+          final events = [
+            ...told,
+            {
+              'choices': [
+                {
+                  'delta': {'content': 'Two herons.'},
+                },
+              ],
+            },
+          ];
+          return ResponseBody.fromString(
+            [
+              for (final event in events) 'data: ${jsonEncode(event)}\n\n',
+              'data: [DONE]\n\n',
+            ].join(),
             200,
             headers: {
               Headers.contentTypeHeader: ['text/event-stream'],
@@ -431,4 +456,353 @@ final class _Reef implements DirectProviderAdapter {
       done: Future.value(),
     );
   }
+}
+
+const _heron = User(
+  id: 'heron',
+  username: 'heron',
+  email: 'heron@example.test',
+  role: 'user',
+);
+
+Conversation chat(String id, List<ChatMessage> messages) => Conversation(
+  id: id,
+  title: 'Birds',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+  model: _model.id,
+  messages: messages,
+);
+
+/// What the questions of a temporary chat say of the server's last summary.
+void _summaryCases(
+  ProviderContainer Function(_Server server, List<Override> overrides) signedIn,
+) {
+  const chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
+  final ways = <String, Future<void> Function(ProviderContainer)>{
+    'a message': (c) => durableSend(c, 'Any egrets?', null),
+    'a regenerated answer': (c) => regenerateHistoricalMessageById(c, 'a2'),
+    'an edit': (c) =>
+        resendEditedUserMessage(c, messageId: 'q2', newText: 'Any egrets?'),
+  };
+  Map<String, dynamic> text(String words) => {
+    'type': 'message',
+    'content': [
+      {'type': 'output_text', 'text': words},
+    ],
+  };
+  const lookedUp = [
+    {
+      'type': 'function_call',
+      'status': 'completed',
+      'call_id': 'c1',
+      'name': 'count',
+      'arguments': '{}',
+    },
+    {
+      'type': 'function_call_output',
+      'call_id': 'c1',
+      'output': [
+        {'type': 'input_text', 'text': '7'},
+      ],
+    },
+  ];
+  // Answers with their output, and whether the server gets their words there.
+  final answers = <(String, List<Map<String, dynamic>>, bool)>[
+    ('Three.', [text('Three.')], true),
+    ('I look.\n\nSeven.', [text('I look.'), ...lookedUp, text('Seven.')], true),
+    ('Five, no, six.', [text('Five.')], false),
+    ('Eight.', lookedUp, false),
+    ('Nine.', [], false),
+  ];
+  for (final MapEntry(key: what, value: start) in ways.entries) {
+    for (final compacts in [true, false]) {
+      test('$what in a temporary chat ${compacts ? 'takes along' : 'leaves out'}'
+          ' what a server that ${compacts ? 'shortens' : 'does not shorten'} '
+          'chats told it', () async {
+        final server = _Server();
+        final container = signedIn(server, [
+          contextCompactionEnabledProvider.overrideWithValue(compacts),
+        ]);
+        ChatMessage said(
+          String id,
+          String text, {
+          String? summary,
+          List<Map<String, dynamic>>? output,
+        }) =>
+            ChatMessage(
+              id: id,
+              role: id.startsWith('q') ? 'user' : 'assistant',
+              content: text,
+              timestamp: DateTime.utc(2026),
+              model: _model.id,
+              contextSummary: summary,
+              output: output,
+            );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: chatId,
+                title: 'Birds',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                model: _model.id,
+                messages: [
+                  said('q1', 'Any herons?', summary: 'We count birds.'),
+                  for (final (index, (words, output, _)) in answers.indexed)
+                    said('a1-$index', words, output: output),
+                  said('a1', 'Two.'),
+                  said('q2', 'Any gulls?'),
+                  said('a2', 'Nine.'),
+                ],
+              ),
+            );
+
+        await start(container);
+        await server.completed.future;
+
+        final request = server.completions.single;
+        final questions = [
+          for (final message in request['messages'] as List)
+            if ((message as Map)['role'] == 'user') message,
+        ];
+        check(questions.first['content']).equals('Any herons?');
+        check(questions.first['id']).equals(compacts ? 'q1' : null);
+        check(questions.first['contextSummary'])
+            .equals(compacts ? 'We count birds.' : null);
+        // The server names the question it stops at by the id it has here.
+        check(questions.last['id'])
+            .equals(compacts ? (request['user_message'] as Map)['id'] : null);
+        check(questions.last.containsKey('contextSummary')).isFalse();
+        // A server that shortens counts an answer's words and its output.
+        final sent = [
+          for (final message in request['messages'] as List)
+            if ((message as Map)['role'] == 'assistant') message,
+        ];
+        for (final (index, (words, output, outputAlone)) in answers.indexed) {
+          final message = sent[index];
+          check(because: words, message['output'])
+              .isA<List<dynamic>>()
+              .deepEquals(output);
+          check(because: words, message['content'])
+              .equals(compacts && outputAlone ? null : words);
+          check(because: words, message.containsKey('content'))
+              .equals(!(compacts && outputAlone));
+        }
+        check(sent[answers.length]['content']).equals('Two.');
+      });
+    }
+  }
+}
+
+/// A temporary chat the server shortened at its third question.
+void _shortenedChatCases(
+  ProviderContainer Function(_Server server, List<Override> overrides) signedIn,
+  AppDatabase Function() store,
+) {
+  const summary = 'They count birds at the harbour.';
+  const summarized = [
+    {
+      'type': 'open_webui:context_compaction',
+      'status': 'completed',
+      'call_id': 'call-1',
+      'summary': summary,
+    },
+    {'type': 'message', 'id': 'said'},
+  ];
+  late _Server server;
+  late ProviderContainer container;
+  void Function()? meanwhile;
+  var afterwards = const <Map<String, dynamic>>[];
+
+  List<Map<String, dynamic>> questions(Map<String, dynamic> request) => [
+    for (final message in request['messages'] as List)
+      if ((message as Map<String, dynamic>)['role'] == 'user') message,
+  ];
+  List<ChatMessage> shown() => container.read(chatMessagesProvider);
+
+  Future<void> ask(String text) async {
+    final answered = Completer<void>();
+    String? running;
+    final watch = container.listen(chatMessagesProvider, (_, messages) {
+      if (messages.last.isStreaming) {
+        running = messages.last.id;
+      } else if (messages.last.id == running && !answered.isCompleted) {
+        answered.complete();
+      }
+    });
+    await durableSend(container, text, null);
+    await answered.future;
+    watch.close();
+  }
+
+  /// The last request's summaries, by the words of the question they are at.
+  Map<String, String> sent() => {
+    for (final question in questions(server.completions.last))
+      if (question['contextSummary'] case final String said)
+        question['content'] as String: said,
+  };
+
+  setUp(() async {
+    meanwhile = null;
+    afterwards = const [];
+    server = _Server()
+      // As Open WebUI: it names the question by the id the request gave it.
+      ..tells = (request) {
+        final asked = questions(request);
+        if (asked.length != 3) return null;
+        meanwhile?.call();
+        return [
+          {
+            'type': 'context_compaction',
+            'data': {
+              'checkpoint_message_id': asked.last['id'],
+              'context_summary': summary,
+            },
+          },
+          ...afterwards,
+        ];
+      };
+    container = signedIn(server, [
+      contextCompactionEnabledProvider.overrideWithValue(true),
+    ]);
+    container.read(activeConversationProvider.notifier).clear();
+    container.read(chatMessagesProvider.notifier).clearMessages();
+    await ask('One?');
+    await ask('Two?');
+  });
+
+  test('a summary made in a temporary chat goes back with every later turn, and '
+      'is stored nowhere', () async {
+    await ask('Three?');
+    check(shown()[4].contextSummary).equals(summary);
+    for (final text in ['Four?', 'Five?']) {
+      await ask(text);
+      check(sent()).deepEquals({'Three?': summary});
+    }
+    final db = store();
+    check(await db.select(db.messages).get()).isEmpty();
+    check(await db.select(db.chats).get()).isEmpty();
+    check(await db.select(db.outboxOps).get()).isEmpty();
+  });
+
+  final changes = <String, (Future<void> Function(), bool)>{
+    'the first question is edited': (
+      () => resendEditedUserMessage(
+        container,
+        messageId: shown().first.id,
+        newText: 'Uno?',
+      ),
+      false,
+    ),
+    'the first answer is regenerated': (
+      () => regenerateHistoricalMessageById(container, shown()[1].id),
+      false,
+    ),
+    'the first question is deleted': (
+      () async {
+        await deleteChatMessageGroup(container, [shown().first.id]);
+        await ask('Four?');
+      },
+      false,
+    ),
+    'the question it was made at is edited': (
+      () => resendEditedUserMessage(
+        container,
+        messageId: shown()[4].id,
+        newText: 'Tres?',
+      ),
+      false,
+    ),
+    'the answer it was made for is regenerated': (
+      () => regenerateHistoricalMessageById(container, shown()[5].id),
+      true,
+    ),
+    'a later question is deleted': (
+      () async {
+        await ask('Four?');
+        await deleteChatMessageGroup(container, [shown()[6].id]);
+        await ask('Five?');
+      },
+      true,
+    ),
+  };
+  for (final MapEntry(key: what, value: (change, stays)) in changes.entries) {
+    test('the summary ${stays ? 'stays' : 'does not go along'} when $what', () async {
+      await ask('Three?');
+      check(shown()[4].contextSummary).equals(summary);
+      final before = server.completions.length;
+      server.tells = null;
+      await change();
+      check(server.completions.length).isGreaterThan(before);
+      check(sent()).deepEquals({if (stays) 'Three?': summary});
+    });
+  }
+
+  test('a summary that tells of a question deleted while it was made is not '
+      'kept', () async {
+    final first = shown().first.id;
+    meanwhile = () => deleteChatMessageGroup(container, [first]).ignore();
+    // The answer's own output tells it once more.
+    afterwards = const [
+      {'output': summarized},
+    ];
+    await ask('Three?');
+    check(shown().map((message) => message.contextSummary).nonNulls).isEmpty();
+    check(shown().last.output!.map((item) => item['type']))
+        .deepEquals(['message']);
+  });
+
+  final waits = <String, Future<void> Function()>{
+    'a message': () => durableSend(container, 'Four?', null),
+    'a regenerated answer': () => regenerateMessage(container, 'Three?', null),
+  };
+  for (final MapEntry(key: what, value: start) in waits.entries) {
+    // The folders are among the last it waits for.
+    for (final last in [false, true]) {
+      test('$what takes no summary along that a delete took while '
+          '${last ? 'the folders were' : 'an attachment was'} read', () async {
+        await ask('Three?');
+        final before = server.completions.length;
+        server.tells = null;
+        if (last) {
+          final open = container.read(activeConversationProvider)!;
+          container
+              .read(activeConversationProvider.notifier)
+              .set(open.copyWith(folderId: 'folder-1'));
+          server.holdsFolders = true;
+          container.invalidate(foldersProvider);
+        } else {
+          container
+              .read(chatMessagesProvider.notifier)
+              .updateMessageById(
+                shown()[2].id,
+                (message) => message.copyWith(attachmentIds: ['file-1']),
+              );
+          server.held = _Wait.file;
+        }
+        final started = start();
+        await server.asked.future;
+        await deleteChatMessageGroup(container, [shown().first.id]);
+        server.answer.complete();
+        await started;
+        check(server.completions.length).equals(before + 1);
+        check(sent()).isEmpty();
+      });
+    }
+  }
+
+  test('a summary inside an answer goes with a question it tells of', () async {
+    final notifier = container.read(chatMessagesProvider.notifier);
+    notifier.updateMessageById(
+      shown()[3].id,
+      (message) => message.copyWith(
+        output: summarized,
+      ),
+    );
+    await deleteChatMessageGroup(container, [shown().first.id]);
+    check(shown()[1].output!.map((item) => item['type']))
+        .deepEquals(['message']);
+  });
 }

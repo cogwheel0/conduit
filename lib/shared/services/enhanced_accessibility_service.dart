@@ -126,32 +126,6 @@ class EnhancedAccessibilityService {
     );
   }
 
-  /// Create accessible icon button with proper semantics
-  static Widget createAccessibleIconButton({
-    required IconData icon,
-    required VoidCallback? onPressed,
-    required String semanticLabel,
-    String? semanticHint,
-    Color? iconColor,
-    double iconSize = 24,
-  }) {
-    return Semantics(
-      label: semanticLabel,
-      hint: semanticHint,
-      button: true,
-      enabled: onPressed != null,
-      child: SizedBox(
-        width: 44, // Minimum touch target
-        height: 44,
-        child: IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, size: iconSize, color: iconColor),
-          padding: EdgeInsets.zero,
-        ),
-      ),
-    );
-  }
-
   /// Create accessible text field with proper labels
   static Widget createAccessibleTextField({
     required String label,

@@ -383,6 +383,31 @@ void main() {
     },
   );
 
+  test("a link to a chat of the account's own opens as itself, once it was "
+      'read here', () async {
+    await signIn();
+    Future<SharedLinkOpened> open(String id) =>
+        chats.openShared(SharedLinkRef(url: '${owui.url}/c/$id?message=m1'));
+
+    await check(open('chat-404')).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+
+    shareOf('pond-9');
+    owui.chats.stored['pond-9'] = {
+      ...owui.chats.shares['pond-9']!,
+      'user_id': 'user-ada',
+      'share_id': null,
+      'write_access': true,
+    };
+    final opened = await open('pond-9');
+    check(opened.outcome).equals(SharedLinkOutcome.ownChat);
+    check(opened.chatId).equals('pond-9');
+    check((await chats.get('pond-9'))!.summary.title)
+        .equals('Pond liner sizes');
+    check(owui.chats.shareReads).isEmpty();
+  });
+
   test("a link to another account's server names that account, and a "
       'shared chat is gone once another account is in charge', () async {
     await signIn();

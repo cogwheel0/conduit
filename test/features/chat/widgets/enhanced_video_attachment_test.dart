@@ -145,12 +145,12 @@ void main() {
     expect(find.text('3.0 MB'), findsOneWidget);
 
     final semantics = tester.ensureSemantics();
-    await tester.tap(find.byTooltip('Play'));
+    await tester.tap(find.bySemanticsLabel('Play'));
     await tester.pump();
 
     check(cache.fetches).deepEquals([clip]);
     // Loading replaces the Play button; another tap starts nothing.
-    expect(find.byTooltip('Play'), findsNothing);
+    expect(find.bySemanticsLabel('Play'), findsNothing);
     expect(find.bySemanticsLabel('Loading'), findsOneWidget);
     semantics.dispose();
     await tester.tap(find.text('clip.mp4'));
@@ -178,7 +178,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Play'));
+      await tester.tap(find.bySemanticsLabel('Play'));
       await tester.pump();
     }
 
@@ -222,7 +222,7 @@ void main() {
       await tester.pumpWidget(
         _harness(cache, const EnhancedVideoAttachment(attachmentId: clip)),
       );
-      await tester.tap(find.byTooltip('Play'));
+      await tester.tap(find.bySemanticsLabel('Play'));
       await tester.pump();
       whileLoading?.call();
       cache.pending.single.complete(File('${Directory.systemTemp.path}/c.mp4'));
@@ -258,7 +258,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Play'));
+      await tester.tap(find.bySemanticsLabel('Play'));
       await tester.pump();
 
       cache.pending[0].completeError(const HttpException('404'));

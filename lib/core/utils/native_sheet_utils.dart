@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
-import 'package:intl/intl.dart';
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -40,6 +39,7 @@ import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/settings/pages/push_page_ids.dart';
 import 'account_display.dart';
+import 'native_librechat_server_pages.dart';
 import 'native_push_sheets.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
@@ -628,26 +628,26 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               sfSymbol: 'bubble.left.and.bubble.right',
               kind: NativeSheetItemKind.info,
             ),
-            for (final account in libreChatAccounts)
-              _nativeSwitchItem(
-                id: '$nativeLibreChatUseActionId:${account.id}',
-                title: account.displayName,
-                subtitle: [
-                  if (account.id == libreChatInChargeId &&
-                      !libreChatInChargeSignedIn)
-                    l10n.accountsSignedOut,
-                  libreChatServerName(account, accounts: libreChatAccounts),
-                ].join(' · '),
-                avatarName: account.displayName,
-                checked: account.id == libreChatInChargeId,
-                // The account in charge, signed out, is switched to again,
-                // which opens its sign-in.
-                inUse:
-                    account.id == libreChatInChargeId &&
-                    libreChatInChargeSignedIn,
-                actionId: nativeLibreChatUseActionId,
-                actionValue: account.id,
-              ),
+            ...libreChatServerRows(
+              libreChatAccounts,
+              accountRow: (account, serverName) {
+                final inCharge = account.id == libreChatInChargeId;
+                final signedIn = inCharge && libreChatInChargeSignedIn;
+                return _nativeSwitchItem(
+                  id: '$nativeLibreChatUseActionId:${account.id}',
+                  title: account.displayName,
+                  subtitle: inCharge && !signedIn
+                      ? '${l10n.accountsSignedOut} · $serverName'
+                      : serverName,
+                  avatarName: account.displayName,
+                  checked: inCharge,
+                  // Signed out, it is switched to again: that opens its sign-in.
+                  inUse: signedIn,
+                  actionId: nativeLibreChatUseActionId,
+                  actionValue: account.id,
+                );
+              },
+            ),
             _nativeAddItem(
               'accounts-librechat-add',
               title: l10n.libreChatAddAccount,
@@ -1206,19 +1206,9 @@ String? nativeProfileDetailsSummary(
     _ => gender,
   };
   final birth = DateTime.tryParse(profile?.dateOfBirth?.trim() ?? '');
-  final birthLabel = birth == null ? null : _formatBirthday(l10n, birth);
+  final birthLabel = birth == null ? null : LocaleDisplayFormatters.date(l10n, birth);
   final parts = [?genderLabel, ?birthLabel];
   return parts.isEmpty ? null : parts.join(' · ');
-}
-
-/// [date] as the app's language writes a date, or the default locale's way
-/// when that language's date data is not loaded.
-String _formatBirthday(AppLocalizations l10n, DateTime date) {
-  try {
-    return DateFormat.yMMMd(l10n.localeName).format(date);
-  } on Exception {
-    return DateFormat.yMMMd().format(date);
-  }
 }
 
 String? resolveNativeSheetModelName(List<Model> models, String? modelId) {
@@ -1246,7 +1236,7 @@ String nativeSheetMemoryUpdatedSubtitle(
   AppLocalizations l10n,
   ServerMemory memory,
 ) {
-  final formatted = DateFormat.yMMMd().add_jm().format(memory.updatedAt);
+  final formatted = LocaleDisplayFormatters.date(l10n, memory.updatedAt, time: true);
   return l10n.memoryUpdatedAt(formatted);
 }
 
@@ -2132,8 +2122,8 @@ const nativeMemoryNewTypeId = 'memory-new-type';
 const nativeMemoryNewPathId = 'memory-new-path';
 const nativeMemoryNewSaveId = 'memory-new-save';
 
-/// Reads the memory list again after it could not be read.
-const nativeMemoryRetryId = 'memory-retry';
+/// Before a page's id: Retry on that page once it couldn't be loaded.
+const nativeDetailRetryPrefix = 'detail-retry:';
 
 /// Prefixes of the Advanced rows of one memory's page, which save its type
 /// and path as they change; the memory id follows, URI-encoded.

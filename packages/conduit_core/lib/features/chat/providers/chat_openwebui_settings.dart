@@ -131,7 +131,8 @@ final openWebUiChatSettingsMenuEntryProvider =
     );
 
 /// The rule behind [openWebUiChatSettingsMenuEntryProvider], for one chat a
-/// host names rather than the one on screen: [model] is the chat's model,
+/// host names rather than the one on screen: [model] is the chat's model (null
+/// while it isn't known, as when the account's default can't be read),
 /// [conversation] the chat (null for a new chat) and [draftParams] the
 /// settings a new chat would be created with. Everything else (the account,
 /// its permissions, Advanced) is read through [read], a `watch` or a `read`.
@@ -144,11 +145,20 @@ OpenWebUiChatSettingsMenuEntry openWebUiChatSettingsMenuEntryFor(
   if (read(reviewerModeProvider)) {
     return OpenWebUiChatSettingsMenuEntry.none;
   }
-  if (model == null || isHermesModel(model) || isLibreChatModel(model)) {
-    return OpenWebUiChatSettingsMenuEntry.none;
-  }
-  final binding = read(directModelRegistryProvider).resolve(model);
-  if (binding != null && binding.source != DirectModelSource.openWebUi) {
+  if (model != null) {
+    if (isHermesModel(model) || isLibreChatModel(model)) {
+      return OpenWebUiChatSettingsMenuEntry.none;
+    }
+    final binding = read(directModelRegistryProvider).resolve(model);
+    if (binding != null && binding.source != DirectModelSource.openWebUi) {
+      return OpenWebUiChatSettingsMenuEntry.none;
+    }
+  } else if (conversation == null ||
+      !ModelService.saved(
+        _savedModelId(conversation),
+        conversation,
+      ).isOpenWebUi) {
+    // Not known yet, or not to be read: a stored chat still says whose it is.
     return OpenWebUiChatSettingsMenuEntry.none;
   }
   if (read(apiServiceProvider) == null) {

@@ -180,7 +180,10 @@ void main() {
         ),
       ).equals(AssistantErrorWording.serverText);
     });
-    for (final testCase in _list(file['looksLikeError'])) {
+    for (final testCase in [
+      ..._list(file['looksLikeError']),
+      ..._list(file['looksLikeErrorBesideTools']),
+    ]) {
       test('looks like an error: ${testCase['name']}', () {
         check(assistantContentLooksLikeError(testCase['content'] as String))
             .equals(testCase['expected'] as bool);
@@ -206,8 +209,14 @@ void main() {
             _ => null,
           },
         );
-        check({'title': card.title.name, 'line': card.line.name})
-            .deepEquals(testCase['expected'] as Map<String, dynamic>);
+        check({
+          'title': card.title.name,
+          'line': card.line.name,
+          'button': card.button.name,
+        }).deepEquals({
+          'button': waits['parentGone'] == true ? 'none' : 'retry',
+          ...testCase['expected'] as Map<String, dynamic>,
+        });
       });
     }
   });

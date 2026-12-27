@@ -321,10 +321,13 @@ class ModelListTile extends StatelessWidget {
               ],
               if (isSelected) ...[
                 const SizedBox(width: Spacing.xs),
-                Icon(
-                  Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
-                  color: theme.buttonPrimary,
-                  size: IconSize.medium,
+                Semantics(
+                  selected: true,
+                  child: Icon(
+                    Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
+                    color: theme.buttonPrimary,
+                    size: IconSize.medium,
+                  ),
                 ),
               ],
             ],

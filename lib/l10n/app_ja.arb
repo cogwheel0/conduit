@@ -559,6 +559,7 @@
   "recordingDiscardFailed": "この録音を破棄できませんでした。もう一度お試しください。",
   "recordingCaptureInterrupted": "録音が中断されました。保存された音声は一部が欠けている可能性があります。",
   "transcribeOnDeviceNeedsNewerIos": "iOS 26 以降が必要です",
+  "transcribeOnDeviceNeedsNewerAndroid": "Android 12 以降が必要です",
   "transcribeOnDeviceLanguageNotSupported": "この言語では使用できません",
   "transcribeOnDeviceNotAvailable": "このデバイスでは使用できません",
   "transcribeOnDeviceSpeechRecognitionOff": "設定で Conduit の音声認識がオフになっています",
@@ -1015,11 +1016,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "中国語（簡体字）",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "中国語（繁体字）",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1039,7 +1040,7 @@
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "ポーランド語",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -1204,6 +1205,10 @@
   "usageLoadDuration": "モデル読み込み時間",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Hermes計測の速度（直近のモデル呼び出し）",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "一部のステップで使用量が報告されなかったため、これらの数値は実際より少ない可能性があります。",
   "@usageIncomplete": {
@@ -3211,6 +3216,8 @@
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
   },
+  "channelReplies": "{count, plural, other{{count}件の返信}}",
+  "channelNoReplies": "返信はまだありません",
   "channelMessageReact": "リアクション",
   "@channelMessageReact": {
     "description": "Context menu option to add a reaction"
@@ -5714,6 +5721,10 @@
   "sharedLinkUnavailable": "この共有チャットを開けません。削除されたか、あなたに共有されていない可能性があります。",
   "sharedLinkOtherAccountTitle": "別のアカウントの共有チャット",
   "sharedLinkOtherAccountMessage": "このチャットは {server} にあり、そこでは別のアカウントを使っています。ここで開くには「設定 › アカウント」でそのアカウントに切り替えるか、ブラウザで開いてください。",
+  "openLink": "リンクを開く",
+  "chatLinkUnavailable": "このチャットを開けません。削除されたか、お使いのアカウントでは表示できない可能性があります。",
+  "chatLinkOtherAccountTitle": "別のアカウントのチャット",
+  "chatLinkNotOnDevice": "このチャットはこのデバイスになく、{server} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "深い",
   "reasoningEffortLight": "軽い",
@@ -5886,7 +5897,7 @@
   "chatForkFailed": "このチャットを分岐できませんでした。もう一度お試しください。",
   "codeInterpreter": "コードインタープリター",
   "codeInterpreterDescription": "サーバー上でコードを実行して、データの分析やファイルの作成ができます。",
-  "codeInterpreterBrowserEngine": "このサーバーはコードをブラウザで実行しますが、Conduit では対応していません。",
+  "codeInterpreterBrowserEngine": "このサーバーはコードをWebブラウザで実行しますが、Conduit はまだ対応していません。",
   "codeInterpreterUnavailable": "このサーバー、アカウント、またはモデルでは使用できません。",
   "folderProjectSettings": "プロジェクト設定",
   "folderProjectSettingsDescription": "このフォルダ内の新しいチャットの既定値です。サーバーは、フォルダ内のすべてのチャットにナレッジとシステムプロンプトを適用します。",
@@ -7382,6 +7393,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "{folderName}でメッセージを送信",
   "showModelNameInComposer": "メッセージ欄にモデル名を表示",
   "showModelNameInComposerDescription": "空のメッセージ欄に、Conduit の代わりに選択中のモデル名を表示します。",
   "workspaceEditorAccountChanged": "サインイン中のアカウントが変更されたため、変更は保存されませんでした。",
@@ -7676,7 +7688,7 @@
   "artifactSaveDeclined": "選択どおり、変更は保存されません。許可するには、このページを閉じてもう一度開いてください。",
   "artifactSaveFailed": "保存されなかった変更があります。",
   "artifactSaveTitle": "「{title}」に変更の保存を許可しますか？",
-  "artifactSaveMessage": "このページでの変更はサーバーに保存され、ページを開けるすべての人に表示されます。この選択はページを閉じるまで有効です。",
+  "artifactSaveMessage": "このページでの変更はサーバーに保存され、ページを開けるすべての人に表示されます。誰かがチャットでこのページを使うと、モデルもその内容を読むことがあります。この選択はページを閉じるまで有効です。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
   "answerErrorCutOff": "回答が途中で止まりました。もう一度お試しください。",
@@ -7705,6 +7717,7 @@
   "answerErrorCallCutOff": "通話が切れました。続けるには新しい通話を始めてください。",
   "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定で各モデルと音声を確認してください。",
   "answerErrorServerSays": "{name} からのメッセージ：「{words}」",
+  "answerErrorProvider": "プロバイダー",
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
   "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
@@ -7830,6 +7843,9 @@
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",
   "webPageServersUnread": "保存済みサーバーの一覧を読み取れなかったため、このページを表示できません。Conduit を再起動してください。",
+  "tailscaleAlwaysNotSavedNotConnected": "変更されていません。「常に使用」には Tailscale が必要ですが、Tailscale が接続されていません。",
+  "tailscaleAlwaysNotSavedNotInBuild": "変更されていません。「常に使用」には Tailscale が必要ですが、Tailscale はこのビルドに含まれていません。",
+  "tailscaleAlwaysNotSavedNoRoute": "変更されていません。「常に使用」には Tailscale が必要ですが、Tailscale にはこのサーバーへの経路がありません。",
   "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。このサーバーのウェブページでは、一部のライブ映像を表示できません。",
   "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
   "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。",

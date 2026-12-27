@@ -130,9 +130,12 @@ final class _WebViews extends InAppWebViewPlatform {
   /// Whether the device's web view runs a script before the page's own.
   var scriptsFirst = true;
 
+  /// Holds the answer to that back.
+  Future<void>? featuresTold;
+
   @override
   PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
-      TestWebViewFeatures(scriptsFirst: scriptsFirst);
+      TestWebViewFeatures(scriptsFirst: scriptsFirst, answers: featuresTold);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -373,8 +376,9 @@ void main() {
   });
 
   testWidgets('it says it could not be loaded, and makes no web view, when the '
-      'Tailscale rule failed', (tester) async {
-    holdEmbedsAsAtStart(fails: true)();
+      'Tailscale rule failed, and opens once the rule is set', (tester) async {
+    var fails = true;
+    holdEmbedsAsAtStart(fails: () => fails)();
     final webViews = _installWebViews();
     await tester.pumpWidget(_harness(_ServingApi()));
     await tester.pump();
@@ -382,6 +386,31 @@ void main() {
     final l10n = AppLocalizations.of(tester.element(find.byType(McpAppEmbed)))!;
     expect(find.text(l10n.mcpAppLoadFailed(l10n.errorMessage)), findsOneWidget);
     expect(webViews.built, isEmpty);
+
+    fails = false;
+    askForEmbedRule();
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.built, isNotEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('it opens on a rule that is set while it asks what the web view '
+      'can do', (tester) async {
+    var fails = true;
+    holdEmbedsAsAtStart(fails: () => fails)();
+    final told = Completer<void>();
+    final webViews = _installWebViews()..featuresTold = told.future;
+    await tester.pumpWidget(_harness(_ServingApi()));
+    await tester.pump();
+    await tester.pump();
+    fails = false;
+    askForEmbedRule();
+    await tester.pump();
+    told.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.built, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 

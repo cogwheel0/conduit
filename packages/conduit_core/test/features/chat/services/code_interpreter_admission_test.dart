@@ -412,6 +412,32 @@ void main() {
             taggedFor: null,
             terminal: null,
           ),
+          'no permission on a server on its browser engine': (
+            expected: CodeInterpreterBlock.noPermission,
+            user: _member,
+            model: null,
+            serve: (s) => s
+              ..config = _serverConfig(engine: 'pyodide')
+              ..permissions = _permissions(false),
+            taggedFor: null,
+            terminal: null,
+          ),
+          'a model that turns it off on a server on its browser engine': (
+            expected: CodeInterpreterBlock.modelUnsupported,
+            user: _member,
+            model: _model(capabilities: {'code_interpreter': false}),
+            serve: (s) => s.config = _serverConfig(engine: 'pyodide'),
+            taggedFor: null,
+            terminal: null,
+          ),
+          'a terminal on a server on its browser engine': (
+            expected: CodeInterpreterBlock.terminalActive,
+            user: _member,
+            model: null,
+            serve: (s) => s.config = _serverConfig(engine: 'pyodide'),
+            taggedFor: null,
+            terminal: 'terminal-1',
+          ),
           'a server with the interpreter switched off': (
             expected: CodeInterpreterBlock.serverDisabled,
             user: _member,
@@ -606,17 +632,17 @@ void main() {
         ..has((offer) => offer.block, 'block').isNull();
     });
 
-    test('and says why a browser-engine server cannot be used only with '
-        'Advanced on', () async {
-      void pyodide(_Server s) => s.config = _serverConfig(engine: 'pyodide');
-      final on = await _Session.start(serve: pyodide);
-      final off = await _Session.start(advanced: false, serve: pyodide);
+    test('and says why a browser-engine server cannot be used, with '
+        'Advanced off', () async {
+      final session = await _Session.start(
+        advanced: false,
+        serve: (s) => s.config = _serverConfig(engine: 'pyodide'),
+      );
 
-      check(on.container.read(codeInterpreterOfferProvider))
-          .isNotNull()
-          .has((offer) => offer.block, 'block')
-          .equals(CodeInterpreterBlock.unsupportedEngine);
-      check(off.container.read(codeInterpreterOfferProvider)).isNull();
+      check(session.container.read(codeInterpreterOfferProvider)).isNotNull()
+        ..has((offer) => offer.selected, 'selected').isFalse()
+        ..has((offer) => offer.block, 'block')
+            .equals(CodeInterpreterBlock.unsupportedEngine);
     });
 
     test(
@@ -625,6 +651,11 @@ void main() {
         for (final session in [
           await _Session.start(
             serve: (s) => s.permissions = _permissions(false),
+          ),
+          await _Session.start(
+            serve: (s) => s
+              ..config = _serverConfig(engine: 'pyodide')
+              ..permissions = _permissions(false),
           ),
           await _Session.start(
             serve: (s) => s.config = _serverConfig(interpreter: false),

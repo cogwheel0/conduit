@@ -289,8 +289,8 @@ void main() {
 
       // Already at today, so there is nowhere to return to.
       expect(today().onPressed, isNull);
-      expect(find.byTooltip('Previous 14 Days'), findsOneWidget);
-      expect(find.byTooltip('Next 14 Days'), findsOneWidget);
+      expect(find.bySemanticsLabel('Previous 14 Days'), findsOneWidget);
+      expect(find.bySemanticsLabel('Next 14 Days'), findsOneWidget);
 
       final gate = Completer<void>();
       session.wire.holdAgenda = gate;

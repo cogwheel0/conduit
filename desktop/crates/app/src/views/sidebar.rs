@@ -89,6 +89,7 @@ use gpui_kit::{
 };
 
 use super::dates;
+use super::hermes_sessions::{self, HermesCommand};
 use super::sidebar_keys::{
     KeyRow, ListKey, ListMove, Pick, Picked, chat_home, chat_row_near, go_landing, index_of,
     initial_cursor, navigate, navigate_all, pick, row_of_selection, selection_row,
@@ -177,11 +178,13 @@ use crate::stores::session;
 use crate::views::accounts::account_row;
 use crate::views::forms::host_of;
 use crate::views::privacy;
+use crate::views::words;
 use conduit_components::views::focus::ControlExt as _;
 
 mod area_hint;
 mod chat_marks;
 mod folder_empty;
+mod hermes_commands;
 mod hermes_footer;
 use area_hint::area_hint_text;
 pub use hermes_footer::hermes_caption;
@@ -426,6 +429,8 @@ struct Rename {
     target: NameTarget,
     /// The name it started with.
     original: String,
+    /// A Hermes session's connection ([`HermesSessionRef`]), as its menu had it.
+    connection: Option<String>,
     /// Return ended it, not a click elsewhere.
     confirmed: bool,
     input: Entity<InputState>,
@@ -1141,7 +1146,7 @@ impl SidebarView {
             // A fixed sentence; the reason goes to the log.
             ChatListEvent::Failed { action, error, .. } => {
                 log::warn!("chat change {action:?} failed: {error}");
-                l.desktop_chat_change_failed()
+                words::failed_or_not_reached(error, l.desktop_chat_change_failed(), &l)
             }
             ChatListEvent::PartlyFailed { failed, .. } => {
                 l.desktop_bulk_partly_failed(failed.len() as i64)
@@ -2953,7 +2958,7 @@ impl SidebarView {
         {
             // Opened again where it is already open: no navigation change
             // reaches the daemon, so it is marked read on the gateway here.
-            crate::views::hermes_sessions::mark_read(&self.stores, id, cx);
+            hermes_sessions::mark_read(&self.stores, id, cx);
             return;
         }
         self.stores
@@ -3187,7 +3192,7 @@ impl SidebarView {
             .collect();
         let (time, spoken) = room
             .updated_at_ms
-            .map(|ms| dates::stamp(ms, now, &l))
+            .map(|ms| dates::room_stamp(ms, now, &l))
             .unwrap_or_default();
         let mut description = vec![l.hermes_room_bot_count(room.members.len() as i64)];
         if !spoken.is_empty() {
@@ -3315,8 +3320,7 @@ impl SidebarView {
             return;
         };
         let gateway = self.hermes_gateway(cx);
-        let menu =
-            crate::views::hermes_sessions::native_menu(&session, gateway, open_items, cx.l10n());
+        let menu = hermes_sessions::native_menu(&session, gateway, open_items, cx.l10n());
         let target = area_item_id(&AreaItem::HermesSession(session.id));
         self.context_target = Some(target);
         cx.notify();
@@ -3362,23 +3366,6 @@ impl SidebarView {
                 Box::new(crate::actions::OpenHermesSettings),
             )
             .show(window.mouse_position(), window, cx);
-    }
-
-    /// Carries out `command` on Hermes session `session_id`: Rename here,
-    /// in its row; the rest through the daemon.
-    pub fn run_hermes(
-        &mut self,
-        session_id: &str,
-        command: crate::views::hermes_sessions::HermesCommand,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::views::hermes_sessions::HermesCommand;
-        if command == HermesCommand::Rename {
-            self.start_rename_hermes(session_id, window, cx);
-            return;
-        }
-        crate::views::hermes_sessions::run(&self.stores, session_id, command, window, cx);
     }
 
     /// Starts renaming Hermes session `session_id` in its row, which is
@@ -3585,7 +3572,7 @@ impl SidebarView {
                         l.desktop_hermes_mark_all_read_partly(marked.not_marked)
                     }
                     Ok(_) => return,
-                    Err(_) => l.desktop_chat_change_failed(),
+                    Err(e) => words::failed_or_not_reached(&e, l.desktop_chat_change_failed(), &l),
                 };
                 toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
             });
@@ -5266,7 +5253,6 @@ impl SidebarView {
         // A Hermes session (a search hit the keyboard is on): its own
         // commands, never the account's chat commands on an id not its own.
         if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
-            use crate::views::hermes_sessions::HermesCommand;
             let hermes = match command {
                 ChatCommand::Pin => Some(HermesCommand::Pin),
                 ChatCommand::Unpin => Some(HermesCommand::Unpin),
@@ -5280,7 +5266,7 @@ impl SidebarView {
                 _ => None,
             };
             if let Some(hermes) = hermes {
-                let session = session.to_string();
+                let session = hermes_sessions::listed(&self.stores, session, cx);
                 self.run_hermes(&session, hermes, window, cx);
             }
             return;
@@ -5566,6 +5552,7 @@ impl SidebarView {
         self.renaming = Some(Rename {
             target,
             original: name,
+            connection: None,
             confirmed: false,
             input,
             restore,
@@ -5601,7 +5588,7 @@ impl SidebarView {
             return;
         };
         let name = rename.input.read(cx).value().trim().to_string();
-        let target = rename.target.clone();
+        let (target, connection) = (rename.target.clone(), rename.connection.clone());
         // A new folder keeps its suggested name, and Return on the name a
         // chat has chooses it; anything else unchanged has nothing to save.
         let unchanged = name == rename.original
@@ -5621,7 +5608,8 @@ impl SidebarView {
                 list.update(cx, |c, cx| c.rename(&id, &name, cx)).detach();
             }
             NameTarget::HermesSession(id) => {
-                crate::views::hermes_sessions::rename(&self.stores, &id, &name, cx);
+                let session = conduit_protocol::HermesSessionRef { id, connection };
+                hermes_sessions::rename(&self.stores, &session, &name, cx);
             }
             NameTarget::Folder(id) => {
                 let parent = list.read(cx).folder(&id).and_then(|f| f.parent_id.clone());
@@ -5920,12 +5908,12 @@ impl SidebarView {
                 Err(e) => {
                     log::warn!("chats.clone: {e}");
                     let l = cx.l10n().clone();
-                    let words = match e.args.get("reason").map(String::as_str) {
+                    let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
-                        _ => l.libre_chat_copy_failed(),
+                        _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
                     };
-                    s.toast(NoticeLevel::Error, words, cx);
+                    s.toast(NoticeLevel::Error, text, cx);
                 }
             });
         })
@@ -6911,6 +6899,7 @@ mod selection_tests {
     mod hermes_footer;
     mod more_menu_cases;
     mod name_field;
+    mod not_reached;
     mod select_names;
     mod two_rows;
     mod unread_mark;
@@ -8042,39 +8031,48 @@ mod selection_tests {
         );
     }
 
-    /// ⌘⌫ with the list's keyboard on a Hermes search hit deletes the
-    /// session through Hermes, never as one of the account's chats.
+    /// ⌘⌫ on a Hermes search hit, as any change of it, goes through Hermes and
+    /// names the hit's connection, also while the search is asked again.
     #[gpui_kit::test]
-    fn the_delete_shortcut_on_a_hermes_search_hit_deletes_the_session(cx: &mut TestAppContext) {
+    fn a_change_of_a_hermes_search_hit_names_the_hits_connection(cx: &mut TestAppContext) {
         use conduit_protocol::methods;
+        const HIT: &str = "local:hermes_s2";
         let daemon = FakeDaemon::new();
-        daemon.on::<methods::HermesDeleteSession>(|_| Ok(serde_json::json!({"sessions": []})));
+        daemon.on::<methods::ChatsSearch>(|_| Ok(serde_json::json!({"hits": []})));
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Ok(serde_json::json!({"offered": true, "hits": [{
+                "sessionId": "s2", "chatId": HIT, "title": "Ferry", "connection": "run1:2",
+            }]}))
+        });
         let (stores, view, vcx) = bench_on(daemon.clone(), cx);
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
-        stores.chat_list.update(vcx, |c, _| {
-            c.set_query_for_test("ferry", "ferry");
-            c.results = Some(conduit_protocol::ChatSearchResults {
-                hits: serde_json::from_value(serde_json::json!([
-                    {"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 2},
-                    {"chatId": "local:hermes_s2", "title": "Ferry times", "updatedAtMs": 0},
-                ]))
-                .unwrap(),
-                complete: true,
-            });
+        let search = stores.chat_list.clone();
+        search.update(vcx, |c, cx| c.set_query("ferry", cx));
+        vcx.executor()
+            .advance_clock(crate::stores::chat_list::SEARCH_DEBOUNCE);
+        vcx.run_until_parked();
+        // Both parts are out: what was found stays up meanwhile.
+        let _held = daemon.hold::<methods::HermesSessionsSearch>();
+        let _held = (_held, daemon.hold::<methods::ChatsSearch>());
+        search.update(vcx, |c, cx| c.on_chats_changed(cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |s, window, cx| {
+            s.rebuild_if_needed(cx);
+            s.run(HIT, ChatCommand::Pin, window, cx);
+            window.focus(&s.list_focus, cx);
         });
-        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
-        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
         vcx.update(|window, cx| window.draw(cx).clear(cx));
-        view.update(vcx, |s, _| {
-            s.cursor = Some(KeyRow::Chat("local:hermes_s2".into()))
-        });
+        view.update(vcx, |s, _| s.cursor = Some(KeyRow::Chat(HIT.into())));
         vcx.dispatch_action(DeleteChat);
         vcx.run_until_parked();
 
-        assert_eq!(
+        for sent in [
+            daemon.calls::<methods::HermesSessionsUpdate>(),
             daemon.calls::<methods::HermesDeleteSession>(),
-            vec![serde_json::json!({"id": "s2"})]
-        );
+        ] {
+            let named = (&sent[0]["id"], &sent[0]["connection"]);
+            assert_eq!(named, (&"s2".into(), &"run1:2".into()));
+        }
         assert!(daemon.calls::<methods::ChatsDelete>().is_empty());
     }
 

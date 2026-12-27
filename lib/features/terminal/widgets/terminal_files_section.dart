@@ -169,7 +169,9 @@ class TerminalFilesSection extends StatelessWidget {
           if (canInteract)
             AdaptiveTooltip(
               message: l10n.more,
+              excludeFromSemantics: true,
               child: AdaptivePopupMenuButton.icon<String>(
+                semanticLabel: l10n.more,
                 icon: conduitAdaptivePopupMenuIcon(
                   iosSymbol: 'ellipsis',
                   materialIcon: Icons.more_horiz_rounded,
@@ -262,7 +264,9 @@ class TerminalFilesSection extends StatelessWidget {
         subtitle: subtitle.isEmpty ? null : sanitizeUtf16(subtitle),
         trailing: AdaptiveTooltip(
           message: l10n.more,
+          excludeFromSemantics: true,
           child: AdaptivePopupMenuButton.icon<String>(
+            semanticLabel: l10n.more,
             icon: conduitAdaptivePopupMenuIcon(
               iosSymbol: 'ellipsis',
               materialIcon: Icons.more_horiz_rounded,

@@ -655,7 +655,39 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
 
-    testWidgets('drops under the title at the accessibility text sizes', (
+    testWidgets('a row with a name of its own does not say its texts too', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: ChatStyleSidebarTile(
+            selected: false,
+            onTap: () {},
+            semanticLabel: 'harbour. 3 unread',
+            child: const SidebarListTileContent(
+              title: 'harbour',
+              selected: false,
+              trailing: Text('3'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      tester.getSemantics(find.byType(ChatStyleSidebarTile)),
+      isSemantics(
+        label: 'harbour. 3 unread',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('drops under the title at the accessibility text sizes', (
       tester,
     ) async {
       await pumpAtNoon(

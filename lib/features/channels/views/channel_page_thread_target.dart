@@ -94,8 +94,9 @@ extension _ChannelThreadTarget on _ChannelPageState {
             return const SizedBox.shrink();
           }
           presented.sheet = ctx;
-          return SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.85,
+          // Up to the status bar: the channel's bar is hidden under a sheet, and
+          // the thread's heading takes its place.
+          return SizedBox.expand(
             child: ThreadPanel(
               channelId: widget.channelId,
               parentMessage: message,

@@ -79,6 +79,7 @@ import '../../../support/seed_turns.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
 import '../../../support/read_tap.dart';
+import '../../../support/reads_no_chat.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
@@ -529,7 +530,9 @@ class _FailingSettingsAdapter implements HttpClientAdapter {
   void close({bool force = false}) => inner.close(force: force);
 }
 
-class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
+class _GatedCompletionApi extends ApiService
+    with ReadsNoChat
+    implements _AssistantIdSource {
   _GatedCompletionApi(this.releasePost)
     : super(
         serverConfig: const ServerConfig(
@@ -596,12 +599,8 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     sessionChecks++;
-    return const User(
-      id: 'user-1',
-      username: 'user',
-      email: 'user@example.test',
-      role: 'user',
-    );
+    const email = 'user@example.test';
+    return const User(id: 'user-1', username: 'user', email: email, role: 'user');
   }
 
   @override
@@ -5176,7 +5175,9 @@ void main() {
       final container = await openOnWire(api);
       final owner = captureOpenWebUiCompletionOwner(container, chatId: chatId);
       // Another account signs in while the chat is read for the rewrite.
-      api.duringChatRead = () => api.updateAuthToken('account-b-token');
+      var reads = 0;
+      api.duringChatRead = () =>
+          ++reads < 2 ? null : api.updateAuthToken('account-b-token');
 
       await settleHeldOpenWebUiCompletion(
         container,
@@ -5186,11 +5187,9 @@ void main() {
         assistantMessageIds: const [assistantId],
       );
 
-      check(api.credentials.map((request) => request.authorization))
-          .deepEquals(['Bearer account-a-token', 'Bearer account-a-token']);
-      check(await heldDeletes()).deepEquals([
-        [assistantId],
-      ]);
+      final asked = api.credentials.map((request) => request.authorization);
+      check(asked).deepEquals(List.filled(3, 'Bearer account-a-token'));
+      check(await heldDeletes()).deepEquals([[assistantId]]);
     });
 
     for (final (label, keepsLocalTip, stillPending) in [
@@ -7947,7 +7946,7 @@ void main() {
         final payload = jsonDecode(row.payload) as Map<String, dynamic>;
         check(payload['isStreaming']).equals(false);
         check((payload['error'] as Map)['content'] as String)
-            .contains('runs code in the browser');
+            .contains('runs code in the web browser');
         if (foreground) {
           final shown = session.container
               .read(chatMessagesProvider)
@@ -7955,7 +7954,7 @@ void main() {
           check(shown.isStreaming).isFalse();
           check(shown.error?.content)
               .isNotNull()
-              .contains('runs code in the browser');
+              .contains('runs code in the web browser');
         }
       });
     }

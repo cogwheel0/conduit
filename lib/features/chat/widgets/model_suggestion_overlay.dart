@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/utils/model_logos.dart'
     show modelLogoCatalogRevisionProvider;
 
@@ -17,6 +18,8 @@ import '../../../shared/widgets/model_avatar.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+
+import 'skill_suggestion_overlay.dart' show SuggestionSearchFailed;
 
 /// Autocomplete overlay that appears when the user types `@` to
 /// switch the active AI model, similar to OpenWebUI.
@@ -204,13 +207,7 @@ class ModelSuggestionOverlay extends ConsumerWidget {
             ),
           ),
         ),
-        error: (error, stackTrace) => _OverlayPlaceholder(
-          leading: Icon(
-            Icons.error_outline,
-            size: IconSize.medium,
-            color: context.conduitTheme.error,
-          ),
-        ),
+        error: (_, _) => const SuggestionSearchFailed(),
       ),
     );
   }
@@ -255,8 +252,7 @@ class _ModelAvatar extends StatelessWidget {
   }
 }
 
-/// Placeholder shown when the model list is loading, empty,
-/// or errored.
+/// Placeholder shown when the model list is loading or empty.
 class _OverlayPlaceholder extends StatelessWidget {
   const _OverlayPlaceholder({required this.leading, this.message});
 

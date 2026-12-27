@@ -186,6 +186,13 @@ impl ProfilePane {
         .detach();
     }
 
+    /// Try Again on the page that couldn't be loaded.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_failed = false;
+        self.refresh(window, cx);
+        cx.notify();
+    }
+
     /// Shows `profile`; with `fill`, puts its values in the fields.
     fn show(
         &mut self,
@@ -1035,12 +1042,25 @@ impl Render for ProfilePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l10n = cx.l10n().clone();
         let Some(p) = self.profile.clone() else {
-            let text = if self.load_failed {
-                l10n.desktop_action_failed()
-            } else {
-                l10n.desktop_loading()
-            };
-            return div().child(controls::lead(text, cx));
+            if !self.load_failed {
+                return div().child(controls::lead(l10n.desktop_loading(), cx));
+            }
+            let this = cx.entity().downgrade();
+            let retry = Button::new("profile-retry", l10n.desktop_try_again()).on_click(Rc::new(
+                move |_, window, cx| {
+                    let _ = this.update(cx, |s, cx| s.retry(window, cx));
+                },
+            ));
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(controls::lead(l10n.desktop_action_failed(), cx))
+                .child(
+                    div()
+                        .flex()
+                        .child(div().debug_selector(|| "profile-retry".into()).child(retry)),
+                );
         };
         self.settle_outcome_notice(cx);
         let photo = self.photo_group(&p, &l10n, window, cx);
@@ -1113,6 +1133,38 @@ mod tests {
         });
     }
 
+    /// A profile that couldn't be read says so with Try Again, which reads it
+    /// again; it is Loading meanwhile, so it isn't pressed twice.
+    #[gpui_kit::test]
+    fn a_profile_that_could_not_be_read_is_read_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ProfileGet>(Err(conduit_daemon::protocol::error(
+            "rpc.timeout",
+            "slow",
+        )));
+        daemon.on::<methods::ProfileGet>(|_| Ok(serde_json::json!({"id": "u1", "name": "Avery"})));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let retry = vcx.debug_bounds("profile-retry").expect("Try Again");
+        let held = daemon.hold::<methods::ProfileGet>();
+        vcx.simulate_click(retry.center(), Default::default());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("profile-retry").is_none(), "still loading");
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, cx| {
+            assert_eq!(p.name.read(cx).value(), "Avery");
+            assert!(!p.load_failed);
+        });
+    }
+
     /// Set Status sends the emoji and message typed, the fields show the
     /// answer, and Clear Status sends neither; nothing is offered or sent
     /// where the server lets no account set a status.
@@ -1139,6 +1191,8 @@ mod tests {
         });
         let (view, vcx) =
             cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        // The details' note and the status's are both there at the end.
+        vcx.update(|window, _| window.simulate_a11y_activation());
         vcx.run_until_parked();
         let message = |vcx: &mut VisualTestContext| {
             view.read_with(vcx, |p, cx| p.status_message.read(cx).value().to_string())

@@ -12,6 +12,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 
 import 'access_service.dart';
+import 'account_scope.dart' show movedChatId;
 import 'accounts_service.dart';
 import 'apple_models_service.dart';
 import 'auth_service.dart';
@@ -28,6 +29,7 @@ import 'composer_service.dart';
 import 'computer_rpc_service.dart';
 import 'core_settings_service.dart';
 import 'data_service.dart';
+import 'chat_speech.dart' show speechOfStoredChat;
 import 'dictation_service.dart';
 import 'direct_service.dart';
 import 'drafts_service.dart';
@@ -273,7 +275,11 @@ final class ProtocolServices {
       claims: (chatId) => turns.hasScope(chatId) || events.watches(chatId),
     );
     ports.window.handoff.attach(handoff);
-    _drafts = DraftsService(container, temporary: temporary);
+    _drafts = DraftsService(
+      container,
+      temporary: temporary,
+      windowsPickModels: !shared,
+    );
     _mcpApps = McpAppsService(
       container,
       events,
@@ -407,8 +413,10 @@ final class ProtocolServices {
       ports.window.apple.bind(events);
       _apple = AppleModelsService(container, bridge: ports.window.apple);
     }
-    voice.speechOfChat = (chatId) async =>
-        SpeechService.speechForModel(container, await chats.modelOf(chatId));
+    voice.speechOfChat = (chatId) async => speechOfStoredChat(
+      container,
+      await (movedChatId(container, chatId) ?? Future.value(chatId)),
+    );
     // What the active account can use: answered by `system.capabilities`
     // and the handshake, announced on change.
     _capabilities = CapabilitiesService(
@@ -571,6 +579,7 @@ final class ProtocolServices {
     settings: _settings,
     chats: _chats,
     turns: _turns,
+    files: _files,
     libreChatFiles: _libreChatFiles,
     models: _models,
     uiRequests: _uiRequests,

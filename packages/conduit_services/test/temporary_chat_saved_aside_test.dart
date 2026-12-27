@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show deleteConversation;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -172,13 +174,27 @@ void main() {
     check(owui.chats.stored).isEmpty();
   });
 
-  test('stays deleted when it is deleted meanwhile, and the copy the server '
-      'made is in the list', () async {
+  for (final (how, delete) in <(String, Future<void> Function())>[
+    ('', () => chats.delete(_temporary)),
+    (
+      " in the app's own menu",
+      () => deleteConversation(runtime.container, _temporary),
+    ),
+    (
+      ' by its id after the app left it',
+      () async {
+        runtime.container.read(activeConversationProvider.notifier).clear();
+        await chats.delete(_temporary);
+      },
+    ),
+  ]) {
+    test('stays deleted when it is deleted meanwhile$how, and the copy the '
+        'server made is in the list', () async {
     final (saving, made) = await savingAtServer();
     final gone = check(saving).throws<RpcError>(
       (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
     );
-    await chats.delete(_temporary);
+    await delete();
     check(open()).isNull();
     made.complete();
     await gone;
@@ -186,5 +202,26 @@ void main() {
     final list = runtime.container.read(conversationsProvider).requireValue;
     check(list.map((chat) => chat.id))
         .deepEquals([owui.chats.stored.keys.single]);
+  });
+  }
+
+  test('saved while a delete of several is under way, it is left alone and '
+      'told of', () async {
+    owui.chats.seed('tide-log', userId: 'user-ada');
+    final (saving, made) = await savingAtServer();
+    final deletes = owui.chats.holdChatDeletes = Completer<void>();
+    final deleting = chats.bulk(
+      const BulkChats(
+        chatIds: ['tide-log', _temporary],
+        action: BulkChatAction.delete,
+      ),
+    );
+    await owui.chats.chatDeleteAsked.future;
+    made.complete();
+    final saved = (await saving).chatId;
+    deletes.complete();
+    check((await deleting).failed).deepEquals([_temporary]);
+    check(owui.chats.stored.keys).deepEquals([saved]);
+    check(open()?.id).equals(saved);
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
@@ -144,7 +146,8 @@ class DictationAutoSend extends Notifier<bool> {
   bool build() => ref.watch(dictationAutoSendSwitchProvider).on ?? false;
 
   /// Sets the switch that was shown, the [account]'s or this device's, and
-  /// completes once it is read back. Nothing if the other one counts by now.
+  /// completes once it is read back, or that has failed. Throws when it isn't
+  /// stored. Nothing if the other one counts by now.
   Future<void> set(bool on, {required bool account}) async {
     if (_isAccountChat(ref.read) != account) return;
     if (!account) {
@@ -159,6 +162,26 @@ class DictationAutoSend extends Notifier<bool> {
     );
     ref.invalidate(rawUserSettingsProvider);
     ref.invalidate(_accountInterfaceSettingsProvider);
-    await ref.read(_accountInterfaceSettingsProvider.future);
+    // Until it can be read, the switch isn't known.
+    await _readBack();
+  }
+
+  /// Completes with the first answer to the read just begun, or its first
+  /// failure: its `future` would wait for every retry. Those go on without it.
+  Future<void> _readBack() async {
+    final ended = Completer<void>();
+    ref.read(_accountInterfaceSettingsProvider);
+    final read = ref.container.listen(_accountInterfaceSettingsProvider, (
+      _,
+      answer,
+    ) {
+      if (ended.isCompleted || answer.isLoading && !answer.hasError) return;
+      ended.complete();
+    });
+    try {
+      await ended.future;
+    } finally {
+      read.close();
+    }
   }
 }

@@ -329,6 +329,39 @@ void main() {
     });
   }
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a chosen list row says so on ${platform.name}', (
+      tester,
+    ) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final name in ['Tides', 'Harbor'])
+                  AdaptiveListTile(
+                    title: Text(name),
+                    selected: name == 'Tides',
+                    onTap: () {},
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      for (final name in ['Tides', 'Harbor']) {
+        expect(
+          find.semantics.byLabel(name),
+          isSemantics(isSelected: name == 'Tides', hasTapAction: true),
+        );
+      }
+      semantics.dispose();
+    });
+  }
+
   testWidgets('a floating bar button with a name of its own is one node, which '
       'tells its keyboard focus', (tester) async {
     var taps = 0;

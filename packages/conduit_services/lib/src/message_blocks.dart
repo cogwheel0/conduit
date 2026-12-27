@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/features/artifacts/made_item.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
@@ -50,6 +51,7 @@ import 'package:conduit_core/services/structured_output.dart'
         displayedChatFiles,
         displayedTerminalFiles,
         madeArtifacts,
+        madeItems,
         outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_core/utils/structured_json.dart';
@@ -257,6 +259,36 @@ final class MessageBlocks {
   static List<MessageBlockDto> toDtos(List<AssistantBlock> blocks) =>
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));
 
+  /// [blocks] with what a click on their notes and canvases does by [opening].
+  /// Asked as they are sent, and never kept: it changes while an answer
+  /// doesn't.
+  static List<MessageBlockDto> opened(
+    List<MessageBlockDto> blocks,
+    MadeItemOpening opening,
+  ) => !blocks.any((block) => block.madeItems != null)
+      ? blocks
+      : List<MessageBlockDto>.unmodifiable([
+          for (final block in blocks)
+            block.madeItems == null
+                ? block
+                : block.copyWith(
+                    madeItems: [
+                      for (final item in block.madeItems!)
+                        switch (item.kind) {
+                          MadeItemKindDto.note => item.copyWith(
+                            opens: opening.opens(MadeItemKind.note),
+                          ),
+                          MadeItemKindDto.canvas => item.copyWith(
+                            opens: opening.opens(MadeItemKind.canvas),
+                            webAddress: opening
+                                .canvasAddress(item.id)
+                                ?.toString(),
+                          ),
+                        },
+                    ],
+                  ),
+        ]);
+
   static MessageBlockDto _toDto(AssistantBlock block) => switch (block) {
     AssistantFilesBlock(:final files, :final terminalFiles, :final model) =>
       MessageBlockDto(
@@ -271,6 +303,20 @@ final class MessageBlocks {
       madeArtifacts: <MadeArtifactDto>[
         for (final artifact in artifacts)
           MadeArtifactDto(id: artifact.id, title: artifact.title),
+      ],
+    ),
+    AssistantMadeItemsBlock(:final items) => MessageBlockDto(
+      kind: MessageBlockKind.madeItems,
+      madeItems: <MadeItemDto>[
+        for (final item in items)
+          MadeItemDto(
+            kind: switch (item.kind) {
+              MadeItemKind.note => MadeItemKindDto.note,
+              MadeItemKind.canvas => MadeItemKindDto.canvas,
+            },
+            id: item.id,
+            title: item.title,
+          ),
       ],
     ),
     AssistantEmbedsBlock(:final embeds) => MessageBlockDto(
@@ -580,6 +626,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(displayedChatFiles(message.output)),
   _deep.hash(displayedTerminalFiles(message.output)),
   _deep.hash(madeArtifacts(message.output)),
+  _deep.hash(madeItems(message.output)),
   message.model,
   _compactionInputsHash(message.output),
   _deep.hash(recordedVisualizations(message.output)),
@@ -606,6 +653,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(displayedChatFiles(version.output)),
   _deep.hash(displayedTerminalFiles(version.output)),
   _deep.hash(madeArtifacts(version.output)),
+  _deep.hash(madeItems(version.output)),
   version.model,
   _compactionInputsHash(version.output),
   _deep.hash(recordedVisualizations(version.output)),

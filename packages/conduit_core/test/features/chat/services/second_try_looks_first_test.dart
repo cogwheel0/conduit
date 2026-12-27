@@ -1242,11 +1242,14 @@ void main() {
     };
     await app.send(['a1'], queue: true);
     // As its empty answer is deleted on the server.
+    int? before;
     web.onOther = (options) {
-      if (options.method == 'DELETE') app.changeAccount();
+      if (options.method != 'DELETE') return;
+      before = web.reads;
+      app.changeAccount();
     };
     await app.engine.drainNow();
-    check(web.reads).equals(1);
+    check(web.reads).equals(before!);
   });
 
   secondTry('a request sent with no session is listed nowhere, so its answer '

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart'
     show ChatRowsParseOffload, parseChatRowsWorker;
@@ -52,9 +54,12 @@ enum ChatBranchFailure {
 }
 
 final class ChatBranchException implements Exception {
-  const ChatBranchException(this.reason);
+  const ChatBranchException(this.reason, {this.notReached = false});
 
   final ChatBranchFailure reason;
+
+  /// Whether it did not happen because the server was not reached.
+  final bool notReached;
 
   @override
   String toString() => 'ChatBranchException(${reason.name})';
@@ -472,7 +477,18 @@ final class ChatBranchService {
     final copy = await locks.runExclusive(chatId, () async {
       _requireOwner();
       if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.offline);
+        final waiting = await database.outboxDao.activeForChat(
+          chatId,
+          domainKind: OutboxKind.updateChat,
+        );
+        throw ChatBranchException(
+          ChatBranchFailure.offline,
+          // One the server refused waits for nothing, whatever else of the
+          // chat does.
+          notReached: waiting.any(
+            (op) => op.kind == OutboxKind.updateChat.name,
+          ),
+        );
       }
       _requireOwner();
       return _askForCopy(() => request(chatId));
@@ -508,7 +524,10 @@ final class ChatBranchService {
     } on ChatBranchException {
       rethrow;
     } catch (error) {
-      throw ChatBranchException(chatBranchFailureForForkError(error));
+      throw ChatBranchException(
+        chatBranchFailureForForkError(error),
+        notReached: gotNoAnswer(error),
+      );
     }
   }
 

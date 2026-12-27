@@ -8,6 +8,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:path/path.dart' as path;
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/attachment_queue_dao.dart';
 
@@ -631,6 +633,21 @@ class AttachmentUploadQueue {
         return;
       }
       if (!_isCurrent(uploading)) return;
+
+      if (classifyUploadFailure(e) == UploadFailureKind.needsHttps) {
+        _consecutiveTransportFailures.remove(item.id);
+        final failed = item.copyWith(
+          status: QueuedAttachmentStatus.failed,
+          nextRetryAt: null,
+          lastError: kHttpsOnlyError,
+        );
+        _update(item.id, failed);
+        await _persistTransitionAndNotify(
+          failed,
+          failureEvent: 'attachment-failed-persistence-failed',
+        );
+        return;
+      }
 
       if (_isIndeterminateUploadFailure(e)) {
         // Open WebUI's upload route creates a fresh UUID for every request and

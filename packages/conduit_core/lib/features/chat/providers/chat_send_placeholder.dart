@@ -284,6 +284,12 @@ AttachmentRoute attachmentRouteForChat(
   );
 }
 
+/// Runs [send] as a message on its way ([MessagesOnTheirWay]).
+Future<T> _onItsWay<T>(
+  dynamic ref,
+  Future<T> Function() send,
+) => (ref.read(messagesOnTheirWayProvider) as MessagesOnTheirWay).during(send);
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -322,7 +328,8 @@ Future<void> durableSend(
   /// since. Null reads the tray.
   List<FileUploadState>? attachmentStates,
 
-  /// The caller has run [prepareChatTurnBackend] for this turn already.
+  /// The caller has run [prepareChatTurnBackend] for this turn already, with
+  /// the question of its [askedBy].
   bool backendPrepared = false,
 
   /// The Hermes connection [attachmentStates] were held for, by a host that
@@ -357,7 +364,7 @@ Future<void> durableSend(
 
   /// The person's yes to what this message takes to the account's server.
   EarlierMessagesYes? agreed,
-}) => _whileNewChatSettingsTaken(ref, () async {
+}) => _whileNewChatSettingsTaken(ref, () => _onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
       case final ready?) {
@@ -465,6 +472,7 @@ Future<void> durableSend(
       ref,
       temporary: asked.temporary,
       agreed: agreed,
+      question: asked.question,
     );
     if (prepared != null) {
       await prepared;
@@ -971,7 +979,7 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-});
+}));
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,
@@ -1413,13 +1421,13 @@ void _refuseHermesFilesOutsideHermesChats(
   if (comparison) _refuseDeviceDocuments(attachments, states);
 }
 
-/// Refuses a message to an Open WebUI server that names a document only
-/// this device has, before anything of it is stored or sent.
+/// Refuses a message to an Open WebUI server that names a file that stays on
+/// this device ([staysOnDevice]), before anything of it is stored or sent.
 void _refuseDeviceDocuments(
   List<String>? attachments,
   List<FileUploadState> states,
 ) => refuseOtherModelFiles(
   attachments,
-  taken: (id) => !isDeviceDocumentId(id),
+  taken: (id) => !staysOnDevice(id, states),
   states: states,
 );

@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/services/librechat_user_agent.da
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+import 'package:conduit_core/network/unanswered.dart' show UnansweredRequest, unansweredRequestOf;
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart'
     show headerSecrets;
@@ -273,13 +274,24 @@ LibreChatApiException libreChatErrorOf(
   String? fallback,
 }) {
   final cause = error.error;
-  if (cause is LibreChatApiException) return cause;
+  if (cause is LibreChatApiException) {
+    // The session's renewal got no answer; the request itself was refused.
+    return cause.unanswered == UnansweredRequest.mayHaveArrived
+        ? LibreChatApiException(
+            message: cause.message,
+            cause: cause.cause,
+            reason: cause.reason,
+            sent: cause.sent,
+          )
+        : cause;
+  }
   final sent = libreChatSentWith(error.requestOptions);
   final response = error.response;
   if (response == null) {
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
       cause: cause,
+      unanswered: unansweredRequestOf(error),
       reason: switch (error.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||

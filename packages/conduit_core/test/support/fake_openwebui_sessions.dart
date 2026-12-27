@@ -185,6 +185,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         .toString();
   }
 
+  /// An access token for [userId], as a sign-in at the identity provider gives.
+  String issueTo(String userId) => _access(_start(userId, 'Browser'));
+
   bool sessionLive(String sessionId) =>
       _sessions[sessionId]?.revoked == false;
 

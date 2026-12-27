@@ -184,6 +184,8 @@ impl ChatStore {
             return false;
         };
         self.is_streaming()
+            // A question just sent, stored or not, begins the next.
+            && !self.rows.contains(&Row::Pending)
             && !self.messages()[i + 1..]
                 .iter()
                 // The person's: not one the server wrote, rows or none.

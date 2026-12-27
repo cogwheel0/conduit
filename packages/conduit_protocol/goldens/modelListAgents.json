@@ -5,7 +5,8 @@
       "name": "Kestrel 8B",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -26,7 +27,8 @@
         "agent": "codex",
         "agentName": "Codex",
         "model": "gpt-5.1"
-      }
+      },
+      "comparable": false
     }
   ],
   "agentNames": {
