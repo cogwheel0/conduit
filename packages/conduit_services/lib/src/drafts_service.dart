@@ -148,9 +148,13 @@ final class DraftsService {
       ? _container.read(libreChatDatabaseProvider) == null &&
             _container.read(libreChatAuthNavigationStateProvider) !=
                 AuthNavigationState.needsLogin
-      : _container.read(openWebUiAccountAvailableProvider) &&
-            _container.read(openWebUiDatabaseAccessProvider) !=
-                OpenWebUiDatabaseAccessPhase.closed;
+      : _container.read(activeServerProvider).value != null &&
+                // Not said to be there while its sign-in is still read.
+                _container.read(authNavigationStateProvider) ==
+                    AuthNavigationState.loading ||
+            _container.read(openWebUiAccountAvailableProvider) &&
+                _container.read(openWebUiDatabaseAccessProvider) !=
+                    OpenWebUiDatabaseAccessPhase.closed;
 
   Future<void> _serverKnown() async {
     try {

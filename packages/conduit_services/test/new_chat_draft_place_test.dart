@@ -58,7 +58,12 @@ void main() {
           libreChatSignIn ?? (_) => AuthNavigationState.authenticated,
         ),
         activeLibreChatAccountProvider.overrideWithValue(null),
-        openWebUiAccountAvailableProvider.overrideWithValue(accountDb != null),
+        openWebUiAccountAvailableProvider.overrideWith(
+          (ref) =>
+              accountDb != null &&
+              ref.watch(authNavigationStateProvider) ==
+                  AuthNavigationState.authenticated,
+        ),
         openWebUiAuthSessionEpochProvider.overrideWith(session ?? (_) => epoch),
         authNavigationStateProvider.overrideWith(
           signIn ??
@@ -255,6 +260,10 @@ void main() {
     await reading;
     check(read!.text).equals('Any herons?');
     check(read!.stored).isTrue();
+    // What could not be saved then is, now that it is asked for again.
+    check((await drafts.save(const DraftSave(text: 'Two herons'))).stored)
+        .isTrue();
+    check(await words(drafts)).equals('Two herons');
   });
 
   test('of a LibreChat account is read once its storage is open, and nothing '
