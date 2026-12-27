@@ -33,7 +33,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -119,16 +118,14 @@ final addressChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   };
 });
 
-/// The replies [addressChangeReplyGuardProvider] reports, by their answers' ids.
+/// The open chat's replies that [addressChangeReplyGuardProvider] reports, by
+/// their answers' ids. Those in a [ChatSessionScope] are known by their runs, to
+/// what opened it.
 final addressChangeRepliesProvider = Provider<Set<String> Function()>((ref) {
-  Iterable<String> arriving(List<ChatMessage> messages) => messages
-      .where((message) => message.role == 'assistant' && message.isStreaming)
-      .map((message) => message.id);
   return () => {
     if (conversationUsesOpenWebUiStorage(ref.read(activeConversationProvider)))
-      ...arriving(ref.read(chatMessagesProvider)),
-    for (final scope in _liveChatScopes(ref).where(_scopeStreamsOpenWebUi))
-      ...arriving(scope.container.read(chatMessagesProvider)),
+      for (final message in ref.read(chatMessagesProvider))
+        if (message.role == 'assistant' && message.isStreaming) message.id,
   };
 });
 

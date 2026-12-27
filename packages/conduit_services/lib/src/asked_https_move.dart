@@ -8,7 +8,8 @@ import 'package:uuid/uuid.dart';
 abstract interface class AddressReplies {
   bool get addressAnswering;
 
-  /// Those answers, each by what stays the same while it runs.
+  /// Those answers, and the app's own in a chat shown here, each by its run:
+  /// the same from its send to its end, and another one when it is continued.
   Set<Object> get addressAnswers;
   Future<void> stopAddressAnswers();
 }

@@ -110,5 +110,14 @@ void main() {
         l10n,
       ),
     ).equals(l10n.couldNotConnectGeneric);
+    check(
+      serverAddressFailureText(
+        const ServerAddressProblemFailure(
+          ServerAddressProblem.savedOnAnotherServer,
+          savedAs: 'Reef',
+        ),
+        l10n,
+      ),
+    ).equals(l10n.accountsAddressSavedAs('Reef'));
   });
 }

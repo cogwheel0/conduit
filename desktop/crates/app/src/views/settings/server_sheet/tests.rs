@@ -503,3 +503,40 @@ fn https_is_asked_once_more_when_the_connection_came_back_meanwhile(
     let checked = daemon.calls::<methods::ServersAddressesCheck>();
     assert_eq!(checked[0]["form"]["url"], "https://chat.example");
 }
+
+/// A reply runs through the address, and another one by the time of the yes:
+/// the removal asks for each, and the address is gone after.
+#[gpui_kit::test]
+fn a_removal_asks_again_for_a_reply_that_began_meanwhile(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.returns::<methods::ServersAddressesList>(seed_lab());
+    let asks: ServerAddressEditResult = serde_json::from_value(json!({
+        "outcome": "needsConfirmation",
+        "confirmation": "replyInProgress",
+        "addresses": seed_lab(),
+    }))
+    .unwrap();
+    for _ in 0..2 {
+        daemon.once::<methods::ServersAddressesRemove>(Ok(asks.clone()));
+    }
+    let mut left = seed_lab();
+    left.addresses.remove(0);
+    daemon.returns::<methods::ServersAddressesRemove>(
+        serde_json::from_value(json!({"outcome": "done", "addresses": left})).unwrap(),
+    );
+    open_seed_lab(&stores, vcx);
+    vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+    on_sheet::<ServerSheet>(vcx, |s, w, cx| s.remove("e1", w, cx));
+    vcx.run_until_parked();
+    let agreed: Vec<bool> = daemon
+        .calls::<methods::ServersAddressesRemove>()
+        .iter()
+        .map(|call| call["stopReplies"] == true)
+        .collect();
+    assert_eq!(agreed, [false, true, true]);
+    on_sheet::<ServerSheet>(vcx, |s, _, _| {
+        let ids: Vec<_> = s.addresses.iter().flat_map(|a| &a.addresses).collect();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids[0].id, "e2");
+    });
+}

@@ -74,8 +74,8 @@ Future<ServerConfig?> atHttpsIfChosen(
         joining: true,
         begun: move,
       )) {
-        case ServerAddressProblemFailure(:final problem):
-          throw ServerAddressInputException(problem);
+        case ServerAddressProblemFailure(:final problem, :final savedAs):
+          throw ServerAddressInputException(problem, savedAs: savedAs);
         case ServerAddressErrorText(:final text):
           throw Exception(text);
         case null:

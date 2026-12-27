@@ -215,7 +215,7 @@ ServerAddressFailure classifyServerConnectionError(
     ServerAddressProblem.unreachable,
   );
   if (error is ServerAddressInputException) {
-    return ServerAddressProblemFailure(error.problem);
+    return ServerAddressProblemFailure(error.problem, savedAs: error.savedAs);
   }
   if (whenAlwaysRefused(
         error,

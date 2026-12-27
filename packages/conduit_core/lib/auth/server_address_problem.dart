@@ -170,9 +170,12 @@ final class ServerAddressErrorText extends ServerAddressFailure {
 /// used.
 @immutable
 final class ServerAddressInputException implements Exception {
-  const ServerAddressInputException(this.problem);
+  const ServerAddressInputException(this.problem, {this.savedAs});
 
   final ServerAddressProblem problem;
+
+  /// As [ServerAddressProblemFailure.savedAs].
+  final String? savedAs;
 
   @override
   String toString() => 'ServerAddressInputException: ${problem.name}';
