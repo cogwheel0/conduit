@@ -3,11 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/automations/providers/automation_terminal_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show agentTerminalGone;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart' show DioException;
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -209,14 +215,71 @@ void main() {
       expect(server.askedAs, isEmpty);
     });
 
+    group('never tells one account of another\'s terminals, when that signs in '
+        'while the server is asked for its version:', () {
+      /// What [ask] gives where [server] lists nothing to the next account.
+      Future<T> switchedDuring<T>(Future<T> Function() ask) async {
+        final version = server.holdNextConfig();
+        final asked = ask()..ignore();
+        await version.reached;
+        api.updateAuthToken('token-bea');
+        server.machines = [];
+        version.answerWith([]);
+        return asked;
+      }
+
+      late ProviderContainer container;
+      setUp(() {
+        container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+      });
+
+      test('a scheduled task\'s are not known', () async {
+        container.listen(automationTerminalsProvider, (_, _) {});
+        expect(
+          await switchedDuring(
+            () => container.read(automationTerminalsProvider.future),
+          ),
+          isNull,
+        );
+        expect(server.askedAs, isEmpty);
+      });
+
+      test('a coding agent\'s is not gone', () async {
+        const agent = Model(id: 'agent:box:codex:gpt-5.1', name: 'Codex');
+        expect(
+          await switchedDuring(
+            () => agentTerminalGone(
+              agent,
+              listed: const AsyncData([]),
+              service: service,
+            ),
+          ),
+          isFalse,
+        );
+        expect(server.askedAs, isEmpty);
+      });
+
+      test('a saved chat\'s could not be read', () async {
+        await expectLater(
+          switchedDuring(
+            () => container.read(terminalSystemServersForChatProvider)('reef'),
+          ),
+          throwsA(isA<DioException>()),
+        );
+        expect(server.askedAs, isEmpty);
+      });
+    });
+
     test('is not read beside a read whose settings failed', () async {
       final machines = server.holdNext();
       server.settingsFail = true;
       final before = expectLater(ask(), throwsA(isA<DioException>()));
       await machines.reached;
-      while (server.settingsAnswered == 0) {
-        await pumpEventQueue();
-      }
+      await server.settingsAnswered.future;
       await pumpEventQueue();
       server.settingsFail = false;
       final after = ask();
@@ -328,7 +391,9 @@ final class _MachineServer {
   List<String> machines = ['box'];
   bool settingsFail = false;
   int settingsReads = 0;
-  int settingsAnswered = 0;
+
+  /// Completed once a read of the settings was answered.
+  final settingsAnswered = Completer<void>();
 
   /// The `Authorization` of each read of the machines.
   final askedAs = <String?>[];
@@ -384,7 +449,10 @@ final class _MachineServer {
       ..headers.contentType = ContentType.json
       ..write(jsonEncode(body));
     await request.response.close();
-    if (request.uri.path.endsWith('/settings')) settingsAnswered++;
+    if (request.uri.path.endsWith('/settings') &&
+        !settingsAnswered.isCompleted) {
+      settingsAnswered.complete();
+    }
   }
 }
 
