@@ -4,8 +4,7 @@ library;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
-import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
-    show DraftBoxes, draftBoxesProvider;
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSendPlaceholderHandle,
@@ -50,17 +49,20 @@ Future<void> _durableVoiceSend(
   onAssistantPlaceholderCreated,
   EarlierMessagesYes? agreed,
 }) {
+  // A call started over New Chat makes a chat of its own, and takes nothing of
+  // the draft there.
+  final apart = ref.read(activeConversationProvider) == null;
   Future<void> send() => durableSend(
     ref,
     text,
     null,
     toolIds: toolIds,
-    contextAttachments: contextAttachments,
+    contextAttachments: contextAttachments ?? (apart ? const [] : null),
     isVoiceMode: isVoiceMode,
     voice: voice,
     onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
     agreed: agreed,
   );
-  if (ref.read(activeConversationProvider) != null) return send();
+  if (!apart) return send();
   return (ref.read(draftBoxesProvider) as DraftBoxes).apart(send);
 }

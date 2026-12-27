@@ -1339,6 +1339,11 @@
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
+  "terminalShellsOtherChats": "其他聊天中",
+  "terminalShellAnotherChat": "另一個聊天",
+  "terminalShellDeletedChat": "已刪除的聊天",
+  "terminalShellNoChat": "無聊天",
+  "terminalShellElsewhere": "其他位置",
   "terminalShellsFailed": "無法列出正在執行的 Shell。",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "開始時間：{when}",
@@ -4562,6 +4567,11 @@
   "queuedDraftStopFailed": "無法停止目前的回覆。你的訊息仍在佇列中。",
   "queuedDraftRemoved": "已從佇列中移除",
   "queuedDraftUndo": "復原",
+  "chatExportIncludeThinking": "在對話紀錄中包含思考",
+  "chatExportNoBackup": "這類對話無法備份。",
+  "chatExportHermesBackupDescription": "工作階段的所有訊息，與 Hermes Desktop 儲存的格式相同。",
+  "chatExportHermesNoTranscript": "不適用於 Hermes 對話。",
+  "chatExportHermesNoFile": "此 Hermes 伺服器無法匯出對話。Desktop Gateway 可以。",
   "chatExportPreparing": "正在準備匯出…",
   "chatStopResponseFailed": "無法停止此回覆。",
   "calendarStartsAt": "{time} 開始",
@@ -5608,6 +5618,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "此問題在你回答之前已過期。",
   "personalConnectionsMovedToTether": "此伺服器現在透過 Tether 從您的裝置取得個人工具和終端機。",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6054,5 +6065,6 @@
   "appleOnDeviceNeedsNewerIos": "Apple On-Device 需要 iOS 26 和支援 Apple Intelligence 的裝置。",
   "appleIntelligenceUnsupported": "此裝置不支援 Apple Intelligence。",
   "appleIntelligenceOff": "請開啟 Apple Intelligence 以使用 Apple On-Device。",
-  "appleOnDeviceNotReady": "Apple 的裝置端模型仍在下載或尚未就緒。"
+  "appleOnDeviceNotReady": "Apple 的裝置端模型仍在下載或尚未就緒。",
+  "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。"
 }

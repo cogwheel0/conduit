@@ -169,12 +169,16 @@ pub struct AccessPrincipalQuery {
     pub query: String,
 }
 
-/// Reply to `access.principals`.
+/// Reply to `access.principals`. Users and groups are looked up apart: the
+/// kinds (`user`, `group`) whose lookup didn't reach the server are in
+/// `notReached`, beside what the other one found.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessPrincipals {
     #[serde(default)]
     pub items: Vec<AccessPrincipal>,
+    #[serde(default)]
+    pub not_reached: Vec<String>,
 }
 
 /// Who an account is, as the account list shows it: the name, email and
@@ -19536,6 +19540,30 @@ pub struct TerminalPorts {
     pub ports: Vec<TerminalPort>,
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerminalShellChat {
+    /// A saved chat, with its title where the core has it.
+    #[serde(rename = "saved")]
+    Saved,
+    /// Gone from the server, which lets nobody join its shells: one can only be
+    /// ended.
+    #[serde(rename = "deleted")]
+    Deleted,
+    #[serde(rename = "temporary")]
+    Temporary,
+    /// None: a terminal page beside no chat.
+    #[serde(rename = "none")]
+    None,
+    /// A channel, a folder, or a chat of another backend.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// A shell that runs on the terminal's server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19549,10 +19577,19 @@ pub struct TerminalShellDto {
     /// Whether the handle's page shows it.
     #[serde(default)]
     pub shown: bool,
+    /// The chat it was made in, as the server names it, that chat's title and
+    /// what it is. All null for a shell of the handle's own page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_kind: Option<TerminalShellChat>,
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without `TerminalAttached.listsShells`.
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others (`TerminalShellDto.chatKind`), each newest first. Empty
+/// without `TerminalAttached.listsShells`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalShells {
@@ -34157,7 +34194,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf65d01ccefe1, // dto AccessGrantDto
     0xa2e8a45554be, // dto AccessPrincipal
     0xc4d3394e9cdc, // dto AccessPrincipalQuery
-    0x0728594b89ed, // dto AccessPrincipals
+    0x5535f85f0f11, // dto AccessPrincipals
     0xd82194a89a74, // dto AccessRef
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
@@ -34914,7 +34951,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
-    0x5d1611dafdfd, // dto TerminalShellDto
+    0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef
     0x678e5298f17e, // dto TerminalShells
     0xc9168315765a, // dto TerminalWatch
@@ -35158,6 +35195,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen
+    0xb3fe5f2a162e, // enum TerminalShellChat
     0xef61374b838d, // enum TwoStepStage
     0x1e0baae83962, // enum UiInputType
     0x13603b5c6006, // enum UiRequestKind

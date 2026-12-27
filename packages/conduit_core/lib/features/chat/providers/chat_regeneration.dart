@@ -521,7 +521,7 @@ Future<void> _regenerateDirectMessage(
         );
       }
       if (registry.isCancelled(reservation)) {
-        throw const _DirectRunStoppedDuringPreflight();
+        throw _preflightEnd(registry, reservation);
       }
       final resolvedLocation = location;
       if (resolvedLocation == null) {

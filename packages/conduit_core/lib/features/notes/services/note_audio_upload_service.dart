@@ -8,6 +8,10 @@ import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -1329,7 +1333,9 @@ class NoteAudioUploadCoordinator {
       _notify(null);
       return null;
     } catch (error, stackTrace) {
-      final safeError = current.serverFileId == null
+      final safeError = failedForHttps(error)
+          ? kHttpsOnlyError
+          : current.serverFileId == null
           ? 'The recording could not be uploaded. Retry when the connection is available.'
           : 'The uploaded recording could not be attached to the note. Retry to finish saving it.';
       current = current.transition(

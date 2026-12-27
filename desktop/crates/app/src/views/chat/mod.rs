@@ -50,6 +50,7 @@ pub mod speech_bar;
 pub mod tags_sheet;
 pub mod tasks;
 mod terminal_file_chip;
+mod time_line;
 pub mod transcript;
 pub mod video;
 pub mod web_guard;

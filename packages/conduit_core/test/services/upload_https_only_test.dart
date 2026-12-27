@@ -31,6 +31,7 @@ import '../support/on_fake_time.dart';
 /// [redirects].
 final class _Server implements HttpClientAdapter {
   bool redirects = true;
+  int status = 301;
 
   /// What each request ends in instead of an answer.
   Exception Function(RequestOptions options)? failure;
@@ -74,7 +75,7 @@ final class _Server implements HttpClientAdapter {
     await held[options.uri.path]?.future;
     return ResponseBody.fromString(
       sentOn ? '' : '{"id":"file-1","text":"high water"}',
-      sentOn ? 301 : 200,
+      sentOn ? status : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
         if (sentOn)
@@ -165,12 +166,16 @@ void main() {
     ),
   };
   for (final MapEntry(key: what, value: send) in ways.entries) {
-    test('$what does not leave once a read was sent on to https', () async {
-      await api.getUserPermissions();
-      final error = await _failureOf(send);
-      check(failedForHttps(error)).isTrue();
-      check(server.files).isEmpty();
-    });
+    for (final status in [301, 303]) {
+      test('$what does not leave once a read was sent on to https with '
+          '$status', () async {
+        server.status = status;
+        await api.getUserPermissions();
+        final error = await _failureOf(send);
+        check(failedForHttps(error)).isTrue();
+        check(server.files).isEmpty();
+      });
+    }
 
     test('$what leaves once when nothing was read before', () async {
       for (var time = 0; time < 2; time++) {
@@ -423,6 +428,17 @@ void main() {
     }
     check(server.files).isEmpty();
   });
+
+  test(
+    'a file answered with 303 has arrived, and holds back no other',
+    () async {
+      server.status = 303;
+      for (var time = 0; time < 2; time++) {
+        check(await api.uploadFile(file.path, 'tides.txt')).equals('file-1');
+      }
+      check(server.files).length.equals(2);
+    },
+  );
 
   test('a file for a LibreChat server stays, too', () async {
     final client = LibreChatHttpClient(

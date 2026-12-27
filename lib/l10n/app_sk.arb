@@ -3057,6 +3057,11 @@
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
   "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
+  "terminalShellsOtherChats": "V iných chatoch",
+  "terminalShellAnotherChat": "Iný chat",
+  "terminalShellDeletedChat": "Odstránený chat",
+  "terminalShellNoChat": "Žiadny chat",
+  "terminalShellElsewhere": "Inde",
   "terminalShellsFailed": "Spustené shelly sa nepodarilo zobraziť.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Spustený: {when}",
@@ -6702,6 +6707,11 @@
   "queuedDraftStopFailed": "Aktuálnu odpoveď sa nepodarilo zastaviť. Vaša správa je stále vo fronte.",
   "queuedDraftRemoved": "Odstránené z fronty",
   "queuedDraftUndo": "Späť",
+  "chatExportIncludeThinking": "Zahrnúť uvažovanie do prepisu",
+  "chatExportNoBackup": "Tento typ chatu nemožno zálohovať.",
+  "chatExportHermesBackupDescription": "Všetky správy relácie, ako ich ukladá Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Pre chaty Hermes nie je k dispozícii.",
+  "chatExportHermesNoFile": "Tento server Hermes nedokáže exportovať chaty. Desktop Gateway áno.",
   "chatExportPreparing": "Pripravuje sa export…",
   "chatStopResponseFailed": "Túto odpoveď sa nepodarilo zastaviť.",
   "calendarStartsAt": "Začiatok {time}",
@@ -7748,6 +7758,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Platnosť tejto otázky vypršala skôr, ako ste odpovedali.",
   "personalConnectionsMovedToTether": "Tento server teraz preberá osobné nástroje a terminály z vašich zariadení cez Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -8194,5 +8205,6 @@
   "appleOnDeviceNeedsNewerIos": "Apple On-Device vyžaduje iOS 26 a zariadenie s Apple Intelligence.",
   "appleIntelligenceUnsupported": "Toto zariadenie nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Ak chcete používať Apple On-Device, zapnite Apple Intelligence.",
-  "appleOnDeviceNotReady": "Model Apple v zariadení sa ešte sťahuje alebo ešte nie je pripravený."
+  "appleOnDeviceNotReady": "Model Apple v zariadení sa ešte sťahuje alebo ešte nie je pripravený.",
+  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
 }

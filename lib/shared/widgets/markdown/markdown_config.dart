@@ -12,8 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:highlight/highlight.dart' show Node, highlight;
-import 'package:mermaid_core/mermaid_core.dart' as mermaid_core;
-import 'package:mermaid_flutter/mermaid_flutter.dart' as mermaid_flutter;
 
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -28,6 +26,7 @@ import '../../theme/color_tokens.dart';
 import '../../theme/theme_extensions.dart';
 import 'renderer/code_syntax_theme.dart';
 import 'renderer/horizontal_overflow_fade.dart';
+import 'mermaid_picture.dart';
 import 'renderer/markdown_style.dart';
 
 import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
@@ -3027,12 +3026,9 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
 
     try {
       if (widget.brightness == Brightness.dark) {
-        _darkRender = _render(widget.code, mermaid_core.MermaidTheme.darkTheme);
+        _darkRender = _render(widget.code, dark: true);
       } else {
-        _lightRender = _render(
-          widget.code,
-          mermaid_core.MermaidTheme.defaultTheme,
-        );
+        _lightRender = _render(widget.code, dark: false);
       }
       _renderError = null;
     } catch (error) {
@@ -3040,15 +3036,9 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
     }
   }
 
-  MermaidRenderResult _render(String code, mermaid_core.MermaidTheme theme) {
-    final scene = mermaid_core.Mermaid(
-      measurer: const mermaid_flutter.FlutterTextMeasurer(),
-      theme: theme,
-    ).render(code);
-    return MermaidRenderResult(
-      svg: mermaid_core.renderSceneToSvg(scene),
-      sceneSize: Size(scene.size.width, scene.size.height),
-    );
+  MermaidRenderResult _render(String code, {required bool dark}) {
+    final picture = mermaidPicture(code, dark: dark);
+    return MermaidRenderResult(svg: picture.svg, sceneSize: picture.size);
   }
 
   Future<void> _openFullscreen() async {
@@ -3067,11 +3057,8 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
       MermaidRenderResult light;
       MermaidRenderResult dark;
       try {
-        light =
-            _lightRender ??
-            _render(code, mermaid_core.MermaidTheme.defaultTheme);
-        dark =
-            _darkRender ?? _render(code, mermaid_core.MermaidTheme.darkTheme);
+        light = _lightRender ?? _render(code, dark: false);
+        dark = _darkRender ?? _render(code, dark: true);
         _lightRender = light;
         _darkRender = dark;
         _renderError = null;

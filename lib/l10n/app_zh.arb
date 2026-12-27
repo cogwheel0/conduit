@@ -1339,6 +1339,11 @@
   "terminalShells": "Shell",
   "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
   "terminalShellsNone": "此页面没有正在运行的 Shell。",
+  "terminalShellsOtherChats": "其他聊天中",
+  "terminalShellAnotherChat": "另一个聊天",
+  "terminalShellDeletedChat": "已删除的聊天",
+  "terminalShellNoChat": "无聊天",
+  "terminalShellElsewhere": "其他位置",
   "terminalShellsFailed": "无法列出正在运行的 Shell。",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "开始时间：{when}",
@@ -4562,6 +4567,11 @@
   "queuedDraftStopFailed": "无法停止当前回复。你的消息仍在队列中。",
   "queuedDraftRemoved": "已从队列中移除",
   "queuedDraftUndo": "撤销",
+  "chatExportIncludeThinking": "在对话记录中包含思考",
+  "chatExportNoBackup": "这类对话无法备份。",
+  "chatExportHermesBackupDescription": "会话的全部消息，与 Hermes Desktop 保存的格式相同。",
+  "chatExportHermesNoTranscript": "不适用于 Hermes 对话。",
+  "chatExportHermesNoFile": "此 Hermes 服务器无法导出对话。Desktop Gateway 可以。",
   "chatExportPreparing": "正在准备导出…",
   "chatStopResponseFailed": "无法停止此回复。",
   "calendarStartsAt": "{time} 开始",
@@ -5608,6 +5618,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "此问题在你回答之前已过期。",
   "personalConnectionsMovedToTether": "此服务器现在通过 Tether 从您的设备获取个人工具和终端。",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6054,5 +6065,6 @@
   "appleOnDeviceNeedsNewerIos": "Apple On-Device 需要 iOS 26 和支持 Apple Intelligence 的设备。",
   "appleIntelligenceUnsupported": "此设备不支持 Apple Intelligence。",
   "appleIntelligenceOff": "请打开 Apple Intelligence 以使用 Apple On-Device。",
-  "appleOnDeviceNotReady": "Apple 的设备端模型仍在下载或尚未就绪。"
+  "appleOnDeviceNotReady": "Apple 的设备端模型仍在下载或尚未就绪。",
+  "serverTakesFilesHttpsOnly": "此服务器只在其 https 地址接收文件。请在“设置 › 账户 › 地址”中更改其地址。"
 }

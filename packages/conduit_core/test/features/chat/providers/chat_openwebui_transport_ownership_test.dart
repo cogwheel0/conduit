@@ -12155,18 +12155,19 @@ void main() {
         });
       }
 
-      test('the context of a draft that moved on is not cleared by a turn '
-          'that went elsewhere', () async {
+      test('a turn leaves the context of the draft shown by then', () async {
         final (:api, :container, :admitted, :receipts) = await begin(
           withContext: true,
         );
         container.read(pendingFolderIdProvider.notifier).set('new-project');
+        final box = container.read(contextAttachmentsProvider.notifier)
+          ..addNote(noteId: 'kept', displayName: 'Kept');
 
         api.holdSettings!.complete();
         await admitted;
 
         await expectTurnAdmittedOnce(receipts);
-        check(container.read(contextAttachmentsProvider)).length.equals(1);
+        check(box.everywhere.map((item) => item.id)).deepEquals(['kept']);
       });
 
       test('an explicit project is the one the turn is stored in, and an '

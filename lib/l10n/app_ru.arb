@@ -1352,6 +1352,11 @@
   "terminalShells": "Оболочки",
   "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
   "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
+  "terminalShellsOtherChats": "В других чатах",
+  "terminalShellAnotherChat": "Другой чат",
+  "terminalShellDeletedChat": "Удалённый чат",
+  "terminalShellNoChat": "Без чата",
+  "terminalShellElsewhere": "В другом месте",
   "terminalShellsFailed": "Не удалось получить список запущенных оболочек.",
   "terminalShellUnnamed": "Оболочка",
   "terminalShellStarted": "Запущена: {when}",
@@ -4599,6 +4604,11 @@
   "queuedDraftStopFailed": "Не удалось остановить текущий ответ. Ваше сообщение по-прежнему в очереди.",
   "queuedDraftRemoved": "Удалено из очереди",
   "queuedDraftUndo": "Отменить",
+  "chatExportIncludeThinking": "Включить рассуждения в расшифровку",
+  "chatExportNoBackup": "Для чатов этого типа нельзя сделать резервную копию.",
+  "chatExportHermesBackupDescription": "Все сообщения сеанса в том виде, в каком их сохраняет Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Недоступно для чатов Hermes.",
+  "chatExportHermesNoFile": "Этот сервер Hermes не может экспортировать чаты. Desktop Gateway может.",
   "chatExportPreparing": "Подготовка экспорта…",
   "chatStopResponseFailed": "Не удалось остановить этот ответ.",
   "calendarStartsAt": "Начало в {time}",
@@ -5645,6 +5655,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Срок этого вопроса истёк до того, как вы ответили.",
   "personalConnectionsMovedToTether": "Теперь этот сервер получает личные инструменты и терминалы с ваших устройств через Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6091,5 +6102,6 @@
   "appleOnDeviceNeedsNewerIos": "Для Apple On-Device нужны iOS 26 и устройство с Apple Intelligence.",
   "appleIntelligenceUnsupported": "Это устройство не поддерживает Apple Intelligence.",
   "appleIntelligenceOff": "Включите Apple Intelligence, чтобы использовать Apple On-Device.",
-  "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова."
+  "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова.",
+  "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."
 }

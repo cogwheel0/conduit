@@ -1,0 +1,194 @@
+//! What stands above the first rows: Load Older Messages, and the line with the
+//! time.
+
+use super::*;
+use crate::stores::chat::PendingMessage;
+use crate::views::chat::time_line::time_above;
+
+/// Load Older Messages, pinned to the transcript's top, sits below a
+/// header floating over the list (and the Find bar under it): 8 below
+/// the inset they take, not 8 from the list's top edge under them.
+#[gpui_kit::test]
+fn load_older_sits_below_the_floating_header(cx: &mut TestAppContext) {
+    let mut messages = vec![];
+    for i in 0..225 {
+        messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+        messages.push(answer(&format!("a{i}"), 1, &[]));
+    }
+    let (store, transcript, cx, _daemon) = open_with(messages, cx);
+    assert!(store.read_with(cx, |s, _| s.has_older()), "no older page");
+    for inset in [48., 88.] {
+        transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        // At the top, as a scroll there would mark it (the button shows
+        // only then).
+        transcript.update(cx, |t, cx| {
+            t.at_top = true;
+            cx.notify();
+        });
+        draw(&transcript, cx);
+        draw(&transcript, cx);
+        let button = cx
+            .debug_bounds("load-older")
+            .expect("Load Older Messages is shown at the top");
+        assert!(
+            f32::from(button.top()) >= inset + 8. - 0.5,
+            "under a {inset} pt inset, Load Older Messages at {:?}",
+            button.top()
+        );
+    }
+}
+
+/// An older page that says a day starts with the first message there was puts
+/// a line above it, and the words on screen stay where they are; so do they
+/// when a later read has it no more.
+#[gpui_kit::test]
+fn the_words_stay_where_they_are_when_a_line_comes_or_goes(cx: &mut TestAppContext) {
+    let day = chrono::Local::now().timestamp_millis() - 3 * 86_400_000;
+    let turns = |from: usize, to: usize, lines: &[&str]| {
+        let mut turns = vec![];
+        for i in from..to {
+            turns.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            turns.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        for m in &mut turns {
+            m.time_line_ms = lines.contains(&m.id.as_str()).then_some(day);
+        }
+        turns
+    };
+    let (store, transcript, cx, daemon) = open_with(vec![], cx);
+    let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+    let words = |cx: &mut VisualTestContext| {
+        draw(&transcript, cx);
+        let ix = store.read_with(cx, |s, _| {
+            let key = |row: &Row| s.row_key(*row) == "a5";
+            s.rows().iter().position(key).expect("a5 is a row")
+        });
+        painted(&list, ix).expect("a5 is on screen").0
+    };
+    let read = |messages, has_older, cx: &mut VisualTestContext| {
+        let mut chat = chat_result(messages);
+        chat.chat.as_mut().unwrap().has_older = has_older;
+        daemon.returns::<methods::ChatsGet>(chat);
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+    };
+    // At the first message's start, and a little into it.
+    for offset in [0., 12.] {
+        read(turns(5, 20, &[]), true, cx);
+        draw(&transcript, cx);
+        list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(offset),
+        });
+        let before = words(cx);
+        assert!(cx.debug_bounds("time-line").is_none());
+
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            // The first row there was comes again, with its line.
+            messages: [turns(0, 5, &["u0"]), turns(5, 6, &["u5"])].concat(),
+            has_older: false,
+            reset: false,
+        }));
+        store.update(cx, |s, cx| s.load_older(cx));
+        cx.run_until_parked();
+        // Read again before a frame is drawn.
+        read(turns(0, 20, &["u0", "u5"]), false, cx);
+        let after = words(cx);
+        assert!((after - before).abs() < 0.5, "comes: {before}, {after}");
+
+        read(turns(0, 20, &["u0"]), false, cx);
+        let after = words(cx);
+        assert!((after - before).abs() < 0.5, "goes: {before}, {after}");
+    }
+
+    // It is drawn above the words of its message.
+    list.scroll_to(ListOffset::default());
+    draw(&transcript, cx);
+    let line = cx.debug_bounds("time-line").expect("a line");
+    let (top, bottom) = painted(&list, 0).expect("the first row");
+    assert!(line.size.height > px(10.));
+    assert!(f32::from(line.top()) >= top - 0.5 && f32::from(line.bottom()) < bottom);
+}
+
+/// A question on its way has the line its stored copy will have, so nothing
+/// moves when that comes: the only one of a chat, edited; the first of a new
+/// chat; the first of a day, or after a pause, in an old one. One sent soon
+/// after the last has none.
+#[gpui_kit::test]
+fn a_question_on_its_way_has_its_line(cx: &mut TestAppContext) {
+    const HOUR: i64 = 3_600_000;
+    let turn = |n: u32, at: i64, line: bool| {
+        let mut question = message(&format!("u{n}"), "user", "Which glaze?");
+        let mut answer = answer(&format!("a{n}"), 1, &[]);
+        (question.timestamp_ms, answer.timestamp_ms) = (at, at);
+        question.time_line_ms = line.then_some(at);
+        [question, answer]
+    };
+    let accepted = || conduit_protocol::SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u2".into(),
+        assistant_message_id: "a2".into(),
+    };
+    // When the chat's one turn was, if it has one, whether that is edited,
+    // and whether the question then sent has a line.
+    for (name, before, edited, expected) in [
+        ("the only one, edited", Some(HOUR / 60), true, true),
+        ("the first of a new chat", None, false, true),
+        ("the first of a day", Some(30 * HOUR), false, true),
+        ("after a pause", Some(2 * HOUR), false, true),
+        ("soon after the last", Some(0), false, false),
+    ] {
+        let sent = chrono::Local::now().timestamp_millis();
+        let before = before.map(|ago| turn(1, sent - ago, true).to_vec());
+        let before = before.unwrap_or_default();
+        let (store, transcript, cx, daemon) = open_with(before.clone(), cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        daemon.returns::<methods::TurnsEdit>(accepted());
+        daemon.returns::<methods::TurnsSend>(accepted());
+        store.update(cx, |s, cx| {
+            let pending = PendingMessage::new("Which glaze?");
+            if edited {
+                s.edit("u1", "Which glaze?".into(), cx);
+            } else if before.is_empty() {
+                s.started(pending, &accepted(), false, cx);
+            } else {
+                let options = crate::stores::chat::TurnOptions::default();
+                let turn = options.into_turn("Which glaze?".into(), None, false);
+                // Written a while ago: something was asked before it went.
+                let pending = PendingMessage {
+                    sent_ms: sent - HOUR,
+                    ..pending
+                };
+                s.send(turn, pending, cx).detach();
+            }
+        });
+        // The question's row and the time above it.
+        let shown = |row: &dyn Fn(&ChatStore) -> Option<usize>, cx: &mut VisualTestContext| {
+            draw(&transcript, cx);
+            let (ix, time) = store.read_with(cx, |s, _| {
+                let ix = row(s).expect("the question is a row");
+                (ix, time_above(s, s.rows()[ix]))
+            });
+            let above = painted(&list, 0).filter(|_| ix > 0);
+            (painted(&list, ix).expect("it is on screen"), above, time)
+        };
+        let on_its_way = shown(&|s| s.rows().iter().position(|r| *r == Row::Pending), cx);
+        let time = on_its_way.2;
+        assert_eq!(time.is_some(), expected, "{name}");
+        // Its own time, not that of the one it replaces.
+        assert!(time.is_none_or(|ms| ms >= sent), "{name}: {time:?}");
+
+        let kept = if edited { vec![] } else { before };
+        let stored = turn(2, time.unwrap_or(sent), expected).to_vec();
+        daemon.returns::<methods::ChatsGet>(chat_result([kept, stored].concat()));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        let row = |s: &ChatStore| s.rows().iter().position(|r| s.row_key(*r) == "u2");
+        assert_eq!(shown(&row, cx), on_its_way, "{name}");
+    }
+}

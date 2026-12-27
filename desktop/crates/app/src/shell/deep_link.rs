@@ -539,6 +539,29 @@ mod tests {
         }
     }
 
+    /// The phones read these links with the core's `parseConduitLink`.
+    #[test]
+    fn reads_the_links_as_the_phones_do() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "conduit_link.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let fields = case.take(&["link", "kind", "id", "text"]);
+                let want = match str_at(fields, "kind") {
+                    Some("chat") => chat(str_at(fields, "id").expect("an id")),
+                    Some("new") => new_chat(str_at(fields, "text")),
+                    _ => None,
+                };
+                let got = parse(str_at(fields, "link").expect("a link"));
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+        let cut = &crate::shared_cases::file(FILE)["cut"]["characters"];
+        assert_eq!(cut.as_u64(), Some(MAX_TEXT as u64));
+    }
+
     // A notification's target is re-checked with the same id rule.
     #[test]
     fn ids_are_checked() {
