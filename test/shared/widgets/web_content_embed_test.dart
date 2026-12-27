@@ -12,7 +12,7 @@ import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show kWebEmbedHeightHandler;
+    show kWebEmbedHeightHandler, webEmbedLinksScriptForAndroid;
 import 'package:conduit_core/features/web_embed/web_embed_touches.dart'
     show kWebEmbedTouchesHandler;
 import 'package:conduit_core/models/server_config.dart';
@@ -20,6 +20,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:checks/checks.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -450,6 +452,34 @@ void main() {
       check(find.text('Unable to load embedded content.').evaluate())
           .isNotEmpty();
       check(tester.takeException()).isNull();
+    });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS])
+    testWidgets('a page is told what a tapped link does where its web view does '
+        'not ask the app (${platform.name})', (tester) async {
+      final previous = InAppWebViewPlatform.instance;
+      InAppWebViewPlatform.instance = _PagesOfHeight();
+      addTearDown(() {
+        if (previous != null) InAppWebViewPlatform.instance = previous;
+      });
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        await tester.pumpWidget(_buildHarness(source: '<p>x</p>', open: true));
+        await tester.pump();
+        await tester.pump();
+        final scripts = tester
+            .widget<InAppWebView>(find.byType(InAppWebView))
+            .platform
+            .params
+            .initialUserScripts!
+            .where((script) => script.source == webEmbedLinksScriptForAndroid);
+        check(scripts.map((script) => script.forMainFrameOnly)).deepEquals([
+          if (platform == TargetPlatform.android) false,
+        ]);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
   testWidgets('a page the Tailscale rule kept shut opens once the rule is '

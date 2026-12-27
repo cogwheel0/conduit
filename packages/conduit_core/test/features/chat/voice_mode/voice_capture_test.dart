@@ -85,6 +85,17 @@ class _ServerSpeech extends Fake implements ServerSpeechProvider {
   final ServerSpeechSource source;
   @override
   bool get canTranscribe => true;
+
+  /// What the server hears, one for each request; a test completes them.
+  final heard = <Completer<String>>[];
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName != #transcribe) {
+      return super.noSuchMethod(invocation);
+    }
+    heard.add(Completer<String>());
+    return heard.last.future;
+  }
 }
 
 class _Config extends BackendConfigNotifier {
@@ -105,20 +116,34 @@ class _Capture extends VoiceCapture {
   ]) : this._(ref, _Speech(), server: server, source: source);
   _Capture.recording(Ref ref, _Recorder recorder)
     : this._(ref, _Speech(), server: () => true, recorder: recorder);
+  _Capture.hearing(Ref ref, _Vad vad, _ServerSpeech server)
+    : this._(
+        ref,
+        _Speech(),
+        server: () => true,
+        recorder: _Recorder()..started.complete(),
+        vad: vad,
+        serverSpeech: server,
+      );
   _Capture._(
     Ref ref,
     this.speech, {
     required bool Function() server,
     ServerSpeechSource source = ServerSpeechSource.direct,
     _Recorder? recorder,
+    _Vad? vad,
+    _ServerSpeech? serverSpeech,
   })
     : super(
         ref: ref,
         nativeStt: speech,
-        serverSpeech: () => server() ? _ServerSpeech(source) : null,
+        serverSpeech: () =>
+            server() ? serverSpeech ?? _ServerSpeech(source) : null,
         serverVadRecorderFactory: () => recorder ?? fail('no recorder'),
         vadHandlerFactory: () =>
-            recorder == null ? fail('unexpected server capture') : _Vad(),
+            recorder == null
+            ? fail('unexpected server capture')
+            : vad ?? _Vad(),
       );
   final _Speech speech;
   final requested = Completer<void>();
@@ -146,7 +171,11 @@ class _Capture extends VoiceCapture {
 
 class _Vad extends Fake implements VoiceActivityPort {
   @override
-  Stream<List<double>> get onSpeechEnd => const Stream.empty();
+  Stream<List<double>> get onSpeechEnd => speech.stream;
+  final speech = StreamController<List<double>>.broadcast(sync: true);
+
+  /// Speech still going on, which a stop hands over.
+  List<double>? unfinished;
   @override
   Stream<({double isSpeech, double notSpeech, List<double> frame})>
   get onFrameProcessed => const Stream.empty();
@@ -164,7 +193,12 @@ class _Vad extends Fake implements VoiceActivityPort {
   }
 
   @override
-  Future<void> stopListening() async => _audio?.cancel();
+  Future<void> stopListening() async {
+    if (unfinished case final samples?) speech.add(samples);
+    unfinished = null;
+    await _audio?.cancel();
+  }
+
   @override
   Future<void> dispose() async {}
 }
@@ -725,6 +759,68 @@ void main() {
 
       expect(capture.heardToTheEnd, complete);
       expect(heard.toSet(), {if (text.isNotEmpty) text});
+    });
+  }
+
+  for (final ended in [false, true]) {
+    test('a listen finished for a mute ${ended ? 'after' : 'before'} its '
+        'speech ended gives the server\'s words once, and the next listen '
+        'does not wait for them', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final vad = _Vad();
+      final server = _ServerSpeech(ServerSpeechSource.direct);
+      final capture = container.read(
+        Provider((ref) => _Capture.hearing(ref, vad, server)),
+      )..updatePreference(SttPreference.serverOnly);
+      final events = <String>[];
+      final words = (await capture.beginListeningEvents()).listen(
+        (event) => events.add(event.text),
+      );
+      await pumpEventQueue();
+      final speech = List.filled(512, 0.5);
+      if (ended) {
+        vad.speech.add(speech);
+        await pumpEventQueue();
+        expect(server.heard, hasLength(1));
+      } else {
+        vad.unfinished = speech;
+      }
+
+      final last = capture.finishListening();
+      await words.cancel();
+      await last.closed;
+      expect(server.heard, hasLength(1));
+      (await capture.beginListeningEvents()).listen(
+        (event) => events.add(event.text),
+      );
+      await pumpEventQueue();
+      expect(capture.isListening, isTrue);
+
+      server.heard.single.complete(' two herons ');
+      expect(await last.words, 'two herons');
+      await pumpEventQueue();
+      expect(events, isEmpty);
+      expect(capture.isListening, isTrue);
+      await capture.stopListening();
+      await capture.dispose();
+    });
+  }
+
+  for (final (isFinal, last) in [(false, 'two herons'), (true, '')]) {
+    test('a device listen finished for a mute gives its '
+        '${isFinal ? 'finished words no second time' : 'unfinished words'}',
+        () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      (await capture.beginListeningEvents()).listen((_) {});
+      capture.speech.events.add(
+        NativeSttEvent(type: 'result', text: 'two herons', isFinal: isFinal),
+      );
+      await pumpEventQueue();
+      expect(await capture.finishListening().words, last);
     });
   }
 
