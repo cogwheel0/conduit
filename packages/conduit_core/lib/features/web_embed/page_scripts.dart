@@ -86,10 +86,10 @@ final String pageScriptNoncesScript =
 /// takes one that is given the address a link leads out of the page to, or
 /// `null` where only the links to a part of the page are its to decide, and one
 /// that gives what an address in the page is relative to, if to anything, and
-/// one that says of a tap and its link whether a way out is this function's to
-/// decide, or left to the browser, and one that is given the part of the page
-/// that a person's tap led to. It gives back one that leads out to an address as
-/// a link does.
+/// one that says of a tap and its link's address, as written, whether a way out
+/// is this function's to decide, or left to the browser, and one that is given
+/// the part of the page that a person's tap led to. It gives back one that leads
+/// out to an address as a link does.
 ///
 /// A link to a part of the page scrolls there, and a `javascript:` one runs as
 /// a script of the page. Any other that makes no full address (a file beside
@@ -131,7 +131,7 @@ final String pageLinksFunction =
       if (event.defaultPrevented) return;
       const href = hrefOf(link).trim();
       const toPart = href.startsWith('#');
-      if (!toPart && !(open && takes(event, link))) return;
+      if (!toPart && !(open && takes(event, href))) return;
       event.preventDefault();
       if (toPart) {
         // The frame's own address, not the link's: `:target` and `hashchange`

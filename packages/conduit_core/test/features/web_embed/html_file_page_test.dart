@@ -277,6 +277,8 @@ console.log(JSON.stringify([
       'two slashes': 'open https://harbour.example/tides _blank',
       'a part, in full':
           'open https://tides.example/boards/today.html#end _blank',
+      'a part, in full, in a drawing':
+          'open https://tides.example/boards/today.html#end _blank',
       'mail':
           'open mailto:harbour@example.test?subject=Tides%20%26%20wind _blank',
       'drawing': 'open https://harbour.example/svg _blank',
@@ -423,6 +425,7 @@ $own''');
           .equals('open https://tides.example/boards/other.html _blank');
       // Its own page, where the browser scrolls.
       check(did['a part, in full']).equals('left');
+      check(did['a part, in full, in a drawing']).equals('left');
     });
   });
 

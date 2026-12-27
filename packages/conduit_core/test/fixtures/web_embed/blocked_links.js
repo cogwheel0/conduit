@@ -59,6 +59,8 @@ const send = async (attributes, {
   const link = listen({
     localName: 'a',
     get href() {
+      // An SVG link's is an object.
+      if ('xlink:href' in attributes) return { animVal: attributes['xlink:href'] };
       try { return new URL(attributes.href, document.baseURI).href; } catch (_) { return ''; }
     },
     getAttribute: (name) => attributes[name] ?? null,
@@ -110,6 +112,7 @@ const cases = {
   'a part, in full': [{ href: 'https://tides.example/boards/today.html#end' }],
   mail: [{ href: 'mailto:harbour@example.test?subject=Tides%20%26%20wind' }],
   drawing: [{ 'xlink:href': 'https://harbour.example/svg' }],
+  'a part, in full, in a drawing': [{ 'xlink:href': 'https://tides.example/boards/today.html#end' }],
   middle: [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 1 }],
   'right button': [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 2 }],
   beside: [{ href: 'other.html' }],

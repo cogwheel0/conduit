@@ -299,9 +299,16 @@ final String webEmbedLinksScriptForAndroid =
   const base = () => site || document.baseURI !== start
     ? document.baseURI : undefined;
   const page = (address) => String(address).split('#')[0];
-  const takes = (event, link) =>
+  const leavesPage = (address) => {
+    try {
+      return page(new URL(address, base())) !== page(location.href);
+    } catch (_) {
+      return true;
+    }
+  };
+  const takes = (event, address) =>
     (navigator.userActivation?.isActive ?? event.isTrusted) &&
-    page(link.href) !== page(location.href);
+    leavesPage(address);
   ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes,
     $_tellPart);
 })();
