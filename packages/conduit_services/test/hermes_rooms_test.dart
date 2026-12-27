@@ -389,7 +389,10 @@ void main() {
         5,
         'message.member',
         actor: {'kind': 'member', 'id': 'moss'},
-        payload: {'text': 'Shelf is clear.', 'thread_id': 't1'},
+        payload: {
+          'text': 'Shelf is clear. ::confirm{title="Water it?"}',
+          'thread_id': 't1',
+        },
       ),
     ];
     await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
@@ -400,7 +403,7 @@ void main() {
       sent.single.items
           .lastWhere((i) => i.kind == HermesRoomItemKind.message)
           .text,
-      'Shelf is clear.',
+      'Shelf is clear.\n\n**Water it?**',
     );
     expect(
       seen.lastWhere((e) => e.event == ConduitEvents.hermesRoomsChanged).scope,

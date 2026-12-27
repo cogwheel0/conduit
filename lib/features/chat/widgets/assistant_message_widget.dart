@@ -118,6 +118,8 @@ import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show shownAnswerText;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -565,13 +567,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               .read(chatMessagesProvider.notifier)
               .contentForStreamingMessage(widget.message.id)
         : null;
-    final raw0 = selectedVersionIndex >= 0
-        ? (widget.message.versions[selectedVersionIndex].content as String?) ??
-              ''
+    final version = selectedVersionIndex >= 0
+        ? widget.message.versions[selectedVersionIndex]
+        : null;
+    final raw0 = version != null
+        ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    // Strip any leftover placeholders from content before parsing
-    return stripAssistantContentPlaceholders(raw0);
+    return shownAnswerText(
+      stripAssistantContentPlaceholders(raw0),
+      chatId: ref.read(activeConversationProvider)?.id,
+      model: version?.model ?? widget.message.model,
+      streaming: version == null && widget.isStreaming,
+    );
   }
 
   void _queueDisplayedContentRefresh([String? overrideContent]) {
@@ -876,10 +884,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
   }
 
-  String _buildTtsPlainTextFallback(String raw) {
-    return _buildTtsPlainTextFromRaw(raw);
-  }
-
   void _resetTtsPlainTextState() {
     final hadCachedText = _ttsPlainText.isNotEmpty;
     final wasPreparing = _isPreparingTtsPlainText;
@@ -921,7 +925,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         debugLabel: 'tts_plain_text',
       );
     } catch (_) {
-      speechText = _buildTtsPlainTextFallback(raw);
+      speechText = readAloudTextOf(raw);
     }
 
     if (requestId != _ttsPlainTextRequestId) {
@@ -1750,7 +1754,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final errorColor = Theme.of(context).colorScheme.error;
     final accentColor = info.showsFailed
         ? errorColor
-        : conduitTheme.buttonPrimary;
+        : conduitTheme.accentTextOnTint;
+    final tint = info.showsFailed ? errorColor : conduitTheme.buttonPrimary;
     final card = queuedCard(
       failed: info.showsFailed,
       parentGone: info.parentGone,
@@ -1790,8 +1795,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       constraints: const BoxConstraints(maxWidth: 560),
       padding: const EdgeInsets.all(Spacing.md),
       decoration: BoxDecoration(
-        color: accentColor.withValues(alpha: 0.08),
-        border: Border.all(color: accentColor.withValues(alpha: 0.22)),
+        color: tint.withValues(alpha: 0.08),
+        border: Border.all(color: tint.withValues(alpha: 0.22)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -2660,7 +2665,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         ? CupertinoIcons.arrow_turn_down_right
                         : Icons.subdirectory_arrow_right,
                     size: IconSize.chip,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                   ),
                   const SizedBox(width: Spacing.xs),
                   Flexible(
@@ -3346,11 +3351,8 @@ class _AssistantFooterAction {
 }
 
 String _buildTtsPlainTextWorker(Map<String, dynamic> payload) {
-  final raw = payload['raw'] as String? ?? '';
-  return _buildTtsPlainTextFromRaw(raw);
+  return readAloudTextOf(payload['raw'] as String? ?? '');
 }
-
-String _buildTtsPlainTextFromRaw(String raw) => readAloudTextOf(raw);
 
 /// Whether any of [statuses] carries the diff of a Hermes edit.
 bool _hasHermesDiff(List<ChatStatusUpdate> statuses) =>

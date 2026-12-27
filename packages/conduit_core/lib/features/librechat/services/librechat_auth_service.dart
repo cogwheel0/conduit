@@ -3,10 +3,12 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/network/password_before_https.dart';
 
 /// Where a password sign-in landed.
 @immutable
@@ -111,9 +113,32 @@ final class LibreChatAuthService {
   final LibreChatHttpClient _client;
   final DateTime Function() _clock;
 
+  static const _refreshPath = '/api/auth/refresh';
+  static const _logoutPath = '/api/auth/logout';
+
   Dio get _dio => _client.dio;
 
   void close() => _client.close();
+
+  /// Throws where [path] at an http address leads to https, so that what signs
+  /// in would only go out on the way there ([passwordNeedsHttps]). LibreChat
+  /// answers a GET of its auth routes with a plain 404, before any session.
+  Future<void> _refuseBeforeHttps(String path) async {
+    final asking = askingWithNothing(
+      server.baseUrl,
+      _dio.httpClientAdapter,
+      headers: {'User-Agent': _client.userAgent},
+    );
+    final refusal = await passwordNeedsHttps(
+      asking,
+      path,
+      hasHeaders: server.customHeaders.isNotEmpty,
+      isServer: (config) =>
+          config.statusCode == 200 &&
+          LibreChatServerInfo.fromJson(config.data) != null,
+    );
+    if (refusal != null) throw refusal;
+  }
 
   /// Signs in with an email (or, on an LDAP server set up that way, a
   /// username) and password. The server picks local or LDAP itself.
@@ -179,14 +204,23 @@ final class LibreChatAuthService {
     }
     final Response<dynamic> response;
     try {
+      await _refuseBeforeHttps(_refreshPath);
       response = await _dio.post<dynamic>(
-        '/api/auth/refresh',
+        _refreshPath,
         options: Options(
           extra: {
             LibreChatRequestExtra.authenticate: false,
             LibreChatRequestExtra.cookies: cookies,
           },
         ),
+      );
+    } on PasswordNotSent catch (error) {
+      // Nothing was asked of the session: it is kept.
+      throw libreChatErrorOf(
+        error,
+        fallback: error.response == null
+            ? null
+            : 'Could not renew the session.',
       );
     } on DioException catch (error) {
       final basePath = Uri.parse(server.baseUrl).path;
@@ -250,8 +284,9 @@ final class LibreChatAuthService {
   /// effort: a session that cannot be reached ends here all the same.
   Future<void> signOut(LibreChatSession session) async {
     try {
+      await _refuseBeforeHttps(_logoutPath);
       await _dio.post<dynamic>(
-        '/api/auth/logout',
+        _logoutPath,
         options: Options(
           headers: {'Authorization': 'Bearer ${session.accessToken}'},
           extra: {
@@ -273,6 +308,7 @@ final class LibreChatAuthService {
     required String fallback,
   }) async {
     try {
+      await _refuseBeforeHttps(path);
       return await _dio.post<dynamic>(
         path,
         data: data,
@@ -280,6 +316,8 @@ final class LibreChatAuthService {
           extra: const {LibreChatRequestExtra.authenticate: false},
         ),
       );
+    } on PasswordNeedsHttps catch (refusal) {
+      throw LibreChatSignInNeedsHttps(refusal.address);
     } on DioException catch (error) {
       throw libreChatErrorOf(error, fallback: fallback);
     }

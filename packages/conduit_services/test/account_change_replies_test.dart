@@ -13,6 +13,7 @@ import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show ChatMessageDeleteOutcome, deleteChatMessageGroup;
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         EarlierMessagesYes,
@@ -448,9 +449,20 @@ void main() {
     }
 
     forgetFinished();
-    final second = await turns.send(
-      SendTurn(model: directModel, text: 'And the tea?', chatId: chatId),
+    SendTurn tea([String? agreement]) => SendTurn(
+      model: directModel,
+      text: 'And the tea?',
+      chatId: chatId,
+      earlierMessages: agreement,
     );
+    // The connection has not had what the account's model was told.
+    final agreement = await turns
+        .send(tea())
+        .then(
+          (_) => '',
+          onError: (Object error) => (error as RpcError).args['agreement']!,
+        );
+    final second = await turns.send(tea(agreement));
     expect(second.chatId, chatId);
     await finished(chatId);
     forgetFinished();
@@ -624,7 +636,13 @@ void main() {
 
     Future<void> regenerate(String model) {
       pick(model);
-      return app.read(regenerateLastMessageProvider)();
+      final earlier = earlierMessagesNotSent(app);
+      if (earlier == null) return app.read(regenerateLastMessageProvider)();
+      return regenerateHistoricalMessageById(
+        app,
+        app.read(chatMessagesProvider).last.id,
+        agreed: EarlierMessagesYes(earlier),
+      );
     }
 
     ChatOwner owner() => chatOwnerOf(app.read(activeConversationProvider));
@@ -777,7 +795,8 @@ void main() {
       );
 
       pick(directModel);
-      await regenerateMessage(app, 'Herons?', null);
+      final yes = EarlierMessagesYes(earlierMessagesNotSent(app)!);
+      await regenerateMessage(app, 'Herons?', null, agreed: yes);
       await answered();
       final versions = app.read(chatMessagesProvider).last.versions;
       expect(versions.single.content, was.content);

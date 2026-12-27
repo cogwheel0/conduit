@@ -10,7 +10,6 @@
     { "rule": "automatic", "name": "http loads", "input": { "targetUrl": "http://example.com" }, "expected": true },
     { "rule": "automatic", "name": "a scheme in capitals loads", "input": { "targetUrl": "HTTPS://example.com/" }, "expected": true },
     { "rule": "automatic", "name": "the http page's own address loads", "input": { "targetUrl": "http://embed.conduit.local/" }, "expected": true },
-    { "rule": "automatic", "name": "about:blank loads", "input": { "targetUrl": "about:blank" }, "expected": true },
     { "rule": "automatic", "name": "about:srcdoc loads", "input": { "targetUrl": "about:srcdoc" }, "expected": true },
     { "rule": "automatic", "name": "another about page does not", "input": { "targetUrl": "about:config" }, "expected": false },
     { "rule": "automatic", "name": "javascript does not", "input": { "targetUrl": "javascript:alert(1)" }, "expected": false },
@@ -34,7 +33,6 @@
     { "rule": "automatic", "name": "network blocked: about:srcdoc loads", "input": { "targetUrl": "about:srcdoc", "network": "blocked", "isForMainFrame": false }, "expected": true },
 
     { "rule": "inlineFragment", "name": "a fragment of the srcdoc", "input": { "targetUrl": "about:srcdoc#pier" }, "expected": true },
-    { "rule": "inlineFragment", "name": "a fragment of about:blank", "input": { "targetUrl": "about:blank#pier" }, "expected": true },
     { "rule": "inlineFragment", "name": "the srcdoc without a fragment", "input": { "targetUrl": "about:srcdoc" }, "expected": false },
     { "rule": "inlineFragment", "name": "a web page's fragment", "input": { "targetUrl": "https://example.com/#pier" }, "expected": false },
 

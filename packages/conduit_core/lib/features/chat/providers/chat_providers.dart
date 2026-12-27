@@ -130,7 +130,16 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, asItsOwners, asTheAccounts;
+    show
+        ChatOwner,
+        asAskedNext,
+        asItsOwners,
+        asTheAccounts,
+        asToldBefore,
+        asToldTo,
+        connectionTold,
+        isAskedNext,
+        toldConnectionOf;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -172,6 +181,8 @@ import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show chatSessionScopedComposerBusyOverrides;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatSessionScopedDraftQueueOverrides;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
+    show heldAnswersProvider;
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 

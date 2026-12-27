@@ -139,7 +139,7 @@ class _HermesTodoCardState extends State<HermesTodoCard> {
                       Icon(
                         Icons.checklist_rounded,
                         size: 18,
-                        color: theme.buttonPrimary,
+                        color: theme.accentGraphic,
                       ),
                       const SizedBox(width: Spacing.sm),
                       Text(
@@ -232,7 +232,7 @@ class _TodoRow extends StatelessWidget {
       HermesTodoStatus.completed => (Icons.check_circle_rounded, theme.success),
       HermesTodoStatus.inProgress => (
         Icons.timelapse_rounded,
-        theme.buttonPrimary,
+        theme.accentText,
       ),
       HermesTodoStatus.cancelled => (Icons.cancel_outlined, theme.textTertiary),
       HermesTodoStatus.pending => (

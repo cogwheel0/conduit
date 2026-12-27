@@ -1359,7 +1359,7 @@ pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String
 
 /// Someone else posted in a channel: the core decides by the settings and
 /// the channel's own (the daemon's `alert`), mobile's rules.
-fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
+pub(crate) fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
     let on_screen = on_screen(cx);
     let viewing = on_screen.shows_channel(&posted.channel_id);
     let l10n = cx.l10n().clone();
@@ -1451,14 +1451,19 @@ fn route_via(
             if !still_in_charge(&accounts, &asked, cx) {
                 return;
             }
-            // A new chat opens with the answer to its send, which a turn that
-            // ends at once overtakes: seen by now, the core is asked again.
-            if params.kind == NotifyKind::Answer
-                && !params.viewing
-                && let OpenRequest::Chat { id } = &open
-            {
+            // Seen by now, as a chat or channel opened meanwhile, or a new
+            // chat, which opens with the answer to its send: a turn that ends
+            // at once overtakes that. The core is asked again.
+            if !params.viewing {
                 let on_screen = on_screen(cx);
-                if on_screen.shows(id) {
+                let seen = match (&params.kind, &open) {
+                    (NotifyKind::Answer, OpenRequest::Chat { id }) => on_screen.shows(id),
+                    (NotifyKind::ChannelMessage, OpenRequest::Channel { id }) => {
+                        on_screen.shows_channel(id)
+                    }
+                    _ => false,
+                };
+                if seen {
                     let params = NotificationRouteParams {
                         foreground: on_screen.in_front(true),
                         viewing: true,

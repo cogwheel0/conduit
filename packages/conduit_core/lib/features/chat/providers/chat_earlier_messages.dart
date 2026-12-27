@@ -1,9 +1,9 @@
 part of 'chat_providers.dart';
 
-/// What of the open temporary chat the account's server has not been sent, as
-/// a model of the account is asked next: what a Direct connection or an Apple
-/// model was told. The person says first whether it may go there
-/// ([EarlierMessagesYes]).
+/// What of the open temporary chat has not been where its next turn goes: to
+/// the account's server, what a Direct connection or an Apple model was told;
+/// to a Direct connection or Private Cloud Compute, what anyone else was. The
+/// person says first whether it may go there ([EarlierMessagesYes]).
 @immutable
 final class EarlierMessages {
   const EarlierMessages._({
@@ -12,7 +12,9 @@ final class EarlierMessages {
     required this.server,
     required this.serverHost,
     required this._asked,
-    required this.hasDocuments,
+    this.hasDocuments = false,
+    this.sendsDocuments = false,
+    this._connection,
   });
 
   final String chatId;
@@ -24,8 +26,11 @@ final class EarlierMessages {
   /// edited, so the ids alone would not tell.
   final String agreement;
 
-  /// What the account's server is called, and its address where another one
-  /// here is called the same.
+  /// The connection it goes to; null for the account's server.
+  final DirectConnectionProfile? _connection;
+
+  /// What the account's server or the connection is called, and its address
+  /// where another one here is called the same.
   final String server;
   final String? serverHost;
 
@@ -34,8 +39,12 @@ final class EarlierMessages {
   /// The name of the model asked next.
   String get model => _asked.name;
 
-  /// Whether a document read on this device is among them: its text stays here.
+  /// Whether a document read on this device is among them whose text stays here.
   final bool hasDocuments;
+
+  /// Whether the text of such a document goes along: a connection is told it
+  /// with the rest, as for any question of a chat.
+  final bool sendsDocuments;
 }
 
 /// A fingerprint of [address] and what [messages] would tell the server there:
@@ -73,16 +82,18 @@ final class EarlierMessagesNotSent extends ChatSendNotSent {
 }
 
 /// [EarlierMessages] of the open chat for a turn on [model], the one selected
-/// when not given; null when there is nothing to ask. A Direct or Apple model
-/// was asked last in a chat with the mark, and every turn of the account's
-/// takes the whole chat along: without the mark all of it has been there.
+/// when not given; null when there is nothing to ask. Every turn takes the
+/// whole chat along, so whoever was asked last has had all of it: a connection
+/// by its mark ([toldConnectionOf]), else the account's server. What stays on
+/// this device asks nothing (Apple On-Device), nor does Hermes, which is not
+/// told apart here.
 EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final asked = model ?? ref.read(selectedModelProvider) as Model?;
   if (chat == null ||
       asked == null ||
       !isUnstoredChat(chat) ||
-      chat.metadata['backend'] != kDirectTransport ||
+      isHermesSessionConversation(chat) ||
       ref.read(reviewerModeProvider) == true ||
       isHermesModel(asked) ||
       isLibreChatModel(asked)) {
@@ -91,19 +102,23 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final binding = (ref.read(directModelRegistryProvider) as DirectModelRegistry)
       .resolve(asked);
   // One minted here whose connection is gone answers nowhere.
-  if (binding == null
-      ? hasReservedDirectIdentity(asked)
-      : binding.source == DirectModelSource.device) {
-    return null;
-  }
+  if (binding == null && hasReservedDirectIdentity(asked)) return null;
+  final told = toldConnectionOf(chat);
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  if (binding?.source == DirectModelSource.device) {
+    return _notToldTo(ref, binding!, asked, chat, messages, told: told);
+  }
+  if (told == null) return null;
   final server =
       (ref.read(activeServerProvider) as AsyncValue<ServerConfig?>).value;
   final others =
-      (ref.read(serverConfigsProvider) as AsyncValue<List<ServerConfig>>)
-          .value ??
+      (ref.read(
+        serverConfigsProvider,
+      ) as AsyncValue<List<ServerConfig>>).value ??
       const <ServerConfig>[];
-  final (name, address) = _serverCalled(server, others);
+  final (name, address) = server == null
+      ? ('', null)
+      : _calledHere(_placeOf(server), others.map(_placeOf));
   return EarlierMessages._(
     chatId: chat.id,
     agreement:
@@ -119,26 +134,73 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   );
 }
 
-/// What the question calls [server], and its address where another server
-/// among [accounts] has the same name. One called by its host has no address
-/// beside it. An address is the host, with its port and path where the host
-/// says no more than the name, or that other server is at the same one.
-(String, String?) _serverCalled(
-  ServerConfig? server,
-  List<ServerConfig> accounts,
-) {
-  if (server == null) return ('', null);
-  String hostOf(ServerConfig config) => Uri.tryParse(config.url)?.host ?? '';
-  final name = configServerDisplayName(server, null);
-  final host = hostOf(server);
-  final namesakes = accounts.where(
-    (other) =>
-        other.url != server.url && configServerDisplayName(other, null) == name,
+/// [earlierMessagesNotSent] for a turn on [asked], a model of this device's
+/// connection [binding].
+EarlierMessages? _notToldTo(
+  dynamic ref,
+  DirectModelBinding binding,
+  Model asked,
+  Conversation chat,
+  List<ChatMessage> messages, {
+  required String? told,
+}) {
+  if (binding.profileId == kAppleOnDeviceProfileId || messages.isEmpty) {
+    return null;
+  }
+  final connections = _connectionsHere(ref);
+  final connection = connections
+      .where((profile) => profile.id == binding.profileId)
+      .firstOrNull;
+  // Without it the turn is refused as one with no connection.
+  if (connection == null) return null;
+  final destination = connectionTold(connection);
+  if (told == destination) return null;
+  _NamedPlace named(DirectConnectionProfile profile) =>
+      (name: profile.name, url: profile.baseUrl);
+  final (name, address) = _calledHere(
+    named(connection),
+    connections.map(named),
+  );
+  return EarlierMessages._(
+    chatId: chat.id,
+    agreement: '$destination ${chat.id} ${_fingerprintOf(null, messages)}',
+    server: name,
+    serverHost: address,
+    asked: asked,
+    sendsDocuments: messages.any(
+      (message) =>
+          message.files?.any(
+            (file) => const {
+              'direct_local',
+              'direct_openrouter_pdf',
+            }.contains(file['source']),
+          ) ??
+          false,
+    ),
+    connection: connection,
+  );
+}
+
+typedef _NamedPlace = ({String name, String url});
+
+_NamedPlace _placeOf(ServerConfig server) =>
+    (name: configServerDisplayName(server, null), url: server.url);
+
+/// What the question calls [place], and its address where another one [here]
+/// has the same name. One called by its host has no address beside it. An
+/// address is the host, with its port and path where the host says no more than
+/// the name, or that other one is at the same one.
+(String, String?) _calledHere(_NamedPlace place, Iterable<_NamedPlace> here) {
+  String hostOf(_NamedPlace place) => Uri.tryParse(place.url)?.host ?? '';
+  final (:name, :url) = place;
+  final host = hostOf(place);
+  final namesakes = here.where(
+    (other) => other.url != url && other.name == name,
   );
   if (namesakes.isEmpty) return (name, null);
   final address =
       name == host || namesakes.any((other) => hostOf(other) == host)
-      ? serverAddressInFull(server.url)
+      ? serverAddressInFull(url)
       : host;
   return name == host ? (address, null) : (name, address);
 }
@@ -161,11 +223,22 @@ final class EarlierMessagesYes {
   _TurnChoices? _choices;
   bool _taken = false;
 
+  /// Whether it holds on to its end for [now], a turn on the same connection in
+  /// the same chat, which an edit has cut since. The chat is marked as told once
+  /// that turn's request leaves ([_ToldMark]).
+  bool _stillFor(EarlierMessages now) {
+    final (to, asked) = (now._connection, agreed._connection);
+    return to != null &&
+        asked != null &&
+        connectionTold(to) == connectionTold(asked) &&
+        now.chatId == agreed.chatId;
+  }
+
   /// The turn's own, where the chat was taken along for it: it has nothing left
   /// to be refused for. Null for any other turn.
-  _TurnChoices? get _takenChoices => _taken ? _choices : null;
+  _TurnChoices? get _takenChoices =>
+      _taken || agreed._connection != null ? _choices : null;
   _TurnUserSettings? get _takenSettings => _taken ? _ready?.settings : null;
-
 }
 
 /// The composer's choices for a turn, but for its model ([turnModelNow]).
@@ -183,6 +256,39 @@ typedef _TurnChoices = ({
 /// own hash can be once the object is gone.
 final _connectionNumbers = Expando<int>('connections-agreed-to');
 int _lastConnectionNumber = 0;
+
+/// What an answer given again on [route] goes with: the [choices] agreed to,
+/// else the composer's now, as the model that answers has them. That need not
+/// be the composer's model.
+({
+  String? reasoningEffort,
+  bool enableWebSearch,
+  bool enableImageGeneration,
+  List<String> toolIds,
+})
+_directSwitches(
+  dynamic ref,
+  _ResolvedDirectRoute route,
+  _TurnChoices? choices,
+) => (
+  reasoningEffort: choices != null
+      ? choices.reasoningEffort
+      : _reasoningEffortOf(ref, route.model),
+  enableWebSearch:
+      choices?.webSearch ??
+      ref.read(webSearchEnabledProvider) as bool &&
+          webSearchAvailableFor(ref.read, route.model),
+  enableImageGeneration:
+      choices?.imageGeneration ??
+      ref.read(imageGenerationEnabledProvider) as bool &&
+          imageGenerationAvailableFor(ref.read, route.model),
+  toolIds: [
+    for (final id
+        in choices?.toolIds ??
+            ref.read(selectedToolIdsProvider) as List<String>)
+      if (id.startsWith(kDirectMcpToolIdPrefix)) id,
+  ],
+);
 
 /// What [readyToTakeEarlierMessages] waited for.
 typedef _HandoverReady = ({
@@ -225,10 +331,10 @@ final class TemporaryChatCannotGoOnException implements TemporaryChatRefused {
       'chats; save the chat, or pick a model that is not the account\'s';
 }
 
-/// Refuses a turn on the selected model that would take what was said before
-/// to the account's server without a [yes] to just that. Nothing of the turn is
-/// written before it. An account that may not have the chat is not asked about
-/// ([TemporaryChatCannotGoOnException]).
+/// Refuses a turn on [model], else the one selected, that would take what was
+/// said before where it has not been without a [yes] to just that. Nothing of
+/// the turn is written before it. An account that may not have the chat is not
+/// asked about ([TemporaryChatCannotGoOnException]).
 void requireEarlierMessagesSent(
   dynamic ref, [
   EarlierMessagesYes? yes,
@@ -240,7 +346,10 @@ void requireEarlierMessagesSent(
   if (!mayStartTemporaryChat(ref.read, model)) {
     throw const TemporaryChatCannotGoOnException();
   }
-  if (yes == null || yes._taken || yes.agreed.agreement != earlier.agreement) {
+  if (yes == null ||
+      (yes._taken
+          ? !yes._stillFor(earlier)
+          : yes.agreed.agreement != earlier.agreement)) {
     throw EarlierMessagesNotSent(earlier);
   }
 }
@@ -276,8 +385,12 @@ Future<void>? readyToTakeEarlierMessages(
     filterIds: asked == null ? const [] : selectedFilterIdsForModel(ref, asked),
     reasoningEffort: asked == null
         ? null
+        : yes.agreed._connection != null
+        ? _reasoningEffortOf(ref, asked)
         : reasoningEffortForModel(ref.read, asked),
   );
+  // A connection has nothing to wait for before its turn.
+  if (yes.agreed._connection != null) return null;
   if (yes._ready case final ready? when _isStillReady(ref, ready)) return null;
   return () async {
     final api = _readApiServiceOrNull(ref);
@@ -305,7 +418,7 @@ Future<void>? readyToTakeEarlierMessages(
         ? await _ensureConnectedSocketSessionId(socket)
         : _connectedSocketSessionId(socket);
     if (needsSocket && socketSession == null) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     yes._ready = (
       api: api,
@@ -329,12 +442,13 @@ bool _isStillReady(dynamic ref, _HandoverReady ready) =>
                 ) ==
                 ready.socket);
 
-/// The last step of what starts, once nothing can refuse it any more: goes on
-/// with the open temporary chat as one of the account's. A new temporary chat
-/// of the account's, with the same messages, takes the old one's place. No chat
-/// changes its owner: what still comes for the old one finds it gone. The queue
-/// and the draft ([draftFollowsChat]) follow by the old and the new id
-/// ([activeConversationInPlaceRemapProvider]).
+/// The last step of what starts, once nothing can refuse it any more. For a
+/// connection nothing changes yet: the chat counts as told to it once the turn's
+/// request leaves ([_ToldMark]). For the account it goes on as one of the
+/// account's: a new one of the account's, with the same messages, takes the old
+/// one's place. No chat changes its owner: what still comes for the old one finds
+/// it gone. The queue and the draft ([draftFollowsChat]) follow by the old and
+/// the new id ([activeConversationInPlaceRemapProvider]).
 ///
 /// Whether it did: false where there was nothing to ask. There is no wait in
 /// it. It throws, and leaves the chat as it was, when the person did not agree
@@ -349,23 +463,28 @@ bool takeAgreedEarlierMessages(
   final now = earlierMessagesNotSent(ref, model: asked);
   if (now == null) return false;
   requireEarlierMessagesSent(ref, yes, asked);
+  final connection = now._connection;
   final ready = yes!._ready;
-  if (ready == null) throw EarlierMessagesNotSent(now);
-  if (!_isStillReady(ref, ready)) {
+  if (connection == null && ready == null) throw EarlierMessagesNotSent(now);
+  if (connection == null && !_isStillReady(ref, ready!)) {
     throw ChatSendNotSent('Not sent: the account or its connection changed.');
   }
   if (ref.read(isChatStreamingProvider) == true) {
     throw ChatSendNotSent('Not sent: the chat changed.');
   }
   // Any chat of an account not ready is cleared.
-  if (!openWebUiAccountStorageIsCertified(ref)) {
+  if (connection == null && !openWebUiAccountStorageIsCertified(ref)) {
     throw ChatSendNotSent('Not sent: its account is not ready.');
   }
   yes.requireWanted?.call();
+  if (connection != null) {
+    yes._taken = true;
+    return false;
+  }
   final chat = ref.read(activeConversationProvider) as Conversation;
   final next = asTheAccounts(
     chat.copyWith(
-      id: newTemporaryChatId(ready.socket),
+      id: newTemporaryChatId(ready!.socket),
       model: asked!.id,
       messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
       updatedAt: DateTime.now(),
@@ -389,35 +508,74 @@ void takeEarlierMessagesToRegenerate(
   TurnModel turn,
 ) {
   final model = turnModelNow(ref, agreed, turn);
-  if (earlierMessagesNotSent(ref, model: model) == null) return;
-  _refuseRegeneratingDeviceDocuments(ref, question);
+  final now = earlierMessagesNotSent(ref, model: model);
+  if (now == null) return;
+  if (now._connection == null) {
+    _refuseRegeneratingDeviceDocuments(ref, question);
+  }
   takeAgreedEarlierMessages(ref, agreed, turn);
 }
 
-/// [chat] with the mark that the connection of [binding] is asked last in it,
-/// so that its account's server has not had all of it.
-Conversation _askedLast(Conversation chat, DirectModelBinding binding) =>
-    chat.copyWith(
-      metadata: <String, dynamic>{
-        ...chat.metadata,
-        'backend': kDirectTransport,
-        'directProfileId': binding.profileId,
-      },
-    );
+/// Who a turn to a connection tells the chat, a message or an answer given
+/// again alike. From its start the chat is the connection's to answer in; it
+/// counts as told to it only once the request [left]. A turn that ends before,
+/// however it ends, needs nothing undone for the next to be asked about.
+final class _ToldMark {
+  _ToldMark(this._ref, this._route, {this.isFirst = false});
 
-/// The open [chat] as the one an answer is given again in on [route]: with its
-/// mark where the chat is stored nowhere and lacks it. The chat's model goes
-/// with it, as one that changes owner shows its own in the picker.
-Conversation _askedNext(Conversation chat, _ResolvedDirectRoute route) =>
-    isUnstoredChat(chat) && chat.metadata['backend'] != kDirectTransport
-    ? _askedLast(chat, route.binding).copyWith(model: route.model.id)
-    : chat;
+  final dynamic _ref;
+  final _ResolvedDirectRoute _route;
 
-/// Opens [from] as [to], with its mark ([_askedNext]), which is part of what
+  /// Whether nothing was said in the chat before the turn: all of it is meant
+  /// for the connection, then.
+  final bool isFirst;
+
+  final _turn = const Uuid().v4();
+
+  bool _isNew(Conversation chat) =>
+      isUnstoredChat(chat) &&
+      toldConnectionOf(chat) != connectionTold(_route.profile);
+
+  /// [chat] with a message for the connection in it.
+  Conversation on(Conversation chat) => isFirst || !_isNew(chat)
+      ? asToldTo(chat, _route.profile)
+      : asAskedNext(chat, _route.profile, turn: _turn);
+
+  /// [chat] as the one an answer is given again in: the same one where the
+  /// connection has it. The chat's model goes with it, as one that changes owner
+  /// shows its own in the picker.
+  Conversation onAnswerAgain(Conversation chat) =>
+      _isNew(chat) ? on(chat).copyWith(model: _route.model.id) : chat;
+
+  Conversation? get _unsent {
+    final open = _ref.read(activeConversationProvider) as Conversation?;
+    return open != null && isAskedNext(open, turn: _turn) ? open : null;
+  }
+
+  bool _left = false;
+
+  /// Whether the open chat still waits for this turn's request to leave. Of a
+  /// turn that left, the chat is not read: its scope can close with the answer.
+  bool get isUnsent => !_left && _unsent != null;
+
+  /// The request leaves this device, or proved to have.
+  void left() {
+    if (_left) return;
+    _left = true;
+    if (_unsent case final open?) {
+      _ref
+          .read(activeConversationProvider.notifier)
+          .set(asToldTo(open, _route.profile));
+    }
+  }
+}
+
+/// Opens [from] as [to], with its mark ([_ToldMark]), which is part of what
 /// owns it: once the run is named under that owner, and with the answer begun in
 /// it, as the transcript is read again from the chat. What it gives back undoes
-/// that, for a run stopped before anything was sent: the mark and the chat's
-/// model go, and the model picked stays.
+/// that, for a run that ended before anything was sent, as nothing was said
+/// either: the mark and the chat's model are what they were, and the model
+/// picked stays.
 void Function() _showAskedNext(
   dynamic ref, {
   required Conversation from,
@@ -439,19 +597,17 @@ void Function() _showAskedNext(
   return () {
     final model = ref.read(selectedModelProvider) as Model?;
     final chat = ref.read(activeConversationProvider) as Conversation;
-    show(
-      chat.copyWith(
-        model: from.model,
-        metadata: {...chat.metadata}
-          ..remove('backend')
-          ..remove('directProfileId')
-          ..addAll({'backend': ?from.metadata['backend']}),
-      ),
-    );
+    show(asToldBefore(chat.copyWith(model: from.model), from));
     ref.read(selectedModelProvider.notifier).set(model);
     if (picked) pick.set(true);
   };
 }
+
+List<DirectConnectionProfile> _connectionsHere(dynamic ref) =>
+    (ref.read(
+      effectiveDirectConnectionProfilesProvider,
+    ) as AsyncValue<List<DirectConnectionProfile>>).value ??
+    const [];
 
 /// Whether what the composer holds for the chat [previousId] goes along to
 /// [nextId]: the open chat is the same one under another id, as when a Hermes

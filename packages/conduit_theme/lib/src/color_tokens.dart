@@ -149,6 +149,31 @@ ColorChannels legibleDestructive({
   return withMinContrast(base, background, 4.5);
 }
 
+/// What words and icons in the accent are drawn on in [variant]: the page,
+/// cards, menus, muted fills and the sidebar.
+List<int> accentLayers(ThemeVariant variant) => <int>[
+  variant.background,
+  variant.card,
+  variant.popover,
+  variant.muted,
+  variant.sidebarBackground,
+];
+
+/// The same under a tint of the accent.
+List<int> accentTintLayers(ThemeVariant variant) => <int>[
+  for (final layer in accentLayers(variant))
+    mixColor(layer, variant.primary, 0.15),
+];
+
+/// [variant]'s primary, which is a fill and only has to read under its own
+/// label, with its lightness moved as far as [ratio] on [layers] needs.
+ColorChannels _accentOn(ThemeVariant variant, List<int> layers, double ratio) =>
+    layers.fold(
+      ColorChannels.fromArgb(variant.primary),
+      (color, layer) =>
+          withMinContrast(color, ColorChannels.fromArgb(layer), ratio),
+    );
+
 /// The phone's computed colour tokens, in the order they are written. The
 /// names are the fields of the Flutter app's `AppColorTokens`.
 const List<String> kComputedColorTokens = <String>[
@@ -164,6 +189,9 @@ const List<String> kComputedColorTokens = <String>[
   'brandTone60',
   'brandOn60',
   'brandOn90',
+  'accentText',
+  'accentTextOnTint',
+  'accentGraphic',
   'accentIndigo60',
   'accentOnIndigo60',
   'accentTeal60',
@@ -232,6 +260,9 @@ Map<String, ColorChannels> computedColorTokens(
     'brandTone60': c(variant.primary),
     'brandOn60': c(variant.primaryForeground),
     'brandOn90': c(variant.primaryForeground),
+    'accentText': _accentOn(variant, accentLayers(variant), 4.5),
+    'accentTextOnTint': _accentOn(variant, accentTintLayers(variant), 4.5),
+    'accentGraphic': _accentOn(variant, accentLayers(variant), 3),
     'accentIndigo60': c(variant.secondary),
     'accentOnIndigo60': c(variant.secondaryForeground),
     'accentTeal60': c(variant.accent),

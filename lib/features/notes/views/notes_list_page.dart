@@ -561,7 +561,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
                               const SizedBox(width: Spacing.xs),
                               Icon(
                                 UiUtils.pinIcon,
-                                color: theme.buttonPrimary,
+                                color: theme.accentText,
                                 size: 14,
                               ),
                             ],

@@ -217,7 +217,7 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     bold: const TextStyle(fontWeight: FontWeight.bold).withBoldText(boldText),
     italic: const TextStyle(fontStyle: FontStyle.italic),
     link: TextStyle(
-      color: theme.buttonPrimary,
+      color: theme.accentText,
       decoration: TextDecoration.underline,
     ),
   );
@@ -2512,7 +2512,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                     icon: Platform.isIOS
                         ? CupertinoIcons.arrow_clockwise
                         : Icons.refresh_rounded,
-                    iconColor: theme.buttonPrimary,
+                    iconColor: theme.accentText,
                     tooltip: l10n.retry,
                     onPressed: () => unawaited(
                       _attachments.retry(
@@ -3179,7 +3179,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             const SizedBox(height: Spacing.lg),
             AdaptiveButton.child(
               onPressed: _leaveMissingNote,
-              color: sidebarTheme.primary,
+              color: theme.accentText,
               style: AdaptiveButtonStyle.bordered,
               borderRadius: BorderRadius.circular(AppBorderRadius.button),
               child: Row(

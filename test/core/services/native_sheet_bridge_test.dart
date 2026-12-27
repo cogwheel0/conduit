@@ -104,7 +104,7 @@ void main() {
       iconArgb: 0xffb7afbf,
       borderArgb: 0xff39333e,
       accentArgb: 0xffb998d0,
-      onAccentArgb: 0xff1c1023,
+      accentFillArgb: 0xff8a5fa8,
       destructiveArgb: 0xffff6b6b,
     );
 
@@ -124,7 +124,7 @@ void main() {
     check(platformTheme.iconArgb).equals(theme.iconArgb);
     check(platformTheme.borderArgb).equals(theme.borderArgb);
     check(platformTheme.accentArgb).equals(theme.accentArgb);
-    check(platformTheme.onAccentArgb).equals(theme.onAccentArgb);
+    check(platformTheme.accentFillArgb).equals(theme.accentFillArgb);
     check(platformTheme.destructiveArgb).equals(theme.destructiveArgb);
   });
 
@@ -150,7 +150,7 @@ void main() {
       iconArgb: 7,
       borderArgb: 8,
       accentArgb: 9,
-      onAccentArgb: 10,
+      accentFillArgb: 10,
       destructiveArgb: 11,
     );
     const second = NativeSheetThemeConfig(
@@ -164,7 +164,7 @@ void main() {
       iconArgb: 7,
       borderArgb: 8,
       accentArgb: 9,
-      onAccentArgb: 10,
+      accentFillArgb: 10,
       destructiveArgb: 11,
     );
 

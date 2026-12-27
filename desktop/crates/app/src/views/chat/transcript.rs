@@ -2158,6 +2158,18 @@ mod tests {
         })
     }
 
+    /// Answer `id` of chat `c1` begins.
+    fn started(id: &str) -> Event {
+        Event::TurnStarted(conduit_protocol::TurnStarted {
+            display_names: Default::default(),
+            over: vec![],
+            companion_ids: vec![],
+            chat_id: "c1".into(),
+            message_id: id.into(),
+            model: "m".into(),
+        })
+    }
+
     /// A message with only what these tests set: every other field as the
     /// wire leaves it out.
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
@@ -2948,16 +2960,7 @@ mod tests {
         };
         store.update(cx, |s, cx| {
             s.regenerate("a1", None, cx);
-            s.on_event(
-                &Event::TurnStarted(conduit_protocol::TurnStarted {
-                    over: vec![],
-                    companion_ids: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a2".into(),
-                    model: "m".into(),
-                }),
-                cx,
-            );
+            s.on_event(&started("a2"), cx);
         });
         check(cx);
         for n in 1..=3 {
@@ -2976,6 +2979,7 @@ mod tests {
             ..message("a2", "assistant", "New line 1.")
         };
         new.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -3724,16 +3728,7 @@ mod tests {
         });
         store.update(cx, |s, cx| {
             s.regenerate("a1", None, cx);
-            s.on_event(
-                &Event::TurnStarted(conduit_protocol::TurnStarted {
-                    over: vec![],
-                    companion_ids: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a2".into(),
-                    model: "m".into(),
-                }),
-                cx,
-            );
+            s.on_event(&started("a2"), cx);
         });
         cx.run_until_parked();
         for n in 1..=16 {
@@ -3960,16 +3955,7 @@ mod tests {
         });
         store.update(cx, |s, cx| {
             s.regenerate("a1", None, cx);
-            s.on_event(
-                &Event::TurnStarted(conduit_protocol::TurnStarted {
-                    over: vec![],
-                    companion_ids: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a2".into(),
-                    model: "m".into(),
-                }),
-                cx,
-            );
+            s.on_event(&started("a2"), cx);
         });
         cx.run_until_parked();
         for n in 1..=12 {
@@ -4196,18 +4182,7 @@ mod tests {
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
-        store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(conduit_protocol::TurnStarted {
-                    over: vec![],
-                    companion_ids: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a1".into(),
-                    model: "m".into(),
-                }),
-                cx,
-            )
-        });
+        store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
         stream(&store, 1, cx);
         complete_turn(&store, &daemon, &question, 1, cx);
         cx.executor()
@@ -4382,18 +4357,7 @@ mod tests {
         // A turn that starts and ends before its row is drawn: one long
         // paragraph (parsed off the main thread), and suggestions, which a
         // row first drawn done shows at once.
-        store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(conduit_protocol::TurnStarted {
-                    over: vec![],
-                    companion_ids: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a1".into(),
-                    model: "m".into(),
-                }),
-                cx,
-            )
-        });
+        store.update(cx, |s, cx| s.on_event(&started("a1"), cx));
         let long = "A long paragraph about the tides and the moon. ".repeat(100);
         let done = ChatMessageDto {
             blocks: vec![
@@ -4590,6 +4554,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    display_names: Default::default(),
                     over: vec![],
                     companion_ids: vec!["a1".into(), "b1".into()],
                     chat_id: "c1".into(),
@@ -4628,6 +4593,7 @@ mod tests {
             },
         ];
         done.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: Some(1),

@@ -682,7 +682,11 @@ void main() {
     () async {
       final asked = provider.requests.length;
       await calls.start(CallStart(model: model));
-      await window.until(() => window.last?.phase == CallPhase.listening);
+      await window.reaches(
+        () =>
+            window.listens.isNotEmpty &&
+            window.last?.phase == CallPhase.listening,
+      );
       calls.report(
         CallReport(
           kind: CallReportKind.words,
@@ -691,14 +695,10 @@ void main() {
         ),
       );
       // What a mute asks for; the window says no more once the call is over.
-      String? last;
-      unawaited(
-        runtime.calls.input.finishListening().words.then((w) => last = w),
-      );
+      final last = runtime.calls.input.finishListening().words;
       await calls.mute();
       await calls.end();
-      await pumpEventQueue();
-      expect(last, '');
+      expect(await last, '');
       expect(provider.requests, hasLength(asked));
     },
   );

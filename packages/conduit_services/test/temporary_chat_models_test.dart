@@ -261,16 +261,17 @@ void main() {
   ]) {
     for (final closed in [false, true]) {
       test('${order.map((by) => by.name).join(', then ')}, its session '
-          '${closed ? 'closed' : 'open'}: each is told all that was said, the '
-          'account\'s server only after a yes', () async {
+          '${closed ? 'closed' : 'open'}: each is told all that was said, one '
+          'elsewhere only after a yes to what it had not been told', () async {
         var chatId = await begunWith(order.first);
         final said = ['Herons?', _answer(order.first, 'Herons?')];
         for (final (index, by) in order.indexed.skip(1)) {
           if (closed) turns.forgetIdle(chatId);
           check(turns.hasScope(chatId)).equals(!closed);
           final before = asked();
-          final unsaid =
-              by == _By.openWebUi && order[index - 1] != _By.openWebUi;
+          // The Mac's own model runs here: what it is told goes nowhere.
+          final unsaid = by != _By.apple && order[index - 1] != by;
+          final handedOver = unsaid && by == _By.openWebUi;
           if (unsaid) {
             await check(
               turns.send(
@@ -279,7 +280,10 @@ void main() {
             ).throws<RpcError>(
               (it) => it.has((e) => e.args, 'args')
                 ..['reason'].equals('earlierMessagesNotSent')
-                ..['server'].equals('Lab')
+                ..['server'].equals(by == _By.direct ? 'Scripted' : 'Lab')
+                ..['model'].equals(
+                  by == _By.direct ? 'scripted-model' : 'harbor-model',
+                )
                 ..not((it) => it.containsKey('serverHost'))
                 ..not((it) => it.containsKey('documents')),
             );
@@ -292,9 +296,10 @@ void main() {
           final sent = await ask(by, 'Egrets?', chatId);
           check((await endOf(sent.assistantMessageId).future).ok).isTrue();
           await turns.settled(sent.chatId);
-          // Another chat, the account's, after a yes; the same one otherwise.
-          check(sent.chatId == chatId).equals(!unsaid);
-          if (unsaid) {
+          // Another chat, the account's, after a yes to that; the same one
+          // otherwise.
+          check(sent.chatId == chatId).equals(!handedOver);
+          if (handedOver) {
             check(remaps).last.equals((chatId, sent.chatId));
             check(turns.hasScope(chatId)).isFalse();
             check(turns.temporary.contains(chatId)).isFalse();
@@ -492,10 +497,8 @@ void main() {
           .where((file) => !file.path.endsWith('.owner'));
 
   /// A yes to what [chatId]'s next turn on the account's model asks.
-  Future<String> yesFor(String chatId) => turns
-      .send(
-        SendTurn(model: models[_By.openWebUi], text: 'Egrets?', chatId: chatId),
-      )
+  Future<String> yesFor(String chatId, [_By by = _By.openWebUi]) => turns
+      .send(SendTurn(model: models[by], text: 'Egrets?', chatId: chatId))
       .then(
         (_) => '',
         onError: (Object e) => (e as RpcError).args['agreement']!,
@@ -874,61 +877,73 @@ void main() {
     await ask(_By.direct, 'Egrets?', chatId);
   });
 
-  test('a Standard call takes it along as it listens, and says its words '
-      'there', () async {
-    final container = runtime.container;
-    final settings = container.read(appSettingsProvider.notifier);
-    final mode = container.read(appSettingsProvider).voiceCallMode;
-    addTearDown(() => settings.setVoiceCallMode(mode));
-    await settings.setVoiceCallMode(VoiceCallMode.standard);
-    final speech = SpeechService(
-      container,
-      events: events,
-      voice: VoiceService(container),
+  for (final (first, next) in [
+    (_By.direct, _By.openWebUi),
+    (_By.openWebUi, _By.direct),
+  ]) {
+    test(
+      'a Standard call on ${next.name} asks what ${first.name} was told, takes '
+      'it along as it listens, and says its words there',
+      () async {
+        final container = runtime.container;
+        final settings = container.read(appSettingsProvider.notifier);
+        final mode = container.read(appSettingsProvider).voiceCallMode;
+        addTearDown(() => settings.setVoiceCallMode(mode));
+        await settings.setVoiceCallMode(VoiceCallMode.standard);
+        final speech = SpeechService(
+          container,
+          events: events,
+          voice: VoiceService(container),
+        );
+        final calls = CallsService(
+          container,
+          events: events,
+          turns: turns,
+          ports: runtime.calls,
+          speech: speech,
+        );
+        addTearDown(() async {
+          events.detach('call');
+          await calls.dispose();
+          await speech.dispose();
+        });
+        final window = CallWindow(events, calls, speech, name: 'call')
+          ..holdSpeech = true;
+        final chatId = await begunWith(first);
+        final moved = remapWaits[chatId] = Completer<String>();
+        // What is read aloud goes on while it is asked, and stops for the call.
+        await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+        await window.reaches(() => window.spoken.isNotEmpty);
+        await check(
+          calls.start(CallStart(chatId: chatId, model: models[next])),
+        ).throws<RpcError>();
+        check(window.speechStops).equals(0);
+        await calls.start(
+          CallStart(
+            chatId: chatId,
+            model: models[next],
+            earlierMessages: await yesFor(chatId, next),
+          ),
+        );
+        check(window.speechStops).equals(1);
+        window.spoken.clear();
+        await window.reaches(() => window.listens.isNotEmpty);
+        check(window.listens).length.equals(1);
+        // The account's goes on as another chat, a connection's as it is.
+        final id = next == _By.openWebUi ? await moved.future : chatId;
+        await window.reaches(() => window.last?.phase == CallPhase.listening);
+        check(window.last!.chatId).equals(id);
+        window.say(window.listens.single.listen, 'And egrets?');
+        await window.reaches(() => window.spoken.isNotEmpty);
+        check(
+          next == _By.openWebUi
+              ? _wordsOf(owui.chats.completions.last['messages'])
+              : _wordsOf(provider.requests.last),
+        ).deepEquals(['Herons?', _answer(first, 'Herons?'), 'And egrets?']);
+        await calls.end();
+      },
     );
-    final calls = CallsService(
-      container,
-      events: events,
-      turns: turns,
-      ports: runtime.calls,
-      speech: speech,
-    );
-    addTearDown(() async {
-      events.detach('call');
-      await calls.dispose();
-      await speech.dispose();
-    });
-    final window = CallWindow(events, calls, speech, name: 'call')
-      ..holdSpeech = true;
-    final chatId = await begunWith(_By.direct);
-    final moved = remapWaits[chatId] = Completer<String>();
-    // What is read aloud goes on while it is asked, and stops for the call.
-    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
-    await window.reaches(() => window.spoken.isNotEmpty);
-    await check(
-      calls.start(CallStart(chatId: chatId, model: models[_By.openWebUi])),
-    ).throws<RpcError>();
-    check(window.speechStops).equals(0);
-    await calls.start(
-      CallStart(
-        chatId: chatId,
-        model: models[_By.openWebUi],
-        earlierMessages: await yesFor(chatId),
-      ),
-    );
-    check(window.speechStops).equals(1);
-    window.spoken.clear();
-    await window.reaches(() => window.listens.isNotEmpty);
-    check(window.listens).length.equals(1);
-    final next = await moved.future;
-    await window.reaches(() => window.last?.phase == CallPhase.listening);
-    check(window.last!.chatId).equals(next);
-    window.say(window.listens.single.listen, 'And egrets?');
-    await window.reaches(() => window.spoken.isNotEmpty);
-    check(_wordsOf(owui.chats.completions.last['messages']))
-        .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
-    await calls.end();
-  });
+  }
 
   test('Save Chat takes a message that waits along, and its Send goes out in '
       'the saved chat', () async {

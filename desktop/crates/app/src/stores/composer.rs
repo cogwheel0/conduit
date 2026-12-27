@@ -753,6 +753,10 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     is_hermes_agent_id(&model.id)
 }
 
+/// The agent a Hermes connection answers with unless another is picked
+/// (`kHermesDefaultModelId`): offered while Hermes is set up, reachable or not.
+pub const HERMES_DEFAULT_AGENT: &str = "hermes:agent:default";
+
 pub fn is_hermes_agent_id(id: &str) -> bool {
     id.starts_with("hermes:agent:")
 }
@@ -1545,10 +1549,7 @@ impl ComposerStore {
                         if std::mem::take(&mut s.looks_for_model) {
                             s.look_for_model(cx);
                         }
-                        if s.said_no_model && !s.lacks_model() {
-                            s.said_no_model = false;
-                            cx.emit(ComposerEvent::ModelChosen);
-                        }
+                        s.model_may_have_come(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -4686,6 +4687,7 @@ impl ComposerStore {
                                 s.draft_model = found.model_ids.first().cloned();
                                 s.refresh_options(cx);
                                 s.follow_model_options(cx);
+                                s.model_may_have_come(cx);
                             }
                             Err(e) => log::info!("folders.draftModel: {e}"),
                         }
@@ -4991,6 +4993,7 @@ impl ComposerStore {
         {
             self.read_draft(key, cx);
         }
+        self.put_unsent_back(cx);
     }
 
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
@@ -5027,6 +5030,7 @@ impl ComposerStore {
                         _ => s.draft_unknown = true,
                     }
                     s.end_draft_read(cx);
+                    s.put_unsent_back(cx);
                 });
             },
         ));
@@ -5217,6 +5221,10 @@ impl ComposerStore {
             .find(|a| a.held_id().as_ref() == Some(held))
             .map(|a| a.local_id)
         else {
+            let refusal = UploadError::from_rpc(e);
+            if refusal.reason.as_deref() == Some("heldFileGone") {
+                self.gone_from_unsent(held, &refusal.message);
+            }
             return false;
         };
         let mut refusal = UploadError::from_rpc(e);
@@ -5388,7 +5396,7 @@ impl ComposerStore {
         self.code_interpreter = false;
         self.draft = None;
         (self.asked_temporary, self.temporary) = (None, true);
-        self.owed.forget();
+        self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
@@ -5610,27 +5618,6 @@ pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary>
 /// LibreChat's, which have rules of their own.
 pub fn beyond_account_rights(model: &ModelSummary) -> bool {
     model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
-}
-
-/// An answer's model, `id`, as its header names it: as the picker names it
-/// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
-/// offers it); else by the name the answer kept when it was written
-/// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is. A Hermes agent's
-/// id is the same on every connection: there the kept name comes first, unless
-/// it is only the id.
-pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
-    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
-    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
-        return kept.to_string();
-    }
-    list.and_then(|list| {
-        find_model(list, id)
-            .map(|m| m.name.clone())
-            .or_else(|| list.agent_names.get(id).cloned())
-    })
-    .or_else(|| kept.map(str::to_string))
-    .unwrap_or_else(|| id.to_string())
 }
 
 /// How a model is named on screen: with its direct connection, when it
@@ -6109,34 +6096,6 @@ mod tests {
                 .any(|r| matches!(r, PickerRow::Model(m) if m.id == "hidden")),
             "{rows:?}"
         );
-    }
-
-    #[test]
-    fn an_answer_falls_back_to_the_name_it_kept_for_a_model_not_on_offer() {
-        let mut list = laid_out();
-        list.models[1].name = "Basil 7B".into();
-        // On offer: as the picker names it, whatever the answer kept.
-        assert_eq!(
-            answer_model_name(Some(&list), "b", Some("Older Name")),
-            "Basil 7B"
-        );
-        // Not on offer (a Hermes agent id after a confirmed switch): the
-        // name the answer kept.
-        let agent_id = "hermes:agent:desktop:7f3a9c";
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some(" Demo Model Large ")),
-            "Demo Model Large"
-        );
-        assert_eq!(
-            answer_model_name(None, agent_id, Some("Demo Model Large")),
-            "Demo Model Large"
-        );
-        // Nothing kept: the id as it is.
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some("  ")),
-            agent_id
-        );
-        assert_eq!(answer_model_name(Some(&list), agent_id, None), agent_id);
     }
 
     #[test]

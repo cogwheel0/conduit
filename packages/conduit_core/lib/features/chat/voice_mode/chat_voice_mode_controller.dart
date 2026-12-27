@@ -15,6 +15,8 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show shownAnswerText;
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -579,7 +581,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             return;
           }
-          _resetRuntime();
+          _resetRuntime(firstTurn: agreed);
           _account?.close();
           _account = account;
           keepsAccount = true;
@@ -738,8 +740,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
               cancelIfRequested();
               if (startNewConversation) {
                 startNewChat(ref, modelForNewConversation: model);
-              } else if (takeAgreedEarlierMessages(ref, agreed)) {
-                _firstTurn = agreed;
+              } else {
+                takeAgreedEarlierMessages(ref, agreed);
               }
             },
           );
@@ -2149,6 +2151,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   String? _visibleAssistantText([List<ChatMessage>? messages]) {
     final message = _activeAssistantMessage(messages);
     if (message == null) return null;
+    String shown(String text) => shownAnswerText(
+      text,
+      chatId: ref.read(activeConversationProvider)?.id,
+      model: message.model,
+      streaming: message.isStreaming,
+    );
     // Once the transport marks the response done it has flushed the buffered
     // text into the message, while `streamingContentProvider` may still hold
     // an earlier frame. The message is authoritative from that point.
@@ -2160,11 +2168,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         message.isStreaming &&
         _isLastStreamingAssistant(message, messages)) {
       final visible = ref.read(streamingContentProvider);
-      if (visible != null && visible.isNotEmpty) {
-        return visible;
-      }
+      if (visible != null && visible.isNotEmpty) return shown(visible);
     }
-    return message.content;
+    return shown(message.content);
   }
 
   bool _isLastStreamingAssistant(
@@ -2468,8 +2474,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
   }
 
-  void _resetRuntime() {
-    _firstTurn = null;
+  void _resetRuntime({EarlierMessagesYes? firstTurn}) {
+    _firstTurn = firstTurn;
     _bargeInSettingSub?.close();
     _bargeInSettingSub = null;
     _selectedModelSub?.close();

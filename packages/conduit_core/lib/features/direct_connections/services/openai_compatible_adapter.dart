@@ -431,6 +431,7 @@ final class OpenAiCompatibleAdapter
             transportCompletedCleanly = emitter.completedSuccessfully;
           } else {
             final requestBody = _chatRequestBody(request, profile);
+            request.leaving(transportCancelToken);
             final response = await dio.post<ResponseBody>(
               _completionEndpoint(profile),
               cancelToken: transportCancelToken,
@@ -551,6 +552,7 @@ final class OpenAiCompatibleAdapter
         'Image generation requires a text prompt.',
       );
     }
+    request.leaving(cancelToken);
 
     // The model asked to refine the words does not see the pictures: with some,
     // the words go as they are.
@@ -879,6 +881,7 @@ final class OpenAiCompatibleAdapter
           }
         }),
       );
+      request.leaving(roundCancelToken);
       final response = await dio.post<ResponseBody>(
         _completionEndpoint(profile),
         cancelToken: roundCancelToken,
@@ -1159,6 +1162,7 @@ final class OpenAiCompatibleAdapter
           }
         }),
       );
+      request.leaving(roundCancelToken);
       final response = await dio.post<ResponseBody>(
         // Also the endpoint for a Chat Completions profile's routed tool turn.
         'responses',

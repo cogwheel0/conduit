@@ -649,6 +649,7 @@ final class OllamaAdapter
                       ollamaKeepAliveApiValue(keepAlive),
                     ),
             );
+            request.leaving(transportCancelToken);
             final response = await dio.post<ResponseBody>(
               'api/chat',
               cancelToken: transportCancelToken,

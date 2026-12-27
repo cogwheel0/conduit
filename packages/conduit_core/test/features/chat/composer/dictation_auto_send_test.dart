@@ -8,6 +8,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -17,6 +18,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -340,6 +342,26 @@ void main() {
       check(on(container)).isTrue();
       await pumpEventQueue();
       check(on(container)).isFalse();
+    });
+
+    test('the reading direction is the account\'s in its chats, and each '
+        'paragraph\'s own in the others', () async {
+      Future<ChatTextDirection> direction(Model model) async {
+        final container = open(model: model);
+        container.listen(chatReadingDirectionProvider, (_, _) {});
+        await pumpEventQueue();
+        return container.read(chatReadingDirectionProvider);
+      }
+
+      server.settings = {
+        'ui': {'chatDirection': 'RTL'},
+      };
+      check(await direction(account)).equals(ChatTextDirection.rightToLeft);
+      check(await direction(rig)).equals(ChatTextDirection.auto);
+      server
+        ..settings = {'ui': <String, dynamic>{}}
+        ..interfaceDefaults = {'chatDirection': 'LTR'};
+      check(await direction(account)).equals(ChatTextDirection.leftToRight);
     });
 
     test('is off as soon as one of its two reads fails', () async {
