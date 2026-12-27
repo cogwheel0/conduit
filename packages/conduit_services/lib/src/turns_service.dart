@@ -21,6 +21,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart'
     show canUsePersistedOpenWebUiPrompt;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
+    show heldAnswersProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
@@ -267,6 +269,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // account closes it, its running turn with it. A chat stored in none
     // stays open, its answer running on ([accountChangeEndsChat]).
     _accountWatches = <ProviderSubscription<Object?>>[
+      _container.listen<Set<String>>(heldAnswersProvider, (_, _) {
+        for (final session in _sessions) {
+          _project(session);
+        }
+      }),
       _container.listen<Object?>(openWebUiAuthSessionEpochProvider, (
         previous,
         next,
@@ -4191,6 +4198,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// Whether the server holds the answer to [answerId]'s request until the
+  /// reply is written, and has let the time to refuse it pass: the turn starts
+  /// then, though its send has not settled.
+  bool _heldPastRefusal(String answerId) =>
+      _container.read(heldAnswersProvider).contains(answerId);
+
   void _maybeStart(
     _ChatSession session,
     _PendingTurn pending,
@@ -4240,8 +4253,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // once its send has, by which time a new chat has the server's id.
     final chatId = session.scope.conversation?.id;
     if (chatId == null ||
-        (!clientOwned && !pending.sendSettled && !pending.committed) ||
-        (pending.startsOnceTaken && !pending.taken)) {
+        !_heldPastRefusal(answer.id) &&
+            ((!clientOwned && !pending.sendSettled && !pending.committed) ||
+                (pending.startsOnceTaken && !pending.taken))) {
       return;
     }
     final index = messages.indexOf(answer);

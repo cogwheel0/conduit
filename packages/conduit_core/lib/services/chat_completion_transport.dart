@@ -103,6 +103,7 @@ final class ChatCompletionSession {
     this.jsonPayload,
     this.abort,
     this.refusal,
+    this.unconnected = false,
   });
 
   /// Direct HTTP streamed completion.
@@ -134,6 +135,7 @@ final class ChatCompletionSession {
     /// request's `message_ids`. Defaults to just [taskId].
     List<String>? taskIds,
     Future<void> Function()? abort,
+    bool unconnected = false,
   }) => ChatCompletionSession._(
     transport: ChatCompletionTransport.taskSocket,
     messageId: messageId,
@@ -142,6 +144,7 @@ final class ChatCompletionSession {
     taskId: taskId,
     taskIds: List<String>.unmodifiable(taskIds ?? <String>[taskId]),
     abort: abort,
+    unconnected: unconnected,
   );
 
   /// Socket-only resume of an in-flight chat that is still generating on the
@@ -188,6 +191,11 @@ final class ChatCompletionSession {
   /// Which transport mode the server chose.
   final ChatCompletionTransport transport;
 
+  /// Whether no socket was connected as the request went out: [sessionId] is
+  /// then the app's own, and the reply is read as the server stores it until a
+  /// socket connects.
+  final bool unconnected;
+
   /// What the server refused the request with, whose saved answer this session
   /// reads instead: an error saved with it often has the words alone.
   final ChatMessageError? refusal;
@@ -195,8 +203,9 @@ final class ChatCompletionSession {
   /// The assistant message ID for this completion.
   final String messageId;
 
-  /// The socket session ID used for this request, or `null` when the socket
-  /// was not connected at request time (httpStream fallback).
+  /// The socket session ID used for this request, the app's own when
+  /// [unconnected], or `null` when the socket was not connected at request
+  /// time (httpStream fallback).
   final String? sessionId;
 
   /// The conversation (chat) ID, if available.

@@ -167,6 +167,51 @@ void main() {
       });
     });
 
+    for (final hasSocket in [false, true]) {
+      test(
+        'a reply asked for with no socket connected is read every 2 s as '
+        'it is written, ${hasSocket ? 'and until one connects' : 'none at all'}',
+        () {
+          fakeAsync((async) {
+            final server = FakeChatServer([
+              stillStreaming('Two'),
+              stillStreaming('Two herons '),
+              // What was written before the socket came is read once more.
+              if (hasSocket) stillStreaming('Two herons on '),
+              finished('Two herons on the pier.'),
+            ]);
+            final socket = hasSocket ? FakeStreamSocket() : null;
+            socket?.setTransport(connected: false);
+            final (:log, stream: _) = attachTaskSocketStream(
+              api: fakeApi(server),
+              socket: socket,
+              unconnected: true,
+            );
+            async.elapse(const Duration(seconds: 2));
+            check(log.reply.content).equals('Two');
+            async.elapse(const Duration(seconds: 2));
+            check(log.reply.content).equals('Two herons ');
+            check(server.chatFetches).equals(2);
+
+            if (socket != null) {
+              socket
+                ..setTransport(connected: true, sessionId: 'sess-2')
+                ..emitHealth();
+              async.elapse(const Duration(milliseconds: 500));
+              check(server.chatFetches).equals(3);
+              emitDeltaOnSession(socket, 'the pier', 'sess-2');
+              async.elapse(const Duration(seconds: 9));
+              check(log.reply.content).equals('Two herons on the pier');
+              check(server.chatFetches).equals(3);
+            }
+            async.elapse(const Duration(seconds: 2));
+            check(log.finishCount).equals(1);
+            check(log.reply.content).equals('Two herons on the pier.');
+          });
+        },
+      );
+    }
+
     test('after a terminal finish_reason with no done, polls come 2 s apart '
         'and the reply finishes after three stable ones', () {
       fakeAsync((async) {

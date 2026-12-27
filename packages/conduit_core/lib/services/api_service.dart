@@ -420,6 +420,11 @@ class ApiService extends _ApiServiceBase
   /// saved chat sent without a socket session.
   static const Duration heldCompletionReceiveTimeout = Duration(minutes: 10);
 
+  /// How long the server may refuse such a request before its message counts as
+  /// taken ([onAnswersHeld]). A refusal after that ends the answer as failed.
+  @visibleForTesting
+  static Duration heldRefusalWindow = const Duration(seconds: 3);
+
   /// How long, after such a request ran out of time, the saved reply is
   /// waited for before the turn ends with what the server has saved so far.
   static const Duration heldReplyWaitLimit = Duration(minutes: 20);
