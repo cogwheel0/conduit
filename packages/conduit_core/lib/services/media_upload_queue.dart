@@ -794,6 +794,8 @@ extension _UploadExecution on MediaUploadCoordinator {
             status: status,
             fileId: entry.fileId ?? existing.fileId,
             error: entry.lastError,
+            refusedForGood: uploader.wasRefused(id),
+            serverReason: uploader.serverReason(id),
             isImage: isImage,
           );
           _updateAttachmentIfOwned(filePath, inflight, newState);

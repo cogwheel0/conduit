@@ -53,21 +53,23 @@ void main() {
     });
   }
 
-  test('a failed file says its reason, or its error where the app has no words '
-      'of its own', () {
+  test('a failed file says its reason, or that it was not uploaded where the '
+      'app has no words of its own', () {
     final l10n = lookupAppLocalizations(const Locale('de'));
-    String said(String? error, [FileRefusal? refusal]) => failedFileText(
-      l10n,
-      FileUploadState(
-        file: File('/tides.txt'),
-        fileName: 'tides.txt',
-        fileSize: 1,
-        progress: 0,
-        status: FileUploadStatus.failed,
-        error: error,
-        refusal: refusal,
-      ),
-    );
+    String said(String? error, [FileRefusal? refusal, String? server]) =>
+        failedFileText(
+          l10n,
+          FileUploadState(
+            file: File('/tides.txt'),
+            fileName: 'tides.txt',
+            fileSize: 1,
+            progress: 0,
+            status: FileUploadStatus.failed,
+            error: error,
+            refusal: refusal,
+            serverReason: server,
+          ),
+        );
     expect(said(kHttpsOnlyError), l10n.serverTakesFilesHttpsOnly);
     expect(
       said('kept', const FileRefusal(FileRefusalReason.pdfNotTaken)),
@@ -107,7 +109,14 @@ void main() {
       said(kHermesFilesOnlyInHermesChatsMessage),
       l10n.hermesFilesOnlyInHermesChats,
     );
-    expect(said(' Disk full '), 'Disk full');
-    expect(said(null), 'Upload failed');
+    final sentence = l10n.workspaceKnowledgeUploadFailed;
+    expect(said('StateError: tides'), sentence);
+    expect(said(null), sentence);
+    expect(said('kept', null, 'Disk full'), '$sentence\nDisk full');
+    // One the app has words for keeps them alone.
+    expect(
+      said(kHttpsOnlyError, null, 'Disk full'),
+      l10n.serverTakesFilesHttpsOnly,
+    );
   });
 }

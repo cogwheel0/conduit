@@ -518,6 +518,17 @@ class AttachmentUploadQueue {
     return (item: item, inserted: true);
   }
 
+  final _refusedIds = <String>{};
+  final _serverReasons = <String, String?>{};
+
+  /// Whether the server refused the file of row [id] for good
+  /// ([refusedForGood]), as far as this queue has asked it.
+  bool wasRefused(String id) => _refusedIds.contains(id);
+
+  /// What the server said of row [id] when it failed last
+  /// ([uploadServerReason]), as far as this queue has asked it.
+  String? serverReason(String id) => _serverReasons[id];
+
   /// Releases an enqueue held while its caller installs cancellation and UI
   /// ownership. Held rows are durable but cannot start network I/O.
   void releaseOwnerHold(String id) {
@@ -633,6 +644,7 @@ class AttachmentUploadQueue {
         return;
       }
       if (!_isCurrent(uploading)) return;
+      _serverReasons[item.id] = uploadServerReason(e);
 
       if (classifyUploadFailure(e) == UploadFailureKind.needsHttps) {
         _consecutiveTransportFailures.remove(item.id);
@@ -705,7 +717,9 @@ class AttachmentUploadQueue {
 
       _consecutiveTransportFailures.remove(item.id);
       final retries = item.retryCount + 1;
-      if (retries >= _maxRetries) {
+      final refused = refusedForGood(e);
+      if (refused) _refusedIds.add(item.id);
+      if (refused || retries >= _maxRetries) {
         final failed = item.copyWith(
           status: QueuedAttachmentStatus.failed,
           retryCount: retries,
@@ -718,7 +732,7 @@ class AttachmentUploadQueue {
           failureEvent: 'attachment-failed-persistence-failed',
         );
         DebugLogger.log(
-          'WARNING: Attachment ${item.id} failed after $_maxRetries attempts',
+          'WARNING: Attachment ${item.id} failed after $retries attempts',
           scope: 'attachments/queue',
         );
         return;

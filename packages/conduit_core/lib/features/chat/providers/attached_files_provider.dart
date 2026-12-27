@@ -122,11 +122,19 @@ class FileUploadState {
   final double progress;
   final FileUploadStatus status;
   final String? fileId;
+
+  /// What failed, as the app has it: never shown as it is.
   final String? error;
 
-  /// Why it was refused, where the app has words for that; [error] then
-  /// holds none for the user.
+  /// The server's own reason for it, in a line of plain text, to stand under
+  /// the app's words.
+  final String? serverReason;
+
+  /// Why it was refused, where the app has words for that.
   final FileRefusal? refusal;
+
+  /// The server refused it, and would again (`refusedForGood`).
+  final bool refusedForGood;
   final bool? isImage;
 
   /// For images: stores the base64 data URL (e.g., "data:image/png;base64,...")
@@ -145,7 +153,9 @@ class FileUploadState {
     required this.status,
     this.fileId,
     this.error,
+    this.serverReason,
     this.refusal,
+    this.refusedForGood = false,
     this.isImage,
     this.base64DataUrl,
     this.attachedFor,
@@ -156,6 +166,18 @@ class FileUploadState {
   /// to the same place. What becomes of a file elsewhere is not its news.
   bool follows(FileUploadState next) =>
       attachedFor != null && attachedFor == next.attachedFor;
+
+  /// Whether a failed upload of it can be tried again: only where it was
+  /// uploaded, as a file kept on this device went nowhere, and not where it
+  /// was refused for good.
+  bool get retriesUpload =>
+      !refusedForGood &&
+      (refusal?.reason.canPass ?? true) &&
+      switch (attachedFor?.destination) {
+        AttachmentDestination.openWebUi ||
+        AttachmentDestination.libreChat => true,
+        _ => false,
+      };
 
   /// Whether this attachment references a previously uploaded server file.
   bool get isRemote => file.path.startsWith('remote://');
@@ -390,12 +412,7 @@ final class QueuedDraftAttachment {
   final String queueId;
   final FileUploadState upload;
 
-  /// Whether a failed upload of it can be tried again: only where it was
-  /// uploaded. A file kept on this device went nowhere.
-  bool get retriesUpload => switch (upload.attachedFor?.destination) {
-    AttachmentDestination.openWebUi || AttachmentDestination.libreChat => true,
-    _ => false,
-  };
+  bool get retriesUpload => upload.retriesUpload;
 
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
       QueuedDraftAttachment(id: id, queueId: queueId, upload: next);

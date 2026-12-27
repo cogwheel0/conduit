@@ -7,6 +7,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show answerServerWords;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/network/unanswered.dart';
@@ -60,6 +63,59 @@ UploadFailureKind classifyUploadFailure(Object error) {
     UnansweredRequest.cutOff || null => UploadFailureKind.retryable,
   };
 }
+
+/// Whether the server knows the file and won't have it: too large, of a kind
+/// it doesn't take, or from an account that may not add any. Another try gets
+/// the same answer. Too large is so whoever says it. The rest counts in the
+/// server's own words only: a sign-in proxy in front of it answers 403 too
+/// once its session is over, and the file goes through after the next sign-in.
+/// Open WebUI answers 400 for a kind it doesn't take, and for a disk that
+/// failed it as well, so its words tell those apart.
+bool refusedForGood(Object error) => switch (error) {
+  DioException(:final response?) => switch (response.statusCode) {
+    HttpStatus.requestEntityTooLarge => true,
+    HttpStatus.forbidden ||
+    HttpStatus.unsupportedMediaType => isOpenWebUiError(response),
+    HttpStatus.badRequest =>
+      _openWebUiReason(response)?.contains('is not allowed') ?? false,
+    _ => false,
+  },
+  LibreChatApiException(:final statusCode, :final inItsJson) =>
+    switch (statusCode) {
+      HttpStatus.requestEntityTooLarge => true,
+      HttpStatus.forbidden || HttpStatus.unsupportedMediaType => inItsJson,
+      _ => false,
+    },
+  _ => false,
+};
+
+/// What the server itself gave as the reason in [error], as one short line of
+/// plain text to show under the app's own words: null for a page, and for
+/// anything a proxy in front of the server may have written.
+String? uploadServerReason(Object error) {
+  final words = switch (error) {
+    DioException(:final response?) => answerServerWords(
+      _openWebUiReason(response),
+    ),
+    LibreChatApiException(:final message, :final sent, inItsJson: true) =>
+      answerServerWords(message, sensitiveValues: sent),
+    _ => null,
+  };
+  final line = words?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+  if (line.isEmpty) return null;
+  final runes = line.runes;
+  return runes.length <= _reasonLength
+      ? line
+      : '${String.fromCharCodes(runes.take(_reasonLength - 1)).trimRight()}…';
+}
+
+/// About two lines, where the place that shows it cannot cut it.
+const _reasonLength = 90;
+
+String? _openWebUiReason(Response<dynamic> response) => switch (response.data) {
+  {'detail': final String detail} when isOpenWebUiError(response) => detail,
+  _ => null,
+};
 
 /// How long to wait before attempt [retryCount] + 1: 5 s doubling to at most
 /// 5 min, plus up to a second of jitter so many waiting uploads do not all
