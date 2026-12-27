@@ -10,10 +10,13 @@ impl QuickAskView {
     pub fn send_suggestion(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let composer = self.composer_store.read(cx);
         if self.chat.is_none() || !composer.can_name_model() {
+            let free = composer.holds_nothing();
             self.composer_store
                 .update(cx, |c, cx| c.ask_list_again(true, cx));
-            self.composer
-                .update(cx, |c, cx| c.restore_with(&text, &[], window, cx));
+            if free && self.composer.read(cx).text(cx).trim().is_empty() {
+                self.composer
+                    .update(cx, |c, cx| c.restore_with(&text, &[], window, cx));
+            }
             return;
         }
         let options = composer.words_alone();

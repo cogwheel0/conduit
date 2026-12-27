@@ -117,6 +117,45 @@ fn a_suggested_follow_up_takes_nothing_from_the_composer(cx: &mut TestAppContext
     assert_eq!(held(vcx), before);
 }
 
+/// A follow-up clicked before the chat's list of models is here isn't sent. It
+/// waits in an empty composer; one in use stays as it is, and the suggestion is
+/// there to click again.
+#[gpui_kit::test]
+fn a_follow_up_without_a_model_list_leaves_a_composer_in_use(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::ModelsList>(|_| {
+        Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "the models could not be read",
+        ))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let sink = crate::views::chat::rows::RowSink::Pane(pane.downgrade());
+    for (typed, file, left) in [
+        ("My own words", false, "My own words"),
+        ("", true, ""),
+        ("", false, "And the tests?"),
+    ] {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.attachments = file.then(|| uploaded("beds.pdf")).into_iter().collect();
+            });
+            p.composer.update(cx, |c, cx| c.set_text(typed, window, cx));
+        });
+        let asked = daemon.calls::<methods::ModelsList>().len();
+        vcx.update(|window, cx| sink.send("And the tests?".into(), window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            composer_text(&pane, vcx),
+            left,
+            "typed {typed:?}, file {file}"
+        );
+        assert!(daemon.calls::<methods::ModelsList>().len() > asked);
+    }
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+}
+
 /// Review (4875553449, 4877531528): a notice is about one chip, not
 /// a file name: two files named alike keep their own, the same
 /// words about each show twice, and each goes with its chip.
