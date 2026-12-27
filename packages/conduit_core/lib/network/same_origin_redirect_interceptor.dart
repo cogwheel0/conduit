@@ -82,8 +82,9 @@ RequestOptions? nextSameOriginRedirectRequest({
 }
 
 /// Whether [response] sends an http address on to its https one: the same
-/// host, path and query, both ports the default. Only a read follows that
-/// ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
+/// host, path and query, at any port. That gives nothing leave to go there:
+/// what may is [isCredentialSafeRedirectTarget]'s to say. Only a read follows
+/// it ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
 /// never arrives. A redirect elsewhere, to a sign-in page say, is none.
 bool redirectsToHttps(Response<dynamic>? response) {
   if (response?.statusCode == HttpStatus.seeOther) return false;
@@ -92,15 +93,25 @@ bool redirectsToHttps(Response<dynamic>? response) {
   return to != null && to.path == from!.path && to.query == from.query;
 }
 
+/// Whether [response] is such an answer with both ports the default: where a
+/// message waits for another address of the server, and what the request
+/// carried may go along ([isCredentialSafeRedirectTarget]).
+bool redirectsToDefaultHttps(Response<dynamic>? response) =>
+    redirectsToHttps(response) && leadsToHttpsOfItsHost(response);
+
 /// Whether [error] is such an answer ([redirectsToHttps]): trying the address
 /// again can't help.
 bool failedForHttps(Object? error) =>
     error is DioException && redirectsToHttps(error.response);
 
 /// Whether [response] sends an http address on to https on the same host, both
-/// ports the default, wherever that leads there.
-bool leadsToHttpsOfItsHost(Response<dynamic>? response) =>
-    _httpsOfItsHost(response) != null;
+/// ports the default, wherever that leads there: what the request carried may
+/// go there, too.
+bool leadsToHttpsOfItsHost(Response<dynamic>? response) {
+  final to = _httpsOfItsHost(response);
+  return to != null &&
+      isCredentialSafeRedirectTarget(response!.requestOptions.uri, to);
+}
 
 Uri? _httpsOfItsHost(Response<dynamic>? response) {
   if (response == null || !_redirectStatusCodes.contains(response.statusCode)) {
@@ -112,7 +123,7 @@ Uri? _httpsOfItsHost(Response<dynamic>? response) {
   return to != null &&
           to.isScheme('https') &&
           from.isScheme('http') &&
-          isCredentialSafeRedirectTarget(from, to)
+          to.host == from.host
       ? to
       : null;
 }

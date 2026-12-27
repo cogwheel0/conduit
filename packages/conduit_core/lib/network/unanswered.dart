@@ -1,4 +1,4 @@
-import 'dart:io' show IOException;
+import 'dart:io' show HandshakeException, IOException, SocketException;
 
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderException;
@@ -6,6 +6,20 @@ import 'package:riverpod/misc.dart' show ProviderException;
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+
+/// Whether [error] surfaced before a connection to the server was established:
+/// no byte of the request can have reached it.
+bool neverConnected(DioException error) => switch (error.type) {
+  DioExceptionType.connectionTimeout || DioExceptionType.connectionError => true,
+  DioExceptionType.unknown =>
+    error.error is SocketException || error.error is HandshakeException,
+  DioExceptionType.sendTimeout ||
+  DioExceptionType.receiveTimeout ||
+  DioExceptionType.transformTimeout ||
+  DioExceptionType.badCertificate ||
+  DioExceptionType.badResponse ||
+  DioExceptionType.cancel => false,
+};
 
 /// Whether [error]'s request got no answer from its server ([unansweredBy]):
 /// it did not refuse, and may have taken the request all the same.

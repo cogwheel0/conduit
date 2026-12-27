@@ -34,6 +34,11 @@ final class _Server implements HttpClientAdapter {
   /// Where it sends a request instead of on to the same address at https.
   String? signIn;
 
+  /// What it sends requests on to, their path behind it.
+  String? https;
+
+  final asked = <Uri>[];
+
   /// The paths it answers at http itself, whatever else it sends on.
   final direct = <String>{};
 
@@ -49,6 +54,7 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    asked.add(options.uri);
     if (failure case final failure?) throw failure(options);
     if (options.data case FormData(files: [_, ...])) {
       await requestStream?.drain<void>();
@@ -65,7 +71,12 @@ final class _Server implements HttpClientAdapter {
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
         if (sentOn)
-          'location': [signIn ?? '${options.uri.replace(scheme: 'https')}'],
+          'location': [
+            signIn ??
+                (https == null
+                    ? '${options.uri.replace(scheme: 'https')}'
+                    : '$https${options.uri.path}'),
+          ],
       },
     );
   }
@@ -224,9 +235,91 @@ void main() {
         because: '$error',
         classifyUploadFailure(error!),
       ).equals(UploadFailureKind.offline);
+
+      final libreChat = LibreChatApiService(libreChatClient());
+      final refused = await _failureOf(() => _upload(libreChat));
+      check(
+        because: 'LibreChat: $error',
+        classifyUploadFailure(refused!),
+      ).equals(UploadFailureKind.offline);
     }
     check(server.files).isEmpty();
   });
+
+  test('a file on its way to a LibreChat server when the answer stops coming '
+      'is not taken for unsent', () async {
+    server.failure = (options) => DioException.receiveTimeout(
+      timeout: const Duration(minutes: 5),
+      requestOptions: options,
+    );
+    final libreChat = LibreChatApiService(libreChatClient());
+    final error = await _failureOf(() => _upload(libreChat));
+    check(classifyUploadFailure(error!)).equals(UploadFailureKind.retryable);
+  });
+
+  group('a server at a port of its own', () {
+    const http = 'http://chat.example:8080';
+    late ApiService api;
+    setUp(() {
+      api = ApiService(
+        serverConfig: const ServerConfig(id: 'home', name: 'Harbour', url: http),
+        workerManager: WorkerManager(),
+        authToken: 'token',
+      );
+      api.dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+    });
+
+    for (final https in [
+      'https://chat.example:8443',
+      'https://chat.example:8080',
+      'https://chat.example',
+    ]) {
+      test('that sends reads on to $https gets no file, and none of what '
+          'they carried goes there', () async {
+        server.https = https;
+        await _failureOf(api.getUserPermissions);
+        final libreChat = LibreChatHttpClient(
+          server: const LibreChatServer(baseUrl: http),
+          adapter: server,
+        );
+        addTearDown(libreChat.close);
+        for (final send in <Future<Object?> Function()>[
+          () => api.uploadFile(file.path, 'tides.txt'),
+          () => _upload(LibreChatApiService(libreChat)),
+        ]) {
+          check(classifyUploadFailure((await _failureOf(send))!))
+              .equals(UploadFailureKind.needsHttps);
+        }
+        check(server.files).isEmpty();
+        check(server.asked.map((uri) => uri.origin).toSet())
+            .deepEquals({http});
+      });
+    }
+
+    test('gets one try of a file when nothing was read before', () async {
+      server.https = 'https://chat.example:8443';
+      check(
+        failedForHttps(
+          await _failureOf(() => api.uploadFile(file.path, 'tides.txt')),
+        ),
+      ).isTrue();
+    });
+  });
+
+  for (final elsewhere in [
+    'https://else.example',
+    'https://chat.example/login?to=',
+  ]) {
+    test('a file is not asked about for a read sent on to $elsewhere', () async {
+      server.https = elsewhere;
+      await _failureOf(api.getUserPermissions);
+      server.asked.clear();
+      await _failureOf(ways['a file']!);
+      check(server.files).length.equals(1);
+      check(server.asked).length.equals(1);
+    });
+  }
 
   test('a file goes once the server answers at http itself', () async {
     await api.getUserPermissions();

@@ -859,6 +859,13 @@ void main() {
         1,
       )['retry'],
     ).equals('exhausted');
+    // Never sent, a file for LibreChat waits, however often it was tried.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'away', notConnected: true),
+        4,
+      )['retry'],
+    ).equals('offline');
   });
 
   test("a draft asked for under one account is not the next one's", () async {

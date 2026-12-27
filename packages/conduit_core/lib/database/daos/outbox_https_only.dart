@@ -4,7 +4,7 @@ import '../app_database.dart';
 import 'outbox_dao.dart';
 
 /// The last error of an op whose server sends its http address on to https
-/// (`redirectsToHttps`), so that what is sent there never arrives. The outbox
+/// (`redirectsToDefaultHttps`), so that what is sent there never arrives. The outbox
 /// has no column for why an op waits.
 const String kHttpsOnlyError = 'ServerTakesHttpsOnly';
 

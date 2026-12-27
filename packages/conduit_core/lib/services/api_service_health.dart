@@ -163,7 +163,8 @@ mixin _HealthApi on _ApiServiceBase {
         '/health',
         options: Options(responseType: ResponseType.stream),
       );
-      if (redirectsToHttps(response)) {
+      // The headers of the server go along.
+      if (redirectsToDefaultHttps(response)) {
         final secure = response.requestOptions.uri.replace(
           scheme: 'https',
           port: 443,

@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/services/librechat_user_agent.da
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+import 'package:conduit_core/network/unanswered.dart' show neverConnected;
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart'
     show headerSecrets;
@@ -280,6 +281,7 @@ LibreChatApiException libreChatErrorOf(
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
       cause: cause,
+      notConnected: neverConnected(error),
       reason: switch (error.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||

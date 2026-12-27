@@ -1,7 +1,7 @@
 part of 'api_service.dart';
 
 /// An error answer to a completion request: its words, the whole of it, and
-/// whether it sends the request on to https ([redirectsToHttps]).
+/// whether it sends the request on to https ([redirectsToDefaultHttps]).
 typedef _CompletionRefusal = ({
   String detail,
   Map<String, dynamic>? body,
@@ -20,7 +20,7 @@ extension _CompletionRefusals on _ApiServiceBase {
   Future<_CompletionRefusal> _decodeChatCompletionError(
     Response<ResponseBody> resp,
   ) async {
-    final httpsOnly = redirectsToHttps(resp);
+    final httpsOnly = redirectsToDefaultHttps(resp);
     try {
       final bytes = await _collectBytes(resp.data!.stream);
       final text = utf8.decode(bytes, allowMalformed: true);

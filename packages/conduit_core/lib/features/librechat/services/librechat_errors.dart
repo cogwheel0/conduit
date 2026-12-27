@@ -4,6 +4,7 @@ import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show redirectsToHttps;
+import 'package:conduit_core/network/unanswered.dart' show neverConnected;
 import 'package:dio/dio.dart';
 
 /// A LibreChat request the server refused or could not serve.
@@ -17,11 +18,16 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.reason,
     this.sent = const [],
     this.needsHttps = false,
+    this.notConnected = false,
   });
 
   /// Whether the server, saved with http, sent the request on to https
   /// ([redirectsToHttps]).
   final bool needsHttps;
+
+  /// Whether no connection to the server was made ([neverConnected]), so that
+  /// it has nothing of the request.
+  final bool notConnected;
 
   /// What the request carried that [message] must not be shown or stored
   /// with. Another session, or none, can be in charge once it is read.

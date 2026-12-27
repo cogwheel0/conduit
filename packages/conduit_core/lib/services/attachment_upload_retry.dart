@@ -9,6 +9,7 @@ import 'dart:math';
 
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+import 'package:conduit_core/network/unanswered.dart' show neverConnected;
 import 'package:dio/dio.dart';
 
 /// What an upload failure says about trying again.
@@ -63,26 +64,13 @@ Duration uploadRetryDelay(int retryCount, {Random? random}) {
   return Duration(milliseconds: exp + jitter);
 }
 
-bool _isSafeTransientTransportFailure(Object error) {
-  if (error is! DioException) return false;
-  // These failures surface before a connection to the server is established,
-  // so no request byte can have reached the upload route and the server
-  // cannot hold the file. They are pure connectivity outages: keep the row
-  // pending and defer (without consuming the retry budget) so the upload
-  // resumes when the network returns.
-  return switch (error.type) {
-    DioExceptionType.connectionTimeout ||
-    DioExceptionType.connectionError => true,
-    DioExceptionType.unknown =>
-      error.error is SocketException || error.error is HandshakeException,
-    DioExceptionType.sendTimeout ||
-    DioExceptionType.receiveTimeout ||
-    DioExceptionType.transformTimeout ||
-    DioExceptionType.badCertificate ||
-    DioExceptionType.badResponse ||
-    DioExceptionType.cancel => false,
-  };
-}
+/// Pure connectivity outages: keep the row pending and defer (without consuming
+/// the retry budget) so the upload resumes when the network returns.
+bool _isSafeTransientTransportFailure(Object error) => switch (error) {
+  DioException() => neverConnected(error),
+  LibreChatApiException(:final notConnected) => notConnected,
+  _ => false,
+};
 
 bool _isIndeterminateUploadFailure(Object error) {
   // Pre-connection connectivity failures are never indeterminate: bytes were
