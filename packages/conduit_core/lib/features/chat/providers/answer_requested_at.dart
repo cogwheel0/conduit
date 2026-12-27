@@ -13,20 +13,19 @@ final answerRequestedAtProvider =
 
 /// The answers whose request Open WebUI has had
 /// [ApiService.heldRefusalWindow] to refuse, and will answer only once they are
-/// written ([ApiService.onAnswersHeld]): their messages count as taken.
-final heldAnswersProvider = NotifierProvider<HeldAnswers, Set<String>>(
+/// written ([ApiService.onAnswersHeld]): their messages count as taken. By the
+/// answer's id, with an object of that request's own: an answer that goes on is
+/// asked for again under the same id.
+final heldAnswersProvider = NotifierProvider<HeldAnswers, Map<String, Object>>(
   HeldAnswers.new,
 );
 
-final class HeldAnswers extends Notifier<Set<String>> {
+final class HeldAnswers extends Notifier<Map<String, Object>> {
   @override
-  Set<String> build() => const {};
+  Map<String, Object> build() => const {};
 
-  void note(Iterable<String> answerIds) {
-    final ids = {...state, ...answerIds}.toList();
-    final surplus = ids.length - AnswerRequestedAt.limit;
-    state = surplus <= 0 ? ids.toSet() : ids.skip(surplus).toSet();
-  }
+  void note(Iterable<String> answerIds) =>
+      state = _withNewest(state, answerIds, Object());
 }
 
 final class AnswerRequestedAt extends Notifier<Map<String, DateTime>> {
@@ -36,15 +35,23 @@ final class AnswerRequestedAt extends Notifier<Map<String, DateTime>> {
   @override
   Map<String, DateTime> build() => const {};
 
-  void note(Iterable<String> answerIds) {
-    final ids = answerIds.toSet();
-    final now = clock.now();
-    final times = {
-      for (final MapEntry(:key, :value) in state.entries)
-        if (!ids.contains(key)) key: value,
-      for (final id in ids) id: now,
-    };
-    final surplus = times.length - limit;
-    state = surplus <= 0 ? times : Map.fromEntries(times.entries.skip(surplus));
-  }
+  void note(Iterable<String> answerIds) =>
+      state = _withNewest(state, answerIds, clock.now());
+}
+
+/// [noted] with [value] for each of [answerIds], the newest last and at most
+/// [AnswerRequestedAt.limit].
+Map<String, T> _withNewest<T>(
+  Map<String, T> noted,
+  Iterable<String> answerIds,
+  T value,
+) {
+  final ids = answerIds.toSet();
+  final all = {
+    for (final entry in noted.entries)
+      if (!ids.contains(entry.key)) entry.key: entry.value,
+    for (final id in ids) id: value,
+  };
+  final surplus = all.length - AnswerRequestedAt.limit;
+  return surplus <= 0 ? all : Map.fromEntries(all.entries.skip(surplus));
 }

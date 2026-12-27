@@ -10,6 +10,8 @@ import 'package:html_unescape/html_unescape.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kEndUnknownMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
@@ -4602,6 +4604,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               targetId: assistantMessageId,
               buildPatch: (_) => const _AssistantServerPatch(
                 error: ChatMessageError(content: kHeldReplyUnresolvedMessage),
+                metadata: {kEndUnknownMetadataKey: true},
+                mergeMetadata: true,
               ),
             );
             wrappedFinishStreaming();

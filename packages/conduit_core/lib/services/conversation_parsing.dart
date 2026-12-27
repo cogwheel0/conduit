@@ -481,7 +481,7 @@ Map<String, dynamic>? _parseSiblingAsVersion(
       ? historyMsg['codeExecutions'] ?? historyMsg['code_executions']
       : msgData['codeExecutions'] ?? msgData['code_executions'];
   final rawUsage = _coerceJsonMap(historyMsg?['usage'] ?? msgData['usage']);
-  final errorData = _extractErrorData(msgData, historyMsg);
+  final errorData = _extractErrorData(msgData, historyMsg, contentString);
   final modelName = _extractOpenWebUiModelName(msgData, historyMsg);
 
   return <String, dynamic>{
@@ -506,13 +506,16 @@ Map<String, dynamic>? _parseSiblingAsVersion(
 
 /// Extract error data from OpenWebUI message format.
 /// OpenWebUI stores errors in a separate 'error' field with 'content' inside.
-/// Returns a map suitable for ChatMessageError.fromJson().
+/// Returns a map suitable for ChatMessageError.fromJson(). Null too for one the
+/// answer, which shows [text], ended despite ([_endedDespite]).
 Map<String, dynamic>? _extractErrorData(
   Map<String, dynamic> msgData,
   Map<String, dynamic>? historyMsg,
+  String text,
 ) {
   final error = savedAnswerError(msgData['error'] ?? historyMsg?['error']);
-  if (error == null || _endedDespite(error, {...msgData, ...?historyMsg})) {
+  if (error == null ||
+      _endedDespite(error, {...msgData, ...?historyMsg}, text)) {
     return null;
   }
   return {
@@ -522,16 +525,21 @@ Map<String, dynamic>? _extractErrorData(
   };
 }
 
-/// Whether [error] is this app's own guess that [answer] was cut off, and the
-/// server ended it by itself all the same. The app once saved that guess over
-/// answers still being written ([kEndUnknownMetadataKey]).
-bool _endedDespite(ChatMessageError error, Map<String, dynamic> answer) {
+/// Whether [error] is this app's own guess that [answer], which shows [text],
+/// was cut off, and the server ended it by itself all the same. The app once
+/// saved that guess over answers still being written
+/// ([kEndUnknownMetadataKey]).
+bool _endedDespite(
+  ChatMessageError error,
+  Map<String, dynamic> answer,
+  String text,
+) {
   final meta = answer['meta'];
   return error.content == kAnswerCutOffMessage &&
       answer['done'] == true &&
       meta is Map &&
       meta['response_ended_at'] is num &&
-      '${answer['content'] ?? ''}'.trim().isNotEmpty;
+      text.trim().isNotEmpty;
 }
 
 /// [metadata] without LibreChat-owned keys or a LibreChat backend marker,
@@ -600,7 +608,7 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   }
 
   if (role == 'assistant' &&
-      _extractErrorData(msgData, historyMsg) != null &&
+      savedAnswerError(msgData['error'] ?? historyMsg?['error']) != null &&
       !_isDirectTransport(metadata)) {
     metadata['openwebuiRecoverableError'] =
         (historyMsg?['done'] ?? msgData['done']) != true;
@@ -858,7 +866,7 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
   }
 
   // Extract error field from OpenWebUI - preserve it separately for round-trip
-  final errorData = _extractErrorData(msgData, historyMsg);
+  final errorData = _extractErrorData(msgData, historyMsg, contentString);
   final meta = historyMsg?['meta'] ?? msgData['meta'];
 
   final effectiveFiles = msgData['files'] ?? historyMsg?['files'];

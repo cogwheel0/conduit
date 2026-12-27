@@ -25,10 +25,12 @@ void main() {
     bool codeInterpreter = false,
     bool goesOn = false,
     bool compares = false,
+    bool again = false,
+    bool versionKnown = true,
   }) async {
     final server = _Server(version);
     final api = _api(server);
-    await api.servesMachines();
+    if (versionKnown) await api.servesMachines();
     final session = await api.sendMessageSession(
       messages: const [
         {'role': 'user', 'content': 'Any herons?'},
@@ -42,6 +44,7 @@ void main() {
       toolServers: toolServers,
       enableCodeInterpreter: codeInterpreter,
       continueAnswer: goesOn,
+      regenerationMessageId: again ? 'answer-1' : null,
       messageIds: compares
           ? const [
               ChatCompletionTarget(
@@ -69,6 +72,19 @@ void main() {
     check(first.taskId).equals('run-1');
     final (_, again) = await send();
     check(again['session_id']).not((it) => it.equals(asked['session_id']));
+  });
+
+  test('a new version of an answer, whose request reads the server\'s version '
+      'first, goes by that', () async {
+    for (final (version, names) in [('0.13.2', true), ('0.13.1', false)]) {
+      final (session, asked) = await send(
+        version: version,
+        again: true,
+        versionKnown: false,
+      );
+      check(asked['session_id'] != null).equals(names);
+      check(session.unconnected).equals(names);
+    }
   });
 
   test('a connected socket is named as before', () async {

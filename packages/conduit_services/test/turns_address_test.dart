@@ -229,12 +229,16 @@ void main() {
 
   group('a reply the server answers for only once it is written', () {
     setUp(() => signIn(socket: false));
+    final awaited = <String, Completer<EventEnvelope>>{};
 
     /// Sent into a chat already there, and held by the server.
     Future<({Future<SendTurnAccepted> send, List<EventEnvelope> told})>
     sent() async {
       final told = <EventEnvelope>[];
-      events.attach('window', told.add);
+      events.attach('window', (envelope) {
+        told.add(envelope);
+        awaited.remove(envelope.event)?.complete(envelope);
+      });
       owui.chats
         ..seed('chat-kitchen', userId: 'user-ada')
         ..holdAdmission = Completer<void>();
@@ -248,6 +252,10 @@ void main() {
       await clock.during(owui.chats.admissionAsked.future);
       return (send: send, told: told);
     }
+
+    /// The next [event] the window is told.
+    Future<EventEnvelope> ended(String event) =>
+        (awaited[event] = Completer<EventEnvelope>()).future;
 
     void window(Duration length) {
       final before = ApiService.heldRefusalWindow;
@@ -280,23 +288,42 @@ void main() {
     test('counts as sent after that, and a later refusal ends the answer '
         'with its reason', () async {
       window(Duration.zero);
-      final (:send, :told) = await sent();
+      final (:send, told: _) = await sent();
       final accepted = await clock.during(send);
       expect(owui.chats.holdAdmission!.isCompleted, isFalse);
       expect(turns.isRunning(accepted.chatId), isTrue);
 
       subscribeWindow(events, turns, 'window', [accepted.chatId]);
+      final failed = ended(ConduitEvents.turnFailed);
       owui.chats
         ..refusal = {'detail': 'The kettle is off.'}
         ..holdAdmission!.complete();
-      await clock.during(
-        Future.doWhile(() async {
-          await pumpEventQueue();
-          return turns.isRunning(accepted.chatId);
-        }),
+      expect(
+        '${(await clock.during(failed)).payload}',
+        contains('The kettle is off.'),
       );
-      final failed = told.lastWhere((e) => e.event == ConduitEvents.turnFailed);
-      expect('${failed.payload}', contains('The kettle is off.'));
+      expect(turns.isRunning(accepted.chatId), isFalse);
+    });
+
+    test('asked to go on later, counts by that request, not by its first', () async {
+      window(Duration.zero);
+      final (:send, told: _) = await sent();
+      final accepted = await clock.during(send);
+      subscribeWindow(events, turns, 'window', [accepted.chatId]);
+      final done = ended(ConduitEvents.turnCompleted);
+      owui.chats.holdAdmission!.complete();
+      final answer = '${(await clock.during(done)).payload['messageId']}';
+      await clock.during(turns.settled(accepted.chatId));
+
+      // Refused before it goes out: there is no live connection.
+      await expectLater(
+        clock.during(
+          turns.continueAnswer(
+            ContinueTurn(chatId: accepted.chatId, messageId: answer),
+          ),
+        ),
+        throwsA(isA<RpcError>()),
+      );
     });
 
     test('stopped, says that the server goes on, and tells it nothing', () async {

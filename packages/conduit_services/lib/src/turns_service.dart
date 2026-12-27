@@ -3824,6 +3824,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       model: modelId,
       userMessageId: userMessageId,
       compare: compare,
+      heldBefore: _container.read(heldAnswersProvider),
       baseline: <String, ChatMessage>{
         for (final message in session.scope.messages)
           if (message.role == 'assistant') message.id: message,
@@ -4243,7 +4244,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // once its send has, by which time a new chat has the server's id.
     final chatId = session.scope.conversation?.id;
     if (chatId == null ||
-        !_heldPastRefusal(answer.id) &&
+        !_heldPastRefusal(pending, answer.id) &&
             ((!clientOwned && !pending.sendSettled && !pending.committed) ||
                 (pending.startsOnceTaken && !pending.taken))) {
       return;

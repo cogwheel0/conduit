@@ -728,11 +728,14 @@ Future<bool> _stopAnswers(
         // reply when it is done. So nothing is asked, which would only mark the
         // answer finished there, and the answer says so here.
         if (api != null && api.answerHeld(last.id)) {
-          notifier.cancelActiveMessageStreamPreservingContent();
-          for (final id in stoppedIds) {
+          if (!runsOnLast()) {
+            notifier.cancelActiveMessageStreamPreservingContent();
+          }
+          for (final answer in stopping) {
+            if (!answer.isWrittenBy(userId)) continue;
             notifier.failLastStreamingAssistant(
               const HeldReplyUnresolved(),
-              assistantMessageId: id,
+              assistantMessageId: answer.id,
             );
           }
           api.cancelStreamingMessage(last.id);

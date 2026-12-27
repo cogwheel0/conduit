@@ -94,8 +94,8 @@ extension _SettledAnswers on PushSync {
   /// as the server holds it, its finish kept on this device alone and the
   /// push left owed; one the server does not have stays out.
   ///
-  /// One that may not have ended at all ([kEndUnknownMetadataKey]) goes as the
-  /// server holds it; one the server does not have stays out.
+  /// One that may not have ended at all ([uncertain], [kEndUnknownMetadataKey])
+  /// goes as the server holds it; one the server does not have stays out.
   ///
   /// Every other answer goes as the server holds it when the server holds it
   /// finished and this device does not ([_caughtUp]).
@@ -104,9 +104,10 @@ extension _SettledAnswers on PushSync {
     String chatId,
     ChatRows rows,
     Set<String> settled,
+    Set<String> uncertain,
     _ChatStop stop,
   ) async {
-    if (settled.isEmpty) return rows;
+    if (settled.isEmpty && uncertain.isEmpty) return rows;
     final raw = await client.getChatRaw(chatId);
     final server = stop.copies = PushSync._serverMessages(chatId, raw?['chat']);
     // One the server holds not finished, `done: false` or a copy saved
@@ -134,16 +135,18 @@ extension _SettledAnswers on PushSync {
     final messages = <MessageRowData>[];
     for (final message in rows.messages) {
       final copy = server[message.id];
-      if (!settled.contains(message.id)) {
+      final unknown = PushSync._endUnknown(message);
+      if (unknown
+          ? copy?.payload['done'] == true
+          : !settled.contains(message.id)) {
         messages.add(await _caughtUp(message, copy, rows.messages));
       } else if (copy == null) {
-        if (PushSync._isStoppedHere(message) ||
-            PushSync._endUnknown(message)) {
+        if (PushSync._isStoppedHere(message) || unknown) {
           absent.add(message.id);
           stop.unsent.add(message.id);
         }
         messages.add(message);
-      } else if (PushSync._endUnknown(message) ||
+      } else if (unknown ||
           PushSync._isStoppedHere(message) && copy.payload['done'] != true) {
         stop.unsent.add(message.id);
         messages.add(
@@ -188,7 +191,8 @@ extension _SettledAnswers on PushSync {
           stop.unsent.add(message.id);
         }
         messages.add(message);
-      } else if (PushSync._endUnknown(message)) {
+      } else if (PushSync._endUnknown(message) &&
+          copy.payload['done'] != true) {
         stop.unsent.add(message.id);
         messages.add(
           withDerivedChildren(answerAt(copy, message), rows.messages),
@@ -392,20 +396,7 @@ MessageRowData _finishedOver(
     _outputOf(local),
   )) {
     if (serverFinished && server.payload['done'] == true) {
-      final answer = answerAt(server, local);
-      return PushSync._settledMarked(
-        PushSync._rowWith(
-          answer,
-          content: answer.content,
-          payload: {
-            ...answer.payload,
-            for (final field in _besideLonger)
-              if (_holds(null, server.payload[field]) &&
-                  !_holds(null, local.payload[field]))
-                field: local.payload[field],
-          },
-        ),
-      );
+      return PushSync._settledMarked(_withBeside(server, local));
     }
     final payload = <String, dynamic>{
       ...PushSync._payloadWithout(local.payload, kStoppedHereMetadataKey),
@@ -438,6 +429,23 @@ MessageRowData _finishedOver(
   }
   return PushSync._settledMarked(
     PushSync._rowWith(local, content: local.content, payload: payload),
+  );
+}
+
+/// [server]'s answer where [local], this device's copy, sits, with what only
+/// this device has beside it ([_besideLonger]).
+MessageRowData _withBeside(MessageRowData server, MessageRowData local) {
+  final answer = answerAt(server, local);
+  return PushSync._rowWith(
+    answer,
+    content: answer.content,
+    payload: {
+      ...answer.payload,
+      for (final field in _besideLonger)
+        if (_holds(null, server.payload[field]) &&
+            !_holds(null, local.payload[field]))
+          field: local.payload[field],
+    },
   );
 }
 

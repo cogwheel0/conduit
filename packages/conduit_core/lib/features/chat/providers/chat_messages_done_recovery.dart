@@ -237,28 +237,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           if (stored == null) continue;
           final current = _payloadOf(stored);
           if (current['done'] == true) continue;
-          final shown = _withOutputAsShown(answer);
-          final output = switch (current['output']) {
-            final List<Object?> items => [
-              for (final item in items)
-                if (item is Map) Map<String, dynamic>.from(item),
-            ],
-            _ => null,
-          };
-          // Never cut short: a pull while it ran can have brought more.
-          final fuller = storedAnswerHoldsMoreThan(
-            stored.content,
-            output,
-            shown.content,
-            shown.output,
-          );
           await db.messagesDao.upsertLocalEcho(
             _endedAnswerRow(
               stored,
               current,
-              fuller
-                  ? shown.copyWith(content: stored.content, output: output)
-                  : shown,
+              _neverCutShort(answer, stored, current),
               stoppedHere: true,
             ),
             keepDirty: true,
@@ -291,12 +274,16 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           );
           if (stored == null) continue;
           final current = _payloadOf(stored);
-          if (current['done'] == true) continue;
+          // Finished by now, unless that too is only this device's word.
+          final metadata = current['metadata'];
+          final doubted =
+              metadata is Map && metadata[kEndUnknownMetadataKey] == true;
+          if (current['done'] == true && !doubted) continue;
           await ended.db.messagesDao.upsertLocalEcho(
             _endedAnswerRow(
               stored,
               current,
-              _withOutputAsShown(answer),
+              _neverCutShort(answer, stored, current),
               stoppedHere: false,
             ),
             keepDirty: true,
@@ -921,7 +908,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     final held =
         endUnknown &&
         (isHeldReplyUnresolvedError(localTail.error?.content) ||
-            _ref.read(heldAnswersProvider).contains(localTail.id));
+            _ref.read(heldAnswersProvider).containsKey(localTail.id));
     final api = _readApiServiceOrNull(_ref);
     if (held && api is ApiService && api.answerHeld(localTail.id)) return false;
     // A cut-off copy is no catching-up frame of what streamed here: whichever
@@ -1207,6 +1194,31 @@ Future<T> _withChatNow<T>(
 Map<String, dynamic> _payloadOf(MessageRow stored) {
   final decoded = jsonDecode(stored.payload);
   return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+}
+
+/// [answer] as it is shown, with the text of its row [stored], whose payload is
+/// [current], where that holds more: a pull while it ran can have brought it.
+ChatMessage _neverCutShort(
+  ChatMessage answer,
+  MessageRow stored,
+  Map<String, dynamic> current,
+) {
+  final shown = _withOutputAsShown(answer);
+  final output = switch (current['output']) {
+    final List<Object?> items => [
+      for (final item in items)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ],
+    _ => null,
+  };
+  return storedAnswerHoldsMoreThan(
+        stored.content,
+        output,
+        shown.content,
+        shown.output,
+      )
+      ? shown.copyWith(content: stored.content, output: output)
+      : shown;
 }
 
 /// Whether a stored [payload] is marked as settled on this device.

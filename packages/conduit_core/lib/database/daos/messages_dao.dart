@@ -239,7 +239,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   /// win the merge over them.
   ///
   /// [unlessEnded]: the request went out, and the server may still write the
-  /// answer. It says so with this error, which stays on this device.
+  /// answer. It says so with this error, which stays on this device, unless
+  /// the answer is stored whole by now.
   Future<bool> markAssistantStopped({
     required String chatId,
     required String messageId,
@@ -251,6 +252,13 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       messageId: messageId,
       keepDirty: keepDirty,
       mutate: (payload) {
+        final metadata = _asJsonMap(payload['metadata']);
+        if (unlessEnded != null &&
+            payload['done'] == true &&
+            metadata[kEndUnknownMetadataKey] != true &&
+            _asJsonMap(payload['error'])['content'] != unlessEnded.content) {
+          return;
+        }
         payload
           ..['isStreaming'] = false
           ..['done'] = true;
@@ -258,7 +266,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         payload
           ..['error'] = unlessEnded.toJson()
           ..['metadata'] = <String, dynamic>{
-            ..._asJsonMap(payload['metadata']),
+            ...metadata,
             kEndUnknownMetadataKey: true,
           };
       },

@@ -216,41 +216,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         ? responseMessageId
         : const Uuid().v4();
     final savedChatId = conversationId?.trim() ?? '';
-    final connectedSessionId =
-        (sessionIdOverride != null && sessionIdOverride.isNotEmpty)
-        ? sessionIdOverride
-        : null;
-    // With no socket connected, a saved chat's request names a session of its
-    // own, and the server runs the reply as a job: it answers at once, stores
-    // the text as it is written, and can stop it. Named none, as its own web
-    // client does then, it answers only once the reply is written, and nothing
-    // stops that.
-    //
-    // Not where the server may ask this session back: nobody would answer.
-    final unconnected =
-        connectedSessionId == null &&
-        _takesUnconnectedSessions &&
-        savedChatId.isNotEmpty &&
-        !savedChatId.startsWith('local:') &&
-        !continueAnswer &&
-        (messageIds?.length ?? 0) < 2 &&
-        (toolIds?.isEmpty ?? true) &&
-        (toolServers?.isEmpty ?? true) &&
-        (terminalId?.isEmpty ?? true) &&
-        !enableCodeInterpreter;
-    final sessionId = unconnected ? const Uuid().v4() : connectedSessionId;
-    // Open WebUI 0.9+ runs a saved chat's reply on the server even without a
-    // session, and answers that request only once the reply has finished. The
-    // wait for its headers is then the whole reply, so it gets the reply's
-    // time rather than the client's 30 seconds.
     if (savedChatId.isNotEmpty && (userMessage?['id'] ?? '') == '') {
       // The server answers such a request, but never shortens its chat.
       DebugLogger.warning('question-not-named', scope: 'api/chat');
     }
-    final heldUntilReplyEnds =
-        sessionId == null &&
-        savedChatId.isNotEmpty &&
-        !savedChatId.startsWith('local:');
     // A Stop that reached this send while it was preparing ([beginSend]),
     // or that reaches it before its request goes out: the request is never
     // sent. A request for several answers ([messageIds]) is the send of each:
@@ -326,6 +295,37 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     if (regenerationMessageId != null || queueIfRunning) {
       await _readServerVersionIfUnknown();
     }
+    final connectedSessionId =
+        (sessionIdOverride != null && sessionIdOverride.isNotEmpty)
+        ? sessionIdOverride
+        : null;
+    // With no socket connected, a saved chat's request names a session of its
+    // own, and the server runs the reply as a job: it answers at once, stores
+    // the text as it is written, and can stop it. Named none, as its own web
+    // client does then, it answers only once the reply is written, and nothing
+    // stops that.
+    //
+    // Not where the server may ask this session back: nobody would answer.
+    final unconnected =
+        connectedSessionId == null &&
+        _takesUnconnectedSessions &&
+        savedChatId.isNotEmpty &&
+        !savedChatId.startsWith('local:') &&
+        !continueAnswer &&
+        (messageIds?.length ?? 0) < 2 &&
+        (toolIds?.isEmpty ?? true) &&
+        (toolServers?.isEmpty ?? true) &&
+        (terminalId?.isEmpty ?? true) &&
+        !enableCodeInterpreter;
+    final sessionId = unconnected ? const Uuid().v4() : connectedSessionId;
+    // Open WebUI 0.9+ runs a saved chat's reply on the server even without a
+    // session, and answers that request only once the reply has finished. The
+    // wait for its headers is then the whole reply, so it gets the reply's
+    // time rather than the client's 30 seconds.
+    final heldUntilReplyEnds =
+        sessionId == null &&
+        savedChatId.isNotEmpty &&
+        !savedChatId.startsWith('local:');
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;

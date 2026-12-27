@@ -358,10 +358,15 @@ class PushSync {
       // The answers this device finished itself, stopped or cut off.
       final settled = {
         for (final message in rows.messages)
-          if (_isStoppedHere(message) ||
-              _isSettledHere(message) ||
-              _endUnknown(message))
+          if ((_isStoppedHere(message) || _isSettledHere(message)) &&
+              !_endUnknown(message))
             message.id,
+      };
+      // Those that may still be written, or have been by now: the server's own.
+      // Nobody stopped them, so nothing here may ask for a stop because of one.
+      final uncertain = {
+        for (final message in rows.messages)
+          if (_endUnknown(message)) message.id,
       };
       final recovered = {...settled};
       var keepsLeftOut = await client.keepsAnswersLeftOut();
@@ -372,13 +377,18 @@ class PushSync {
         chatId,
         rows,
         settled,
+        uncertain,
         stop,
       )).withHistoryFromMessagesList();
       final changed = _namesOf(stored, messages, settled, legacy: edit.legacy);
       // Those of them that go without their text, which the server keeps as it
       // has it by now.
       var textless = keepsLeftOut && changed != null
-          ? _withServersText(rows, messages, changed.difference(settled))
+          ? _withServersText(
+              rows,
+              messages,
+              changed.difference({...settled, ...uncertain}),
+            )
           : const <String>{};
       if (textless.isNotEmpty) {
         if (!await client.mergesMessageFields()) textless = const {};
@@ -392,7 +402,8 @@ class PushSync {
         final alone = keepsLeftOut ? repair : null;
         final named = keepsLeftOut ? repair ?? changed : null;
         leftOut = {
-          if (keepsLeftOut) ..._addingNothing(rows, recovered, stop.copies),
+          if (keepsLeftOut)
+            ..._addingNothing(rows, {...recovered, ...uncertain}, stop.copies),
           if (named != null)
             for (final m in rows.messages)
               if (!named.contains(m.id)) m.id,
@@ -492,10 +503,12 @@ class PushSync {
       // owed.
       var resp = first;
       // One it was not sent is no business of this save.
-      Set<String> keptOf(Map<String, dynamic> resp) => _answersKeptUnfinished(
-        rows,
-        resp,
-      )..removeWhere((id) => leftOut.contains(id) && !recovered.contains(id));
+      Set<String> keptOf(Map<String, dynamic> resp) =>
+          _answersKeptUnfinished(rows, resp)..removeWhere(
+            (id) =>
+                uncertain.contains(id) ||
+                leftOut.contains(id) && !recovered.contains(id),
+          );
       var kept = keptOf(resp);
       recovered.addAll(kept);
       for (var saves = 1; saves < _mostSaves; saves++) {
@@ -509,7 +522,10 @@ class PushSync {
         }
         final (rows: placed, :owed) = missing == _Missing.all
             ? (rows: rows, owed: const <String>{})
-            : _owedAfter(resp, rows, leftOut, messages, prints, recovered);
+            : _owedAfter(resp, rows, leftOut, messages, prints, {
+                ...recovered,
+                ...uncertain,
+              });
         final bare = _leftWithoutText(
           resp,
           rows,
@@ -915,7 +931,8 @@ class PushSync {
   /// holds it finished and this device does not. This device's copy is then
   /// older, perhaps an empty placeholder, which the server would take over its
   /// own: a stop, this push's or an earlier one whose read after it was lost,
-  /// or another device may have finished it there.
+  /// or another device may have finished it there. So is one that only may
+  /// have ended here.
   Future<MessageRowData> _caughtUp(
     MessageRowData message,
     MessageRowData? copy,
@@ -923,18 +940,23 @@ class PushSync {
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
-        message.payload['done'] == true ||
+        message.payload['done'] == true && !_endUnknown(message) ||
         copy.payload['done'] != true) {
       return message;
     }
-    var taken = withDerivedChildren(answerAt(copy, message), rows);
+    final unknown = _endUnknown(message);
+    var taken = withDerivedChildren(
+      unknown ? _withBeside(copy, message) : answerAt(copy, message),
+      rows,
+    );
     final news = _showsOther(taken, message);
     if (news || _isTakenFromServer(message)) {
       taken = _marked(taken, kTakenFromServerMetadataKey);
     }
     if (_differs(taken, message)) {
       await _db.transaction(() async {
-        await _db.messagesDao.upsertLocalEcho(taken);
+        // A rating given here meanwhile is still to be sent.
+        await _db.messagesDao.upsertLocalEcho(taken, keepDirty: unknown);
         if (news) await _db.chatsDao.holdUnread(taken.chatId);
       });
     }

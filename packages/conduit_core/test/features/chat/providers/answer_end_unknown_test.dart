@@ -9,11 +9,14 @@ import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
     show heldAnswersProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/models/chat_comparison.dart'
-    show kEndUnknownMetadataKey;
+    show kEndUnknownMetadataKey, kMessageAuthorIdMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -21,6 +24,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show HeldReplyUnresolved, kHeldReplyUnresolvedMessage;
 import 'package:conduit_core/services/conversation_parsing.dart'
     show parseFullConversationModel;
+import 'package:conduit_core/services/streaming_response_controller.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
@@ -142,6 +146,166 @@ void main() {
     });
   });
 
+  for (final keepsLeftOut in [true, false]) {
+    test('a rename that finds the answer finished on the server stores it '
+        'here, and asks for no Stop when another window goes on with it '
+        '(${keepsLeftOut ? '' : 'not '}kept where left out)', () {
+      run((async, bench) {
+        bench
+          ..client.keepsLeftOut = keepsLeftOut
+          ..pull(async)
+          ..open(async)
+          ..serverFinishes('Two herons on the pier.');
+        // Between this save's read of the chat and the save.
+        bench.client.onUpdateChat = (_, _) => bench.serverSaves({
+          'content': 'Two herons on the pier. And',
+          'done': false,
+        });
+        unawaited(bench.rename());
+        bench.drain(async);
+        check(bench.server.chatStops).isEmpty();
+        check(bench.server.getChatById(chatId)!['title']).equals('Shore birds');
+        check(bench.stored(async).messages.last)
+          ..has((it) => it.content, 'content').equals('Two herons on the pier.')
+          ..has((it) => it.error, 'error').isNull()
+          ..has(
+            (it) => it.metadata?[kEndUnknownMetadataKey],
+            'end unknown',
+          ).isNull();
+      });
+    });
+  }
+
+  test('a rating given to an answer that may still be written goes to the '
+      'server with the finished one', () {
+    run((async, bench) {
+      bench
+        ..pull(async)
+        ..open(async)
+        ..rate(async)
+        ..serverFinishes('Two herons on the pier.');
+      unawaited(bench.rename());
+      bench.drain(async);
+      check(bench.onServer)
+        ..has(
+          (it) => it['content'],
+          'content',
+        ).equals('Two herons on the pier.')
+        ..has(
+          (it) => it['annotation'],
+          'annotation',
+        ).isA<Map>().deepEquals({'rating': 1});
+    });
+  });
+
+  test('a Stop that is settled once the finished answer is stored leaves it '
+      'as it is', () {
+    run((async, bench) {
+      bench
+        ..serverFinishes('Two herons on the pier.')
+        ..pull(async)
+        ..settleHeld(async);
+      check(bench.stored(async).messages.last)
+        ..has((it) => it.content, 'content').equals('Two herons on the pier.')
+        ..has((it) => it.error, 'error').isNull()
+        ..has(
+          (it) => it.metadata?[kEndUnknownMetadataKey],
+          'end unknown',
+        ).isNull();
+    });
+  });
+
+  test('of an answer that may still be written, what the server has more by '
+      'now is stored, and what is stored is never cut short', () {
+    run((async, bench) {
+      void stores(String text) => check(bench.stored(async).messages.last)
+        ..has((it) => it.content, 'content').equals(text)
+        ..has((it) => it.error, 'error').isNotNull()
+        ..has(
+          (it) => it.metadata?[kEndUnknownMetadataKey],
+          'end unknown',
+        ).equals(true);
+
+      bench
+        ..pull(async)
+        ..open(async);
+      stores('Two her');
+      bench
+        ..serverSaves({'content': 'Two herons'})
+        ..open(async);
+      stores('Two herons');
+
+      // A pull overtakes the read this device makes as the chat opens.
+      bench.api.afterRead = () {
+        bench
+          ..api.afterRead = null
+          ..serverSaves({'content': 'Two herons on the'});
+        return bench.pulled();
+      };
+      bench.open(async);
+      stores('Two herons on the');
+    });
+  });
+
+  test('a Stop of a held answer leaves another person\'s alone, and what is '
+      'followed of it', () {
+    run((async, bench) {
+      bench
+        ..user = const User(
+          id: 'user-ada',
+          username: 'Ada',
+          email: 'ada@example.invalid',
+          role: 'user',
+        )
+        ..pull(async);
+      final container = bench.container;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(bench.stored(async));
+      async.elapse(const Duration(milliseconds: 1));
+      ChatMessage writtenBy(String id, String user) => ChatMessage(
+        id: id,
+        role: 'assistant',
+        content: 'Two her',
+        timestamp: DateTime.utc(2026, 12),
+        isStreaming: true,
+        metadata: {'parentId': 'question-1', kMessageAuthorIdMetadataKey: user},
+      );
+      final theirs = StreamController<String>();
+      final followed = StreamingResponseController(
+        stream: theirs.stream,
+        onChunk: (_) {},
+        onComplete: () {},
+        onError: (_, _) {},
+      );
+      bench.api.held.add(answerId);
+      container.read(chatMessagesProvider.notifier)
+        ..setMessages([
+          container.read(chatMessagesProvider).first,
+          writtenBy(answerId, 'user-ada'),
+          writtenBy('answer-2', 'user-bob'),
+        ])
+        ..setMessageStream('answer-2', followed)
+        ..debugCancelRemoteTaskMonitorTimer();
+
+      unawaited(container.read(stopGenerationSettledProvider)());
+      async.elapse(const Duration(milliseconds: 1));
+
+      final [_, mine, other] = container.read(chatMessagesProvider);
+      check(mine)
+        ..has((it) => it.isStreaming, 'isStreaming').isFalse()
+        ..has(
+          (it) => it.error?.content,
+          'error',
+        ).equals(kHeldReplyUnresolvedMessage);
+      check(other)
+        ..has((it) => it.isStreaming, 'isStreaming').isTrue()
+        ..has((it) => it.error, 'error').isNull();
+      check(followed.isActive).isTrue();
+      unawaited(theirs.close());
+    });
+  });
+
   test('an edited answer that may still be written takes no error along', () {
     run((async, bench) {
       bench
@@ -170,6 +334,11 @@ void main() {
     ('ended there', {'content': 'Two herons on the pier.', ...ended}, false),
     ('did not end there', {'content': 'Two her'}, true),
     ('ended there with no text', {'content': '', ...ended}, true),
+    (
+      'ended there with none, as a list',
+      {'content': <Object>[], ...ended},
+      true,
+    ),
   ]) {
     test('"Connection lost" on an answer the server says $what '
         '${shown ? 'is' : 'is not'} shown', () {
@@ -224,20 +393,7 @@ void main() {
           )
           ..debugCancelRemoteTaskMonitorTimer();
 
-        unawaited(
-          settleStoppedOpenWebUiCompletion(
-            container,
-            api: container.read(apiServiceProvider),
-            owner: captureOpenWebUiCompletionOwner(
-              container,
-              chatId: chatId,
-              api: container.read(apiServiceProvider),
-            ),
-            assistantMessageIds: [answerId],
-            held: true,
-          ),
-        );
-        async.elapse(const Duration(seconds: 1));
+        bench.settleHeld(async);
         check(container.read(chatMessagesProvider).last)
           ..has((it) => it.isStreaming, 'isStreaming').isFalse()
           ..has(
@@ -261,6 +417,16 @@ void main() {
           ..pull(async);
         says(container.read(chatMessagesProvider).last, 'after a pull');
         says(bench.open(async), 'opened after a pull');
+        // Written on, inside the request.
+        bench
+          ..serverSaves({'content': 'Two her'})
+          ..pull(async);
+        check(bench.stored(async).messages.last)
+          ..has((it) => it.content, 'content').equals('Two her')
+          ..has(
+            (it) => it.error?.content,
+            'error',
+          ).equals(kHeldReplyUnresolvedMessage);
         bench.restart();
         says(bench.open(async), 'after a restart of the app');
         bench.pull(async);
@@ -319,12 +485,14 @@ final class _Bench {
   int _serverTime = 7000;
   late final server = FakeOpenWebUiServer(nowEpochSeconds: () => _serverTime);
   final db = AppDatabase(NativeDatabase.memory());
-  late final _client = FakeSyncApiClient(server);
+  late final client = FakeSyncApiClient(server);
+  late final api = _Api(server);
+  User? user;
   final _locks = ConversationLocks();
   final _clock = _Clock();
   late final _remapper = IdRemapper(db);
   late final _pull = PullSync(
-    client: _client,
+    client: client,
     db: db,
     locks: _locks,
     remapper: _remapper,
@@ -339,7 +507,7 @@ final class _Bench {
       ChatAdapter(
         pull: _pull,
         push: PushSync(
-          client: _client,
+          client: client,
           db: db,
           chatLocks: _locks,
           folderLocks: FolderLocks(),
@@ -357,8 +525,9 @@ final class _Bench {
       syncEngineProvider.overrideWith(_IdleSync.new),
       activeConversationProvider.overrideWith(_NoneOpen.new),
       socketServiceProvider.overrideWithValue(null),
-      apiServiceProvider.overrideWithValue(_Api(server)),
+      apiServiceProvider.overrideWithValue(api),
       modelsProvider.overrideWith(_NoModels.new),
+      currentUserProvider2.overrideWith((_) => user),
     ],
   )..read(chatMessagesProvider);
 
@@ -411,8 +580,48 @@ final class _Bench {
     enqueueCompletion: false,
   );
 
+  /// The queue settles the request of the held answer, stopped here.
+  void settleHeld(FakeAsync async) {
+    unawaited(
+      settleStoppedOpenWebUiCompletion(
+        container,
+        api: api,
+        owner: captureOpenWebUiCompletionOwner(
+          container,
+          chatId: 'chat-1',
+          api: api,
+        ),
+        assistantMessageIds: ['answer-1'],
+        held: true,
+      ),
+    );
+    async.elapse(const Duration(seconds: 1));
+  }
+
+  Future<void> pulled() => _pull.pullChat('chat-1');
+
+  void rate(FakeAsync async) {
+    unawaited(
+      db.messagesDao.getMessage('chat-1', 'answer-1').then((row) async {
+        final payload = jsonDecode(row!.payload) as Map<String, dynamic>;
+        await db
+            .update(db.messages)
+            .replace(
+              row.copyWith(
+                payload: jsonEncode({
+                  ...payload,
+                  'annotation': {'rating': 1},
+                }),
+                dirty: true,
+              ),
+            );
+      }),
+    );
+    async.flushMicrotasks();
+  }
+
   void pull(FakeAsync async) {
-    unawaited(_pull.pullChat('chat-1'));
+    unawaited(pulled());
     async.elapse(Duration.zero);
   }
 
@@ -473,12 +682,21 @@ final class _Api extends ApiService {
       );
 
   final FakeOpenWebUiServer server;
+  final held = <String>{};
+  Future<void> Function()? afterRead;
+
+  @override
+  bool answerHeld(String messageId) => held.contains(messageId);
 
   @override
   Future<Conversation> getConversation(
     String id, {
     ApiAuthSnapshot? authSnapshot,
-  }) async => parseFullConversationModel(server.getChatById(id)!);
+  }) async {
+    final read = parseFullConversationModel(server.getChatById(id)!);
+    await afterRead?.call();
+    return read;
+  }
 
   @override
   Future<List<String>> getTaskIdsByChat(String chatId) async => const [];
