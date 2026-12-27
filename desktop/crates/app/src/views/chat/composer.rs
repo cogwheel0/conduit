@@ -4757,11 +4757,13 @@ impl Render for ChatComposer {
                     why.is_none(),
                     &t,
                 )
+                // Still chosen, as in the + menu and on the phones, however
+                // it is drawn.
+                .aria_toggled(gpui_kit::Toggled::True)
                 .when_some(why, |d, why| {
-                    d.tooltip(conduit_components::views::focus::tooltip_builder(
-                        why.into(),
-                        None,
-                    ))
+                    d.aria_description(SharedString::from(why.clone())).tooltip(
+                        conduit_components::views::focus::tooltip_builder(why.into(), None),
+                    )
                 })
                 .on_click(move |_, _, cx| {
                     composer.update(cx, |c, cx| c.toggle_code_interpreter(cx))
