@@ -680,6 +680,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "problem": "differentServer"
 }''',
 
+  'serverAddressSavedElsewhere': r'''
+{
+  "outcome": "notSaved",
+  "problem": "savedOnAnotherServer",
+  "savedAs": "Annex"
+}''',
+
   'serverAddressRemoveRequest': r'''
 {
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d",
@@ -1355,7 +1362,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
   "companionIds": [],
-  "over": []
+  "over": [],
+  "displayNames": {}
 }''',
 
   'turnDelta': r'''
@@ -7357,6 +7365,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "model": "llama3.2:1b",
   "modelName": "Llama 3.2 1B",
+  "displayName": "Llama 3.2 1B",
   "sources": [],
   "blocks": [
     {
@@ -8909,6 +8918,32 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatResultMissing': r'''
 {
   "chat": null
+}''',
+
+  'answerNamesQuery': r'''
+{
+  "chatId": "chat-1",
+  "answers": [
+    {
+      "model": "juniper-7b",
+      "modelName": "Older Name"
+    }
+  ]
+}''',
+
+  'answerToName': r'''
+{
+  "model": "juniper-7b"
+}''',
+
+  'answerNames': r'''
+{
+  "names": [
+    "Juniper"
+  ],
+  "written": {
+    "a2": "Cedar"
+  }
 }''',
 
   'chatOlderResult': r'''
@@ -11776,7 +11811,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "companionIds": [
     "msg-b1"
   ],
-  "over": []
+  "over": [],
+  "displayNames": {
+    "msg-a1": "Fake",
+    "msg-b1": "Fake B"
+  }
 }''',
 
   'handoffRequest': r'''

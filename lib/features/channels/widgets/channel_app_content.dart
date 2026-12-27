@@ -385,7 +385,7 @@ class AppEmbedCard extends ConsumerWidget {
             style: AppTypography.bodyMediumStyle.copyWith(
               color: url == null
                   ? theme.textPrimary
-                  : Theme.of(context).colorScheme.primary,
+                  : context.conduitTheme.accentText,
               fontWeight: FontWeight.w600,
             ),
           ),

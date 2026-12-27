@@ -15,6 +15,7 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.code,
     this.cause,
     this.said = false,
+    this.inItsJson = false,
     this.reason,
     this.sent = const [],
     this.needsHttps = false,
@@ -38,6 +39,10 @@ class LibreChatApiException implements Exception, KeepsCause {
 
   /// Whether [message] is the server's own, rather than Conduit's.
   final bool said;
+
+  /// Whether [message] came in JSON as LibreChat writes a refusal, and not as
+  /// text or a page, which a proxy in front of it may have written.
+  final bool inItsJson;
 
   /// What failed before the server answered (a Tailscale refusal, say).
   @override
@@ -83,6 +88,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       statusCode: status,
       code: code,
       said: said,
+      inItsJson: said && body is Map,
       sent: sent,
       needsHttps: redirectsToHttps(response),
     );

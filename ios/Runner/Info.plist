@@ -70,6 +70,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>AppUrlScheme</key>
+	<string>$(APP_URL_SCHEME)</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>ConduitApsEnvironment</key>

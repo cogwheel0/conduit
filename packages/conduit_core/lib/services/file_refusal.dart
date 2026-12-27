@@ -75,7 +75,34 @@ enum FileRefusalReason {
   uploadsNotAllowed,
 
   /// An answer to a message with files, asked for again.
-  notRegenerated,
+  notRegenerated;
+
+  /// Whether the same file can be taken later: it is there again, or the model
+  /// it was attached for is.
+  bool get canPass => switch (this) {
+    fileUnreadable || attachedForAnotherModel => true,
+    imagesNotTaken ||
+    modelReadsNoImages ||
+    imageModelTakesNoImages ||
+    pictureNeedsWords ||
+    pdfNotTaken ||
+    tooManyImages ||
+    tooManyFiles ||
+    tooLargeTogether ||
+    fileTooLarge ||
+    fileEmpty ||
+    fileUnsupported ||
+    tooManyPages ||
+    unpacksTooLarge ||
+    notUtf8 ||
+    fileLocked ||
+    tooMuchText ||
+    tooMuchChatPdfText ||
+    attachedElsewhere ||
+    notSentWithEdit ||
+    uploadsNotAllowed ||
+    notRegenerated => false,
+  };
 }
 
 /// A file not taken for a message: a [reason], and what its sentence names.

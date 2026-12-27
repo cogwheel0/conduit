@@ -43,13 +43,14 @@ use conduit_protocol::{
     McpAppRef, methods,
 };
 use futures::StreamExt as _;
+use futures::channel::oneshot;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, AsyncWindowContext, Context, ElementId, FontWeight, Role, SharedString,
     Subscription, WeakEntity, Window, div, px,
 };
 
-use super::held_page::frame_may_show;
+use super::held_page::{frame_may_show, from_its_start};
 use super::inline_web::{InlineWebView, inline_web};
 use super::preview::{self, EMBED_DEFAULT_HEIGHT};
 use crate::l10n::ActiveL10n as _;
@@ -111,6 +112,8 @@ impl Default for Reach {
 pub enum PageMessage {
     Height(f32),
     Open(String),
+    /// A clicked link leads to a part of the page, this far down in it.
+    Part(f32),
     /// Esc was pressed in the page, which has no use for it.
     Escape,
 }
@@ -129,6 +132,10 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
             let parsed = url::Url::parse(url).ok()?;
             matches!(parsed.scheme(), "http" | "https")
                 .then(|| PageMessage::Open(parsed.to_string()))
+        }
+        "part" => {
+            let top = value.get("top")?.as_f64()? as f32;
+            top.is_finite().then_some(PageMessage::Part(top))
         }
         "escape" => Some(PageMessage::Escape),
         _ => None,
@@ -168,6 +175,8 @@ pub struct EmbedView {
     app_id: Option<String>,
     /// The app finished its handshake.
     started: bool,
+    /// The chat was told that this page or this run of the app is shown.
+    told: bool,
     /// The app was last told of a dark theme (first as it opens).
     dark: bool,
     _theme: Subscription,
@@ -211,6 +220,7 @@ impl EmbedView {
             guard: None,
             app_id: None,
             started: false,
+            told: false,
             dark: false,
             _theme: cx.observe_global::<ConduitTheme>(|this, cx| this.tell_theme(cx)),
             _page: None,
@@ -288,14 +298,63 @@ impl EmbedView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let _ = self
-            .store
-            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
         match self.embed.kind {
             EmbedKind::McpApp => self.open_app(window, cx),
             EmbedKind::Html | EmbedKind::Url => self.open_page(window, cx),
             EmbedKind::Unknown => {}
         }
+    }
+
+    /// Its web view is there. A page takes its room, and the chat hears of it,
+    /// at once: held to rules, once those are set and it loads. Where they are
+    /// `refused` ([`InlineWebView::refused`]), it never does. An app may still
+    /// not start: until it does, it only waits.
+    pub(super) fn opened(
+        &mut self,
+        refused: Option<oneshot::Receiver<()>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.told = false;
+        self.state = State::Loading;
+        let waits = refused.is_some() && self.embed.kind != EmbedKind::McpApp;
+        self._held = refused.map(|refused| {
+            cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    let refused = refused.await.is_ok();
+                    let _ = this.update(cx, |s, cx| {
+                        if refused {
+                            s.drop_view();
+                            s._page = None;
+                            s.failed(cx);
+                        } else if waits {
+                            s.show_there(cx);
+                        }
+                    });
+                },
+            )
+        });
+        if !waits {
+            self.show_there(cx);
+        }
+        cx.notify();
+    }
+
+    fn show_there(&mut self, cx: &mut Context<Self>) {
+        self.state = State::Open;
+        if self.embed.kind != EmbedKind::McpApp {
+            self.tell_shown(cx);
+        }
+        cx.notify();
+    }
+
+    /// Once: somebody may have gone back to the chat's end since.
+    fn tell_shown(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.told, true) {
+            return;
+        }
+        let _ = self
+            .store
+            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
     }
 
     fn builder(&self, cx: &Context<Self>) -> wry::WebViewBuilder<'static> {
@@ -471,21 +530,9 @@ impl EmbedView {
                     drop(tx);
                     let _ = (document, target, rule);
                 }
-                self._held = view.refused().map(|refused| {
-                    cx.spawn(
-                        async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                            if refused.await.is_ok() {
-                                let _ = this.update(cx, |s, cx| {
-                                    s.drop_view();
-                                    s._page = None;
-                                    s.failed(cx);
-                                });
-                            }
-                        },
-                    )
-                });
+                let refused = view.refused();
                 self.view = Some(view);
-                self.state = State::Open;
+                self.opened(refused, cx);
                 self._page = Some(cx.spawn_in(
                     window,
                     async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -561,6 +608,17 @@ impl EmbedView {
                     log::warn!("an embed asked to open a link without a click: refused");
                 }
             }
+            // Which only the chat can bring into view: a page shown whole has
+            // nothing to scroll. By the same click, and within the page.
+            Some(PageMessage::Part(top)) => {
+                let Some(view) = self.view.clone().filter(|_| self.led_to_part()) else {
+                    return;
+                };
+                let y = view.top() + px(top.clamp(0., self.height));
+                let _ = self
+                    .store
+                    .update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
+            }
             Some(PageMessage::Escape) | None => {}
         }
     }
@@ -573,6 +631,18 @@ impl EmbedView {
             self.view
                 .as_ref()
                 .is_some_and(|v| super::web_guard::take_activation(v.webview()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// [`Self::user_activated`], for a part of the page.
+    fn led_to_part(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.view
+                .as_ref()
+                .is_some_and(|v| super::web_guard::take_activation_for_part(v.webview()))
         }
         #[cfg(not(target_os = "macos"))]
         false
@@ -636,7 +706,7 @@ impl EmbedView {
             .with_transparent(true)
             // The page is loaded once and never navigates, and the app's
             // links go through the host (confirmed first): only frames do.
-            .with_navigation_handler(move |url: String| frame_may_show(&url, &frames));
+            .with_navigation_handler(from_its_start(move |url| frame_may_show(url, &frames)));
         let reach = Reach::Hosts {
             hosts: [session.connect_domains, session.resource_domains].concat(),
             frames: session.frame_domains,
@@ -681,12 +751,14 @@ impl EmbedView {
             }
             McpAppEventKind::Resize => {
                 if let Some(h) = event.height {
+                    self.tell_shown(cx);
                     self.height = (h as f32).clamp(APP_MIN_HEIGHT, APP_MAX_HEIGHT);
                     cx.notify();
                 }
             }
             McpAppEventKind::Started => {
                 self.started = true;
+                self.tell_shown(cx);
                 cx.notify();
             }
             McpAppEventKind::Closed => {
@@ -817,7 +889,7 @@ impl Render for EmbedView {
             }
             State::Open => {
                 let Some(view) = self.view.clone() else {
-                    return div().into_any_element();
+                    return div().h(px(self.height)).into_any_element();
                 };
                 let this = cx.entity().downgrade();
                 let waiting = self.embed.kind == EmbedKind::McpApp && !self.started;
@@ -895,6 +967,14 @@ mod tests {
             page_message(r#"{"type":"escape"}"#),
             Some(PageMessage::Escape)
         );
+        assert_eq!(
+            page_message(r#"{"type":"part","top":640.5}"#),
+            Some(PageMessage::Part(640.5))
+        );
+        for top in ["\"640\"", "null", "1e999"] {
+            let body = format!("{{\"type\":\"part\",\"top\":{top}}}");
+            assert_eq!(page_message(&body), None, "{top}");
+        }
         assert_eq!(
             page_message(r#"{"type":"open","url":"file:///etc/hosts"}"#),
             None
@@ -1049,6 +1129,65 @@ mod tests {
             assert_eq!(v.failure(), Some(l10n.desktop_embed_load_failed().as_str()));
         });
         assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), 1);
+    }
+
+    /// The chat is told of an app once that runs, or first takes more room. One
+    /// that never starts has only waited, and its card is small again.
+    #[gpui_kit::test]
+    fn the_chat_is_told_of_an_app_once_it_runs(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use conduit_protocol::{McpAppEvent, McpAppEventKind as Kind};
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, ChatStoreEvent, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        for (kinds, told) in [
+            (vec![Kind::Closed], 0),
+            (vec![Kind::Started, Kind::Closed], 1),
+            (vec![Kind::Started, Kind::Resize, Kind::Resize], 1),
+            (vec![Kind::Resize], 1),
+            (vec![Kind::Resize, Kind::Resize, Kind::Started], 1),
+        ] {
+            let daemon = FakeDaemon::new();
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let heard = Rc::new(Cell::new(0));
+            let hear = heard.clone();
+            let _heard = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| {
+                    if matches!(event, ChatStoreEvent::EmbedOpened) {
+                        hear.set(hear.get() + 1);
+                    }
+                })
+            });
+            let embed: EmbedDto = serde_json::from_value(serde_json::json!({
+                "kind": "mcpApp",
+                "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+            }))
+            .unwrap();
+            let weak = store.downgrade();
+            let view = cx.new(|cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
+            view.update(cx, |v, cx| {
+                v.app_id = Some("app-1".into());
+                v.opened(None, cx);
+            });
+            for kind in &kinds {
+                let event = McpAppEvent {
+                    app_id: "app-1".into(),
+                    kind: *kind,
+                    message: None,
+                    height: Some(800.),
+                };
+                view.update(cx, |v, cx| v.app_event(&event, cx));
+            }
+            cx.run_until_parked();
+            assert_eq!(heard.get(), told, "{kinds:?}");
+        }
     }
 
     /// The window turns dark or light: a running app is told once per change,

@@ -582,7 +582,7 @@ class _AppleModelSection extends StatelessWidget {
                 : (PlatformInfo.isIOS
                       ? CupertinoIcons.cloud_fill
                       : Icons.cloud_rounded),
-            color: context.conduitTheme.buttonPrimary,
+            color: context.conduitTheme.accentText,
           ),
           title: onDevice
               ? l10n.backendChooserAppleOnDeviceTitle
@@ -601,7 +601,7 @@ class _AppleModelSection extends StatelessWidget {
                   PlatformInfo.isIOS
                       ? CupertinoIcons.refresh
                       : Icons.refresh_rounded,
-                  color: context.conduitTheme.buttonPrimary,
+                  color: context.conduitTheme.accentText,
                 ),
           onTap: status.isLoading ? null : onRefresh,
         ),
@@ -984,7 +984,7 @@ class _DirectConnectionSectionHeader extends StatelessWidget {
                     isCompact: true,
                     isCircular: false,
                     backgroundColor: theme.surfaceContainer,
-                    iconColor: theme.buttonPrimary,
+                    iconColor: theme.accentText,
                   )
                 else
                   ConduitButton(
@@ -1059,7 +1059,7 @@ class _DirectConnectionsEmptyState extends StatelessWidget {
         context.usesCupertinoChrome
             ? CupertinoIcons.add_circled
             : Icons.add_circle_outline,
-        color: context.conduitTheme.buttonPrimary,
+        color: context.conduitTheme.accentText,
         size: IconSize.medium,
       ),
       onTap: onAdd,
@@ -1127,7 +1127,7 @@ class _DirectConnectionTile extends StatelessWidget {
                 android: Icons.cloud_outlined,
               ),
         color: profile.enabled && isCompatible
-            ? theme.buttonPrimary
+            ? theme.accentText
             : theme.iconSecondary,
       ),
       title: profile.name,

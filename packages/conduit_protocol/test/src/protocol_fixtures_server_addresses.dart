@@ -52,6 +52,11 @@ final Map<String, Object> serverAddressFixtures = <String, Object>{
     outcome: ServerAddressChangeOutcome.notSaved,
     problem: ServerAddressProblemCode.differentServer,
   ),
+  'serverAddressSavedElsewhere': const ServerAddressSaveResult(
+    outcome: ServerAddressChangeOutcome.notSaved,
+    problem: ServerAddressProblemCode.savedOnAnotherServer,
+    savedAs: 'Annex',
+  ),
   'serverAddressRemoveRequest': const ServerAddressRemoveRequest(
     serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
     endpointId: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',

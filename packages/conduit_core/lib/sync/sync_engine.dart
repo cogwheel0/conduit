@@ -777,7 +777,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       currentAccountId: () =>
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
-      serverAnswers: _serverAnswers,
+      serverAnswers: ref._serverAnswers,
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -806,7 +806,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db!,
           locks: locks!,
           pull: pull,
-          serverAnswers: _serverAnswers,
+          serverAnswers: ref._serverAnswers,
           session: () =>
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
@@ -822,16 +822,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }
-
-  Future<bool> _needsHttps() async =>
-      ref.mounted &&
-      await ref.read(proxySignInNeededProvider.notifier).needsHttps();
-
-  Future<bool> _serverAnswers({bool refused = true}) async =>
-      ref.mounted &&
-      await ref
-          .read(proxySignInNeededProvider.notifier)
-          .serverAnswers(refused: refused);
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
@@ -901,8 +891,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _authEpoch == drainerAuthEpoch &&
           ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
-      serverAnswers: _serverAnswers,
-      needsHttps: _needsHttps,
+      serverAnswers: ref._serverAnswers,
+      needsHttps: ref._needsHttps,
       isCurrent: () =>
           ref.mounted &&
           identical(_boundDb, db) &&

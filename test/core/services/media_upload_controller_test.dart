@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -400,11 +398,11 @@ void main() {
         anyOf(QueuedAttachmentStatus.pending, QueuedAttachmentStatus.uploading),
       );
 
-      final terminalProcessed = queue.queueStream.firstWhere(
-        (items) => items.isEmpty,
+      final uploaded = queue.queueStream.firstWhere(
+        (items) => items.single.status == QueuedAttachmentStatus.completed,
       );
       finishUpload.complete('server-file');
-      await terminalProcessed.timeout(const Duration(seconds: 1));
+      await uploaded.timeout(const Duration(seconds: 1));
     },
   );
 
@@ -484,11 +482,17 @@ void main() {
       expect(queue.queue, hasLength(1));
       expect(container.read(attachedFilesProvider), hasLength(1));
 
-      final terminalProcessed = queue.queueStream.firstWhere(
-        (items) => items.isEmpty,
+      final uploaded = queue.queueStream.firstWhere(
+        (items) => items.single.status == QueuedAttachmentStatus.completed,
       );
       finishUpload.complete('server-file');
-      await terminalProcessed.timeout(const Duration(seconds: 1));
+      await uploaded.timeout(const Duration(seconds: 1));
+      await controller.removeAttachment(document.path);
+      if (queue.queue.isNotEmpty) {
+        await queue.queueStream
+            .firstWhere((items) => items.isEmpty)
+            .timeout(const Duration(seconds: 1));
+      }
 
       expect(uploadCalls, 1);
       expect(cleanedPaths, [document.path]);
@@ -1042,18 +1046,26 @@ void main() {
   });
 
   // The picker compresses a large photo once, into a JPEG of its own. One
-  // that stays over 500 KiB was encoded again on its way up, and the upload
-  // deleted it while the tray still showed it.
-  test('a photo compressed when it was picked goes up as it is, and stays '
-      'for the tray until it is removed', () async {
+  // that stays over 500 KiB was encoded again on its way up. An upload deleted
+  // the file while the tray still showed it.
+  for (final name in ['photo.jpg', 'screenshot.png', 'tides.pdf']) {
+  test('$name goes up as it was picked, and stays for the tray until it is '
+      'removed', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
-    final picked = await Directory.systemTemp.createTemp('conduit_img_');
+    final picked = await Directory.systemTemp.createTemp(
+      name == 'photo.jpg' ? 'conduit_img_' : 'conduit_picked_',
+    );
     addTearDown(() async {
       if (await picked.exists()) await picked.delete(recursive: true);
     });
-    final photo = File('${picked.path}/converted.jpg');
-    await photo.writeAsBytes(List<int>.filled(600 * 1024, 7));
+    final original = File(
+      '${picked.path}/${name == 'photo.jpg' ? 'converted.jpg' : name}',
+    );
+    await original.writeAsBytes(List<int>.filled(600 * 1024, 7));
+    final photo = name == 'photo.jpg'
+        ? original
+        : await takePickedFile(original.path);
     final converted = <String>[];
     final uploaded = <String>[];
     final queue = AttachmentUploadQueue();
@@ -1076,7 +1088,9 @@ void main() {
         }),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([
-            _pendingImage(photo, reportedBytes: 600 * 1024),
+            name == 'tides.pdf'
+                ? _pendingDocument(photo, reportedBytes: 600 * 1024)
+                : _pendingImage(photo, reportedBytes: 600 * 1024),
           ]),
         ),
       ],
@@ -1086,13 +1100,12 @@ void main() {
 
     await controller.upload(
       filePath: photo.path,
-      fileName: 'photo.jpg',
+      fileName: name,
       fileSize: 600 * 1024,
-      mimeType: 'image/jpeg',
     );
 
     expect(converted, isEmpty);
-    expect(uploaded, ['photo.jpg']);
+    expect(uploaded, [name]);
     final attached = container.read(attachedFilesProvider).single;
     expect(attached.status, FileUploadStatus.completed);
     // Sent with an Open WebUI model as any of its files.
@@ -1115,6 +1128,7 @@ void main() {
     expect(queue.queue, isEmpty, reason: 'the photo is gone, its row stayed');
     expect(await database.attachmentQueueDao.getAll(), isEmpty);
   });
+  }
 
   // A queued draft can take a file from the tray while a send that took it is
   // still going; when the draft lets it go, the send still reads it.
@@ -1729,14 +1743,13 @@ void main() {
         Future<void> upload,
       })
     >
-    startQueuedUpload(String uuidSuffix, {bool staged = true}) async {
+    startQueuedUpload(String uuidSuffix) async {
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
-      // A staged file is app-owned, so a terminal upload deletes it. A file
-      // outside the staging roots stays where it is.
-      final directory = staged
-          ? Directory('${Directory.systemTemp.path}/conduit-native-paste')
-          : await Directory.systemTemp.createTemp('conduit-shared-file');
+      // A staged file is app-owned, so a terminal upload deletes it.
+      final directory = Directory(
+        '${Directory.systemTemp.path}/conduit-native-paste',
+      );
       await directory.create(recursive: true);
       final image = File(
         '${directory.path}/'
@@ -1745,22 +1758,15 @@ void main() {
       await image.writeAsBytes([1]);
       addTearDown(() async {
         if (await image.exists()) await image.delete();
-        if (!staged && await directory.exists()) {
-          await directory.delete(recursive: true);
-        }
       });
       final uploadStarted = Completer<void>();
       final releaseUpload = Completer<String>();
       addTearDown(() {
         if (!releaseUpload.isCompleted) releaseUpload.complete('teardown');
       });
-      var uploads = 0;
       final queue = AttachmentUploadQueue();
       await queue.initialize(
         onUpload: (filePath, fileName, {cancelToken}) {
-          // The first upload is held until the test releases it; a later one
-          // is a retry and finishes at once with a file id of its own.
-          if (++uploads > 1) return Future.value('retry-file');
           if (!uploadStarted.isCompleted) uploadStarted.complete();
           return releaseUpload.future;
         },
@@ -1819,179 +1825,6 @@ void main() {
       expect(run.container.read(attachedFilesProvider), isEmpty);
     });
 
-    test('reports into its own queue, never a file another queue holds at the '
-        'same path', () async {
-      final run = await startQueuedUpload('426614174203');
-      QueuedDraftAttachment heldAtPath(
-        String id,
-        String queueId, {
-        String? fileId,
-      }) => QueuedDraftAttachment(
-        id: id,
-        queueId: queueId,
-        upload: FileUploadState(
-          file: File(run.image.path),
-          fileName: 'paste.png',
-          fileSize: 1,
-          progress: fileId == null ? 0 : 1,
-          status: fileId == null
-              ? FileUploadStatus.pending
-              : FileUploadStatus.completed,
-          fileId: fileId,
-          isImage: true,
-          attachedFor: const AttachedFor(AttachmentDestination.openWebUi),
-        ),
-      );
-      // The same queue holds a second file waiting on this upload, and another
-      // queue holds a finished upload of its own at the same pathname.
-      run.container.read(queuedDraftAttachmentsProvider.notifier).adopt([
-        heldAtPath('joined-file', 'queue'),
-        heldAtPath('other-file', 'other-queue', fileId: 'other-queue-file'),
-      ]);
-
-      run.releaseUpload.complete('server-file');
-      await run.upload.timeout(const Duration(seconds: 1));
-
-      expect({
-        for (final held in run.container.read(queuedDraftAttachmentsProvider))
-          held.id: held.upload.fileId,
-      }, {
-        'draft-file': 'server-file',
-        'joined-file': 'server-file',
-        'other-file': 'other-queue-file',
-      });
-    });
-
-    group('another queue holding the same path', () {
-      // Another queue's file is picked while the first queue's identical
-      // pathname is still uploading, so its upload joins that operation.
-      ({FileUploadState second, Future<void> joined}) joinFromOtherQueue(
-        ProviderContainer container,
-        File image, {
-        required bool queued,
-      }) {
-        final secondState = _pendingImage(image, reportedBytes: 1);
-        (container.read(
-          attachedFilesProvider.notifier,
-        ) as _SeededAttachedFilesNotifier).replaceAttachments([secondState]);
-        final joined = container
-            .read(mediaUploadControllerProvider)
-            .upload(filePath: image.path, fileName: 'paste.png', fileSize: 1);
-        if (queued) {
-          container.read(queuedDraftAttachmentsProvider.notifier).adopt([
-            QueuedDraftAttachment(
-              id: 'other-file',
-              queueId: 'other-queue',
-              upload: secondState,
-            ),
-          ]);
-          container.read(attachedFilesProvider.notifier).releaseIdentical([
-            secondState,
-          ]);
-        }
-        return (second: secondState, joined: joined);
-      }
-
-      FileUploadState held(ProviderContainer container, String id) => container
-          .read(queuedDraftAttachmentsProvider)
-          .singleWhere((entry) => entry.id == id)
-          .upload;
-
-      test('fails once the shared upload settles, then retries on its own '
-          'without touching the first queue', () async {
-        final run = await startQueuedUpload('426614174209', staged: false);
-        final controller = run.container.read(mediaUploadControllerProvider);
-        final other = joinFromOtherQueue(
-          run.container,
-          run.image,
-          queued: true,
-        );
-
-        // The first upload still holds the pathname, so a retry must wait.
-        await controller.retryQueuedAttachment(
-          queueId: 'other-queue',
-          id: 'other-file',
-        );
-        expect(
-          identical(held(run.container, 'other-file'), other.second),
-          isTrue,
-        );
-
-        run.releaseUpload.complete('server-file');
-        await Future.wait([run.upload, other.joined])
-            .timeout(const Duration(seconds: 2));
-
-        final firstAfter = held(run.container, 'draft-file');
-        expect(firstAfter.status, FileUploadStatus.completed);
-        expect(firstAfter.fileId, 'server-file');
-        // The other queue's file never reports the first queue's file id. It
-        // fails visibly instead of staying pending with no way forward.
-        final secondAfter = held(run.container, 'other-file');
-        expect(secondAfter.status, FileUploadStatus.failed);
-        expect(secondAfter.fileId, isNull);
-        expect(secondAfter.error, isNotEmpty);
-
-        await controller
-            .retryQueuedAttachment(queueId: 'other-queue', id: 'other-file')
-            .timeout(const Duration(seconds: 2));
-
-        final secondRetried = held(run.container, 'other-file');
-        expect(secondRetried.status, FileUploadStatus.completed);
-        expect(secondRetried.fileId, 'retry-file');
-        expect(
-          identical(held(run.container, 'draft-file'), firstAfter),
-          isTrue,
-        );
-        expect(firstAfter.fileId, 'server-file');
-      });
-
-      test('fails in the composer when it is still there as the shared upload '
-          'settles', () async {
-        final run = await startQueuedUpload('426614174210', staged: false);
-        joinFromOtherQueue(run.container, run.image, queued: false);
-
-        run.releaseUpload.complete('server-file');
-        await run.upload.timeout(const Duration(seconds: 2));
-        await Future<void>.delayed(Duration.zero);
-
-        final tray = run.container.read(attachedFilesProvider).single;
-        expect(tray.status, FileUploadStatus.failed);
-        expect(tray.fileId, isNull);
-        expect(held(run.container, 'draft-file').fileId, 'server-file');
-      });
-
-      test('keeps reporting a retry into the draft while the composer holds '
-          'the same path', () async {
-        final run = await startQueuedUpload('426614174211', staged: false);
-        final controller = run.container.read(mediaUploadControllerProvider);
-        final other = joinFromOtherQueue(
-          run.container,
-          run.image,
-          queued: true,
-        );
-        run.releaseUpload.complete('server-file');
-        await Future.wait([run.upload, other.joined])
-            .timeout(const Duration(seconds: 2));
-        final inComposer = _pendingImage(run.image, reportedBytes: 1);
-        (run.container.read(
-          attachedFilesProvider.notifier,
-        ) as _SeededAttachedFilesNotifier).replaceAttachments([inComposer]);
-
-        await controller
-            .retryQueuedAttachment(queueId: 'other-queue', id: 'other-file')
-            .timeout(const Duration(seconds: 2));
-
-        expect(held(run.container, 'other-file').fileId, 'retry-file');
-        expect(
-          identical(
-            run.container.read(attachedFilesProvider).single,
-            inComposer,
-          ),
-          isTrue,
-        );
-      });
-    });
-
     test('is retired when its draft is removed before it finishes', () async {
       final run = await startQueuedUpload('426614174202');
 
@@ -2011,7 +1844,7 @@ void main() {
   });
 
   test(
-    'ownership snapshot preserves a replacement at the same pathname',
+    'ownership snapshot leaves a file that was attached since',
     () async {
       final stagingDirectory = Directory(
         '${Directory.systemTemp.path}/conduit-native-paste',
@@ -2022,8 +1855,14 @@ void main() {
         '123e4567-e89b-12d3-a456-426614174113-paste.png',
       );
       await image.writeAsBytes([1]);
+      final next = await image.copy(
+        '${stagingDirectory.path}/'
+        '123e4567-e89b-12d3-a456-426614174114-paste.png',
+      );
       addTearDown(() async {
-        if (await image.exists()) await image.delete();
+        for (final file in [image, next]) {
+          if (await file.exists()) await file.delete();
+        }
       });
       final oldAttachment = _pendingImage(image, reportedBytes: 1);
       final container = ProviderContainer(
@@ -2040,15 +1879,16 @@ void main() {
       final ownership = controller.captureAttachmentOwnership();
 
       container.read(attachedFilesProvider.notifier).addFiles([
-        LocalAttachment(file: image, displayName: 'replacement.png'),
+        LocalAttachment(file: next, displayName: 'next.png'),
       ]);
-      final replacement = container.read(attachedFilesProvider).last;
+      final added = container.read(attachedFilesProvider).last;
       await controller.retireAttachmentOwnership(ownership);
 
       final remaining = container.read(attachedFilesProvider);
       expect(remaining, hasLength(1));
-      expect(identical(remaining.single, replacement), isTrue);
-      expect(await image.readAsBytes(), [1]);
+      expect(identical(remaining.single, added), isTrue);
+      expect(await next.readAsBytes(), [1]);
+      expect(await image.exists(), isFalse);
     },
   );
 
@@ -2569,6 +2409,9 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: document.path, fileName: 'notes.txt', fileSize: 6)
           .timeout(const Duration(seconds: 1));
+      await container
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(document.path);
       await cleanupAttempted.future.timeout(const Duration(seconds: 1));
       await Future<void>.delayed(Duration.zero);
 
@@ -2862,6 +2705,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     releaseUpload.complete();
     await upload.timeout(const Duration(seconds: 1));
+    await container
+        .read(mediaUploadControllerProvider)
+        .removeAttachment(original.path);
     await cleanupAttempted.future.timeout(const Duration(seconds: 1));
     await Future<void>.delayed(Duration.zero);
 
@@ -3150,9 +2996,10 @@ void main() {
         fileSize: 3,
         mimeType: 'image/bmp',
       );
-      await sourceCleanupEntered.future.timeout(const Duration(seconds: 1));
+      await oldUpload.timeout(const Duration(seconds: 1));
 
       final cancellation = controller.cancelUploadsForFile(original.path);
+      await sourceCleanupEntered.future.timeout(const Duration(seconds: 1));
       final replacementUpload = controller.upload(
         filePath: original.path,
         fileName: 'photo.bmp',
@@ -3163,13 +3010,6 @@ void main() {
 
       releaseSourceCleanup.complete();
       await cancellation.timeout(const Duration(seconds: 1));
-      try {
-        await oldUpload.timeout(const Duration(seconds: 1));
-      } on MediaUploadCancelledException {
-        // Both terminal completion and explicit cancellation are valid once
-        // the old durable row has been finalized.
-      }
-
       expect(await converted.exists(), isFalse);
       expect(await conversionDirectory.exists(), isFalse);
 

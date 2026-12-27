@@ -56,6 +56,7 @@ class ConduitMarkdownStyle {
     required this.blockquoteBorderColor,
     required this.tableBorderColor,
     required this.tableHeaderBackground,
+    required this.tableHeaderLinkColor,
     required this.linkColor,
     required this.dividerColor,
     required this.textPrimary,
@@ -204,10 +205,9 @@ class ConduitMarkdownStyle {
       tableBorderColor: theme.textPrimary.withValues(
         alpha: dark ? tableRuleAlphaDark : tableRuleAlphaLight,
       ),
-      tableHeaderBackground: theme.textPrimary.withValues(
-        alpha: dark ? 0.08 : 0.04,
-      ),
-      linkColor: theme.variant.primary,
+      tableHeaderBackground: theme.tableHeaderBackground,
+      tableHeaderLinkColor: theme.tableHeaderLink,
+      linkColor: theme.accentText,
       dividerColor: theme.dividerColor,
       textPrimary: theme.textPrimary,
       textSecondary: theme.textSecondary,
@@ -332,6 +332,7 @@ class ConduitMarkdownStyle {
   final Color tableHeaderBackground;
 
   /// Color used for hyperlinks.
+  final Color tableHeaderLinkColor;
   final Color linkColor;
 
   /// Color used for horizontal rules / dividers.

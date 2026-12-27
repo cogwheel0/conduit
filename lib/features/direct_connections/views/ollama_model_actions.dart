@@ -107,7 +107,7 @@ class OllamaModelActionsButton extends ConsumerWidget {
                 Platform.isIOS
                     ? CupertinoIcons.arrow_down_to_line
                     : Icons.download_rounded,
-                color: context.conduitTheme.buttonPrimary,
+                color: context.conduitTheme.accentText,
               ),
               onTap: () => Navigator.of(sheetContext).pop(action),
             ),

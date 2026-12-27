@@ -49,11 +49,12 @@ final class NativeSheetTheme {
     private(set) var icon = UIColor.secondaryLabel
     private(set) var border = UIColor.separator
     private(set) var accent = UIColor.tintColor
-    private(set) var onAccent = UIColor.white
+    /// Behind a filled button, and what a tint is made of.
+    private(set) var accentFill = UIColor.tintColor
     private(set) var destructive = UIColor.systemRed
 
     var selectionBackground: UIColor {
-        accent.withAlphaComponent(isDark ? 0.22 : 0.12)
+        accentFill.withAlphaComponent(isDark ? 0.22 : 0.12)
     }
 
     private init() {}
@@ -79,7 +80,7 @@ final class NativeSheetTheme {
         icon = nativeSheetColor(theme.iconArgb)
         border = nativeSheetColor(theme.borderArgb)
         accent = nativeSheetColor(theme.accentArgb)
-        onAccent = nativeSheetColor(theme.onAccentArgb)
+        accentFill = nativeSheetColor(theme.accentFillArgb)
         destructive = nativeSheetColor(theme.destructiveArgb)
     }
 
@@ -141,10 +142,14 @@ final class NativeSheetTheme {
     /// glass bar buttons with the label color unless the item sets a tint.
     func applyBarButtonTheme(_ item: UINavigationItem) {
         let items = (item.leftBarButtonItems ?? []) + (item.rightBarButtonItems ?? [])
-        for button in items
-        where button.title == nil && button.customView == nil && button.style != .done {
-            // `.done` confirm buttons render as accent-filled glass; keep them.
-            button.tintColor = foreground
+        for button in items where button.customView == nil {
+            if button.style == .done {
+                // iOS 26 fills a confirm button's glass with its tint. Before,
+                // the tint is its words, which keep the accent.
+                if #available(iOS 26.0, *) { button.tintColor = accentFill }
+            } else if button.title == nil {
+                button.tintColor = foreground
+            }
         }
     }
 

@@ -17,10 +17,11 @@ final class EarlierMessages {
 
   final String chatId;
 
-  /// What a yes to these names: this chat, on this server, and by a
-  /// fingerprint what was said in it and the address it goes to. An answer
-  /// asked for again keeps its message's id, and a server its own when its
-  /// address is edited, so the ids alone would not tell.
+  /// What a yes to these names: this chat, on this server, by a fingerprint
+  /// what was said in it and the address it goes to, and the account's Direct
+  /// connection that is asked, if any. An answer asked for again keeps its
+  /// message's id, and a server or a connection its own when its address is
+  /// edited, so the ids alone would not tell.
   final String agreement;
 
   /// What the account's server is called, and its address where another one
@@ -106,7 +107,9 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   return EarlierMessages._(
     chatId: chat.id,
     agreement:
-        '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}',
+        '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}'
+        // One object for as long as the connection asks the same place.
+        '${binding == null ? '' : ' ${_connectionNumbers[binding] ??= ++_lastConnectionNumber}'}',
     server: name,
     serverHost: address,
     asked: asked,
@@ -176,6 +179,11 @@ typedef _TurnChoices = ({
   String? reasoningEffort,
 });
 
+/// A number for each connection a yes named, never given twice, as an object's
+/// own hash can be once the object is gone.
+final _connectionNumbers = Expando<int>('connections-agreed-to');
+int _lastConnectionNumber = 0;
+
 /// What [readyToTakeEarlierMessages] waited for.
 typedef _HandoverReady = ({
   Object api,
@@ -184,13 +192,23 @@ typedef _HandoverReady = ({
   _TurnUserSettings settings,
 });
 
-/// The model of a turn asked for now: the one the person said [yes] to, whatever
-/// is picked by then, else the one selected.
-Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes]) {
-  final selected = ref.read(selectedModelProvider) as Model?;
-  final asked = yes?.agreed._asked;
-  // The selection's own is the listed one, should the list be read again.
-  return asked == null || asked.id == selected?.id ? selected : asked;
+/// The model of a turn: the one the person said [yes] to, else [turn]'s own,
+/// taken as it was asked for; one asked for now is on the one selected.
+Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes, TurnModel? turn]) {
+  if (yes == null) {
+    return turn == null
+        ? ref.read(selectedModelProvider) as Model?
+        : turn.now(ref);
+  }
+  final asked = yes.agreed._asked;
+  // As it is listed now, should the list be read again. With the chat taken
+  // along, not on a connection pointed elsewhere since: nobody is asked then.
+  final listed = TurnModel._listedNow(ref, asked.id);
+  return listed == null ||
+          yes._taken &&
+              !identical(directBindingOf(listed), directBindingOf(asked))
+      ? asked
+      : listed;
 }
 
 /// A temporary chat a Direct or Apple model was asked in last, whose next turn
@@ -211,8 +229,12 @@ final class TemporaryChatCannotGoOnException implements TemporaryChatRefused {
 /// to the account's server without a [yes] to just that. Nothing of the turn is
 /// written before it. An account that may not have the chat is not asked about
 /// ([TemporaryChatCannotGoOnException]).
-void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
-  final model = turnModelNow(ref, yes);
+void requireEarlierMessagesSent(
+  dynamic ref, [
+  EarlierMessagesYes? yes,
+  Model? model,
+]) {
+  model ??= turnModelNow(ref, yes);
   final earlier = earlierMessagesNotSent(ref, model: model);
   if (earlier == null) return;
   if (!mayStartTemporaryChat(ref.read, model)) {
@@ -283,7 +305,7 @@ Future<void>? readyToTakeEarlierMessages(
         ? await _ensureConnectedSocketSessionId(socket)
         : _connectedSocketSessionId(socket);
     if (needsSocket && socketSession == null) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     yes._ready = (
       api: api,
@@ -318,11 +340,15 @@ bool _isStillReady(dynamic ref, _HandoverReady ready) =>
 /// it. It throws, and leaves the chat as it was, when the person did not agree
 /// to just this ([EarlierMessagesNotSent]), or the account or its connection
 /// changed.
-bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
-  final asked = turnModelNow(ref, yes);
+bool takeAgreedEarlierMessages(
+  dynamic ref,
+  EarlierMessagesYes? yes, [
+  TurnModel? turn,
+]) {
+  final asked = turnModelNow(ref, yes, turn);
   final now = earlierMessagesNotSent(ref, model: asked);
   if (now == null) return false;
-  requireEarlierMessagesSent(ref, yes);
+  requireEarlierMessagesSent(ref, yes, asked);
   final ready = yes!._ready;
   if (ready == null) throw EarlierMessagesNotSent(now);
   if (!_isStillReady(ref, ready)) {
@@ -360,11 +386,12 @@ void takeEarlierMessagesToRegenerate(
   dynamic ref,
   ChatMessage question,
   EarlierMessagesYes? agreed,
+  TurnModel turn,
 ) {
-  final model = turnModelNow(ref, agreed);
+  final model = turnModelNow(ref, agreed, turn);
   if (earlierMessagesNotSent(ref, model: model) == null) return;
   _refuseRegeneratingDeviceDocuments(ref, question);
-  takeAgreedEarlierMessages(ref, agreed);
+  takeAgreedEarlierMessages(ref, agreed, turn);
 }
 
 /// [chat] with the mark that the connection of [binding] is asked last in it,

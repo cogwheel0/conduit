@@ -311,11 +311,12 @@ fn pane_of<'a>(
 /// Shell asks first, and Disconnect says that the shell goes on.
 #[gpui_kit::test]
 fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
+    use crate::l10n::ActiveL10n as _;
     use crate::shell::sheet::HeldAnswers;
     use crate::stores::accounts::tests::{other, two};
     use crate::views::sheet;
-    use crate::views::terminal::shells::{Listed, ShellsSheet};
-    use conduit_protocol::{TerminalShellDto, TerminalShells};
+    use crate::views::terminal::shells::{Listed, ShellsSheet, chat_of, opens};
+    use conduit_protocol::{TerminalShellChat, TerminalShellDto, TerminalShells};
     let shell = |id: &str, shown| TerminalShellDto {
         id: id.into(),
         started_at_ms: None,
@@ -325,6 +326,16 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         chat_title: None,
         chat_kind: None,
     };
+    let of = |id: &str, title: Option<&str>, kind| TerminalShellDto {
+        chat_title: title.map(Into::into),
+        chat_kind: Some(kind),
+        ..shell(id, false)
+    };
+    let others = [
+        // Its title comes from the server: not in disguise either.
+        of("s-3", Some("Tide\u{202e} tables"), TerminalShellChat::Saved),
+        of("s-4", None, TerminalShellChat::Deleted),
+    ];
     let listed = |shells: Vec<TerminalShellDto>| TerminalShells { shells };
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::TerminalAttach>(TerminalAttached {
@@ -335,6 +346,15 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         .returns::<methods::TerminalShells>(listed(vec![shell("s-2", true), shell("s-1", false)]));
     daemon.returns::<methods::TerminalEndShell>(OkResult { ok: true });
     let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    assert_eq!(chat_of(&shell("s-1", false), &l10n), None);
+    assert_eq!(
+        others.each_ref().map(|s| (chat_of(s, &l10n), opens(s))),
+        [
+            (Some("Tide_ tables".into()), true),
+            (Some("Deleted Chat".into()), false)
+        ]
+    );
     let console = pane.read_with(vcx, |p, _| p.console.clone());
     console.update(vcx, |c, _| c.opens_no_socket = true);
     stores.connection.update(vcx, |c, _| {

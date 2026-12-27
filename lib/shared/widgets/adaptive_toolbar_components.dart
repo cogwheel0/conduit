@@ -833,7 +833,7 @@ class ConduitAdaptiveAppBarTextButton extends StatelessWidget {
           ? theme.buttonDisabledText
           : nativeProminent
           ? theme.buttonPrimaryText
-          : theme.buttonPrimary,
+          : theme.accentText,
       minSize: const Size(0, TouchTarget.minimum),
       padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
     );

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:conduit/l10n/app_localizations_de.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/voice/voice_session.dart';
@@ -63,16 +63,31 @@ void main() {
   });
 
   test(
-    'Siri says why a call did not start in the language of the app',
+    "Siri says why a call did not start in the phone's language, whatever the "
+    "app's is",
     () async {
       await PreferencesStore.put(PreferenceKeys.localeCode, 'de');
-      final de = AppLocalizationsDe();
+      final phone = AppLocalizationsEn();
       final cases = <(Object, String)>[
         (
           VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
-          de.voiceCallSignInRequired,
+          phone.voiceCallSignInRequired,
         ),
-        (StateError('App not ready'), de.errorMessage),
+        (
+          const VoiceCallStartException(
+            kind: ChatVoiceModeError.message,
+            message: 'Für dieses Modell gibt es keine Anrufe.',
+          ),
+          phone.appIntentUnableStartVoiceCall,
+        ),
+        (
+          const VoiceCallStartException(
+            kind: ChatVoiceModeError.timeout,
+            message: 'TimeoutException',
+          ),
+          phone.voiceCallStartTimeout,
+        ),
+        (StateError('App not ready'), phone.appIntentUnableStartVoiceCall),
       ];
       for (final (index, (error, text)) in cases.indexed) {
         final container = _buildContainer(

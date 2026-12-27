@@ -122,7 +122,9 @@ Future<void> bindTaskSocketIfNeeded({
 }) async {
   bool ownsConversation() => ownsActiveConversation?.call() ?? true;
   if (session.transport != ChatCompletionTransport.taskSocket) return;
-  if (socketService == null) return;
+  // Nothing waits for the socket: the reply is read without one, and moves to
+  // it should it connect.
+  if (socketService == null || session.unconnected) return;
   if (!ownsConversation()) return;
 
   // Resume reuses the live socket subscription; there is no "awaiting binding"

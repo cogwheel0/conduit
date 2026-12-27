@@ -5,6 +5,7 @@ import 'citation_parser.dart';
 import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
+import 'reference_definitions.dart';
 
 final _mathUnescape = HtmlUnescape();
 
@@ -210,7 +211,10 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
       for (final match in _linkDestination.allMatches(prose))
         SourceRange(match.start + 1, match.end),
     if (prose.contains(']:'))
-      for (final match in _referenceDefinition.allMatches(prose))
+      for (final match in definitionsToHide(
+        prose,
+        _referenceDefinition.allMatches(prose),
+      ))
         SourceRange(match.start, match.end),
   ];
   final defined = _definedLabels(prose);
@@ -224,7 +228,14 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
     }
     final after = match.end < prose.length ? prose[match.end] : '';
     if (start > 0 && prose[start - 1] == '^') continue;
-    if (after == ':' && _startsLine(prose, start)) continue; // A definition.
+    if (after == ':' &&
+        _startsLine(prose, start) &&
+        !continuesParagraph(
+          prose,
+          start == 0 ? 0 : prose.lastIndexOf('\n', start - 1) + 1,
+        )) {
+      continue; // A definition.
+    }
     final groups = _citationGroup
         .allMatches(raw)
         .map((group) => group[0]!)

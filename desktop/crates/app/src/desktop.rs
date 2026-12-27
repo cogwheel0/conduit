@@ -1359,7 +1359,7 @@ pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String
 
 /// Someone else posted in a channel: the core decides by the settings and
 /// the channel's own (the daemon's `alert`), mobile's rules.
-fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
+pub(crate) fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
     let on_screen = on_screen(cx);
     let viewing = on_screen.shows_channel(&posted.channel_id);
     let l10n = cx.l10n().clone();
@@ -1448,9 +1448,31 @@ fn route_via(
     let call = rpc.call::<methods::NotificationsRoute>(&params);
     cx.spawn(async move |cx| match call.await {
         Ok(route) => cx.update(|cx| {
-            if still_in_charge(&accounts, &asked, cx) {
-                present(route, n, level, open, (accounts, asked), cx)
+            if !still_in_charge(&accounts, &asked, cx) {
+                return;
             }
+            // Seen by now, as a chat or channel opened meanwhile, or a new
+            // chat, which opens with the answer to its send: a turn that ends
+            // at once overtakes that. The core is asked again.
+            if !params.viewing {
+                let on_screen = on_screen(cx);
+                let seen = match (&params.kind, &open) {
+                    (NotifyKind::Answer, OpenRequest::Chat { id }) => on_screen.shows(id),
+                    (NotifyKind::ChannelMessage, OpenRequest::Channel { id }) => {
+                        on_screen.shows_channel(id)
+                    }
+                    _ => false,
+                };
+                if seen {
+                    let params = NotificationRouteParams {
+                        foreground: on_screen.in_front(true),
+                        viewing: true,
+                        ..params
+                    };
+                    return route_via(rpc, (accounts, asked), params, n, level, open, cx);
+                }
+            }
+            present(route, n, level, open, (accounts, asked), cx)
         }),
         Err(e) => log::warn!("notifications.route: {e}"),
     })

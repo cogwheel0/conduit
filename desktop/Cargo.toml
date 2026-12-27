@@ -17,9 +17,9 @@ rust-version = "1.99.1"
 # Exact pins: GPUI Kit publishes gpui-pre snapshots, so an upgrade is a
 # deliberate change of its own, checked across the app.
 gpui-kit = { version = "=0.9.0" }
-ratex-gpui = { version = "=0.4.1", default-features = false }
 ratex-parser = "=0.1.15"
 ratex-layout = "=0.1.15"
+ratex-render = { version = "=0.1.15", features = ["embed-fonts"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -867,7 +867,7 @@ class _WorkspaceAccessGrantSheetState
       icon: _generalIcon(current),
       iconColor: current == WorkspaceGeneralAccess.restricted
           ? theme.iconSecondary
-          : theme.buttonPrimary,
+          : theme.accentText,
       title: label,
       subtitle: _generalHint(l10n, current),
       showChevron: false,

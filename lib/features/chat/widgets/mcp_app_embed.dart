@@ -31,6 +31,8 @@ import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_resource_cache.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart'
+    show isOwnFrameDocument;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -556,7 +558,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
         // security policy also allows; iOS asks here for those too.
         final frames = resource.declaredDomains('frameDomains');
         return url != null &&
-                (url.scheme == 'about' ||
+                (isOwnFrameDocument(url) ||
                     directMcpAppNetworkRequestAllowed(url, frames))
             ? NavigationActionPolicy.ALLOW
             : NavigationActionPolicy.CANCEL;

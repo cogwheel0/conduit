@@ -26,12 +26,28 @@ pub(super) fn library_chip(
     kind: &str,
     t: &ConduitTheme,
 ) -> AnyElement {
+    named_chip(
+        id,
+        library_icon(kind),
+        file.name.clone(),
+        file.name.clone(),
+        t,
+    )
+}
+
+/// A chip that opens nothing: `name` beside `sign`, read out as `spoken`.
+pub(super) fn named_chip(
+    id: ElementId,
+    sign: IconName,
+    name: String,
+    spoken: String,
+    t: &ConduitTheme,
+) -> AnyElement {
     let r = t.roles;
-    let name = SharedString::from(file.name.clone());
     div()
         .id(id)
         .role(Role::Label)
-        .aria_label(name.clone())
+        .aria_label(SharedString::from(spoken))
         .h(px(36.))
         .max_w(px(260.))
         .pl(px(6.))
@@ -43,14 +59,14 @@ pub(super) fn library_chip(
         .border_1()
         .border_color(r.border)
         .bg(conduit_components::views::kit::raised_fill(t))
-        .child(icon(library_icon(kind), 16., r.text_subtle))
+        .child(icon(sign, 16., r.text_subtle))
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
-                .child(name),
+                .child(SharedString::from(name)),
         )
         .into_any_element()
 }

@@ -821,13 +821,18 @@ Future<void> runComparisonCompletion(
     // Several answers arrive only as socket tasks. Without a connection the
     // server would answer one model synchronously, which is not a comparison;
     // nothing has been sent, so a later drain may try again.
+    final httpsOnly = await api.leadsToHttps();
+    requireOwner();
     await _refuseComparison(
       ref,
       owner: owner,
       slotIds: slotIds,
-      error: const ChatMessageError(
-        content: 'Comparing models needs a live connection to the server.',
-      ),
+      error: httpsOnly
+          ? answerErrorFor(AnswerErrorCode.httpsOnly, _openWebUiSource(ref))
+          : const ChatMessageError(
+              content:
+                  'Comparing models needs a live connection to the server.',
+            ),
       live: live,
     );
     throw const _QueuedCompletionDeferred(
@@ -962,12 +967,13 @@ Future<void> runComparisonCompletion(
         viaTether: viaTether.contains(primary.assistantMessageId),
         authSnapshot: owner.authSnapshot,
       );
-    } on ChatCompletionStopped {
+    } on ChatCompletionStopped catch (stop) {
       await settleStoppedOpenWebUiCompletion(
         ref,
         api: api,
         owner: owner,
         assistantMessageIds: slotIds,
+        held: stop.held,
       );
       return;
     } on ChatCompletionHeld {

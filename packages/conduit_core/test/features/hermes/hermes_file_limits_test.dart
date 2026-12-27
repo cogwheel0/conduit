@@ -43,8 +43,38 @@ class _Pdf extends Fake implements File {
   ]);
 }
 
+/// A Hermes API server, its model picked.
+ProviderContainer hermesSelected() {
+  final container = ProviderContainer(
+    overrides: [
+      hermesConfigProvider.overrideWith(_Hermes.new),
+      hermesApiServiceProvider.overrideWithValue(null),
+      hermesCapabilitiesProvider.overrideWith(
+        (ref) async => const HermesCapabilities(inputFiles: true),
+      ),
+      selectedModelProvider.overrideWith(_Selected.new),
+      temporaryChatEnforcedProvider.overrideWithValue(false),
+      appSettingsProvider.overrideWithValue(const AppSettings()),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
 /// A Hermes API server takes 8 MB in one file and 16 MB in all.
 void main() {
+  test('nothing is prepared for a Hermes model picked after the message went '
+      'to another', () async {
+    final prepared = await prepareHermesTurn(
+      hermesSelected(),
+      text: 'When is high tide?',
+      attachmentIds: null,
+      attachmentStates: const [],
+      model: const Model(id: 'finch', name: 'Finch'),
+    );
+    expect(prepared, isNull);
+  });
+
   for (final (sizes, refusal) in [
     // Any of the others gone, the last is still too large.
     (
@@ -62,19 +92,7 @@ void main() {
     ([8, 8], null),
   ]) {
     test('files of ${sizes.join(', ')} MB', () async {
-      final container = ProviderContainer(
-        overrides: [
-          hermesConfigProvider.overrideWith(_Hermes.new),
-          hermesApiServiceProvider.overrideWithValue(null),
-          hermesCapabilitiesProvider.overrideWith(
-            (ref) async => const HermesCapabilities(inputFiles: true),
-          ),
-          selectedModelProvider.overrideWith(_Selected.new),
-          temporaryChatEnforcedProvider.overrideWithValue(false),
-          appSettingsProvider.overrideWithValue(const AppSettings()),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = hermesSelected();
       final files = [
         for (final (i, size) in sizes.indexed)
           FileUploadState(
@@ -91,6 +109,7 @@ void main() {
         text: 'When is high tide?',
         attachmentIds: [for (final file in files) file.fileId!],
         attachmentStates: files,
+        model: hermesSyntheticModel(),
       );
       if (refusal == null) {
         expect((await prepared)?.input, isA<HermesMultimodalChatInput>());

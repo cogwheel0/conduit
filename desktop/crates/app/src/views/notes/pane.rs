@@ -137,6 +137,9 @@ pub enum Load {
     Ready,
     /// No such note (deleted elsewhere, with nothing unsaved here).
     Missing,
+    /// Not on this device, and its server was not reached: nobody knows
+    /// whether there is such a note.
+    NotHere,
     Failed(String),
 }
 
@@ -344,7 +347,10 @@ impl NotePane {
                 }
             }),
             cx.observe(&audio, |_, _, cx| cx.notify()),
-            cx.subscribe(&stores.connection, |this, _, e: &ConnectionEvent, cx| {
+            cx.subscribe_in(&stores.connection, window, |this, _, e, window, cx| {
+                if matches!(e, ConnectionEvent::Reachable) && this.load == Load::NotHere {
+                    this.read_again(window, cx);
+                }
                 if let ConnectionEvent::Daemon(event) = e
                     && let conduit_protocol::Event::NotesChanged(changed) = event.as_ref()
                     && changed.note_id.as_ref().is_none_or(|n| *n == this.id)
@@ -523,6 +529,13 @@ impl NotePane {
 
     // ── Loading ─────────────────────────────────────────────────────────
 
+    /// Asks again for the page that could not be read.
+    fn read_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_load(Load::Loading, cx);
+        let page = self.page_id.clone();
+        self.open_page(Some(page), window, cx);
+    }
+
     /// Reads page `page` (the main page when None) and shows it.
     fn open_page(&mut self, page: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         // The page shown takes no typing until the next one is in: its words
@@ -555,7 +568,11 @@ impl NotePane {
                 Err(e) => {
                     this.page_loading = false;
                     log::warn!("notes.get: {e}");
-                    this.set_load(Load::Failed(e.to_string()), cx);
+                    let load = match e.code.as_str() {
+                        "net.offline" => Load::NotHere,
+                        _ => Load::Failed(e.to_string()),
+                    };
+                    this.set_load(load, cx);
                     cx.notify();
                 }
             });
@@ -1219,7 +1236,11 @@ impl Render for NotePane {
                         .child(l.desktop_note_missing_message()),
                 )
                 .into_any_element(),
-            Load::Failed(_) => {
+            Load::NotHere | Load::Failed(_) => {
+                let said = match self.load {
+                    Load::NotHere => l.note_not_on_device(),
+                    _ => l.desktop_note_load_failed(),
+                };
                 let entity = cx.entity().downgrade();
                 div()
                     .flex_1()
@@ -1228,17 +1249,11 @@ impl Render for NotePane {
                     .items_center()
                     .justify_center()
                     .gap(px(10.))
-                    .child(div().text_color(r.text).child(l.desktop_note_load_failed()))
+                    .child(div().text_color(r.text).child(said))
                     .child(
                         Button::new("note-load-retry", l.desktop_try_again()).on_click(Rc::new(
                             move |_, window, cx| {
-                                entity
-                                    .update(cx, |p, cx| {
-                                        p.set_load(Load::Loading, cx);
-                                        let page = p.page_id.clone();
-                                        p.open_page(Some(page), window, cx);
-                                    })
-                                    .ok();
+                                entity.update(cx, |p, cx| p.read_again(window, cx)).ok();
                             },
                         )),
                     )

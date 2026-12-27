@@ -24,6 +24,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/voice/voice_events.dart'
@@ -302,6 +303,33 @@ void main() {
       ]);
     },
   );
+
+  test('words go to the model they were said to, whatever is picked while they '
+      'wait', () async {
+    final hold = await turns.holdForCall(model: model);
+    addTearDown(hold.release);
+    final scope = hold.scope.container;
+    final send = scope.read(chatVoiceSendProvider);
+    await send(null, 'is the soil warm yet');
+    final chatId = hold.scope.conversation!.id;
+
+    final working = Completer<void>();
+    final work = scope
+        .read(chatTurnHoldsProvider.notifier)
+        .holding(chatId, () => working.future);
+    final asked = provider.asked('and the beans');
+    final words = send(null, 'and the beans');
+    await pumpEventQueue();
+    expect(turns.isRunning(chatId), isTrue);
+    scope
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'harbor', name: 'Harbor'), allowHidden: true);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    working.complete();
+    await work;
+    await words;
+    expect(DirectModelId.decode(model)!.remoteModelId, (await asked)['model']);
+  });
 
   test('a queued batch that comes while words wait goes after them', () async {
     final hold = await turns.holdForCall(model: model);
@@ -648,6 +676,32 @@ void main() {
       expect(window.listens, hasLength(1));
     });
   }
+
+  test(
+    'a call muted and hung up waits for no last words, and sends nothing',
+    () async {
+      final asked = provider.requests.length;
+      await calls.start(CallStart(model: model));
+      await window.reaches(
+        () =>
+            window.listens.isNotEmpty &&
+            window.last?.phase == CallPhase.listening,
+      );
+      calls.report(
+        CallReport(
+          kind: CallReportKind.words,
+          listen: window.listens.single.listen,
+          text: 'the heron is',
+        ),
+      );
+      // What a mute asks for; the window says no more once the call is over.
+      final last = runtime.calls.input.finishListening().words;
+      await calls.mute();
+      await calls.end();
+      expect(await last, '');
+      expect(provider.requests, hasLength(asked));
+    },
+  );
 
   test('with barge-in the user talks over the answer', () async {
     await runtime.container

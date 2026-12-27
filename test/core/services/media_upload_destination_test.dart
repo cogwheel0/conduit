@@ -14,6 +14,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show takePickedFile;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -356,66 +358,102 @@ void main() {
     );
   });
 
-  // One path can be attached in two chats. The second file went by the first
-  // one's chat and model, or waited behind it for ever.
-  group('a file attached in two chats', () {
-    Future<void> attachAgain(ProviderContainer container, String name) {
-      final picked = File('${directory.path}/$name');
+  // A picker hands out one path for the same file picked again. Files of two
+  // chats at one path took each other's upload, or waited for it for ever.
+  group('the same file picked in more than one chat', () {
+    final chats = [
+      for (final id in ['chat-1', 'chat-2', 'chat-3'])
+        _chat(ChatStorageKind.openWebUi).copyWith(id: id),
+    ];
+
+    /// Adds it as the pickers do. The answer uploads it.
+    Future<Future<void> Function()> pick(ProviderContainer container) async {
+      final picked = await takePickedFile(file('chart.png').path);
+      addTearDown(() async {
+        if (await picked.exists()) await picked.delete();
+      });
       container.read(attachedFilesProvider.notifier).addFiles([
-        LocalAttachment(file: picked, displayName: name),
+        LocalAttachment(file: picked, displayName: 'chart.png'),
       ]);
-      return container
+      return () => container
           .read(mediaUploadControllerProvider)
-          .upload(filePath: picked.path, fileName: name, fileSize: 3);
+          .upload(filePath: picked.path, fileName: 'chart.png', fileSize: 3);
     }
 
-    Future<void> shownIsUploaded(ProviderContainer container) async {
-      final done = Completer<void>();
-      final heard = container.listen(attachedFilesProvider, (_, files) {
-        if (files.single.fileId != null && !done.isCompleted) done.complete();
-      }, fireImmediately: true);
-      await done.future;
-      heard.close();
-    }
+    FileUploadState shown(ProviderContainer container) =>
+        container.read(attachedFilesProvider).single;
 
     test('goes in each where its own model has it', () async {
-      final chat = _chat(ChatStorageKind.openWebUi);
-      final container = await start(onDevice, chat: chat);
-      final first = attach(container, 'chart.png');
+      final container = await start(onDevice, chat: chats[0]);
+      final first = (await pick(container))();
       await encoding.future;
-      open(container, other, plain);
-      final second = attachAgain(container, 'chart.png');
-      await pumpEventQueue();
-      expect(uploaded, isEmpty);
-      letEncode.complete();
-      await Future.wait([first, second]);
-      await shownIsUploaded(container);
-
-      expect(ids(container), {'chart.png': 'server-chart.png'});
+      open(container, chats[1], plain);
+      // Not behind the other one, which is still being read.
+      await (await pick(container))();
+      expect(shown(container).fileId, 'server-chart.png');
       expect(uploaded, ['chart.png']);
-      open(container, chat, onDevice);
-      expect(ids(container)['chart.png'], startsWith('data:image/'));
+
+      letEncode.complete();
+      await first;
+      open(container, chats[0], onDevice);
+      expect(shown(container).fileId, startsWith('data:image/'));
+      expect(uploaded, ['chart.png']);
     });
 
-    test('does not wait behind one that waits for a model', () async {
-      final container = await start(null);
-      final first = attach(container, 'tides.txt').catchError((Object _) {});
+    test('waits in each for its own model, and goes up once', () async {
+      final container = await start(null, chat: chats[0]);
+      final uploads = <Future<void>>[];
+      for (final chat in chats) {
+        open(container, chat, null);
+        uploads.add((await pick(container))());
+      }
       await pumpEventQueue();
-      open(container, other, plain);
-      await attachAgain(container, 'tides.txt');
-      expect(ids(container), {'tides.txt': 'server-tides.txt'});
-      await first;
-      await pumpEventQueue();
+      expect(uploaded, isEmpty);
 
-      container.read(activeConversationProvider.notifier).clear();
-      container.read(selectedModelProvider.notifier).set(onDevice);
-      expect(
-        container.read(attachedFilesProvider).single.status,
-        FileUploadStatus.pending,
-      );
-      await shownIsUploaded(container);
-      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
-      expect(uploaded, ['tides.txt']);
+      // In another order than they were added in.
+      for (final at in [1, 0, 2]) {
+        open(container, chats[at], null);
+        expect(shown(container).status, FileUploadStatus.pending);
+        if (at == 1) container.read(selectedModelProvider.notifier).set(plain);
+        await uploads[at];
+        expect(shown(container).fileId, 'server-chart.png');
+      }
+      expect(uploaded, ['chart.png', 'chart.png', 'chart.png']);
+    });
+
+    test('goes up also where its upload begins while a newer one runs',
+        () async {
+      final container = await start(plain, chat: chats[0]);
+      final older = await pick(container);
+      open(container, chats[1], onDevice);
+      final newer = (await pick(container))();
+      await encoding.future;
+      await older();
+      letEncode.complete();
+      await newer;
+
+      expect(shown(container).fileId, startsWith('data:image/'));
+      open(container, chats[0], plain);
+      expect(shown(container).fileId, 'server-chart.png');
+      expect(uploaded, ['chart.png']);
+    });
+
+    test('is still there in one once it is taken out of the other', () async {
+      final container = await start(onDevice, chat: chats[0]);
+      letEncode.complete();
+      await (await pick(container))();
+      final kept = shown(container).file;
+      open(container, chats[1], onDevice);
+      await (await pick(container))();
+      final removed = shown(container).file;
+      await container
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(removed.path);
+
+      expect(await removed.exists(), isFalse);
+      expect(await kept.exists(), isTrue);
+      open(container, chats[0], onDevice);
+      expect(shown(container).fileId, startsWith('data:image/'));
     });
   });
 

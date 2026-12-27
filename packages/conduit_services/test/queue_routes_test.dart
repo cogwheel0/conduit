@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show directModelDiscoveryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -82,6 +83,12 @@ void main() {
     return done.future;
   }
 
+  Future<void> holds() => hears(
+    (e) =>
+        e.event == ConduitEvents.queueChanged &&
+        QueueState.fromJson(e.payload).held,
+  );
+
   test('a message typed while a Direct answer runs is queued, sent once the '
       'answer ends, and its answer reaches the window', () async {
     final first = await turns.send(
@@ -149,7 +156,12 @@ void main() {
     turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And cone ten?'));
     final direct = DirectService(runtime.container);
     await direct.remove((await direct.list()).connections.single.id);
-    provider.release('kiln');
+    // Its answer was cut off, which holds what waits behind it for the user.
+    final cutOff = await hears((e) => e.event == ConduitEvents.turnFailed);
+    check(TurnFailed.fromJson(cutOff.payload).args['detail'])
+        .equals('The Direct connection changed while it was answering.');
+    await holds();
+    turns.queueRetry(QueueRetry(id: first.chatId));
 
     final refused = QueueState.fromJson(
       (await hears(
@@ -200,7 +212,8 @@ void main() {
       await direct.remove(
         saved.connections.firstWhere((c) => c.name == 'Scripted').id,
       );
-      provider.release('kiln');
+      await holds();
+      turns.queueRetry(QueueRetry(id: first.chatId));
       final refused = QueueState.fromJson(
         (await hears(
           (e) =>
@@ -272,7 +285,8 @@ void main() {
       turns.modelNow = (_) async => throw error;
       heard.clear();
       turns.queueRetry(QueueRetry(id: first.chatId));
-      check((await refusedFor(args)).drafts.single.text).equals('And cone ten?');
+      check((await refusedFor(args)).drafts.single.text)
+          .equals('And cone ten?');
       check(provider.requests).length.equals(1);
     }
 
@@ -352,16 +366,19 @@ void main() {
     String connection(String name) =>
         saved.connections.firstWhere((c) => c.name == name).id;
     Future<void> pick(String id) async {
-      final models = (await app.read(directModelDiscoveryProvider.future)).models;
+      final models = (await app.read(directModelDiscoveryProvider.future))
+          .models;
       app.read(isManualModelSelectionProvider.notifier).set(true);
       app
           .read(selectedModelProvider.notifier)
           .set(models.firstWhere((model) => model.id == id));
     }
 
+    final held = Completer<void>();
     final refused = Completer<ChatDraftQueue>();
     final emptied = Completer<void>();
     final watch = app.listen(activeChatDraftQueueProvider, (_, queue) {
+      if ((queue?.held ?? false) && !held.isCompleted) held.complete();
       if (queue?.admissionFailed ?? false) refused.complete(queue);
       if (refused.isCompleted && queue == null) emptied.complete();
     });
@@ -372,9 +389,11 @@ void main() {
     await running;
     final queue = app.read(chatDraftQueueProvider.notifier);
     queue.enqueue('And cone ten?');
+    final cutOff = check(first).throws<DirectChatInputException>();
     await direct.remove(connection('Scripted'));
-    provider.release('kiln');
-    await first;
+    await cutOff;
+    await held.future;
+    queue.retryAdmission();
     check((await refused.future).backendRefusal)
         .equals(ChatBackendNotReady.modelUnavailable);
 

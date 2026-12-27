@@ -110,6 +110,10 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         if (!ref.mounted) return;
         ref.read(answerRequestedAtProvider.notifier).note(answerIds);
       };
+      apiService.onAnswersHeld = (answerIds) {
+        if (!ref.mounted) return;
+        ref.read(heldAnswersProvider.notifier).note(answerIds);
+      };
       ref.onDispose(apiService.dispose);
       return apiService;
     },

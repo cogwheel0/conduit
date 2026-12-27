@@ -1091,7 +1091,7 @@
           "role": "assistant",
           "timestamp": "2026-12-01T10:00:00.000Z",
           "model": "direct:shed:cmVlZA",
-          "content": "<think>[a]: https://files.example/1.png\n\nSo [the tides][t].\n\n[t]: https://tides.example/today</think>\nAt noon.\n[1]: https://files.example/1.png\n\n[2]: https://files.example/1.png \"By (me)\"\n\nGo at [eleven][3].\n\n[3]: https://tides.example/today"
+          "content": "<think>[a]: https://files.example/1.png\n\nSo [the tides][t].\n\n[t]: https://tides.example/today</think>\nAt noon.\n\n[1]: https://files.example/1.png\n\n[2]: https://files.example/1.png \"By (me)\"\n\nGo at [eleven][3].\n\n[3]: https://tides.example/today"
         }
       ],
       "expected": [
@@ -1189,6 +1189,46 @@
         "> [Ben]: yes",
         "",
         "At noon."
+      ]
+    },
+    {
+      "name": "a line right under text is text, though it looks like a reference",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "What happened?"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "<think>Two times:\n[10:30]: started</think>\nLog:\n[10:30]: started\n[10:31]: failed\n\n[1]: https://files.example/1.png\n\nThat is all.\n[openai_responses:v2:reasoning:01]: #"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "What happened?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "> **Thinking**",
+        ">",
+        "> Two times:",
+        "> [10:30]: started",
+        "",
+        "Log:",
+        "[10:30]: started",
+        "[10:31]: failed",
+        "",
+        "That is all."
       ]
     }
   ]

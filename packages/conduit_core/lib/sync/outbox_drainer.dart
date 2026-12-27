@@ -97,7 +97,7 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
-    Future<bool> Function({bool refused})? serverAnswers,
+    Future<bool> Function({bool refused, bool sentOn})? serverAnswers,
     Future<bool> Function()? needsHttps,
     bool Function()? isCurrent,
     void Function({int? timed, int? retry})? onWait,
@@ -155,7 +155,7 @@ class OutboxDrainer {
 
   /// Whether the server itself answers now: until then no refusal is its own
   /// ([RefusalUnconfirmed]).
-  final Future<bool> Function({bool refused})? _serverAnswers;
+  final Future<bool> Function({bool refused, bool sentOn})? _serverAnswers;
 
   /// Whether only the server's https address helps, asked about what would wait
   /// for the server.
@@ -857,18 +857,18 @@ class OutboxDrainer {
         (completion
             ? !identical(error, chatIsGone)
             : kind == OutboxKind.updateChat);
+    final notTaken =
+        error is DioException && redirectsToHttps(error.response) ||
+        error is ChatCompletionHttpException && error.httpsOnly;
     final waits =
         (completion || refused) &&
         !settled &&
-        !await (_serverAnswers?.call(refused: refused) ??
+        !await (_serverAnswers?.call(refused: refused, sentOn: notTaken) ??
             Future.value(true)) &&
         // What is no refusal waits only for a proxy known to ask.
         (refused || !_isOnline());
     // It may have been stopped while that was asked.
     if (completion && await _handledAsStopped(op)) return;
-    final notTaken =
-        error is DioException && redirectsToHttps(error.response) ||
-        error is ChatCompletionHttpException && error.httpsOnly;
     if (waits || notTaken) {
       return _waitForServer(op, notTaken: notTaken, httpsOnly: !waits);
     }

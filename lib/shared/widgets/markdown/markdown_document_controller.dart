@@ -5,7 +5,8 @@ import 'markdown_compile_service.dart';
 
 import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
-import 'package:conduit_markdown/conduit_markdown.dart' show openingDetailsTags;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show continuesParagraph, openingDetailsTags;
 
 typedef MarkdownDocumentControllerListener = void Function(
   CompiledMarkdownDocument? document,
@@ -855,7 +856,7 @@ _StreamingPreparedSplit _splitStreamingPreparedContent(String preparedContent) {
   // model, but they cannot affect blocks before them, so freezing is capped
   // at the first HTML block start instead of keeping the whole document
   // mutable.
-  final unsafe = _firstStreamingUnsafeLine(lines);
+  final unsafe = _firstStreamingUnsafeLine(preparedContent, lines);
   if (unsafe != null && unsafe.isReferenceDefinition) {
     return _StreamingPreparedSplit(
       frozenPrefix: '',
@@ -928,12 +929,15 @@ List<_StreamingPreparedLine> _splitStreamingPreparedLines(String content) {
 }
 
 ({int offset, bool isReferenceDefinition})? _firstStreamingUnsafeLine(
+  String content,
   List<_StreamingPreparedLine> lines,
 ) {
   String? fenceCharacter;
   var fenceLength = 0;
   var detailsDepth = 0;
   int? firstRawHtmlOffset;
+  // The parser ends a quote at a definition, where any other line goes on.
+  var inQuote = false;
 
   // Reference definitions must be detected across the whole region — one
   // after a raw HTML block still rebinds links before it — so the scan never
@@ -952,6 +956,7 @@ List<_StreamingPreparedLine> _splitStreamingPreparedLines(String content) {
   // inside a details body must not open a phantom outer fence that would hide
   // a definition appearing after the block.
   for (final line in lines) {
+    if (line.isBlank) inQuote = false;
     if (detailsDepth > 0) {
       // The parser counts nested opens/closes on the RAW line — indentation
       // is irrelevant inside a details block — so this must not go through
@@ -976,6 +981,7 @@ List<_StreamingPreparedLine> _splitStreamingPreparedLines(String content) {
     if (candidate == null) {
       continue;
     }
+    if (candidate.startsWith('>')) inQuote = true;
 
     if (firstRawHtmlOffset != null) {
       if (_streamingReferenceDefinitionPattern.hasMatch(candidate)) {
@@ -1011,7 +1017,8 @@ List<_StreamingPreparedLine> _splitStreamingPreparedLines(String content) {
       continue;
     }
 
-    if (_streamingReferenceDefinitionPattern.hasMatch(candidate)) {
+    if (_streamingReferenceDefinitionPattern.hasMatch(candidate) &&
+        (inQuote || !continuesParagraph(content, line.start))) {
       return (offset: line.start, isReferenceDefinition: true);
     }
     if (_streamingRawHtmlBlockPattern.hasMatch(candidate)) {
