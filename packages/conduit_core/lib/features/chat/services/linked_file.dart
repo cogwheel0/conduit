@@ -1,4 +1,5 @@
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart'
     show savedOpenWebUiAddresses;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
@@ -30,8 +31,10 @@ typedef LinkedFile = ({String id, String name, bool image, String? type});
 /// ([openWebUiLinkedFileId]).
 ///
 /// Only the file's id is taken from the link, into a request of this app's
-/// own to that server. Throws [OpenWebUiAccountChangedException] once another
-/// account is in charge than the message's, and
+/// own to that server. Throws, for a link to such a file alone,
+/// [OpenWebUiAccountChangedException] once another account is in charge than
+/// the message's, or this one is signed out or being signed in or out;
+/// [OpenWebUiNotConnectedException] when it has no client; and
 /// [LinkedFileUnavailableException] when the server says that the account has
 /// no such file.
 Future<LinkedFile?> readLinkedFile(
@@ -47,22 +50,37 @@ Future<LinkedFile?> readLinkedFile(
   final api = ref.read(apiServiceProvider) as ApiService?;
   final AsyncValue<ServerConfig?> active = ref.read(activeServerProvider);
   final server = api?.serverConfig ?? active.value;
-  if (server?.id != accountId) throw const OpenWebUiAccountChangedException();
+  final inCharge = server?.id == accountId;
 
-  final id =
-      openWebUiLinkedFileId(url, serverUrls: [server!.url]) ??
-      openWebUiLinkedFileId(
-        url,
-        serverUrls: await savedOpenWebUiAddresses(ref, accountId),
-      );
+  var id = inCharge
+      ? openWebUiLinkedFileId(url, serverUrls: [server!.url])
+      : null;
+  if (id == null) {
+    final saved = await savedOpenWebUiAddresses(ref, accountId);
+    // A path names a file of an account that is gone, too: any address of a
+    // server tells it from a link to another site.
+    id = openWebUiLinkedFileId(
+      url,
+      serverUrls: saved.isEmpty && server != null ? [server.url] : saved,
+    );
+  }
   void requireSession() {
     if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
       throw const OpenWebUiAccountChangedException();
     }
   }
 
-  requireSession();
   if (id == null) return null;
+  requireSession();
+  if (!inCharge) throw const OpenWebUiAccountChangedException();
+  // The client outlives a sign-out: asked for nobody, the server refuses every
+  // file. A session refused but kept for Retry is still an account's.
+  if (!(ref.read(isAuthenticatedProvider2) as bool) &&
+      (ref.read(isAuthLoadingProvider2) as bool ||
+          ref.read(authTokenProvider3) == null)) {
+    throw const OpenWebUiAccountChangedException();
+  }
+  final fileId = id;
   final Map<String, dynamic> record;
   try {
     record = await sendAuthorizedInOpenWebUiSession(ref, session, (api, auth) {
@@ -70,7 +88,7 @@ Future<LinkedFile?> readLinkedFile(
       if (api.serverConfig.id != accountId) {
         throw const OpenWebUiAccountChangedException();
       }
-      return api.getFileInfo(id, authSnapshot: auth);
+      return api.getFileInfo(fileId, authSnapshot: auth);
     });
   } on DioException catch (error) {
     requireSession();
