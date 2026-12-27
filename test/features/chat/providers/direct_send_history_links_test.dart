@@ -209,6 +209,8 @@ final class _Adapter implements DirectProviderAdapter {
 
   final String adapterKey;
   var startCalls = 0;
+  final models = <String>[];
+  final profiles = <String>[];
 
   @override
   String get key => adapterKey;
@@ -228,6 +230,8 @@ final class _Adapter implements DirectProviderAdapter {
     DirectCompletionRequest request,
   ) {
     startCalls++;
+    models.add(request.remoteModelId);
+    profiles.add(profile.id);
     return DirectCompletionRun(
       id: 'run',
       profileId: profile.id,
@@ -1690,7 +1694,7 @@ void main() {
   );
 
   test(
-    'late direct attachment preflight aborts after selected model changes',
+    'a message goes to the Direct model it was sent to, though another is picked while its file is read',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -1744,7 +1748,7 @@ void main() {
 
       final send = sendMessageWithContainer(
         container,
-        'Do not dispatch through model A',
+        'Dispatch through model A',
         const ['server-image'],
       );
       await api.firstInfoStarted.future.timeout(const Duration(seconds: 1));
@@ -1755,17 +1759,16 @@ void main() {
 
       expect(registry.resolve(modelA), isNotNull);
       expect(registry.resolve(modelB), isNotNull);
-      expect(adapter.startCalls, 0);
-      check(container.read(imageGenerationEnabledProvider)).isTrue();
+      expect(adapter.models, ['model-a']);
       final visibleAssistant = container
           .read(chatMessagesProvider)
           .lastWhere((message) => message.role == 'assistant');
       expect(visibleAssistant.isStreaming, isFalse);
-      expect(visibleAssistant.content, isEmpty);
+      expect(visibleAssistant.content, contains('Follow-up answer'));
       final durableRows = await db.messagesDao.getForChat(chat.id);
       expect(
         durableRows.where(
-          (row) => row.content == 'Do not dispatch through model A',
+          (row) => row.content == 'Dispatch through model A',
         ),
         hasLength(1),
       );
@@ -1775,12 +1778,12 @@ void main() {
       final assistantPayload =
           jsonDecode(durableAssistant.payload) as Map<String, dynamic>;
       expect(assistantPayload['isStreaming'], isFalse);
-      expect(durableAssistant.content, isEmpty);
+      expect(durableAssistant.content, contains('Follow-up answer'));
     },
   );
 
   test(
-    'regeneration restores the previous assistant after a late model switch',
+    'regeneration restores the previous assistant after a late Stop',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -1796,7 +1799,6 @@ void main() {
         DirectRemoteModel(id: 'model-b', isMultimodal: true),
       ]);
       final modelA = models[0];
-      final modelB = models[1];
       final adapter = _Adapter();
       final api = _DeferredAttachmentApi();
       final chat = await _seedDirectConversation(
@@ -1839,7 +1841,7 @@ void main() {
         null,
       );
       await api.firstInfoStarted.future.timeout(const Duration(seconds: 1));
-      container.read(selectedModelProvider.notifier).set(modelB);
+      container.read(stopGenerationProvider)();
       api.firstInfoGate.complete();
 
       await regeneration.timeout(const Duration(seconds: 1));
@@ -1878,7 +1880,6 @@ void main() {
         DirectRemoteModel(id: 'model-b', isMultimodal: true),
       ]);
       final modelA = models[0];
-      final modelB = models[1];
       final adapter = _Adapter();
       final api = _SequencedDeferredAttachmentApi();
       final chat = await _seedDirectConversation(
@@ -1929,7 +1930,7 @@ void main() {
         null,
       );
       await api.started[1].future.timeout(const Duration(seconds: 1));
-      container.read(selectedModelProvider.notifier).set(modelB);
+      container.read(stopGenerationProvider)();
       api.gates[1].complete();
 
       await Future.wait<void>([firstRegeneration, secondRegeneration])
@@ -2102,7 +2103,7 @@ void main() {
     );
   });
 
-  test('direct send aborts when selection switches to another live profile', () async {
+  test('a message stays with its Direct connection when a model of another one is picked meanwhile', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final profileA = DirectConnectionProfile(
@@ -2153,40 +2154,23 @@ void main() {
     container.read(selectedModelProvider.notifier).set(modelA);
     container.read(activeConversationProvider.notifier).set(chat);
     container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
-    final visibleBeforeSend = container.read(chatMessagesProvider);
-    final rowsBeforeSend = await db.messagesDao.getForChat(chat.id);
 
     final send = sendMessageWithContainer(
       container,
-      'Do not send through profile A',
+      'Send through profile A',
       null,
     );
     await profiles.started.future.timeout(const Duration(seconds: 1));
     container.read(selectedModelProvider.notifier).set(modelB);
     profiles.gate.complete([profileA, profileB]);
 
-    await expectLater(
-      send,
-      throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          'The selected direct connection changed while preparing the message.',
-        ),
-      ),
-    );
-    expect(
-      identical(container.read(chatMessagesProvider), visibleBeforeSend),
-      isTrue,
-    );
+    await send.timeout(const Duration(seconds: 1));
     expect(registry.resolve(modelA), isNotNull);
     expect(registry.resolve(modelB), isNotNull);
-    expect(adapter.startCalls, 0);
-    final rowsAfterSend = await db.messagesDao.getForChat(chat.id);
-    expect(
-      rowsAfterSend.map((row) => row.id),
-      rowsBeforeSend.map((row) => row.id),
-    );
+    expect(adapter.models, ['model-a']);
+    expect(adapter.profiles, [profileA.id]);
+    final rows = await db.messagesDao.getForChat(chat.id);
+    expect(rows.where((r) => r.content == 'Send through profile A'), hasLength(1));
   });
 
   test('direct send survives an unchanged catalog refresh', () async {

@@ -2115,6 +2115,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         claim?.end();
         _release(session);
       }
+    } on RpcError {
+      // Stopped is what it is told, whatever else ran in the chat by then.
+      requireGoing();
+      rethrow;
     } finally {
       _continueAsks.removeWhere((_, value) => identical(value, ask));
     }
