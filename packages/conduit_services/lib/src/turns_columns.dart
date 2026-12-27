@@ -112,6 +112,12 @@ extension _TurnColumns on TurnsService {
     displayNames: _answerNames(session, turn),
   );
 
+  Map<String, String> _writtenNames(_ChatSession? session) =>
+      switch ((session, session?.turn)) {
+        (final session?, final turn?) => _answerNames(session, turn),
+        _ => const <String, String>{},
+      };
+
   Map<String, String> _answerNames(_ChatSession session, _Turn turn) =>
       writtenAnswerNames(_container, session.scope.conversation, [
         for (final id in turn.answers)
@@ -298,3 +304,7 @@ extension _TurnColumns on TurnsService {
     }
   }
 }
+
+/// The metadata of a message with the name an answer's version was kept under.
+Map<String, dynamic>? _keptName(String? modelName) =>
+    modelName == null ? null : <String, dynamic>{'modelName': modelName};

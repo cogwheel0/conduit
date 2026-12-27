@@ -709,13 +709,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   @override
-  Map<String, String> writtenNames(String chatId) {
-    final session = _sessionOf(chatId);
-    final turn = session?.turn;
-    return session == null || turn == null
-        ? const <String, String>{}
-        : _answerNames(session, turn);
-  }
+  Map<String, String> writtenNames(String chatId) =>
+      _writtenNames(_sessionOf(chatId));
 
   @override
   Conversation? appConversation(String chatId) {
@@ -6809,10 +6804,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       timestamp: version.timestamp,
       isStreaming: writing,
       model: version.model,
-      metadata: switch (version.modelName) {
-        null => null,
-        final name => {'modelName': name},
-      },
+      metadata: _keptName(version.modelName),
       files: version.files,
       output: version.output,
       embeds: version.embeds,
