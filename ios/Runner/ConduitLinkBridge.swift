@@ -12,6 +12,12 @@ final class ConduitLinkBridge: ConduitBridge {
   /// opened counts.
   private var waiting: String?
 
+  /// The scheme this build registers: `conduit`, and `conduit-debug` where it
+  /// can stand beside the release.
+  private let scheme =
+    (Bundle.main.object(forInfoDictionaryKey: "AppUrlScheme") as? String)?.lowercased()
+    ?? "conduit"
+
   private init() {}
 
   func attach(to host: ConduitBridgeHost) {
@@ -25,16 +31,17 @@ final class ConduitLinkBridge: ConduitBridge {
     }
   }
 
-  /// Keeps `url` for Dart when it is a link of the app's own scheme, and says
-  /// whether it is. The widget's links are not: its plugin takes them, by the
-  /// `homeWidget` item in their query. Nor is a stray sign-in redirect.
+  /// Keeps `url` for Dart, as a `conduit:` link, when it is one of the build's
+  /// own scheme, and says whether it is. The widget's links are not: its plugin
+  /// takes them, by the `homeWidget` item in their query. Nor is a stray
+  /// sign-in redirect.
   func keep(_ url: URL) -> Bool {
-    guard url.scheme?.lowercased() == "conduit",
+    guard let given = url.scheme, given.lowercased() == scheme,
       !BrowserAuthBridge.isStrayCallback(url),
       URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
         .contains(where: { $0.name == "homeWidget" }) != true
     else { return false }
-    waiting = url.absoluteString
+    waiting = "conduit" + url.absoluteString.dropFirst(given.count)
     channel?.invokeMethod("linkWaiting", arguments: nil)
     return true
   }

@@ -41,6 +41,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -241,6 +242,37 @@ void main() {
     await _flushMicrotasks(2);
 
     expect(runCalls, 1);
+  });
+
+  testWidgets('the start takes the link the system opened the app with, and '
+      'those that come later', (tester) async {
+    const channel = MethodChannel('conduit/links');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var taken = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'takeLink') taken++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = await _createAuthenticatedWarmupContainer(
+      authNavigationOverride: authNavigationStateProvider.overrideWithValue(
+        AuthNavigationState.needsLogin,
+      ),
+    );
+    container.read(appStartupFlowProvider.notifier).activateForTesting();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    check(taken).equals(1);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('linkWaiting')),
+      (_) {},
+    );
+    check(taken).equals(2);
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   test('auth owner loss clears attachments through owned cleanup', () async {
