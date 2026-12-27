@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_service.dart';
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show ReadAloudAnswer;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';

@@ -4,6 +4,9 @@ library;
 import 'chat_voice_microphone.dart' show MicrophoneFacts;
 import 'voice_mode_ports.dart';
 
+export 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show openChatSpeaker;
+
 /// Holds what the reply says and gives it to the engine while the call may
 /// speak ([MicrophoneFacts.maySpeak]), and nothing else in a call feeds,
 /// pauses or resumes it. It asks again after every wait: a call paused

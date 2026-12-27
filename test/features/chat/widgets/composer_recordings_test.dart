@@ -8,7 +8,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
-import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
@@ -82,7 +82,7 @@ void main() {
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
-        serverSpeechProviderProvider.overrideWithValue(null),
+        composerSpeechProvider.overrideWithValue(() => null),
       ],
     );
     Future<void> settle() async {
@@ -214,7 +214,7 @@ void main() {
         overrides: [
           composerDraftContextProvider.overrideWithValue(owner),
           appSettingsProvider.overrideWith(_Settings.new),
-          serverSpeechProviderProvider.overrideWithValue(null),
+          composerSpeechProvider.overrideWithValue(() => null),
         ],
       );
       Future<void> settle() async {
@@ -328,7 +328,7 @@ void main() {
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
-        serverSpeechProviderProvider.overrideWithValue(null),
+        composerSpeechProvider.overrideWithValue(() => null),
         recordingShareProvider.overrideWithValue((_) async {
           shared.complete();
           throw StateError('the share sheet could not open');

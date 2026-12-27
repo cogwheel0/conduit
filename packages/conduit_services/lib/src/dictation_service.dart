@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
     show currentPreferenceAccountId;
@@ -184,7 +185,7 @@ final class DictationService {
     String? modelId,
     String? chatId,
   }) async {
-    if (note) return openWebUiSpeech(_container);
+    if (note) return openWebUiSpeech(_container.read);
     final named = modelId?.trim() ?? '';
     if (named.isNotEmpty) return speechOfModelId(_container, named);
     return chatId == null ? null : speechOfStoredChat(_container, chatId);

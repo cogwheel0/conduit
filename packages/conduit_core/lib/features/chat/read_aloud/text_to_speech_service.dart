@@ -31,13 +31,12 @@ export 'tts_manager.dart'
 /// callbacks for backward compatibility.
 class TextToSpeechService implements VoiceModeSpeech {
   TextToSpeechService({
-    ServerSpeechProvider? serverSpeech,
     BackendConfig? backendConfig,
     Future<BackendConfig?> Function()? loadBackendConfig,
   }) : _backendConfig = backendConfig,
        _loadBackendConfig = loadBackendConfig {
-    // Set the chat backend's speech on the manager
-    TtsManager.instance.setServerSpeech(serverSpeech);
+    // Each reading and reply names whose server speaks it ([speakAs]).
+    TtsManager.instance.setServerSpeech(null);
     TtsManager.instance.applyBackendConfig(backendConfig);
 
     // Listen to TTS events and route to callbacks
@@ -160,6 +159,11 @@ class TextToSpeechService implements VoiceModeSpeech {
     TtsManager.instance.setVoiceCallActive(active);
   }
 
+  /// Whose server says the text given to [speak] next, in the same step; the
+  /// device does for none.
+  void speakAs(ServerSpeechProvider? speech) =>
+      TtsManager.instance.setServerSpeech(speech);
+
   /// Speaks the given text.
   Future<void> speak(
     String text, {
@@ -200,10 +204,16 @@ class TextToSpeechService implements VoiceModeSpeech {
 
   /// Starts an incremental TTS session for streaming assistant responses.
   @override
-  Future<void> startStreamingTts({bool again = false}) async {
+  Future<void> startStreamingTts({
+    bool again = false,
+    Future<ServerSpeechProvider?>? speaker,
+  }) async {
+    final speech = again ? null : await speaker;
     if (!_initialized) {
       await initialize();
     }
+    // The manager takes it with the call right after.
+    if (!again) TtsManager.instance.setServerSpeech(speech);
     await TtsManager.instance.startStreaming(again: again);
   }
 

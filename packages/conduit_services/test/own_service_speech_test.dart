@@ -2,7 +2,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,6 +16,7 @@ import 'package:conduit_core/features/chat/server_speech/server_speech_providers
     show libreChatServerSpeechProvider, serverSpeechProviderFor;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -38,6 +38,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
+import '../../conduit_core/test/support/listening_service.dart';
 import 'support/call_window.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
@@ -57,7 +58,7 @@ void main() {
 
   /// The model selected in the app, by the service it is of.
   late Map<String, Model> selectable;
-  final others = <String, _Listener>{};
+  final others = <String, ListeningService>{};
 
   /// Which services were given something to write down or to say, since the
   /// last look.
@@ -82,7 +83,7 @@ void main() {
     final folder = Directory.systemTemp.createTempSync('own-service');
     addTearDown(() => folder.deleteSync(recursive: true));
     for (final name in ['hermes', 'libreChat', 'direct']) {
-      others[name] = await _Listener.start();
+      others[name] = await ListeningService.start();
     }
     final hermes = HermesDesktopApiService(
       config: HermesConfig(
@@ -287,7 +288,9 @@ void main() {
     );
     await calls.start(CallStart(model: selectable['direct']!.id));
     await window.reaches(() => window.listens.isNotEmpty);
+    window.say(window.listens.single.listen, 'When does the tide turn?');
     // The Voice Provider's: only Open WebUI's offers its voices.
+    await window.until(() => !TtsManager.instance.serverOffersVoiceChoice);
     expect(
       (
         TtsManager.instance.serverAvailable,
@@ -295,31 +298,12 @@ void main() {
       ),
       (true, false),
     );
-    await calls.end();
-  });
-
-  test('what is read aloud during a call, and its answers from then on, are '
-      'said by this Mac', () async {
-    select('openWebUi');
-    await calls.start(CallStart(model: selectable['direct']!.id));
-    await window.reaches(() => window.listens.isNotEmpty);
-    expect(TtsManager.instance.serverAvailable, isTrue);
-    asked();
-    window.spoken.clear();
-    await speech.preview(const SpeechPreview(text: 'This is how I sound.'));
-    await window.reaches(() => window.spoken.isNotEmpty);
-    expect(asked(), isEmpty);
-    // The call's own service again, as when its model changes.
-    speech.sayCallBy(
-      serverSpeechProviderFor(runtime.container.read, selectable['openWebUi']),
+    // Its turn is over, however it ends, before the core goes.
+    await window.until(
+      () =>
+          window.events.contains(ConduitEvents.turnFinished) ||
+          window.events.contains(ConduitEvents.turnFailed),
     );
-    expect(TtsManager.instance.serverAvailable, isFalse);
-
-    await calls.end();
-    await speech.stop();
-    await calls.start(CallStart(model: selectable['direct']!.id));
-    await window.reaches(() => window.listens.length == 2);
-    expect(TtsManager.instance.serverAvailable, isTrue);
     await calls.end();
   });
 
@@ -327,7 +311,7 @@ void main() {
   for (final (service, chatId, kept, spokenBy) in [
     ('an Open WebUI chat', 'local:a', ChatStorageKind.openWebUi, 'openWebUi'),
     ('a Direct chat', 'local:b', ChatStorageKind.directLocal, null),
-    ('a LibreChat chat', 'local:c', ChatStorageKind.libreChat, null),
+    ('a LibreChat chat', 'local:c', ChatStorageKind.libreChat, 'libreChat'),
     ('a Hermes session', 'local:hermes_d', null, 'hermes'),
     ('a chat nobody can place', 'local:e', null, null),
   ]) {
@@ -425,43 +409,4 @@ void main() {
       expect(asked(), spokenBy);
     });
   }
-}
-
-/// A server that writes down and says whatever it is given, and tells what
-/// that was.
-final class _Listener {
-  _Listener._(this._server);
-
-  final HttpServer _server;
-  final asked = <String>[];
-
-  String get url => 'http://127.0.0.1:${_server.port}';
-
-  static Future<_Listener> start() async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final listener = _Listener._(server);
-    server.listen(listener._answer);
-    return listener;
-  }
-
-  Future<void> _answer(HttpRequest request) async {
-    final path = request.uri.path;
-    if (path.contains('/audio/') || path.contains('/speech/')) asked.add(path);
-    await request.drain<void>();
-    request.response
-      ..headers.contentType = ContentType.json
-      ..write(
-        jsonEncode({
-          'ok': true,
-          'text': 'Heard.',
-          'transcript': 'Heard.',
-          'data_url': 'data:audio/mpeg;base64,AQID',
-          'data': <Object>[],
-          'auth_required': false,
-        }),
-      );
-    await request.response.close();
-  }
-
-  Future<void> close() => _server.close(force: true);
 }

@@ -4151,7 +4151,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   }
 
   @override
-  Future<void> startStreamingTts({bool again = false}) async {
+  Future<void> startStreamingTts({bool again = false, Object? speaker}) async {
     await startStreamingGate?.future;
     startedStreaming = true;
     _didStart = false;

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show ReadAloudAnswer;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -167,7 +169,6 @@ import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
-import 'chat_speech.dart' show ReadAloudAnswer;
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';

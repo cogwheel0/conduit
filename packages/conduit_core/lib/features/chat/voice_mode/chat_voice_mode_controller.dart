@@ -1981,7 +1981,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final tts = _textToSpeech!;
       _assistantMessageIdsBeforeTurn = _currentAssistantMessageIds();
       ref.read(streamingContentProvider.notifier).set(null);
-      await tts.startStreamingTts();
+      await tts.startStreamingTts(speaker: openChatSpeaker(ref.container));
       if (!_isCurrent(token)) {
         await _stopTtsAfterDispose(tts);
         return;

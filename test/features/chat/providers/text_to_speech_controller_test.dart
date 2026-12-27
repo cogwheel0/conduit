@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/text_to_speech_service.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
+    show ServerSpeechProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,9 +159,9 @@ void main() {
       if (next.status == TtsPlaybackStatus.error) errors.add(next);
     });
     addTearDown(sub.close);
-    speech.initialization = Future.error(
+    speech.initialization = Future<bool>.error(
       StateError('Synthetic initialization failure'),
-    );
+    )..ignore();
     await play();
     expect(errors, isNotEmpty);
     expect(
@@ -423,6 +425,9 @@ class _Speech extends Fake implements TextToSpeechService {
 
   @override
   bool get isInitialized => true;
+
+  @override
+  void speakAs(ServerSpeechProvider? speech) {}
 
   final speeds = <double?>[];
   @override

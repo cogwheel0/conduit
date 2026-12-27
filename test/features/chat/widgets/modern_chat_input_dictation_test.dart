@@ -85,7 +85,9 @@ void main() {
           ),
         ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
-        voiceInputServiceProvider.overrideWithValue(service ?? voice),
+        composerVoiceInputServiceProvider.overrideWithValue(service ?? voice),
+        // Only asked whether there is dictation at all.
+        voiceInputServiceProvider.overrideWithValue(_DictatingVoiceInput()),
         if (account != null) ...[
           apiServiceProvider.overrideWithValue(account),
           composerBusyFactsProvider.overrideWithValue(_idle),

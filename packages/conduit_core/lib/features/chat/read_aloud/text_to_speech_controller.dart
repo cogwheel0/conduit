@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -235,6 +237,12 @@ class TextToSpeechState {
   }
 }
 
+/// The id Settings' Preview Voice is read under: the app's own sentence.
+const kSpeechPreviewId = 'tts_preview';
+
+/// Finds whose server may be given a text to say.
+typedef SpeakerLookup = FutureOr<ServerSpeechProvider?> Function();
+
 class TextToSpeechController extends Notifier<TextToSpeechState> {
   /// How often audio clips publish their position and the word estimated
   /// from it.
@@ -251,7 +259,13 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
   /// reports until then is not about it.
   int? _startingEpoch;
   bool get _starting => _startingEpoch == _requestEpoch;
-  ({String messageId, String text, String? chatId, TtsVoiceSample? sample})?
+  ({
+    String messageId,
+    String text,
+    String? chatId,
+    TtsVoiceSample? sample,
+    SpeakerLookup? speaker,
+  })?
   _lastRequest;
   Duration? _pendingSeek;
 
@@ -356,8 +370,10 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     return future;
   }
 
-  /// The chat [readAloud] names for the reading it starts.
+  /// The chat [readAloud] names for the reading it starts, and what finds
+  /// whose server may be given the words.
   String? _chatForNext;
+  SpeakerLookup? _speakerForNext;
 
   /// [toggleForMessage] for an answer in chat [chatId], which the reading
   /// keeps ([TextToSpeechState.activeChatId]): the desktop's playback bar
@@ -366,8 +382,10 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     required String messageId,
     required String text,
     required String chatId,
+    SpeakerLookup? speaker,
   }) {
     _chatForNext = chatId;
+    _speakerForNext = speaker;
     return toggleForMessage(messageId: messageId, text: text);
   }
 
@@ -404,13 +422,19 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     if (state.activeMessageId?.startsWith(_samplePrefix) ?? false) await stop();
   }
 
+  /// Reads [text], or stops or resumes it. The server that may be given it is
+  /// the one [readAloud] found, else that of answer [messageId] of the open
+  /// chat ([speechOfShownAnswer]); the app's own sentence goes to the selected
+  /// model's. Nothing else is given to a server.
   Future<void> toggleForMessage({
     required String messageId,
     required String text,
     TtsVoiceSample? sample,
   }) async {
     final chatId = _chatForNext;
+    final speaker = _speakerForNext;
     _chatForNext = null;
+    _speakerForNext = null;
     switch (state.toggleFor(messageId)) {
       case ReadAloudToggle.resume:
         await resume();
@@ -433,9 +457,18 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       text: text,
       chatId: chatId,
       sample: sample,
+      speaker: speaker,
     );
     _pendingSeek = null;
     state = state.copyWith(activeMessageId: messageId, activeChatId: chatId);
+    ServerSpeechProvider? speech;
+    try {
+      speech = await _speakerOf(messageId, sample, speaker);
+    } catch (_) {
+      // Nobody can say whose it is: the device says it.
+    }
+    if (!ref.mounted || epoch != _requestEpoch) return;
+    _service.speakAs(speech);
     final available = await _ensureInitialized();
     if (!ref.mounted || epoch != _requestEpoch) return;
     if (!available) {
@@ -456,6 +489,7 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       text: text,
       chatId: chatId,
       sample: sample,
+      speaker: speaker,
     );
 
     _playbackClock.reset();
@@ -503,6 +537,8 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
         return;
       }
 
+      // Again, as a call may have named its own during the waits.
+      _service.speakAs(speech);
       await _service.speak(cleanText, seekable: seekable, sample: sample);
       if (!ref.mounted || epoch != _requestEpoch) {
         return;
@@ -601,11 +637,23 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     final request = _lastRequest;
     if (state.status != TtsPlaybackStatus.error || request == null) return;
     _chatForNext = request.chatId;
+    _speakerForNext = request.speaker;
     await toggleForMessage(
       messageId: request.messageId,
       text: request.text,
       sample: request.sample,
     );
+  }
+
+  Future<ServerSpeechProvider?> _speakerOf(
+    String messageId,
+    TtsVoiceSample? sample,
+    SpeakerLookup? speaker,
+  ) async {
+    if (speaker != null) return speaker();
+    return sample != null || messageId == kSpeechPreviewId
+        ? ref.read(serverSpeechProviderProvider)
+        : speechOfShownAnswer(ref.container, messageId);
   }
 
   Future<bool> _stopPlayback(int epoch) async {
@@ -889,18 +937,13 @@ final textToSpeechServiceProvider = Provider<TextToSpeechService>((ref) {
         .maybeWhen(data: (value) => value, orElse: () => null);
   }
 
-  // Follows the selected model's backend without rebuilding the service.
   final service = TextToSpeechService(
-    serverSpeech: ref.read(serverSpeechProviderProvider),
     backendConfig: readBackendConfig(),
     loadBackendConfig: () async {
       await ref.read(backendConfigProvider.notifier).refresh();
       return readBackendConfig();
     },
   );
-  ref.listen(serverSpeechProviderProvider, (_, next) {
-    TtsManager.instance.setServerSpeech(next);
-  });
   ref.listen(backendConfigProvider, (_, next) {
     service.setBackendConfig(
       next.maybeWhen(data: (value) => value, orElse: () => null),

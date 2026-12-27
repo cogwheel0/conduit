@@ -559,7 +559,7 @@ class SettingsController {
             await controller.stop();
           } else {
             await controller.toggleForMessage(
-              messageId: 'tts_preview',
+              messageId: kSpeechPreviewId,
               text: text,
             );
           }

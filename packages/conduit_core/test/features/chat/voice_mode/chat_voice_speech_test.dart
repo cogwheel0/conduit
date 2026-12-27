@@ -41,7 +41,7 @@ final class _Engine implements VoiceModeSpeech {
   Object? startError;
 
   @override
-  Future<void> startStreamingTts({bool again = false}) async {
+  Future<void> startStreamingTts({bool again = false, Object? speaker}) async {
     await _tell(again ? 'start again' : 'start');
     if (startError case final error?) throw error;
   }

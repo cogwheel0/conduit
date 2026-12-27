@@ -98,6 +98,14 @@ void main() {
     check(manager.isPlaying).isTrue();
   });
 
+  test('an answer that is not in the open chat is said by the device, not by '
+      'the selected model\'s server', () async {
+    final c = settings(TtsEngine.server);
+    await speech(c).toggleForMessage(messageId: 'answer', text: text);
+    check(server.voices).isEmpty();
+    check(engine.voices).deepEquals(['saved-voice']);
+  });
+
   test('is asked of the server in its own voice, and only that', () async {
     final c = settings(TtsEngine.server);
     await speech(c).toggleVoiceSample(voiceId: 'heron', text: text, list: list);
@@ -146,7 +154,12 @@ void main() {
   test('on its way as the reading before it ends is still called off by its '
       'list', () async {
     final c = settings(TtsEngine.server);
-    await speech(c).toggleForMessage(messageId: 'answer', text: text);
+    await speech(c).readAloud(
+      messageId: 'answer',
+      text: text,
+      chatId: 'chat',
+      speaker: () => server,
+    );
     final gate = config.gate = Completer<void>();
     final asked = speech(c)
         .toggleVoiceSample(voiceId: 'heron', text: text, list: list);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -349,7 +350,7 @@ void main() {
             // sheet's list tiles have an ink ancestor.
             noteJson: _deletedNoteJson(),
             extraOverrides: [
-              voiceInputServiceProvider.overrideWithValue(voice),
+              accountVoiceInputServiceProvider.overrideWithValue(voice),
             ],
           ),
         );
@@ -393,7 +394,7 @@ void main() {
             syncEngine: _NoDrainSyncEngine(),
             noteJson: _deletedNoteJson(),
             extraOverrides: [
-              voiceInputServiceProvider.overrideWithValue(voice),
+              accountVoiceInputServiceProvider.overrideWithValue(voice),
             ],
           ),
         );
@@ -445,7 +446,7 @@ void main() {
               syncEngine: _NoDrainSyncEngine(),
               noteJson: _deletedNoteJson(),
               extraOverrides: [
-                voiceInputServiceProvider.overrideWithValue(voice),
+                accountVoiceInputServiceProvider.overrideWithValue(voice),
               ],
             ),
           );
@@ -468,6 +469,48 @@ void main() {
       );
     }
 
+    testWidgets('dictation that ends under another account says so', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final originalOnError = FlutterError.onError;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains(
+          'ListTile background color or ink splashes may be invisible',
+        )) {
+          return;
+        }
+        originalOnError?.call(details);
+      };
+      final voice = _RecordingVoiceInputService();
+      await tester.pumpWidget(
+        _noteEditorHarness(
+          db: db,
+          syncEngine: _NoDrainSyncEngine(),
+          noteJson: _deletedNoteJson(),
+          extraOverrides: [
+            accountVoiceInputServiceProvider.overrideWithValue(voice),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.mic_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dictation'));
+      await tester.pumpAndSettle();
+
+      voice.activeRun!.addError(const SpeechAccountChangedException());
+      await tester.pumpAndSettle();
+      check(
+        find
+            .textContaining('The signed-in account changed')
+            .evaluate()
+            .isNotEmpty,
+      ).isTrue();
+    });
+
     testWidgets('stopping dictation keeps what was being said', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -488,7 +531,7 @@ void main() {
           db: db,
           syncEngine: _NoDrainSyncEngine(),
           noteJson: _deletedNoteJson(),
-          extraOverrides: [voiceInputServiceProvider.overrideWithValue(voice)],
+          extraOverrides: [accountVoiceInputServiceProvider.overrideWithValue(voice)],
         ),
       );
       await tester.pumpAndSettle();
