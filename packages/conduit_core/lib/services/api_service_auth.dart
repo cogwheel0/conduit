@@ -35,6 +35,16 @@ const _passwordQuestionTimeout = Duration(seconds: 20);
 /// Redirects on the address's own origin that are looked behind.
 const _passwordQuestionHops = 5;
 
+/// A client for [api]'s address that sends no session and no header of its own.
+Dio _askingWithNothing(_ApiServiceBase api) => Dio(
+  BaseOptions(
+    baseUrl: api.serverConfig.url,
+    followRedirects: false,
+    validateStatus: (_) => true,
+    headers: ConduitUserAgent.mergeHeaders(),
+  ),
+)..httpClientAdapter = api._dio.httpClientAdapter;
+
 /// The refusal of a password for [path], or null where it can be sent: the one
 /// answer for a sign-in page and for what sends a password or renews a session.
 /// Asked anew each time, at [path] itself and wherever that leads on its own origin, with
@@ -45,27 +55,15 @@ const _passwordQuestionHops = 5;
 /// Without the headers a server has of its own ([hasHeaders]) a proxy may lead
 /// to its page, which they would pass. Such a redirect elsewhere counts only
 /// once Open WebUI answered at https without them.
-///
-/// Https at another port refuses nothing here; [anotherPort] is told of it.
 Future<PasswordNeedsHttps?> _passwordNeedsHttps(
   _ApiServiceBase api,
   String path, {
   required bool hasHeaders,
-  void Function()? anotherPort,
 }) async {
   final url = api.serverConfig.url;
   final server = Uri.parse(url);
-  if (!server.isScheme('http') || server.port != 80 && anotherPort == null) {
-    return null;
-  }
-  final asking = Dio(
-    BaseOptions(
-      baseUrl: url,
-      followRedirects: false,
-      validateStatus: (_) => true,
-      headers: ConduitUserAgent.mergeHeaders(),
-    ),
-  )..httpClientAdapter = api._dio.httpClientAdapter;
+  if (!server.isScheme('http') || server.port != 80) return null;
+  final asking = _askingWithNothing(api);
   final overdue = CancelToken();
   final deadline = Timer(_passwordQuestionTimeout, overdue.cancel);
   try {
@@ -79,10 +77,6 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
       unawaited(_cancelPublicHealthResponse(response));
       HttpsOnlyOrigins.note(response);
       if (leadsToHttpsOfItsHost(response)) break;
-      if (anotherPort != null && redirectsToHttps(response)) {
-        anotherPort();
-        return null;
-      }
       final next = nextSameOriginRedirectRequest(
         options: response.requestOptions,
         response: response,
@@ -165,19 +159,36 @@ mixin _AuthApi on _ApiServiceBase {
 
   /// Whether this http address only leads to the server's https one, at any
   /// port, where nothing that is sent follows, a session's renewal neither.
-  /// Asked anew each time, with nothing of the user's; false when it can't be told, or not soon.
+  /// Asked anew each time, where the app's own requests go: a server can send
+  /// `/health` elsewhere than those. Nothing of the user's goes along, nor does
+  /// the question go to https, where a client certificate would be shown. False
+  /// when it can't be told, or not within five seconds, which end the question.
   Future<bool> leadsToHttps() async {
-    var anotherPort = false;
+    if (!Uri.parse(serverConfig.url).isScheme('http')) return false;
+    final asking = _askingWithNothing(this);
+    final overdue = CancelToken();
+    final deadline = Timer(const Duration(seconds: 5), overdue.cancel);
     try {
-      final refusal = await _passwordNeedsHttps(
-        this,
-        '/health',
-        hasHeaders: serverConfig.customHeaders.isNotEmpty,
-        anotherPort: () => anotherPort = true,
-      ).timeout(const Duration(seconds: 5), onTimeout: () => null);
-      return refusal != null || anotherPort;
-    } on PasswordNotSent {
+      var response = await asking.get<dynamic>(
+        '/api/v1/auths/',
+        options: Options(responseType: ResponseType.stream),
+        cancelToken: overdue,
+      );
+      while (true) {
+        unawaited(_cancelPublicHealthResponse(response));
+        HttpsOnlyOrigins.note(response);
+        if (redirectsToHttps(response)) return true;
+        final next = nextSameOriginRedirectRequest(
+          options: response.requestOptions,
+          response: response,
+        );
+        if (next == null || !next.uri.isScheme('http')) return false;
+        response = await asking.fetch<dynamic>(next);
+      }
+    } on DioException {
       return false;
+    } finally {
+      deadline.cancel();
     }
   }
 

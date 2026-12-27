@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -29,6 +30,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -186,16 +188,140 @@ void main() {
     check(process.current.token).isNotNull().not((it) => it.equals(token!));
   });
 
-  test('an address that leads to https at another port is said to, '
-      'too', () async {
-    for (final (path, leads) in [('/health', true), ('/sign-in', false)]) {
-      final server = _Server(
-        308,
-        (from) => ['${from.replace(scheme: 'https', port: 8443, path: path)}'],
-      );
-      final client = api('http://chat.example:8080', server);
-      check(because: path, await client.leadsToHttps()).equals(leads);
+  for (final (port, https) in [(80, 443), (8080, 8443)]) {
+    test('from port $port only an address that leads to the same one at https '
+        'is said to lead there', () async {
+      for (final (what, leads, at) in <(String, bool, Uri Function(Uri))>[
+        ('the same', true, (from) => from),
+        ('a sign-in page', false, (from) => from.replace(path: '/sign-in')),
+        ('that comes back', false, (from) => from.replace(query: 'next=1')),
+      ]) {
+        final server = _Server(
+          308,
+          (from) => ['${at(from).replace(scheme: 'https', port: https)}'],
+        );
+        final client = api('http://chat.example:$port', server);
+        check(because: what, await client.leadsToHttps()).equals(leads);
+      }
+    });
+  }
+
+  test('a server that sends on only its health check does not lead to '
+      'https', () async {
+    final server = _Server(308, null)
+      ..answersAtHttp = (path) => path != '/health';
+    final client = api('http://chat.example', server);
+    check(await client.leadsToHttps()).isFalse();
+  });
+
+  test('the question never leaves http, where no certificate is shown, and '
+      'has nothing of the user', () async {
+    for (final to in [
+      null,
+      (Uri _) => ['https://chat.example/sign-in'],
+    ]) {
+      final server = _Server(301, to);
+      final client = api('http://chat.example', server, cookie: true);
+      await client.leadsToHttps();
+      check(server.requests).isNotEmpty();
+      for (final request in server.requests) {
+        check(request.uri.scheme).equals('http');
+        final names = request.headers.keys.map((name) => name.toLowerCase());
+        check(names).not((it) => it.contains('authorization'));
+        check(names).not((it) => it.contains('cookie'));
+      }
     }
+  });
+
+  test('the question itself ends after five seconds', () {
+    fakeAsync((time) {
+      final server = _Server(301, null)..neverAnswers = true;
+      bool? leads;
+      unawaited(
+        api(
+          'http://chat.example',
+          server,
+        ).leadsToHttps().then<void>((answer) => leads = answer),
+      );
+      time.elapse(const Duration(milliseconds: 4900));
+      check(leads).isNull();
+      check(server.ended).equals(0);
+      time.elapse(const Duration(milliseconds: 200));
+      check(leads).equals(false);
+      check(server.ended).equals(1);
+    });
+  });
+
+  test('a proxy that asks for its sign-in while the question is out comes '
+      'first', () async {
+    final server = _Server(301, null)..proxyAsks = true;
+    final client = api('http://chat.example', server, cookie: true);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(client),
+        proxySignInShownInPlaceProvider.overrideWith((ref) => true),
+      ],
+    );
+    addTearDown(container.dispose);
+    final needed = container.read(proxySignInNeededProvider.notifier);
+    server.onQuestion = () async {
+      needed.ask();
+      while (container.read(proxySignInNeededProvider) == null) {
+        await pumpEventQueue();
+      }
+    };
+    check(await needed.needsHttps()).isFalse();
+    check(container.read(proxySignInNeededProvider)).equals('s');
+  });
+
+  test('a drainer whose server is no longer in use asks nothing, and writes '
+      'nothing over what the next one decided', () async {
+    final outbox = await _Outbox.withMessage();
+    final server = _Server(301, null);
+    var current = true;
+    var asked = 0;
+    final answer = Completer<bool>();
+    final old = outbox.drainer(
+      api('http://chat.example', server),
+      serverAnswers: ({refused = true}) async => false,
+      needsHttps: () {
+        asked++;
+        return answer.future;
+      },
+      isCurrent: () => current,
+    );
+    final draining = old.drain();
+    while (asked == 0) {
+      await pumpEventQueue();
+    }
+
+    // The address changes, and the next one finds no server there.
+    current = false;
+    await outbox
+        .drainer(
+          api('http://chat.example', server),
+          serverAnswers: ({refused = true}) async => false,
+        )
+        .drain();
+    final decided = await outbox.ops();
+    check(decided.map((op) => op.$3)).contains('offline');
+    answer.complete(true);
+    await draining;
+    check(await outbox.ops()).deepEquals(decided);
+
+    final late = await _Outbox.withMessage();
+    await late
+        .drainer(
+          api('http://chat.example', server),
+          serverAnswers: ({refused = true}) async => false,
+          needsHttps: () async {
+            asked++;
+            return true;
+          },
+          isCurrent: () => false,
+        )
+        .drain();
+    check(asked).equals(1);
   });
 
   test('what waits in several chats asks once in a drain whether the address '
@@ -382,6 +508,7 @@ final class _Outbox {
     ApiService api, {
     Future<bool> Function({bool refused})? serverAnswers,
     Future<bool> Function()? needsHttps,
+    bool Function()? isCurrent,
   }) {
     final client = ApiSyncApiClient(api, ownsDatabase: (_) => true);
     final locks = ConversationLocks();
@@ -393,6 +520,7 @@ final class _Outbox {
       completion: answers,
       serverAnswers: serverAnswers,
       needsHttps: needsHttps,
+      isCurrent: isCurrent,
       adapters: [
         ChatAdapter(
           pull: PullSync(
@@ -418,6 +546,12 @@ final class _Outbox {
   Future<bool> waiting() async => (await _db.select(_db.outboxOps).get()).any(
     (op) => op.status == OutboxStatus.pending,
   );
+
+  /// Each op as it is stored: its state, why it waits, and until when.
+  Future<List<(int, String, String?, int?)>> ops() async => [
+    for (final op in await _db.select(_db.outboxOps).get())
+      (op.seq, op.status, op.lastError, op.nextAttemptAt),
+  ];
 
   /// What the answer shows while it waits.
   Future<QueuedCompletionDisplay?> shown() async => queuedCompletionDisplaysOf(
@@ -481,6 +615,17 @@ final class _Server implements HttpClientAdapter {
   /// The saves that arrived.
   int saves = 0;
 
+  /// What of http is answered in place, by its path.
+  bool Function(String path)? answersAtHttp;
+
+  /// Every request; [onQuestion] runs during the first.
+  final requests = <RequestOptions>[];
+  Future<void> Function()? onQuestion;
+
+  /// While set, nothing is answered; how many requests were given up.
+  bool neverAnswers = false;
+  int ended = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -489,6 +634,16 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final who = options.uri.path == '/api/v1/auths/';
     if (who) asked.add('${options.uri}');
+    requests.add(options);
+    if (neverAnswers) {
+      unawaited(cancelFuture?.then((_) => ended++));
+      return Completer<ResponseBody>().future;
+    }
+    if (requests.length == 1) await onQuestion?.call();
+    if (options.uri.isScheme('http') &&
+        (answersAtHttp?.call(options.uri.path) ?? false)) {
+      return ResponseBody.fromString('{}', 401);
+    }
     if (options.uri.isScheme('http')) {
       if (options.method == 'POST' && sentOverHttp++ == 0) await onHttp?.call();
       return ResponseBody.fromString(

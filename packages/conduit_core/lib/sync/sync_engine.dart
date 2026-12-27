@@ -899,6 +899,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.read(isOnlineProvider),
       serverAnswers: _serverAnswers,
       needsHttps: _needsHttps,
+      isCurrent: () =>
+          ref.mounted &&
+          identical(_boundDb, db) &&
+          identical(_boundClient, client),
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {

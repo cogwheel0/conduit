@@ -102,7 +102,13 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// session that has run out. A proxy that asks for its sign-in comes first.
   Future<bool> needsHttps() async {
     final api = ref.read(apiServiceProvider);
-    return api != null && state == null && await api.leadsToHttps();
+    return api != null &&
+        state == null &&
+        await api.leadsToHttps() &&
+        ref.mounted &&
+        identical(api, ref.read(apiServiceProvider)) &&
+        // It may have asked meanwhile.
+        state == null;
   }
 
   Future<bool> _takesTheSession(ApiService? api) async {
