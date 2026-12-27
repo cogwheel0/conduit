@@ -98,6 +98,15 @@ void main() {
       check(result).isNull();
     });
 
+    test("a sub-agent's reply, which Open WebUI marks internal, is ignored", () {
+      final result = classifier.classifyChatEvent(
+        {...chatEvent(), 'internal': true},
+        currentUserId: currentUserId,
+        scope: scope,
+      );
+      check(result).isNull();
+    });
+
     test('empty title is preserved for the surface layer to fall back', () {
       final result = classifier.classifyChatEvent(
         chatEvent(inner: const {'done': true, 'content': 'hi', 'title': ''}),
