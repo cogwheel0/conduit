@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "儲存…",
   "desktopPreviewOpenInBrowser": "在瀏覽器中打開",
   "desktopPreviewSaveFailed": "無法儲存檔案。",
+  "desktopCopyImageFailed": "無法複製影像。",
+  "desktopNotesSearchFailed": "無法搜尋你的筆記。",
   "desktopShortcutFixedNote": "淡化顯示的快速鍵屬於選單列，無法更改。",
   "desktopAboutVersionLine": "版本 {version}",
   "desktopTryAgain": "再試一次",

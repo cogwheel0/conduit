@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "保存…",
   "desktopPreviewOpenInBrowser": "ブラウザで開く",
   "desktopPreviewSaveFailed": "ファイルを保存できませんでした。",
+  "desktopCopyImageFailed": "画像をコピーできませんでした。",
+  "desktopNotesSearchFailed": "ノートを検索できませんでした。",
   "desktopShortcutFixedNote": "淡色表示のショートカットはメニューバーのもので、変更できません。",
   "desktopAboutVersionLine": "バージョン {version}",
   "desktopTryAgain": "もう一度試す",

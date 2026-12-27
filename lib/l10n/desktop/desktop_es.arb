@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Guardar…",
   "desktopPreviewOpenInBrowser": "Abrir en el navegador",
   "desktopPreviewSaveFailed": "No se pudo guardar el archivo.",
+  "desktopCopyImageFailed": "No se pudo copiar la imagen.",
+  "desktopNotesSearchFailed": "No se pudieron buscar tus notas.",
   "desktopShortcutFixedNote": "Los atajos atenuados pertenecen a la barra de menús y no se pueden cambiar.",
   "desktopAboutVersionLine": "Versión {version}",
   "desktopTryAgain": "Reintentar",

@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Enregistrer…",
   "desktopPreviewOpenInBrowser": "Ouvrir dans le navigateur",
   "desktopPreviewSaveFailed": "Impossible d'enregistrer le fichier.",
+  "desktopCopyImageFailed": "Impossible de copier l’image.",
+  "desktopNotesSearchFailed": "Impossible de rechercher dans les notes.",
   "desktopShortcutFixedNote": "Les raccourcis estompés appartiennent à la barre des menus et ne peuvent pas être modifiés.",
   "desktopAboutVersionLine": "Version {version}",
   "desktopTryAgain": "Réessayer",

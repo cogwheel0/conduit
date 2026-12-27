@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Uložiť…",
   "desktopPreviewOpenInBrowser": "Otvoriť v prehliadači",
   "desktopPreviewSaveFailed": "Súbor sa nepodarilo uložiť.",
+  "desktopCopyImageFailed": "Obrázok sa nepodarilo skopírovať.",
+  "desktopNotesSearchFailed": "Poznámky sa nepodarilo prehľadať.",
   "desktopShortcutFixedNote": "Stlmené skratky patria k lište ponúk a nedajú sa zmeniť.",
   "desktopAboutVersionLine": "Verzia {version}",
   "desktopTryAgain": "Skúsiť znova",

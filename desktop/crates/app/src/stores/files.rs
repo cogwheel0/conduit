@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use conduit_daemon::http::HttpClient;
 use conduit_daemon::runtime;
+use conduit_protocol::NoticeLevel;
 use gpui_kit::{
     App, Asset, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
 };
@@ -509,6 +510,14 @@ pub fn open_attachment(
         }
         Ok(path)
     })
+}
+
+/// A notice that something the user asked for failed.
+pub fn say_failed(text: String, cx: &mut App) {
+    if let Some(state) = cx.try_global::<crate::AppState>() {
+        let toasts = state.stores.toasts.clone();
+        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+    }
 }
 
 #[cfg(test)]

@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Uložit…",
   "desktopPreviewOpenInBrowser": "Otevřít v prohlížeči",
   "desktopPreviewSaveFailed": "Soubor se nepodařilo uložit.",
+  "desktopCopyImageFailed": "Obrázek se nepodařilo zkopírovat.",
+  "desktopNotesSearchFailed": "Poznámky se nepodařilo prohledat.",
   "desktopShortcutFixedNote": "Ztlumené zkratky patří k řádku nabídek a nelze je změnit.",
   "desktopAboutVersionLine": "Verze {version}",
   "desktopTryAgain": "Zkusit znovu",

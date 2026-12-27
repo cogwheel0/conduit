@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Salva…",
   "desktopPreviewOpenInBrowser": "Apri nel browser",
   "desktopPreviewSaveFailed": "Impossibile salvare il file.",
+  "desktopCopyImageFailed": "Impossibile copiare l’immagine.",
+  "desktopNotesSearchFailed": "Impossibile cercare nelle note.",
   "desktopShortcutFixedNote": "Le abbreviazioni attenuate appartengono alla barra dei menu e non si possono modificare.",
   "desktopAboutVersionLine": "Versione {version}",
   "desktopTryAgain": "Riprova",

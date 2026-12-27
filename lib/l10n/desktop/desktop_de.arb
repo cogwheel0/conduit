@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Sichern…",
   "desktopPreviewOpenInBrowser": "Im Browser öffnen",
   "desktopPreviewSaveFailed": "Die Datei konnte nicht gesichert werden.",
+  "desktopCopyImageFailed": "Das Bild konnte nicht kopiert werden.",
+  "desktopNotesSearchFailed": "Deine Notizen konnten nicht durchsucht werden.",
   "desktopShortcutFixedNote": "Abgeblendete Kurzbefehle gehören zur Menüleiste und können nicht geändert werden.",
   "desktopAboutVersionLine": "Version {version}",
   "desktopTryAgain": "Erneut versuchen",

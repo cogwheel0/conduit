@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Zapisz…",
   "desktopPreviewOpenInBrowser": "Otwórz w przeglądarce",
   "desktopPreviewSaveFailed": "Nie udało się zapisać pliku.",
+  "desktopCopyImageFailed": "Nie udało się skopiować obrazu.",
+  "desktopNotesSearchFailed": "Nie udało się przeszukać notatek.",
   "desktopShortcutFixedNote": "Przygaszone skróty należą do paska menu i nie można ich zmienić.",
   "desktopAboutVersionLine": "Wersja {version}",
   "desktopTryAgain": "Spróbuj ponownie",

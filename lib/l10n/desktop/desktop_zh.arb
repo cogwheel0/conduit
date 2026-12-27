@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "存储…",
   "desktopPreviewOpenInBrowser": "在浏览器中打开",
   "desktopPreviewSaveFailed": "无法存储文件。",
+  "desktopCopyImageFailed": "无法复制图像。",
+  "desktopNotesSearchFailed": "无法搜索你的笔记。",
   "desktopShortcutFixedNote": "灰显的快捷键属于菜单栏，无法更改。",
   "desktopAboutVersionLine": "版本 {version}",
   "desktopTryAgain": "重试",

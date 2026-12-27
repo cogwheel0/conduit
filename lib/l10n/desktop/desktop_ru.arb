@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Сохранить…",
   "desktopPreviewOpenInBrowser": "Открыть в браузере",
   "desktopPreviewSaveFailed": "Не удалось сохранить файл.",
+  "desktopCopyImageFailed": "Не удалось скопировать изображение.",
+  "desktopNotesSearchFailed": "Не удалось выполнить поиск по заметкам.",
   "desktopShortcutFixedNote": "Приглушённые сочетания клавиш относятся к строке меню, их нельзя изменить.",
   "desktopAboutVersionLine": "Версия {version}",
   "desktopTryAgain": "Повторить",

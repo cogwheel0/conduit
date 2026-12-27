@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "Bewaar…",
   "desktopPreviewOpenInBrowser": "Openen in browser",
   "desktopPreviewSaveFailed": "Kan het bestand niet bewaren.",
+  "desktopCopyImageFailed": "Kan de afbeelding niet kopiëren.",
+  "desktopNotesSearchFailed": "Kan je notities niet doorzoeken.",
   "desktopShortcutFixedNote": "Gedimde sneltoetsen horen bij de menubalk en kunnen niet worden gewijzigd.",
   "desktopAboutVersionLine": "Versie {version}",
   "desktopTryAgain": "Opnieuw proberen",
