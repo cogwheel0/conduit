@@ -129,3 +129,51 @@ fn the_buttons_distance_counts_the_headers_inset(cx: &mut TestAppContext) {
         "not shown 150 above the end under a 48 pt header"
     );
 }
+
+/// A page opened in the last answer grows from where it is: the chat stops
+/// following its end, which would take the page's top out of view at once. In a
+/// chat scrolled up, nothing about following changes.
+#[gpui_kit::test]
+fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
+    let mut last = answer("a1", 40, &[]);
+    last.blocks.push(MessageBlockDto {
+        embeds: Some(vec![
+            serde_json::from_value(serde_json::json!({
+                "kind": "html", "source": "<h1>Tide board</h1>",
+            }))
+            .unwrap(),
+        ]),
+        ..empty_block(MessageBlockKind::Embeds)
+    });
+    let (_, transcript, cx, _) = open_with(vec![message("u1", "user", "The board?"), last], cx);
+    let open = |cx: &mut VisualTestContext| {
+        let page = transcript
+            .read_with(cx, |t, cx| t.embed_views(cx))
+            .remove(0);
+        cx.update(|window, cx| page.update(cx, |p, cx| p.open(window, cx)));
+        cx.run_until_parked();
+    };
+    settle(&transcript, cx);
+    assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+    let before = transcript.read_with(cx, |t, _| t.scroll_offset());
+    open(cx);
+    assert!(!transcript.read_with(cx, |t, _| t.follows_end()));
+    draw(&transcript, cx);
+    assert_eq!(
+        transcript.read_with(cx, |t, _| t.scroll_offset()),
+        before,
+        "where the chat was"
+    );
+
+    transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+    settle(&transcript, cx);
+    transcript.update(cx, |t, cx| t.scroll_by(px(-200.), cx));
+    draw(&transcript, cx);
+    open(cx);
+    transcript.update(cx, |t, _| t.list.scroll_to_end());
+    draw(&transcript, cx);
+    assert!(
+        transcript.read_with(cx, |t, _| t.follows_end()),
+        "back at the end, it follows again"
+    );
+}

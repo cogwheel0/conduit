@@ -288,6 +288,9 @@ impl EmbedView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self
+            .store
+            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
         match self.embed.kind {
             EmbedKind::McpApp => self.open_app(window, cx),
             EmbedKind::Html | EmbedKind::Url => self.open_page(window, cx),
@@ -449,6 +452,8 @@ impl EmbedView {
         };
         match view {
             Some(view) => {
+                // Inside the card's border.
+                view.round(cx.conduit().card_radius() - px(1.));
                 #[cfg(target_os = "macos")]
                 {
                     if !tailscale_proxy::attach(view.webview(), rule.as_ref()) {
