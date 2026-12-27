@@ -1,72 +1,134 @@
 part of 'chat_providers.dart';
 
-/// A shared chat's link (`https://server/s/{id}`), as Open WebUI makes it:
-/// the server's address (with the path it is served under, if any) and the
-/// share's id.
+/// A link to a chat on an Open WebUI server: the server's address (with the
+/// path it is served under, if any) and the chat's id. The cases are in
+/// `test/fixtures/openwebui_chat_link.json`.
 @immutable
-final class SharedChatLink {
-  const SharedChatLink({required this.server, required this.shareId});
+sealed class ChatLink {
+  const ChatLink({required this.server});
 
   /// The server's origin and base path, without a trailing slash.
   final Uri server;
-  final String shareId;
 
-  /// The id the shared chat is shown under ([kSharedLinkChatIdPrefix]).
-  String get chatId => '$kSharedLinkChatIdPrefix$shareId';
+  /// The id the chat is shown under.
+  String get chatId;
 
   /// The link, as Open WebUI writes it.
+  Uri get url;
+
+  /// Whether this link is on the server at [serverUrl]: the same scheme,
+  /// host and port, and the server's path.
+  bool isOn(String serverUrl) {
+    final other = Uri.tryParse(serverUrl.trim());
+    return other != null &&
+        other.scheme.toLowerCase() == server.scheme &&
+        other.host.toLowerCase() == server.host &&
+        other.port == server.port &&
+        _isUnder(other.pathSegments.where((s) => s.isNotEmpty).join('/'));
+  }
+
+  /// Whether [path], a server's own, is the one in this link: [parseChatLink]
+  /// drops empty segments (`/apps//webui`).
+  bool _isUnder(String path) => server.pathSegments.join('/') == path;
+}
+
+/// One of an account's own chats (`https://server/c/{id}`), as the web shows
+/// it in its address bar.
+final class OwnChatLink extends ChatLink {
+  const OwnChatLink({required super.server, required this.chatId});
+
+  @override
+  final String chatId;
+
+  @override
+  Uri get url => server.replace(path: '${server.path}/c/$chatId');
+}
+
+/// A shared chat (`https://server/s/{id}`).
+final class SharedChatLink extends ChatLink {
+  const SharedChatLink({required super.server, required this.shareId});
+
+  final String shareId;
+
+  /// [kSharedLinkChatIdPrefix] and the share's id.
+  @override
+  String get chatId => '$kSharedLinkChatIdPrefix$shareId';
+
+  @override
   Uri get url =>
       server.replace(path: '${server.path}/s/${Uri.encodeComponent(shareId)}');
 
-  /// Whether this link is on the server at [serverUrl]: the same scheme,
-  /// host and port, and the server's path (Conduit wrote its links at the
-  /// origin once, so a link with no path is on a server under one too).
-  bool isOn(String serverUrl) {
-    final other = Uri.tryParse(serverUrl.trim());
-    if (other == null || !other.hasScheme || other.host.isEmpty) return false;
-    if (other.scheme.toLowerCase() != server.scheme ||
-        other.host.toLowerCase() != server.host ||
-        other.port != server.port) {
-      return false;
-    }
-    // [parseSharedChatLink] drops empty segments (`/apps//webui`).
-    final base = other.pathSegments.where((s) => s.isNotEmpty).join('/');
-    return server.path.isEmpty || server.pathSegments.join('/') == base;
-  }
+  /// Conduit wrote its links at the origin once, so one with no path is on a
+  /// server under one too.
+  @override
+  bool _isUnder(String path) => server.path.isEmpty || super._isUnder(path);
 }
 
-final RegExp _shareIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+final RegExp _linkedIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 
-/// The shared chat [text] links to, or null when it is not such a link: an
-/// http(s) address whose path ends in `/s/{id}`.
-SharedChatLink? parseSharedChatLink(String text) {
-  final uri = Uri.tryParse(text.trim());
+/// The chat [text] links to, or null when it is no such link: an http(s)
+/// address whose path ends in `/c/{id}` or `/s/{id}`.
+///
+/// A path alone names no server. With [onServer], the address of the one [text]
+/// comes from ([chatLinkInMessage]), it is on that one; it never holds the path
+/// that server is under ([joinServerAddress]).
+ChatLink? parseChatLink(String text, {String? onServer}) {
+  final link = text.trim();
+  final uri = Uri.tryParse(link);
+  if (onServer != null &&
+      uri != null &&
+      !uri.hasScheme &&
+      !uri.hasAuthority &&
+      uri.path.startsWith('/')) {
+    final full = joinServerAddress(onServer, link);
+    final alone = uri.pathSegments.where((s) => s.isNotEmpty).length == 2;
+    return full == null || !alone ? null : parseChatLink(full);
+  }
   if (uri == null ||
       !(uri.scheme == 'https' || uri.scheme == 'http') ||
       uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty) {
+      uri.userInfo.isNotEmpty ||
+      link.contains(r'\')) {
     return null;
   }
   final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  if (segments.length < 2 || segments[segments.length - 2] != 's') {
-    return null;
-  }
-  final shareId = segments.last;
-  if (!_shareIdPattern.hasMatch(shareId)) return null;
-  final base = segments.sublist(0, segments.length - 2);
-  return SharedChatLink(
-    server: Uri(
-      scheme: uri.scheme,
-      host: uri.host.toLowerCase(),
-      port: uri.port,
-      path: base.isEmpty ? '' : '/${base.join('/')}',
-    ),
-    shareId: shareId,
+  if (segments.length < 2) return null;
+  final id = segments.removeLast();
+  final kind = segments.removeLast();
+  if (!_linkedIdPattern.hasMatch(id)) return null;
+  final server = Uri(
+    scheme: uri.scheme,
+    host: uri.host.toLowerCase(),
+    port: uri.port,
+    path: segments.isEmpty ? '' : '/${segments.join('/')}',
   );
+  return switch (kind) {
+    'c' => OwnChatLink(server: server, chatId: id),
+    's' => SharedChatLink(server: server, shareId: id),
+    _ => null,
+  };
 }
 
-/// Which of the user's accounts is on a shared link's server
-/// ([sharedChatLinkAccount]).
+/// [parseChatLink] for a link in words the server of the Open WebUI account in
+/// charge holds (an answer, a channel, a note): there a path alone is on that
+/// server, as the web opens it.
+ChatLink? chatLinkInMessage(dynamic ref, String text) {
+  if (parseChatLink(text) case final link?) return link;
+  if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    return null;
+  }
+  final server = openWebUiServerInCharge(ref);
+  return server == null ? null : parseChatLink(text, onServer: server.url);
+}
+
+/// [parseChatLink] for a shared chat's link alone.
+SharedChatLink? parseSharedChatLink(String text) =>
+    switch (parseChatLink(text)) {
+      final SharedChatLink link => link,
+      _ => null,
+    };
+
+/// Which of the user's accounts is on a link's server ([chatLinkAccount]).
 enum SharedLinkAccountKind {
   /// The Open WebUI account in charge: the link is read through it.
   inCharge,
@@ -83,10 +145,7 @@ typedef SharedLinkAccount = ({SharedLinkAccountKind kind, String? accountId});
 /// Which saved Open WebUI account is on [link]'s server: by any of the
 /// addresses saved for it, so a link written with its public address is
 /// the server in use over its local one too. Asks no server anything.
-Future<SharedLinkAccount> sharedChatLinkAccount(
-  dynamic ref,
-  SharedChatLink link,
-) async {
+Future<SharedLinkAccount> chatLinkAccount(dynamic ref, ChatLink link) async {
   if (ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
     // Chat is ready before the server is read again after a sign-in, and
     // until then there is no client: the account would not seem in charge.
@@ -119,9 +178,9 @@ Future<SharedLinkAccount> sharedChatLinkAccount(
   return (kind: SharedLinkAccountKind.none, accountId: null);
 }
 
-/// Why the server did not show a shared chat ([sharedChatRefusal]).
+/// Why the server did not show a linked chat ([sharedChatRefusal]).
 enum SharedChatRefusal {
-  /// Deleted, or not shared with the account: one answer for both, as it
+  /// Deleted, or not open to the account: one answer for both, as it
   /// says no more to the reader.
   unavailable,
 
@@ -129,7 +188,7 @@ enum SharedChatRefusal {
   signedOut,
 }
 
-/// Why [error] refused a shared chat, or null when it is no refusal (offline,
+/// Why [error] refused a linked chat, or null when it is no refusal (offline,
 /// the server failed).
 ///
 /// Open WebUI answers 401 for all of them and tells them apart in words, the
@@ -196,13 +255,13 @@ final class SharedChatRead {
 }
 
 /// Reads [link]'s shared chat through the Open WebUI account in charge,
-/// whose server it must be on ([sharedChatLinkAccount]): nothing is fetched
+/// whose server it must be on ([chatLinkAccount]): nothing is fetched
 /// from any other. Failures are rethrown ([sharedChatRefusal]).
 Future<SharedChatRead> readSharedChatLink(
   dynamic ref,
   SharedChatLink link,
 ) async {
-  final account = await sharedChatLinkAccount(ref, link);
+  final account = await chatLinkAccount(ref, link);
   final ApiService? api = ref.read(apiServiceProvider);
   if (api == null || account.kind != SharedLinkAccountKind.inCharge) {
     throw StateError('That link is not on the server in use.');
