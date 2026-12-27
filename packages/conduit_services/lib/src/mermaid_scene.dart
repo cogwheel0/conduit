@@ -7,25 +7,39 @@ mermaid.RenderScene layOutMermaid(
   required mermaid.TextMeasurer measurer,
   required bool dark,
 }) {
+  final theme = dark
+      ? mermaid.MermaidTheme.darkTheme
+      : mermaid.MermaidTheme.defaultTheme;
   final type = mermaid.detectDiagramType(code);
   final scene = mermaid.Mermaid(
     measurer: type == mermaid.DiagramType.kanban
         ? _CardMeasurer(measurer)
         : measurer,
-    theme: dark
-        ? mermaid.MermaidTheme.darkTheme
-        : mermaid.MermaidTheme.defaultTheme,
+    theme: theme,
   ).render(code);
-  if (type != mermaid.DiagramType.er) return scene;
-  return mermaid.RenderScene(
-    size: scene.size,
-    background: scene.background,
-    nodes: [
-      for (final node in scene.nodes)
-        node is mermaid.SceneGroup ? _table(node) : node,
-    ],
-  );
+  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+      mermaid.RenderScene(
+        size: scene.size,
+        background: scene.background,
+        nodes: scene.nodes.map(map).toList(),
+      );
+  return switch (type) {
+    mermaid.DiagramType.er => each(
+      (node) => node is mermaid.SceneGroup ? _table(node) : node,
+    ),
+    // A column's title stands on the page, in a grey of the engine's for a light
+    // one. A theme the diagram names itself brings its own ground.
+    mermaid.DiagramType.kanban when scene.background == theme.background =>
+      each(
+        (node) => node is mermaid.SceneText && node.color == _titleGrey
+            ? _changed(node, color: theme.textColor)
+            : node,
+      ),
+    _ => scene,
+  };
 }
+
+const _titleGrey = mermaid.Color(0xff333333);
 
 /// The engine measures a Kanban card's words in the card's whole width, and
 /// gives them that less its margins.
@@ -73,9 +87,9 @@ mermaid.SceneGroup _table(mermaid.SceneGroup group) {
       tooltip: group.tooltip,
       children: [
         group.children.first,
-        _moved(
+        _changed(
           name,
-          mermaid.Rect.fromLTWH(
+          bounds: mermaid.Rect.fromLTWH(
             name.bounds.left,
             (rect.top + bottom - height) / 2,
             name.bounds.width,
@@ -84,7 +98,7 @@ mermaid.SceneGroup _table(mermaid.SceneGroup group) {
         ),
         for (final node in rows)
           node is mermaid.SceneText
-              ? _moved(node, node.bounds.translate(-_cellRoom / 2, 0))
+              ? _changed(node, bounds: node.bounds.translate(-_cellRoom / 2, 0))
               : node,
       ],
     );
@@ -92,13 +106,16 @@ mermaid.SceneGroup _table(mermaid.SceneGroup group) {
   return group;
 }
 
-mermaid.SceneText _moved(mermaid.SceneText text, mermaid.Rect bounds) =>
-    mermaid.SceneText(
-      text: text.text,
-      bounds: bounds,
-      style: text.style,
-      color: text.color,
-      align: text.align,
-      rotation: text.rotation,
-      underline: text.underline,
-    );
+mermaid.SceneText _changed(
+  mermaid.SceneText text, {
+  mermaid.Rect? bounds,
+  mermaid.Color? color,
+}) => mermaid.SceneText(
+  text: text.text,
+  bounds: bounds ?? text.bounds,
+  style: text.style,
+  color: color ?? text.color,
+  align: text.align,
+  rotation: text.rotation,
+  underline: text.underline,
+);
