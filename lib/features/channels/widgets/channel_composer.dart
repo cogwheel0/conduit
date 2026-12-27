@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../chat/services/voice_input_service.dart'
+    show accountComposerSpeech;
 import '../../chat/providers/composer_draft_provider.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
@@ -64,6 +66,7 @@ class ChannelComposer extends ConsumerWidget {
       accepts: accepts,
       input: (onHasWords) => ProviderScope(
         overrides: [
+          ...accountComposerSpeech(ref),
           composerDraftContextProvider.overrideWithValue(
             ephemeralComposerDraftContext(
               scope: 'channel',

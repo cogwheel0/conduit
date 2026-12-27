@@ -859,12 +859,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     model: route.model,
     messages: directMessages,
   );
-  if (registry.isCancelled(reservation)) {
+  if (registry.isCancelled(reservation) || _directChatIsGone(ref, owner)) {
     throw const _DirectRunStoppedDuringPreflight();
   }
-  if (!_directRouteIsStillSelected(ref, route)) {
-    throw const _DirectRunStoppedDuringPreflight();
-  }
+  if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
   final estimatedContextTokens = estimateDirectContextTokens(directMessages);
   if (verificationKey == null &&
       !hasContextSummary &&
@@ -952,10 +950,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
 
     if (summary != null) {
       _requireDirectOwnerAuthSession(ref, owner);
-      if (registry.isCancelled(reservation) ||
-          !_directRouteIsStillSelected(ref, route)) {
+      if (registry.isCancelled(reservation) || _directChatIsGone(ref, owner)) {
         throw const _DirectRunStoppedDuringPreflight();
       }
+      if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
       ChatMessage attachSummary(ChatMessage current) => current.copyWith(
         metadata: <String, dynamic>{
           ...?current.metadata,
@@ -1087,11 +1085,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     );
     try {
       _requireDirectOwnerAuthSession(ref, owner);
-      if (!_directRouteIsStillSelected(ref, route)) {
-        throw const DirectChatInputException(
-          'The selected Direct connection changed before sending.',
-        );
+      if (_directChatIsGone(ref, owner)) {
+        throw const _DirectRunStoppedDuringPreflight();
       }
+      if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
     } catch (_) {
       await closeMcpSessionBestEffort();
       rethrow;

@@ -442,6 +442,9 @@ void applyChatBulkOutcome(
   ChatBulkOutcome outcome,
 ) {
   if (!chatDataControlsOwnerIsCurrent(ref, owner)) return;
+  outcome.removedChatIds.forEach(
+    _readProvider(ref, draftBoxesProvider).forgetSelection,
+  );
   final active = _readProvider(ref, activeConversationProvider);
   if (active != null &&
       !isDirectLocalConversation(active) &&

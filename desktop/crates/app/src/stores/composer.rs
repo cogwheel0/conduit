@@ -2205,6 +2205,21 @@ impl ComposerStore {
             .map(|(_, list)| list)
     }
 
+    /// Whether the gateway may have something for the command words `text`,
+    /// which it is being asked for: not once it had nothing for the words
+    /// typed before after the same command. Those are just words, and a menu
+    /// would come and go with every letter of them.
+    pub fn may_complete_hermes_args(&self, text: &str) -> bool {
+        // Of a [`Self::hermes_key`]: the chat, and the command by itself.
+        fn command(key: &str) -> Option<(&str, &str)> {
+            let (chat, words) = key.split_once('\u{1f}')?;
+            Some((chat, words.split_whitespace().next().unwrap_or_default()))
+        }
+        !self.arg_results.as_ref().is_some_and(|(asked, list)| {
+            list.items.is_empty() && command(asked) == command(&self.hermes_key(text))
+        })
+    }
+
     // ── Hermes: commands, completions, approval mode ───────────────────
 
     /// The Hermes command `text` starts with (by its name or an alias),
@@ -2259,7 +2274,9 @@ impl ComposerStore {
                 let asked = s.searched[Search::HermesArgs as usize]
                     .clone()
                     .unwrap_or_default();
-                s.arg_results = Some((asked, list));
+                // The empty list of a failed one is no answer.
+                let answered = s.search_state(Search::HermesArgs) == SearchState::Answered;
+                s.arg_results = answered.then_some((asked, list));
             },
         );
     }

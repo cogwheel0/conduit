@@ -84,6 +84,12 @@ void main() {
       addTearDown(files.dispose);
     }
 
+    /// The files held in [folder], without its lock file.
+    List<String> heldIn(Directory folder) => [
+      for (final entry in folder.listSync())
+        if (!entry.path.endsWith('.owner')) entry.path,
+    ];
+
     Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
     test('a document and an image go to the turn as the phone sends them: '
@@ -129,6 +135,30 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('what a run that crashed left goes as the next one starts, and a '
+        'file held now is still sent', () async {
+      start();
+      final root = await Directory.systemTemp.createTemp('hermes-leftovers-');
+      addTearDown(() => root.delete(recursive: true));
+      final left = Directory('${root.path}/conduit-hermes-files-ended')
+        ..createSync();
+      File('${left.path}/.owner').createSync();
+      File('${left.path}/0a1b').writeAsStringSync('Herons at dawn.');
+      final service = HermesFilesService(container, root: root);
+      addTearDown(service.dispose);
+      await service.sweepLeftovers();
+      expect(root.listSync(), isEmpty);
+
+      final note = await service.hold(name: 'a.txt', bytes: bytes('words'));
+      final other = HermesFilesService(container, root: root);
+      addTearDown(other.dispose);
+      await other.sweepLeftovers();
+      final turn = await service.forTurn(<String>[note.id]);
+      expect(await turn.states.single.file.readAsString(), 'words');
+      await service.dispose();
+      expect(root.listSync(), isEmpty);
     });
 
     test('nothing is held where the connection takes no files', () async {
@@ -256,7 +286,7 @@ void main() {
         // Nothing was left behind for it.
         final kept = await files.hold(name: 'b.txt', bytes: bytes('more'));
         final turn = await files.forTurn([kept.id]);
-        expect(turn.states.single.file.parent.listSync().map((f) => f.path), [
+        expect(heldIn(turn.states.single.file.parent), [
           turn.states.single.file.path,
         ]);
       },
@@ -351,7 +381,7 @@ void main() {
         throwsA(isA<RpcError>()),
       );
       final turn = await files.forTurn([newer.id]);
-      expect(turn.states.single.file.parent.listSync().map((f) => f.path), [
+      expect(heldIn(turn.states.single.file.parent), [
         turn.states.single.file.path,
       ]);
     });
@@ -453,7 +483,7 @@ void main() {
           ),
           throwsA(isA<RpcError>()),
         );
-        expect(folder.listSync(), isEmpty);
+        expect(heldIn(folder), isEmpty);
       },
     );
 

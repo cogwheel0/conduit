@@ -1,0 +1,190 @@
+//! What the card of an answer that waits to go out offers: Retry and Remove, or
+//! Use https where its server, saved with `http`, takes messages at its `https`
+//! address only.
+
+use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
+use gpui_kit::{App, WeakEntity, Window};
+
+use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::{ChatStore, QueuedState};
+use crate::views::https_address::{Moved, use_https};
+
+/// What a queued answer's button does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum QueuedAction {
+    Retry,
+    RetryWithout,
+    /// Moves the server's saved address to `https`, which sends the answer's
+    /// request, in place of a Retry that `http` would only send on again.
+    UseHttps,
+    Remove,
+}
+
+/// The buttons an answer waiting to go out offers, in order: Retry (and
+/// Retry Without Reasoning Effort, when the provider refused the effort),
+/// then Remove; Use https in place of Retry where the server takes messages
+/// only there; only Remove when its parent is gone, where Retry would be
+/// refused again.
+pub fn queued_actions(state: QueuedState, reasoning_effort_rejected: bool) -> Vec<QueuedAction> {
+    if state == QueuedState::ParentGone {
+        return vec![QueuedAction::Remove];
+    }
+    let mut actions = vec![match state {
+        QueuedState::HttpsOnly => QueuedAction::UseHttps,
+        _ => QueuedAction::Retry,
+    }];
+    if reasoning_effort_rejected {
+        actions.push(QueuedAction::RetryWithout);
+    }
+    actions.push(QueuedAction::Remove);
+    actions
+}
+
+/// `action` was pressed on the card of answer `message`.
+pub(super) fn press(
+    action: QueuedAction,
+    store: &WeakEntity<ChatStore>,
+    message: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let _ = match action {
+        QueuedAction::UseHttps => return start(store, window, cx),
+        QueuedAction::Retry => store.update(cx, |s, cx| s.retry_queued(message, false, cx)),
+        QueuedAction::RetryWithout => store.update(cx, |s, cx| s.retry_queued(message, true, cx)),
+        QueuedAction::Remove => store.update(cx, |s, cx| s.remove_queued(message, cx)),
+    };
+}
+
+/// In [`ChatStore::queued_busy`] while the address moves: once for all the
+/// cards of the chat, as they wait for the same address.
+const MOVING: &str = "use-https";
+
+/// Whether the address is on its way.
+pub(super) fn moving(store: &WeakEntity<ChatStore>, cx: &App) -> bool {
+    (store.upgrade()).is_some_and(|s| s.read(cx).queued_busy.contains(MOVING))
+}
+
+/// Moves the address in use of the account's server to its `https` one, asking
+/// what the core asks. The message goes out by itself once it is there; what
+/// went wrong is said, also when the card is gone by then.
+fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+        return;
+    };
+    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
+        return;
+    };
+    let began = store.update(cx, |s, cx| {
+        cx.notify();
+        s.queued_busy.insert(MOVING.to_string())
+    });
+    if !began.unwrap_or(false) {
+        return;
+    }
+    let l10n = cx.l10n().clone();
+    let rpc = stores.connection.read(cx).rpc();
+    let request = ServerUseHttpsRequest {
+        account_id: Some(account_id),
+        server: None,
+        address: None,
+        confirmation_id: None,
+        send_session_confirmed: false,
+        stop_replies: false,
+    };
+    let store = store.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let moved = use_https(&rpc, request, &l10n, cx).await;
+            stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            let _ = store.update(cx, |s, cx| {
+                s.queued_busy.remove(MOVING);
+                cx.notify();
+            });
+            if let Moved::Failed(why) = moved {
+                stores
+                    .toasts
+                    .update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
+            }
+        })
+        .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::methods;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::shell::sheet::AutoAnswer;
+    use crate::stores::Stores;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// The active account's address moves, one move at a time, once the user
+    /// has agreed to what is asked; a failure is said, a no is not.
+    #[gpui_kit::test]
+    fn the_cards_button_moves_the_address_in_use(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            stores
+        });
+        stores.accounts.update(cx, |a, cx| {
+            let two = vec![
+                account("b", "Blake", false, true),
+                account("a", "Avery", true, true),
+            ];
+            a.adopt(list(two), cx)
+        });
+        let store = cx.new(|cx| {
+            ChatStore::new(
+                daemon.rpc(),
+                std::rc::Rc::new(|_, _| {}),
+                "chat-1".into(),
+                cx,
+            )
+        });
+        let weak = store.downgrade();
+        let vcx = cx.add_empty_window();
+        for (yes, answer, sent, said) in [
+            (false, json!({"outcome": "done"}), 1, 0),
+            (true, json!({"outcome": "done"}), 2, 0),
+            (
+                true,
+                json!({"outcome": "notSaved", "problem": "unreachable"}),
+                2,
+                1,
+            ),
+        ] {
+            let before = daemon.calls::<methods::ServersUseHttps>().len();
+            daemon.on::<methods::ServersUseHttps>(move |asked| {
+                Ok(if asked["sendSessionConfirmed"] == true {
+                    answer.clone()
+                } else {
+                    json!({"outcome": "needsConfirmation", "confirmation": "sendSession", "host": "chat.example"})
+                })
+            });
+            vcx.update(|window, cx| {
+                cx.set_global(AutoAnswer(Some(yes)));
+                start(&weak, window, cx);
+                start(&weak, window, cx);
+                assert!(moving(&weak, cx));
+            });
+            vcx.run_until_parked();
+            let calls = daemon.calls::<methods::ServersUseHttps>();
+            assert_eq!(calls.len() - before, sent, "{yes}");
+            assert_eq!(calls[before]["accountId"], "a");
+            assert!(calls[before].get("address").is_none());
+            vcx.update(|_, cx| assert!(!moving(&weak, cx)));
+            stores
+                .toasts
+                .read_with(vcx, |t, _| assert_eq!(t.toasts.len(), said));
+        }
+    }
+}

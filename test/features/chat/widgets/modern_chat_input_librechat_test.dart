@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:conduit/features/chat/widgets/model_suggestion_overlay.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -64,6 +67,7 @@ final class _Tray extends AttachedFilesNotifier {
   List<FileUploadState> build() => files;
 }
 
+final _en = AppLocalizationsEn();
 final _overlay = find.byType(ModelSuggestionOverlay);
 
 /// What the composer sent, in the test running.
@@ -97,6 +101,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(_overlay, findsNothing);
+  });
+
+  testWidgets('@ says which model is in use, apart from the row that is '
+      'highlighted', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpComposer(tester, _otherModel);
+    await tester.enterText(find.byType(TextField), '@');
+    await tester.pump(const Duration(milliseconds: 300));
+
+    SemanticsNode row(Model model) => tester.getSemantics(
+      find.descendant(of: _overlay, matching: find.text(model.name)),
+    );
+    final inUse = row(_otherModel);
+    final highlighted = row(_libreChatModel);
+    expect(inUse.label, contains(_en.accountsAddressInUse));
+    expect(inUse.flagsCollection.isSelected, Tristate.isFalse);
+    expect(highlighted.label, isNot(contains(_en.accountsAddressInUse)));
+    expect(highlighted.flagsCollection.isSelected, Tristate.isTrue);
+    semantics.dispose();
   });
 
   testWidgets('a LibreChat model chosen from @ is switched to with no '

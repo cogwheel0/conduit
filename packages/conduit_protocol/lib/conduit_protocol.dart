@@ -33,6 +33,7 @@ export 'src/diagrams.dart';
 export 'src/embeds.dart';
 export 'src/events.dart';
 export 'src/files.dart';
+export 'src/folders.dart';
 export 'src/handoff.dart';
 export 'src/speech.dart';
 export 'src/apple.dart';

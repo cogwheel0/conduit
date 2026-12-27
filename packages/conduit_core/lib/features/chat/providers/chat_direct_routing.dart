@@ -622,18 +622,22 @@ Future<_ResolvedDirectRoute?> _resolveDirectRoute(
   return (model: selectedModel, binding: binding, profile: profile);
 }
 
-bool _directRouteIsStillSelected(
-  dynamic ref,
-  _ResolvedDirectRoute route, [
-  EarlierMessagesYes? agreed,
-]) {
-  final selectedModel = turnModelNow(ref, agreed);
-  if (selectedModel == null || selectedModel.id != route.model.id) return false;
-  return identical(
-    ref.read(directModelRegistryProvider).resolve(selectedModel),
-    route.binding,
-  );
-}
+/// Whether the connection the turn was asked of is still there as it was. The
+/// turn is its model's, whichever is chosen by now.
+bool _directRouteIsCurrent(dynamic ref, _ResolvedDirectRoute route) =>
+    identical(
+      ref.read(directModelRegistryProvider).resolve(route.model),
+      route.binding,
+    );
+
+/// Whether the chat of [owner] was left and is kept nowhere: nobody would see
+/// the answer.
+bool _directChatIsGone(dynamic ref, _DirectConversationOwner owner) =>
+    owner.location == null && !_isDirectConversationOwnerActive(ref, owner);
+
+const _directRouteChanged = DirectChatInputException(
+  'The selected Direct connection changed before sending.',
+);
 
 String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {
   final wireModelId = route.binding.openWebUiModelId;

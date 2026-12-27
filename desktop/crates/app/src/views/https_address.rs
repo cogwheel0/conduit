@@ -11,8 +11,15 @@ use gpui_kit::AsyncWindowContext;
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
 use crate::views::{privacy, words};
+
+/// Whether an address that couldn't be asked about before may answer now.
+pub fn may_answer_now(event: &ConnectionEvent) -> bool {
+    use ConnectionEvent::{Connected, Gap, Reachable};
+    matches!(event, Connected { .. } | Gap | Reachable)
+}
 
 /// Whether an address could have an `https` one to offer.
 pub fn is_http(url: &str) -> bool {

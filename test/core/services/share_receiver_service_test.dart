@@ -22,6 +22,11 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 
+/// These have no chats to tell apart, nor what the app's models need.
+final _oneBox = attachedFilesProvider.overrideWith(
+  () => AttachedFilesNotifier(followsChats: false),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1005,7 +1010,10 @@ void main() {
       });
 
       final container = ProviderContainer(
-        overrides: [fileAttachmentServiceProvider.overrideWithValue(Object())],
+        overrides: [
+          fileAttachmentServiceProvider.overrideWithValue(Object()),
+          _oneBox,
+        ],
       );
       addTearDown(container.dispose);
 
@@ -1048,6 +1056,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             fileAttachmentServiceProvider.overrideWithValue(Object()),
+            _oneBox,
           ],
         );
         addTearDown(container.dispose);
@@ -1119,6 +1128,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             fileAttachmentServiceProvider.overrideWithValue(Object()),
+            _oneBox,
           ],
         );
         addTearDown(container.dispose);
@@ -1186,6 +1196,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             fileAttachmentServiceProvider.overrideWithValue(Object()),
+            _oneBox,
           ],
         );
         addTearDown(container.dispose);
@@ -1256,6 +1267,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             fileAttachmentServiceProvider.overrideWithValue(Object()),
+            _oneBox,
           ],
         );
         addTearDown(container.dispose);

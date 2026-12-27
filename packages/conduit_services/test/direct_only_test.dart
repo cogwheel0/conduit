@@ -167,7 +167,7 @@ void main() {
     addTearDown(chats.dispose);
     final answer = await chats.answerFor('local:aloud', 'answer-1');
     expect(answer.content, 'Spoken words.');
-    expect(answer.model, 'fake-model');
+    expect(answer.owner.model, 'fake-model');
   });
 
   // A temporary chat lives only in the daemon's memory; deleting it must

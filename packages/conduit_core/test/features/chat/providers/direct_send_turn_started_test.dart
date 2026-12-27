@@ -44,6 +44,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -279,6 +280,16 @@ bool _answering(ProviderContainer container, Conversation chat) =>
     conversationIsAmong(chat, container.read(answeringChatIdsProvider));
 
 void main() {
+  // Many short apps follow each other here, each with stores of its own.
+  late bool warned;
+  setUpAll(() {
+    warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
+
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
@@ -314,6 +325,108 @@ void main() {
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
     check(_answering(container, chat)).isFalse();
+  });
+
+  /// Sends, and lets [change] happen [after] so many steps of that, then the
+  /// answer be given if it was asked for. What the send threw, if it did.
+  Future<Object?> changedMeanwhile(
+    ProviderContainer container,
+    _WaitingAdapter adapter,
+    int after,
+    void Function() change, {
+    Future<void> Function()? ask,
+  }) async {
+    Object? failed;
+    var over = false;
+    final send = () async {
+      try {
+        await (ask?.call() ?? durableSend(container, 'Any herons?', null));
+      } on Object catch (error) {
+        failed = error;
+      }
+      over = true;
+    }();
+    for (var step = 0; step < after; step++) {
+      await null;
+    }
+    change();
+    while (!over && !adapter.asked.isCompleted) {
+      await pumpEventQueue(times: 1);
+    }
+    adapter.events
+      ..add(const DirectContentDelta('Two.'))
+      ..add(const DirectStreamDone());
+    unawaited(adapter.finish());
+    await send;
+    return failed;
+  }
+
+  test('a message goes to the Direct model it was sent to, whichever is chosen '
+      'while it is prepared', () async {
+    for (var after = 0; after < 80; after++) {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final sentTo = container.read(selectedModelProvider);
+      final failed = await changedMeanwhile(
+        container,
+        adapter,
+        after,
+        () => container
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'harbor', name: 'Harbor')),
+      );
+      check(because: 'after $after', failed).isNull();
+      check(because: 'after $after', adapter.requests).length.equals(1);
+      final answer = container.read(chatMessagesProvider).last;
+      check(because: 'after $after', answer.content).equals('Two.');
+
+      // Its Regenerate asks, or says why it doesn't.
+      adapter.prepareNextRun();
+      container.read(selectedModelProvider.notifier).set(sentTo);
+      final again = await changedMeanwhile(
+        container,
+        adapter,
+        after,
+        () => container
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'harbor', name: 'Harbor')),
+        ask: () => regenerateHistoricalMessageById(container, answer.id),
+      );
+      check(
+        because: 'after $after',
+        (again != null) != (adapter.runs == 2),
+      ).isTrue();
+    }
+  });
+
+  test('a message whose Direct connection goes while it is prepared never has '
+      'an empty answer that looks done', () async {
+    final said = <String>{};
+    for (var after = 0; after < 80; after++) {
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(adapter);
+      final failed = await changedMeanwhile(
+        container,
+        adapter,
+        after,
+        () => container
+            .read(directModelRegistryProvider)
+            .removeProfile('profile-one'),
+      );
+      final answer = container.read(chatMessagesProvider).lastOrNull;
+      said.add(
+        adapter.runs == 1
+            ? 'answered'
+            : answer?.role == 'assistant'
+            ? 'error: ${answer!.error?.content}'
+            : 'refused: ${failed != null}',
+      );
+    }
+    check(said).unorderedEquals([
+      'refused: true',
+      'error: The selected Direct connection changed before sending.',
+      'answered',
+    ]);
   });
 
   ({

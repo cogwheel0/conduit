@@ -2,6 +2,8 @@
 /// app's response editor saves it.
 library;
 
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey, kStoppedHereMetadataKey;
 import 'package:conduit_markdown/conduit_markdown.dart'
     show assistantContentPieces;
 
@@ -107,4 +109,21 @@ Map<String, dynamic>? withEditedAnswerText(
       : const <String>[];
   next['content'] = [...kept, text].join('\n');
   return next;
+}
+
+/// [message] without the marks a push reads to keep the server's longer
+/// text over an answer stopped or cut off here: an edit is the user's
+/// text, and goes as written.
+Map<String, dynamic>? withoutRecoveryMarks(Map<String, dynamic>? message) {
+  final metadata = message?['metadata'];
+  if (message == null || metadata is! Map) return message;
+  final rest = <String, dynamic>{
+    for (final entry in metadata.entries)
+      if (entry.key != kSettledHereMetadataKey &&
+          entry.key != kStoppedHereMetadataKey)
+        '${entry.key}': entry.value,
+  };
+  message.remove('metadata');
+  if (rest.isNotEmpty) message['metadata'] = rest;
+  return message;
 }

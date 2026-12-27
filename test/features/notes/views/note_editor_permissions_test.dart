@@ -191,7 +191,7 @@ void main() {
           (ref) async => WorkspaceCapabilities.all,
         ),
         syncEngineProvider.overrideWith(_QuietSyncEngine.new),
-        if (voice != null) voiceInputServiceProvider.overrideWithValue(voice),
+        if (voice != null) accountVoiceInputServiceProvider.overrideWithValue(voice),
         // People are named from a fixed list, never the network.
         workspacePrincipalLookupProvider.overrideWithValue(
           WorkspacePrincipalLookup(

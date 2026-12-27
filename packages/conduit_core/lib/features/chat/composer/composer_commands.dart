@@ -299,12 +299,13 @@ final class ComposerSearchFailures {
 
   /// Whether the server refuses the account this search. Then, and where it
   /// has no such search, it has nothing to offer there: that is an answer. A
-  /// session that has ended is a failure.
+  /// session that has ended is a failure, and so is a 403 that isn't Open
+  /// WebUI's, such as a sign-in proxy's.
   Future<bool> add(Object error, StackTrace stack) async {
     if (error is DioException) {
       if (await _api.refusesTheFeature(error)) return true;
       final status = error.response?.statusCode;
-      if (const {403, 404, 405}.contains(status)) return false;
+      if (const {404, 405}.contains(status)) return false;
     }
     _first ??= (error, stack);
     return false;

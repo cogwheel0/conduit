@@ -1,11 +1,14 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -15,7 +18,6 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 const _serverModel = Model(id: 'server-model', name: 'Server model');
-const _otherServerModel = Model(id: 'other-model', name: 'Other model');
 
 final class _FixedHermesConfig extends HermesConfigController {
   @override
@@ -36,50 +38,77 @@ final class _Selected extends SelectedModel {
   Model? build() => initial;
 }
 
-const _sketchPath = '/synthetic/tray/sketch.png';
+FileUploadState _file(
+  String name, {
+  FileUploadStatus status = FileUploadStatus.pending,
+}) => FileUploadState(
+  file: File('/synthetic/tray/$name'),
+  fileName: name,
+  fileSize: 3,
+  progress: 0,
+  status: status,
+  isImage: true,
+);
 
-final class _Tray extends AttachedFilesNotifier {
-  @override
-  List<FileUploadState> build() => [
-    FileUploadState(
-      file: File(_sketchPath),
-      fileName: 'sketch.png',
-      fileSize: 3,
-      progress: 0.5,
-      status: FileUploadStatus.uploading,
-      isImage: true,
-    ),
-  ];
+Conversation _chat(String id) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'Tides',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  ChatStorageKind.openWebUi,
+);
 
-  /// Attaches [name], from [path] or else a share, as the composer does once
-  /// its file is ready.
-  void attach(String name, {String? path}) => state = [
-    ...state,
-    FileUploadState(
-      file: File(path ?? '/synthetic/share/$name'),
-      fileName: name,
-      fileSize: 3,
-      progress: 0,
-      status: FileUploadStatus.pending,
-      isImage: true,
-    ),
-  ];
+/// The box, with a way to put a finished file in it.
+final class _Box extends AttachedFilesNotifier {
+  void addFinished(FileUploadState file) => state = [...state, file];
 }
 
-/// The composer's tray outlives a chat. Files picked in a Hermes chat stayed
-/// in it, so the next Hermes chat opened with them already attached.
+final class _Boxes extends MessageBoxes {
+  bool typed = false;
+
+  @override
+  bool get typedInNewChat => typed;
+}
+
+/// Files belong to the draft their words belong to.
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
+  late ProviderContainer container;
+  late _Boxes boxes;
+
+  _Box box() => container.read(attachedFilesProvider.notifier) as _Box;
+  List<String> shown() => [
+    for (final file in container.read(attachedFilesProvider)) file.fileName,
+  ];
+  void attach(String name) => box().addFinished(_file(name));
+  void open(String id) {
+    container.read(draftBoxesProvider).opening(_chat(id));
+    container.read(activeConversationProvider.notifier).set(_chat(id));
+    // The composer shows it.
+    container.read(attachedFilesProvider);
+  }
+
+  void newChat() => startNewChat(container);
+  void pick(Model model) {
+    container.read(isManualModelSelectionProvider.notifier).set(true);
+    container.read(selectedModelProvider.notifier).set(model);
+  }
+
   /// A container whose default model restore picks [defaultModel].
-  ProviderContainer containerWith(Model selected, {Model? defaultModel}) {
-    final container = ProviderContainer(
+  void start(Model selected, {Model? defaultModel}) {
+    boxes = _Boxes();
+    container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
         hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+        hermesActiveConnectionIdProvider.overrideWithValue('agent'),
+        messageBoxesProvider.overrideWithValue(boxes),
+        attachedFilesProvider.overrideWith(_Box.new),
         selectedModelProvider.overrideWith(() => _Selected(selected)),
-        attachedFilesProvider.overrideWith(_Tray.new),
         // A named default keeps the restore off device storage.
         appSettingsProvider.overrideWithValue(
           const AppSettings(defaultModel: 'default-model'),
@@ -95,97 +124,223 @@ void main() {
     );
     addTearDown(container.dispose);
     container.read(attachedFilesProvider);
-    return container;
   }
 
-  test('a new Hermes chat starts without the last chat\'s files', () async {
-    final container = containerWith(_serverModel);
+  test('each chat keeps its files, and a new chat its own', () {
+    start(_serverModel);
+    attach('new.png');
+    open('a');
+    check(shown()).isEmpty();
+    attach('a.png');
+    open('b');
+    check(shown()).isEmpty();
+    attach('b.png');
 
-    await startNewHermesChat(container);
-
-    check(container.read(attachedFilesProvider)).isEmpty();
+    newChat();
+    check(shown()).deepEquals(['new.png']);
+    open('a');
+    check(shown()).deepEquals(['a.png']);
+    open('b');
+    check(shown()).deepEquals(['b.png']);
   });
 
-  test('a new chat begun from a Hermes chat leaves its files behind', () {
-    final container = containerWith(hermesSyntheticModel());
+  test('a file whose chat is left goes on, and comes back as it is by then', () {
+    start(_serverModel);
+    open('a');
+    final waiting = _file('a.png');
+    box().addFinished(waiting);
+    open('b');
 
-    startNewChat(container, modelForNewConversation: _serverModel);
+    final done = _file('a.png', status: FileUploadStatus.completed);
+    box().updateFileState(waiting.file.path, done, of: waiting);
+    check(shown()).isEmpty();
+    check(box().latest(waiting)).identicalTo(done);
 
-    check(container.read(attachedFilesProvider)).isEmpty();
+    open('a');
+    check(container.read(attachedFilesProvider).single).identicalTo(done);
   });
 
-  test('a new chat between other backends keeps the tray as it was', () {
-    final container = containerWith(_serverModel);
-
-    startNewChat(container, modelForNewConversation: _serverModel);
-
-    check(container.read(attachedFilesProvider)).length.equals(1);
-  });
-
-  // New Chat names no model: the default restore picks one later, and a file
-  // attached meanwhile, such as a share, belongs to the new chat. So does
-  // one picked again at the path of a file the chat leaves behind, while that
-  // file goes even when its upload moved on meanwhile.
-  for (final (attached, attach, kept) in [
-    (
-      'a share',
-      (_Tray tray) {
-        tray.updateFileState(
-          _sketchPath,
-          FileUploadState(
-            file: File(_sketchPath),
-            fileName: 'sketch.png',
-            fileSize: 3,
-            progress: 1,
-            status: FileUploadStatus.completed,
-            fileId: 'data:image/png;base64,AQID',
-            isImage: true,
-          ),
-        );
-        tray.attach('receipt.png');
-      },
-      'receipt.png',
-    ),
-    (
-      'the same file picked again',
-      (_Tray tray) {
-        tray.removeFile(_sketchPath);
-        tray.attach('sketch.png', path: _sketchPath);
-      },
-      'sketch.png',
-    ),
-  ]) {
-    test(
-      'a new chat whose default is Hermes starts without the last chat\'s '
-      'files, and keeps $attached attached while the default was chosen',
-      () async {
-        final container = containerWith(
-          _serverModel,
-          defaultModel: hermesSyntheticModel(),
-        );
-
-        final restored = restoreDefaultModelForNewChat(container);
-        attach(container.read(attachedFilesProvider.notifier) as _Tray);
-        await restored;
-
-        check(isHermesModel(container.read(selectedModelProvider)!)).isTrue();
-        final files = container.read(attachedFilesProvider);
-        check(files.map((file) => file.fileName)).deepEquals([kept]);
-        check(files.single.status).equals(FileUploadStatus.pending);
-      },
+  test('a chat a send makes keeps what was added meanwhile, and so does one '
+      'that goes on under another id', () {
+    start(_serverModel);
+    attach('next.png');
+    final chats = container.read(activeConversationProvider.notifier);
+    chats.set(_chat('local-1'));
+    check(shown()).deepEquals(['next.png']);
+    chats.remapIdInPlace(fromId: 'local-1', toId: 'server-1');
+    check(shown()).deepEquals(['next.png']);
+    // Its store is known a moment later than the chat.
+    chats.set(
+      withChatStorageProvenance(_chat('server-1'), ChatStorageKind.directLocal),
     );
+    check(shown()).deepEquals(['next.png']);
+    chats.set(_chat('server-1'));
+    check(shown()).deepEquals(['next.png']);
+
+    newChat();
+    check(shown()).isEmpty();
+    open('server-1');
+    check(shown()).deepEquals(['next.png']);
+  });
+
+  for (final made in [true, false]) {
+    test('a chat made by a message from elsewhere, as a call\'s, leaves the '
+        'files of New Chat there${made ? '' : ', also when it makes none'}',
+        () async {
+      start(_serverModel);
+      attach('new.png');
+      final chats = container.read(activeConversationProvider.notifier);
+      await container.read(draftBoxesProvider).apart(() async {
+        if (made) chats.set(_chat('call'));
+      });
+      check(shown()).deepEquals([if (!made) 'new.png']);
+
+      // The next message is the box's own.
+      if (made) newChat();
+      check(shown()).deepEquals(['new.png']);
+      chats.set(_chat('typed'));
+      check(shown()).deepEquals(['new.png']);
+      await pumpEventQueue();
+    });
   }
 
-  test('a new chat whose default is another backend keeps the tray', () async {
-    final container = containerWith(
-      _serverModel,
-      defaultModel: _otherServerModel,
+  test('files follow a chat that gets its id while another is open', () {
+    start(_serverModel);
+    open('local-1');
+    attach('a.png');
+    open('b');
+    container.read(draftBoxesProvider).moved(
+      conversationScopedId(_chat('local-1')),
+      conversationScopedId(_chat('server-1')),
     );
+    open('server-1');
+    check(shown()).deepEquals(['a.png']);
 
-    await restoreDefaultModelForNewChat(container);
+    // And one that is shown.
+    container.read(draftBoxesProvider).moved(
+      conversationScopedId(_chat('server-1')),
+      conversationScopedId(_chat('server-2')),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_chat('server-2'));
+    check(shown()).deepEquals(['a.png']);
+  });
 
-    check(container.read(selectedModelProvider)).equals(_otherServerModel);
-    check(container.read(attachedFilesProvider).map((file) => file.fileName))
-        .deepEquals(['sketch.png']);
+  test('a deleted chat takes its files along, shown or not', () {
+    start(_serverModel);
+    final forgotten = <String>[];
+    box().onForgotten = (files) =>
+        forgotten.addAll(files.map((file) => file.fileName));
+    open('a');
+    attach('a.png');
+    open('b');
+    attach('b.png');
+
+    container.read(draftBoxesProvider).forgetSelection('a');
+    container.read(draftBoxesProvider).forget(conversationScopedId(_chat('b')));
+    check(forgotten).deepEquals(['a.png', 'b.png']);
+    check(shown()).isEmpty();
+    open('a');
+    check(shown()).isEmpty();
+  });
+
+  test('a temporary new chat\'s files stay out of an ordinary one', () {
+    start(_serverModel);
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+    attach('quiet.png');
+    open('a');
+
+    newChat();
+    check(container.read(temporaryChatEnabledProvider)).isFalse();
+    check(shown()).isEmpty();
+
+    open('a');
+    container.read(activeConversationProvider.notifier).clear();
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+    check(shown()).deepEquals(['quiet.png']);
+  });
+
+  // The words are back as the switch is turned; the files were not.
+  test('the files of a temporary new chat are back once the switch is on '
+      'again, beside those there', () {
+    start(_serverModel);
+    final temporary = container.read(temporaryChatEnabledProvider.notifier);
+    temporary.set(true);
+    attach('quiet.png');
+    open('a');
+    newChat();
+    check(shown()).isEmpty();
+    attach('open.png');
+
+    temporary.set(true);
+    check(shown()).deepEquals(['quiet.png', 'open.png']);
+    temporary.set(false);
+    check(shown()).deepEquals(['quiet.png', 'open.png']);
+  });
+
+  // The words have a draft of their own for a new chat with a Hermes model.
+  test('files leave with the words when a Hermes model is picked, and come '
+      'back with the other', () {
+    start(_serverModel);
+    attach('chart.png');
+    pick(hermesSyntheticModel());
+    check(shown()).isEmpty();
+    attach('agent.png');
+    pick(_serverModel);
+    check(shown()).deepEquals(['chart.png']);
+    pick(hermesSyntheticModel());
+    check(shown()).deepEquals(['agent.png']);
+  });
+
+  // The default model is chosen after the chat begins. A share put in
+  // meanwhile is the chat's, unless words typed there stay behind.
+  for (final typed in [false, true]) {
+    test('a default of Hermes that comes late ${typed ? 'leaves' : 'takes'} a '
+        'share ${typed ? 'with the words typed' : 'along'}', () async {
+      start(_serverModel, defaultModel: hermesSyntheticModel());
+      attach('old.png');
+      open('a');
+      newChat();
+      check(shown()).deepEquals(['old.png']);
+      // Its upload goes on meanwhile.
+      final old = container.read(attachedFilesProvider).single;
+      box().updateFileState(old.file.path, _file('old.png'), of: old);
+      attach('receipt.png');
+      boxes.typed = typed;
+      await container.read(defaultModelProvider.future);
+      await Future<void>.value();
+
+      check(isHermesModel(container.read(selectedModelProvider)!)).isTrue();
+      check(shown()).deepEquals([if (!typed) 'receipt.png']);
+    });
+  }
+
+  test('a folder\'s new chat has files of its own', () {
+    start(_serverModel);
+    attach('new.png');
+    container.read(pendingFolderIdProvider.notifier).set('folder');
+    check(shown()).isEmpty();
+    attach('folder.png');
+    newChat();
+    check(shown()).deepEquals(['new.png']);
+  });
+
+  test('the temporary switch follows the model again once the box is emptied, '
+      'and not as files are put aside', () {
+    start(_serverModel);
+    final files = container.read(draftBoxesProvider);
+    var emptied = 0;
+    files.whenEmpty(() => emptied++);
+    attach('a.png');
+    check(files.heldInNewChat).isTrue();
+    open('a');
+    check(shown()).isEmpty();
+    check(files.heldInNewChat).isFalse();
+    check(emptied).equals(0);
+    newChat();
+    check(shown()).deepEquals(['a.png']);
+    box().removeFile('/synthetic/tray/a.png');
+    check(emptied).equals(1);
   });
 }
