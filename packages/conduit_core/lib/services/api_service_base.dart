@@ -422,6 +422,7 @@ abstract class _ApiServiceBase {
       );
       final redirectDio = Dio(
         BaseOptions(
+          baseUrl: serverConfig.url,
           connectTimeout: hopTimeout,
           receiveTimeout: deadline.remaining(
             cappedAt: const Duration(seconds: 30),
