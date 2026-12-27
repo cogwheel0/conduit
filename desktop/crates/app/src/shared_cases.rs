@@ -322,6 +322,24 @@ mod rules {
         verdict("hermes_connection_summary.json", results, &[]);
     }
 
+    /// The core's shared cases (`reading_direction.json`, the core's
+    /// `readsRightToLeft`) against the transcript's
+    /// [`first_letter_right_to_left`](crate::views::chat::rows::first_letter_right_to_left).
+    #[test]
+    fn the_core_shared_reading_direction_cases() {
+        let results = cases("reading_direction.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["text", "rightToLeft"]);
+                let got = crate::views::chat::rows::first_letter_right_to_left(
+                    str_at(f, "text").unwrap(),
+                );
+                (case.name.clone(), same(got, f["rightToLeft"].as_bool()))
+            })
+            .collect();
+        verdict("reading_direction.json", results, &[]);
+    }
+
     /// The core's shared cases (`dictation_auto_send.json`, the core's
     /// `sendsDictation`) against the message box's
     /// [`sends_dictation`](crate::views::chat::composer::sends_dictation).

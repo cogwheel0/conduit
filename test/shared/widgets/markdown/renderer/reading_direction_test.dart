@@ -1,0 +1,269 @@
+import 'dart:math';
+
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/block_pieces.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/inline_renderer.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
+import 'package:conduit_core/models/interface_settings.dart';
+import 'package:conduit_core/utils/reading_direction.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' as intl;
+import 'package:material_ui/material_ui.dart';
+
+const _width = 600.0;
+
+Future<void> _show(
+  WidgetTester tester,
+  Widget child, {
+  ChatTextDirection direction = ChatTextDirection.auto,
+}) => tester.pumpWidget(
+  ProviderScope(
+    child: MaterialApp(
+      theme: AppTheme.light(TweakcnThemes.t3Chat),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: _width,
+              child: ReadingDirectionScope(direction: direction, child: child),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+Future<void> _answer(
+  WidgetTester tester,
+  String markdown, {
+  ChatTextDirection direction = ChatTextDirection.auto,
+}) => _show(
+  tester,
+  ConduitMarkdownWidget(
+    compiledDocument: compilePreparedMarkdownSync(markdown),
+  ),
+  direction: direction,
+);
+
+/// Whether the paragraph that holds [text] reads right to left, and whether
+/// it stands at the right of the page.
+({bool rightToLeft, bool atRight}) _of(WidgetTester tester, String text) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is RichText && widget.text.toPlainText().contains(text),
+    ),
+  );
+  final boxes = paragraph.getBoxesForSelection(
+    TextSelection(
+      baseOffset: 0,
+      extentOffset: paragraph.text.toPlainText().length,
+    ),
+  );
+  final left = boxes.map((box) => box.left).reduce(min);
+  final right = boxes.map((box) => box.right).reduce(max);
+  final at = paragraph.localToGlobal(Offset.zero).dx;
+  return (
+    rightToLeft: paragraph.textDirection == TextDirection.rtl,
+    atRight: at + left > _width - (at + right),
+  );
+}
+
+void main() {
+  const right = (rightToLeft: true, atRight: true);
+  const left = (rightToLeft: false, atRight: false);
+
+  testWidgets('each paragraph and heading reads as its own text does', (
+    tester,
+  ) async {
+    await _answer(
+      tester,
+      '## عنوان\n\nمرحبا بالعالم.\n\nHello world.\n\n'
+      '`ls -la` יציג את הקבצים\n\n**שלום** Conduit',
+    );
+    expect(_of(tester, 'عنوان'), right);
+    expect(_of(tester, 'مرحبا'), right);
+    expect(_of(tester, 'Hello'), left);
+    // Code at its start doesn't count.
+    expect(_of(tester, 'יציג'), right);
+    expect(_of(tester, 'שלום'), right);
+  });
+
+  testWidgets('a paragraph alone, as while an answer begins, too', (
+    tester,
+  ) async {
+    await _answer(tester, 'مرحبا');
+    expect(_of(tester, 'مرحبا'), right);
+    await _answer(tester, 'مرحبا **بالعالم**');
+    expect(_of(tester, 'مرحبا'), right);
+  });
+
+  testWidgets('a list has its numbers on the side where its text begins', (
+    tester,
+  ) async {
+    await _answer(tester, '1. تفاح\n2. موز\n\nThen:\n\n1. apple\n2. pear');
+    expect(_of(tester, 'تفاح'), right);
+    expect(_of(tester, 'apple'), left);
+    final numbers = find.text('1.');
+    expect(numbers, findsNWidgets(2));
+    expect(
+      tester.getCenter(numbers.first).dx,
+      greaterThan(tester.getCenter(find.textContaining('تفاح')).dx),
+    );
+    expect(
+      tester.getCenter(numbers.last).dx,
+      lessThan(tester.getCenter(find.textContaining('apple')).dx),
+    );
+  });
+
+  testWidgets('a quote and an alert have their bar there, too', (tester) async {
+    await _answer(tester, '> مرحبا\n\n> hello\n\n> [!NOTE]\n> ملاحظة');
+    final bars = [
+      for (final bar in find.byType(QuoteBar).evaluate())
+        ((bar.widget as QuoteBar), Directionality.of(bar)),
+    ];
+    expect(bars.map((bar) => bar.$2), [TextDirection.rtl, TextDirection.ltr]);
+    expect(_of(tester, 'مرحبا'), right);
+    expect(_of(tester, 'hello'), left);
+    expect(_of(tester, 'ملاحظة'), right);
+  });
+
+  testWidgets('a table has its first column there, and cells their own', (
+    tester,
+  ) async {
+    await _answer(
+      tester,
+      '| الاسم | الرقم |\n| --- | --- |\n| Conduit | واحد |',
+    );
+    expect(
+      tester.getCenter(find.textContaining('الاسم')).dx,
+      greaterThan(tester.getCenter(find.textContaining('الرقم')).dx),
+    );
+    expect(_of(tester, 'Conduit').rightToLeft, isFalse);
+    expect(_of(tester, 'واحد').rightToLeft, isTrue);
+  });
+
+  testWidgets('code stays left to right, whatever is around it', (
+    tester,
+  ) async {
+    await _answer(
+      tester,
+      '- قائمة `rm -rf` هنا\n\n  ```sh\n  echo مرحبا\n  ```',
+      direction: ChatTextDirection.rightToLeft,
+    );
+    expect(_of(tester, 'echo').rightToLeft, isFalse);
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(InlineCodeChip),
+              matching: find.byType(Text),
+            ),
+          )
+          .textDirection,
+      TextDirection.ltr,
+    );
+  });
+
+  testWidgets('the setting wins over the text, and may change', (tester) async {
+    const text = 'Hello world.\n\nمرحبا بالعالم.';
+    await _answer(tester, text, direction: ChatTextDirection.rightToLeft);
+    expect(_of(tester, 'Hello'), right);
+    expect(_of(tester, 'مرحبا'), right);
+    await _answer(tester, text, direction: ChatTextDirection.leftToRight);
+    expect(_of(tester, 'Hello'), left);
+    expect(_of(tester, 'مرحبا'), left);
+    await _answer(tester, text);
+    expect(_of(tester, 'مرحبا'), right);
+  });
+
+  testWidgets('a message has each paragraph on its side, and is no wider '
+      'than its text', (tester) async {
+    await _show(
+      tester,
+      const Align(
+        alignment: Alignment.topRight,
+        child: DirectedPlainText('Hello there, world\nمرحبا\n123\nBye'),
+      ),
+    );
+    final texts = find.descendant(
+      of: find.byType(DirectedPlainText),
+      matching: find.byType(Text),
+    );
+    expect(
+      [for (final text in texts.evaluate()) (text.widget as Text).data],
+      ['Hello there, world', 'مرحبا\n123', 'Bye'],
+    );
+    expect(
+      [
+        for (final text in texts.evaluate())
+          (text.widget as Text).textDirection,
+      ],
+      [TextDirection.ltr, TextDirection.rtl, TextDirection.ltr],
+    );
+    expect(tester.getSize(find.byType(DirectedPlainText)).width, lessThan(500));
+
+    await _show(tester, const DirectedPlainText('Hello\nthere'));
+    expect(find.text('Hello\nthere'), findsOneWidget);
+  });
+
+  testWidgets('the message box turns as the first letter is typed, and keeps '
+      'the keyboard', (tester) async {
+    final controller = TextEditingController();
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await _show(
+      tester,
+      TypedTextDirection(
+        controller: controller,
+        child: TextField(controller: controller, focusNode: focus),
+      ),
+    );
+    TextDirection direction() => tester
+        .state<EditableTextState>(find.byType(EditableText))
+        .renderEditable
+        .textDirection;
+    focus.requestFocus();
+    await tester.pump();
+    final before = tester.state(find.byType(EditableText));
+    expect(direction(), TextDirection.ltr);
+    await tester.enterText(find.byType(TextField), '1 م');
+    await tester.pump();
+    expect(direction(), TextDirection.rtl);
+    await tester.enterText(find.byType(TextField), 'a');
+    await tester.pump();
+    expect(direction(), TextDirection.ltr);
+    expect(focus.hasFocus, isTrue);
+    expect(tester.state(find.byType(EditableText)), same(before));
+  });
+
+  test('the rule agrees with intl on mixed text', () {
+    // intl takes an emoji for a letter that reads left to right, Arabic digits
+    // for letters, and the scripts after NKo for left to right: none is in here.
+    const pieces = [
+      'a', 'Z', 'é', 'Ω', 'я', '中', 'ש', 'ל', 'م', 'ر', 'گ', 'ܐ', 'ހ', 'ﺱ', //
+      ' ', '1', '.', '*', '«', '\n', '(', '—', '#',
+    ];
+    final random = Random(736);
+    for (var i = 0; i < 20000; i++) {
+      final text = [
+        for (var j = random.nextInt(12); j >= 0; j--)
+          pieces[random.nextInt(pieces.length)],
+      ].join();
+      final reads = readsRightToLeft(text);
+      expect(reads ?? false, intl.Bidi.startsWithRtl(text), reason: text);
+      expect(reads == false, intl.Bidi.startsWithLtr(text), reason: text);
+    }
+  });
+}

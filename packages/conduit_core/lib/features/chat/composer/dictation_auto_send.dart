@@ -99,7 +99,7 @@ Model? _nextModel(FeatureAvailabilityReader read) {
 /// not: by [_nextModel]. While that is not known, an open chat's saved model
 /// says it, and with no chat the Chats tab's account, if there is one or may
 /// be.
-bool _isAccountChat(FeatureAvailabilityReader read) {
+bool goesToOpenWebUi(FeatureAvailabilityReader read) {
   if (_nextModel(read) case final model?) {
     return answeredByOpenWebUi(read, model);
   }
@@ -121,7 +121,7 @@ bool _isAccountChat(FeatureAvailabilityReader read) {
 typedef AutoSendSwitch = ({bool? on, bool account});
 
 final dictationAutoSendSwitchProvider = Provider<AutoSendSwitch>((ref) {
-  if (!_isAccountChat(ref.watch)) {
+  if (!goesToOpenWebUi(ref.watch)) {
     return (
       on: ref.watch(
         appSettingsProvider.select((settings) => settings.voiceAutoSendFinal),
@@ -149,7 +149,7 @@ class DictationAutoSend extends Notifier<bool> {
   /// completes once it is read back, or that has failed. Throws when it isn't
   /// stored. Nothing if the other one counts by now.
   Future<void> set(bool on, {required bool account}) async {
-    if (_isAccountChat(ref.read) != account) return;
+    if (goesToOpenWebUi(ref.read) != account) return;
     if (!account) {
       return ref.read(appSettingsProvider.notifier).setVoiceAutoSendFinal(on);
     }

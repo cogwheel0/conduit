@@ -876,6 +876,7 @@ class InlineCodeChip extends StatelessWidget {
           child: Text(
             code,
             style: style.codeSpan.copyWith(color: style.codeSpanTextColor),
+            textDirection: TextDirection.ltr,
           ),
         ),
       ),

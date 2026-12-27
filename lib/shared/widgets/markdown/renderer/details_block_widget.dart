@@ -17,9 +17,13 @@ import '../markdown_render_gate.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
+
 import '../markdown_config.dart';
 import 'details_group_widget.dart';
 import 'markdown_style.dart';
+import 'reading_direction.dart';
 
 /// Builds markdown body content from the current [CompiledMarkdownDetailsData].
 typedef DetailsMarkdownBodyBuilder = Widget Function(
@@ -50,6 +54,8 @@ class MarkdownDetailsBlock extends StatefulWidget {
 
 class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   static const _resultPreviewLimit = 10000;
+
+  ChatTextDirection _readingDirection = ChatTextDirection.auto;
   final ValueNotifier<int> _sheetRevision = ValueNotifier<int>(0);
   var _isSheetOpen = false;
   var _hasPendingSheetRefresh = false;
@@ -104,6 +110,8 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The sheet its text opens in is outside the chat.
+    _readingDirection = ReadingDirectionScope.of(context);
     _restoreInlineExpansionStateIfNeeded();
   }
 
@@ -416,7 +424,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     if (builder == null || !_detailsData.hasBody) {
       return null;
     }
-    return builder(context, _detailsData);
+    return ReadingDirectionScope(
+      direction: _readingDirection,
+      child: Builder(builder: (context) => builder(context, _detailsData)),
+    );
   }
 
   Widget _buildLeadingIcon(

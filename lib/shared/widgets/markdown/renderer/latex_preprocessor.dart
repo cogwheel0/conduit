@@ -84,7 +84,7 @@ abstract final class LatexRenderer {
   }
 
   static Widget _buildLatexFallback(String tex, TextStyle textStyle) =>
-      Text(tex, style: textStyle);
+      Text(tex, style: textStyle, textDirection: TextDirection.ltr);
 
   /// Converts MathJax's SVG `ex`-unit height to logical pixels.
   ///

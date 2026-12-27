@@ -113,6 +113,7 @@ import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/horizontal_gesture_ownership.dart';
 import '../../../shared/widgets/horizontal_overflow_fade.dart';
+import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 
@@ -5266,7 +5267,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
-    return _flightDraft.source(_controller, field);
+    return _flightDraft.source(
+      _controller,
+      TypedTextDirection(controller: _controller, child: field),
+    );
   }
 
   Widget _buildOverflowButton({

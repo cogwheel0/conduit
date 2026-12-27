@@ -27,6 +27,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
@@ -405,6 +406,19 @@ void _reduceMotion(WidgetTester tester) {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}
+
+/// The text of the block that [widget], a [Padding] or an [Expanded], holds.
+MarkdownText? _directedText(Widget widget) {
+  final child = switch (widget) {
+    Padding(:final child) => child,
+    Expanded(:final child) => child,
+    _ => null,
+  };
+  return switch (child) {
+    DirectedBlock(child: final MarkdownText text) => text,
+    _ => null,
+  };
 }
 
 void main() {
@@ -1473,7 +1487,7 @@ graph TD
         find.ancestor(of: find.text('•'), matching: find.byType(Row)),
       );
       final expanded = row.children.last as Expanded;
-      final textWidget = expanded.child as MarkdownText;
+      final textWidget = _directedText(expanded)!;
 
       expect(
         textWidget.span.toPlainText(),
@@ -1587,10 +1601,8 @@ graph TD
     final paragraphPaddings = tester
         .widgetList<Padding>(
           find.byWidgetPredicate((widget) {
-            if (widget is! Padding || widget.child is! MarkdownText) {
-              return false;
-            }
-            final plainText = (widget.child as MarkdownText).span.toPlainText();
+            final text = widget is Padding ? _directedText(widget) : null;
+            final plainText = text?.span.toPlainText();
             return plainText == 'First' || plainText == 'Second';
           }),
         )
@@ -1611,11 +1623,8 @@ graph TD
         final paragraphPaddings = tester
             .widgetList<Padding>(
               find.byWidgetPredicate((widget) {
-                if (widget is! Padding || widget.child is! MarkdownText) {
-                  return false;
-                }
-                final plainText = (widget.child as MarkdownText).span
-                    .toPlainText();
+                final text = widget is Padding ? _directedText(widget) : null;
+                final plainText = text?.span.toPlainText();
                 return plainText == 'First' || plainText == 'Second';
               }),
             )
