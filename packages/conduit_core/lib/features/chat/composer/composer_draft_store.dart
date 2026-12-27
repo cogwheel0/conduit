@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 
 import '../../../database/app_database.dart';
+import '../../../utils/debug_logger.dart';
 import 'composer_recording_store.dart';
 
 /// What a text the app put in lies over, until that is sent or emptied: the
@@ -156,23 +157,35 @@ class ComposerDraftStore {
 
   /// Moves the new chats' drafts of [from] whose scope is one [where] takes, and
   /// their recordings, to scope [to] here: plain texts, the newest first, below
-  /// what is there. They are gone from [from] only once they are kept here; one
-  /// moved before that was cut off isn't added again.
+  /// what is there. [atWrite] is asked last: when it throws, nothing has moved.
+  ///
+  /// Out of another database they are gone only once they are kept here. When
+  /// that fails it is tried again the next time, and what is marked here as
+  /// brought isn't added again, whatever has become of it since.
   Future<void> bring(
     ComposerDraftStore from, {
     required bool Function(String scope) where,
     required String to,
+    required void Function() atWrite,
   }) => _queue(() async {
     final kept = from._database;
+    final sameDatabase = identical(kept, _database);
     if (!identical(from, this)) await from._pending;
     final moving = await kept.composerDraftsDao.newChatsWhere(where);
     if (moving.scopes.isEmpty) return;
+    Future<void> leave() => kept.transaction(() async {
+      for (final scope in moving.scopes) {
+        await kept.composerDraftsDao.deleteDraft(scope, '');
+      }
+    });
     await _database.transaction(() async {
       final there = await _database.composerDraftsDao.readDraft(to, '');
       var text = there?.content ?? '';
-      for (final draft in moving.drafts) {
-        if ('\n\n$text\n\n'.contains('\n\n${draft.content}\n\n')) continue;
+      for (final draft in await _notBrought(moving.drafts)) {
         text = text.isEmpty ? draft.content : '$text\n\n${draft.content}';
+        if (!sameDatabase) {
+          await _database.syncMetaDao.setValue(_broughtKey(draft), '1');
+        }
       }
       if (text.isNotEmpty && text != there?.content) {
         await _database.composerDraftsDao.saveDraft(
@@ -187,13 +200,43 @@ class ComposerDraftStore {
         scopes: moving.scopes,
         to: to,
       );
+      if (sameDatabase) await leave();
+      atWrite();
     });
-    await kept.transaction(() async {
-      for (final scope in moving.scopes) {
-        await kept.composerDraftsDao.deleteDraft(scope, '');
-      }
-    });
+    if (sameDatabase) return;
+    try {
+      await leave();
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'brought-drafts-not-cleared',
+        scope: 'chat/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   });
+
+  /// A draft as it was brought here: changed since, it is another one.
+  static String _broughtKey(ComposerDraft draft) =>
+      'draft_brought:${draft.scope}:${draft.updatedAt}';
+
+  Future<List<ComposerDraft>> _notBrought(List<ComposerDraft> drafts) async => [
+    for (final draft in drafts)
+      if (await _database.syncMetaDao.getValue(_broughtKey(draft)) == null)
+        draft,
+  ];
+
+  /// The scope of the newest draft in [from] that [bring] has yet to move to
+  /// [to], where there is none; null when there is one, or nothing to move.
+  Future<String?> scopeToBring(
+    ComposerDraftStore from, {
+    required bool Function(String scope) where,
+    required String to,
+  }) async {
+    if (await read(to, '') != null) return null;
+    await from._pending;
+    final moving = await from._database.composerDraftsDao.newChatsWhere(where);
+    return (await _notBrought(moving.drafts)).firstOrNull?.scope;
+  }
 
   Future<void> _queue(Future<void> Function() operation) {
     return _database.trackComposerDraftWrite(() {

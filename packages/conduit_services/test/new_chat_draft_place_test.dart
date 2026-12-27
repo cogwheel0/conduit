@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -9,6 +10,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
@@ -37,19 +39,25 @@ void main() {
     AppDatabase? deviceDb,
     AppDatabase? libreChatDb,
     bool windowsPickModels = true,
+    AppDatabase? Function(Ref ref)? storage,
+    Object Function(Ref ref)? session,
+    User? Function(Ref ref)? user,
+    AuthNavigationState Function(Ref ref)? signIn,
   }) {
+    final epoch = Object();
     final container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWithValue(accountDb),
+        appDatabaseProvider.overrideWith(storage ?? (_) => accountDb),
         directLocalDatabaseProvider.overrideWithValue(deviceDb ?? database()),
         libreChatDatabaseProvider.overrideWithValue(libreChatDb),
         activeLibreChatAccountProvider.overrideWithValue(null),
         openWebUiAccountAvailableProvider.overrideWithValue(accountDb != null),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        authNavigationStateProvider.overrideWithValue(
-          accountDb == null
-              ? AuthNavigationState.needsLogin
-              : AuthNavigationState.authenticated,
+        openWebUiAuthSessionEpochProvider.overrideWith(session ?? (_) => epoch),
+        authNavigationStateProvider.overrideWith(
+          signIn ??
+              (_) => accountDb == null
+                  ? AuthNavigationState.needsLogin
+                  : AuthNavigationState.authenticated,
         ),
         activeServerProvider.overrideWith(
           (ref) async => accountDb == null
@@ -60,7 +68,7 @@ void main() {
                   url: 'https://marsh.example.test',
                 ),
         ),
-        currentUserProvider2.overrideWithValue(null),
+        currentUserProvider2.overrideWith(user ?? (_) => null),
         primaryAccountKindProvider.overrideWithValue(
           libreChatDb == null
               ? PrimaryAccountKind.openWebUi
@@ -180,17 +188,151 @@ void main() {
     check(left.map((row) => row.scope)).deepEquals(['new:']);
   });
 
-  test('moved, but not yet gone from where it was, is not there '
-      'twice', () async {
+  test('moved, but not yet gone from where it was, is not brought '
+      'again, whatever became of it', () async {
     final (from, to) = (database(), database());
     await kept(from, 'new:hermes:a:', 'Read the log', recording: 'r1');
-    await kept(to, 'new:', 'Any herons?\n\nRead the log', recording: 'r1');
+    await from.customStatement(
+      'CREATE TRIGGER stay BEFORE DELETE ON composer_drafts '
+      "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+    );
     final (:container, :drafts) = start(accountDb: from, libreChatDb: to);
     await container.read(activeServerProvider.future);
 
-    check(await words(drafts)).equals('Any herons?\n\nRead the log');
+    check(await words(drafts)).equals('Read the log');
     check(await recordings(drafts)).deepEquals(['r1']);
+    await drafts.save(const DraftSave(text: 'Read the tide table'));
+    check(await words(drafts)).equals('Read the tide table');
+    await drafts.save(const DraftSave(text: ''));
+    await to.composerRecordingsDao.discard('r1');
+    check(await words(drafts)).isEmpty();
+    check(await recordings(drafts)).isEmpty();
+
+    await from.customStatement('DROP TRIGGER stay');
+    check(await words(drafts)).isEmpty();
     check(await from.select(from.composerDrafts).get()).isEmpty();
+    check(await from.select(from.composerRecordings).get()).isEmpty();
+  });
+
+  for (final sameStorage in [true, false]) {
+    test('that cannot be moved is read and saved where it was until it can, '
+        '${sameStorage ? 'in one storage' : 'between two'}', () async {
+      final from = database();
+      final to = sameStorage ? from : database();
+      await kept(from, 'new:hermes:a:', 'Read the log');
+      await to.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+        "WHEN new.scope = 'new:' BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      final (:container, :drafts) = start(
+        accountDb: from,
+        libreChatDb: sameStorage ? null : to,
+      );
+      await container.read(activeServerProvider.future);
+
+      check(await words(drafts)).equals('Read the log');
+      await drafts.save(const DraftSave(text: 'Read the log twice'));
+      check(await words(drafts)).equals('Read the log twice');
+
+      await to.customStatement('DROP TRIGGER full');
+      check(await words(drafts)).equals('Read the log twice');
+      final left = await to.select(to.composerDrafts).get();
+      check(left.map((row) => row.scope)).deepEquals(['new:']);
+      await drafts.save(const DraftSave(text: ''));
+      check(await words(drafts)).isEmpty();
+    });
+  }
+
+  test('has what was kept on the device before an account was signed in to, '
+      'too', () async {
+    final (device, db) = (database(), database());
+    await kept(device, 'new:hermes:a:', 'Read the log', recording: 'r1');
+    await kept(device, 'new:', 'Of no account');
+    await kept(db, 'new:hermes:a:', 'And the tides');
+    final (:container, :drafts) = start(accountDb: db, deviceDb: device);
+    await container.read(activeServerProvider.future);
+    for (var i = 0; i < 2; i++) {
+      check(await words(drafts)).equals('And the tides\n\nRead the log');
+      check(await recordings(drafts)).deepEquals(['r1']);
+    }
+    final left = await device.select(device.composerDrafts).get();
+    check(left.map((row) => row.scope)).deepEquals(['new:']);
+  });
+
+  test('is read once the sign-in has settled, which is no other '
+      'account', () async {
+    final db = database();
+    await kept(db, 'new:', 'Any herons?');
+    AppDatabase? opened;
+    var (epoch, signIn) = (Object(), AuthNavigationState.loading);
+    final (:container, :drafts) = start(
+      accountDb: db,
+      storage: (_) => opened,
+      session: (_) => epoch,
+      signIn: (_) => signIn,
+    );
+    Draft? read;
+    final reading = drafts.get(const DraftRef()).then((draft) => read = draft);
+    await pumpEventQueue();
+    check(read).isNull();
+    // Written before that, words are another account's.
+    final early = await drafts.save(const DraftSave(text: 'Not for this one'));
+    check(early.stored).isFalse();
+
+    (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
+    final signedIn = start(accountDb: db, storage: (_) => null).drafts;
+    await check(
+      because: 'its storage is not open yet',
+      signedIn.get(const DraftRef()),
+    ).throws<RpcError>();
+
+    opened = db;
+    container
+      ..invalidate(appDatabaseProvider)
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authNavigationStateProvider);
+    await reading;
+    check(read!.text).equals('Any herons?');
+    check(read!.stored).isTrue();
+  });
+
+  test("takes nothing of another account's that comes into use as it is "
+      'moved', () async {
+    final (first, second) = (database(), database());
+    await kept(first, 'new:hermes:a:', 'Read the log');
+    await kept(second, 'new:hermes:a:', 'Not for the first account');
+    var (opened, epoch) = (first, Object());
+    late ProviderContainer container;
+    final DraftsService drafts;
+    (:container, :drafts) = start(
+      accountDb: first,
+      storage: (_) => opened,
+      session: (_) => epoch,
+      // Read as the draft's place is told: the account changes right after.
+      user: (_) {
+        if (identical(opened, first)) {
+          scheduleMicrotask(() {
+            (opened, epoch) = (second, Object());
+            container
+              ..invalidate(appDatabaseProvider)
+              ..invalidate(openWebUiAuthSessionEpochProvider);
+          });
+        }
+        return null;
+      },
+    );
+    await container.read(activeServerProvider.future);
+
+    await check(words(drafts)).throws<RpcError>();
+    for (final (db, text) in [
+      (first, 'Read the log'),
+      (second, 'Not for the first account'),
+    ]) {
+      final row = (await db.select(db.composerDrafts).get()).single;
+      check((row.scope, row.content)).equals(('new:hermes:a:', text));
+    }
+    // Asked again, it is the account in use's.
+    check(await words(drafts)).equals('Not for the first account');
   });
 
   test('without an account is kept on the device, also when it is asked for '

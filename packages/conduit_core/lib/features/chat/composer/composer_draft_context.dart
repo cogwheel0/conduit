@@ -178,24 +178,22 @@ ComposerDraftContext newChatDraftOfAnyModel(
   );
 }
 
-/// Brings what was kept apart for new chats of Hermes models into [draft]
-/// ([newChatDraftOfAnyModel]), below what is there.
-Future<void> bringHermesNewChatDrafts(
-  ComposerDraftRead read,
-  ComposerDraftContext draft,
-) async {
-  final database = _newChatDatabase(
-    read,
-    hermes: true,
-    onDevice: () => _accountsSettled(read),
-  );
-  if (database == null) return;
-  final folder = draft.scope.substring('new'.length);
-  await draft.store?.bring(
+/// Where drafts for new chats of Hermes models were kept apart: with the Open
+/// WebUI account, and on the device while none was signed in. To be read with
+/// [newChatDraftOfAnyModel], nothing awaited between: both are one account's.
+List<ComposerDraftStore> hermesNewChatDraftStores(ComposerDraftRead read) => [
+  for (final database in {
+    ?read(appDatabaseProvider),
+    read(directLocalDatabaseProvider),
+  })
     read(_composerDraftStoreProvider(database)),
-    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
-    to: draft.scope,
-  );
+];
+
+/// Whether a scope is that of a Hermes model's new chat in the folder of
+/// [draft], a [newChatDraftOfAnyModel].
+bool Function(String scope) hermesNewChatScopesOf(ComposerDraftContext draft) {
+  final folder = draft.scope.substring('new'.length);
+  return (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder);
 }
 
 String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';

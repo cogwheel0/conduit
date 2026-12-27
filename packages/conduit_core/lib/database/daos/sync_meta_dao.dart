@@ -11,7 +11,9 @@ part 'sync_meta_dao.g.dart';
 ///
 /// Reserved keys: `pull_watermark`, `last_full_reconcile_at`,
 /// `schema_fixture_hash`, and Phase 1 adds `hive_cache_purged` ('1' once the
-/// §9.3 cleanup ran).
+/// §9.3 cleanup ran). `draft_brought:` and `recording_brought:` mark what
+/// another database's new chats had and this one took over
+/// ([ComposerDraftStore.bring]).
 @DriftAccessor(tables: [SyncMeta])
 class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     with _$SyncMetaDaoMixin {

@@ -135,7 +135,8 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
           .get();
 
   /// Puts the new chats' recordings of [scopes] in [from] into scope [to] here.
-  /// From another database they are copied, one that is here already left out.
+  /// From another database they are copied, each one once: discarded here
+  /// before it is gone from there, it doesn't come back.
   Future<void> bring(
     ComposerRecordingsDao from, {
     required Set<String> scopes,
@@ -151,18 +152,15 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
           ..where((r) => r.chatId.equals('') & r.scope.isIn(scopes)))
         .get();
     for (final row in rows) {
-      await into(composerRecordings).insert(
-        row.copyWith(scope: to),
-        mode: InsertMode.insertOrIgnore,
-      );
+      final brought = 'recording_brought:${row.id}';
+      if (await attachedDatabase.syncMetaDao.getValue(brought) != null) continue;
+      await attachedDatabase.syncMetaDao.setValue(brought, '1');
+      await into(composerRecordings).insert(row.copyWith(scope: to));
       final chunks = await (from.select(from.composerRecordingChunks)
             ..where((r) => r.recordingId.equals(row.id)))
           .get();
       for (final chunk in chunks) {
-        await into(composerRecordingChunks).insert(
-          chunk,
-          mode: InsertMode.insertOrIgnore,
-        );
+        await into(composerRecordingChunks).insert(chunk);
       }
     }
   }
