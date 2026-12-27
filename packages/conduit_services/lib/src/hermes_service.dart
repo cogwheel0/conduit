@@ -34,7 +34,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider, shownTemporaryChatsProvider;
+    show activeServerProvider, isTemporaryChat;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -616,7 +616,9 @@ final class HermesService {
   // Read state
   // ---------------------------------------------------------------------------
 
-  /// The session each window's view shows on screen, by `<window>/<view>`.
+  /// The session each window's view shows on screen, by `<window>/<view>`, or
+  /// the temporary chat, whose session is looked up on the connection in use
+  /// each time ([sessionAskedIn]).
   final Map<String, String> _shown = <String, String>{};
 
   /// The session a window's temporary chat asks Hermes in.
@@ -627,40 +629,6 @@ final class HermesService {
 
   /// The order of the marks, and those of unread that hold: the core's.
   HermesReadMarks get _marks => _container.read(hermesReadMarksProvider);
-
-  /// [chatId] is what view [view] shows now (null: no chat, or not a
-  /// Hermes one). A session coming on screen is read, as Hermes Desktop
-  /// reads a session it opens, and while on screen it stays read: a turn
-  /// that lands in it is read too.
-  void setShown(String view, String? chatId) {
-    final sessionId = _sessionReadIn(chatId);
-    final before = _shown[view];
-    if (sessionId == null) {
-      _shown.remove(view);
-      return;
-    }
-    if (before == sessionId) return;
-    _shown[view] = sessionId;
-    // Shown again: a mark of unread made while it was on screen is spent.
-    _marks.shownAgain([sessionId]);
-    final known = _known[sessionId];
-    if (known != null && _onPage.containsKey(sessionId)) {
-      _readOnScreen(known);
-    } else if (!connection.isElsewhere(sessionId)) {
-      // Not on the gateway's page (never listed, kept past it, or pushed
-      // off it since), where no list read refreshes it: its row is read
-      // from the gateway now, and it is listed from then on.
-      final reading = _adoptOpened(sessionId);
-      _adopting[sessionId] = reading;
-      unawaited(
-        reading.whenComplete(() {
-          if (identical(_adopting[sessionId], reading)) {
-            _adopting.remove(sessionId);
-          }
-        }),
-      );
-    }
-  }
 
   /// Sessions opened that the list's page does not hold (a search hit past
   /// the most recent), by id: listed from then on with their row in
