@@ -4950,6 +4950,7 @@ impl ComposerStore {
         {
             self.read_draft(key, cx);
         }
+        self.put_unsent_back(cx);
     }
 
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
@@ -5347,7 +5348,7 @@ impl ComposerStore {
         self.code_interpreter = false;
         self.draft = None;
         (self.asked_temporary, self.temporary) = (None, true);
-        self.owed.forget();
+        self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.draft_saved = String::new();

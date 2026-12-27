@@ -483,6 +483,39 @@ impl ComposerStore {
         self.holds(ticket) || ticket.scope == self.scope && aside == Some(ticket.round)
     }
 
+    /// Whether an unsent message for `key`'s chat has a composition to go back
+    /// to, which `used` is then for: its own, the chat's when that is `shown`,
+    /// or New Chat's, put aside or not. Words of a `temporary` chat go into no
+    /// composition that is stored.
+    pub fn finds_back(
+        &self,
+        key: &DraftKey,
+        shown: bool,
+        temporary: bool,
+        used: &mut OneShot,
+    ) -> bool {
+        if !self.takes_back(used) {
+            return false;
+        }
+        let new_chat = key.chat_id.is_none();
+        if new_chat && self.keeps(self.goes_back_to(used)) {
+            return true;
+        }
+        let aside = (self.aside.as_ref()).filter(|_| new_chat && key.folder_id.is_none());
+        used.draft = if shown {
+            self.draft_round
+        } else if temporary && !self.temporary {
+            return false;
+        } else if new_chat && self.draft.as_ref() == Some(key) {
+            self.draft_ticket().round
+        } else if let Some(aside) = aside.filter(|_| !temporary) {
+            aside.used.draft
+        } else {
+            return false;
+        };
+        true
+    }
+
     /// A refused message is back in the box. In a draft it never was, it adds
     /// what it had, but its models were chosen for it alone.
     pub fn put_refused(&mut self, mut used: OneShot, cx: &mut Context<Self>) {

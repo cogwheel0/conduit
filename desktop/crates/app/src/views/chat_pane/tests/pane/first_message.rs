@@ -17,6 +17,20 @@ fn sent(
     Hold,
     &mut VisualTestContext,
 ) {
+    sent_in(false, refused, cx)
+}
+
+fn sent_in(
+    temporary: bool,
+    refused: bool,
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    Stores,
+    Entity<ChatPane>,
+    Hold,
+    &mut VisualTestContext,
+) {
     let (daemon, stores, pane, vcx) = bench(cx);
     daemon.on::<methods::TurnsSend>(move |_| match refused {
         true => Err(conduit_daemon::protocol::error("internal", "refused")),
@@ -24,7 +38,13 @@ fn sent(
     });
     daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
     daemon.returns::<methods::QueueAdd>(crate::stores::chat::empty_queue("c1".into()));
-    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    daemon.returns::<methods::ComposerOptions>(conduit_protocol::ComposerOptions {
+        context: true,
+        ..Default::default()
+    });
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat(temporary, cx));
     pane.update(vcx, |p, cx| {
         p.composer.update(cx, |c, _| c.offline = false);
         p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
@@ -164,4 +184,303 @@ fn what_the_new_chats_queue_refuses_is_kept_with_that_chat(cx: &mut TestAppConte
         let last = saves.iter().rfind(|s| s["chatId"] == "c1");
         assert_eq!(last.map(|s| &s["text"]), Some(&"And egrets?".into()));
     }
+}
+
+fn refuse_the_queue(daemon: &FakeDaemon) {
+    daemon.on::<methods::QueueAdd>(|_| Err(conduit_daemon::protocol::error("internal", "refused")));
+    daemon.returns::<methods::DraftsGet>(Default::default());
+    daemon.returns::<methods::DraftsSave>(Default::default());
+}
+
+fn type_text(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.set_text(text, window, cx);
+            c.text_changed(cx)
+        })
+    });
+    vcx.run_until_parked();
+}
+
+/// The ids of the knowledge in the message box.
+fn knowledge(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<String> {
+    pane.read_with(vcx, |p, cx| {
+        let store = p.composer_store.read(cx);
+        store.knowledge.iter().map(|k| k.id.clone()).collect()
+    })
+}
+
+/// "And egrets?" waits, sent with the knowledge `k1`.
+fn waits_with_knowledge(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        let item = serde_json::from_value(serde_json::json!({"id": "k1", "name": "Marsh"}));
+        p.composer_store
+            .update(cx, |c, cx| c.add_knowledge(item.unwrap(), cx))
+    });
+    type_and_send("And egrets?", pane, vcx);
+    assert!(knowledge(pane, vcx).is_empty());
+}
+
+/// The new chat is opened while its queue has yet to refuse what waited: that
+/// goes into the open message box, before what was typed there since.
+#[gpui_kit::test]
+fn what_is_refused_after_the_new_chat_opened_goes_into_its_message_box(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    refuse_the_queue(&daemon);
+    waits_with_knowledge(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    let adding = daemon.hold::<methods::QueueAdd>();
+    held.release();
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    type_text("Good morning", &pane, vcx);
+    adding.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "And egrets?\n\nGood morning");
+    assert_eq!(knowledge(&pane, vcx), ["k1"]);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    vcx.run_until_parked();
+    let saves = daemon.calls::<methods::DraftsSave>();
+    let last = saves.iter().rfind(|s| s["chatId"] == "c1").unwrap();
+    assert_eq!(last["text"], "And egrets?\n\nGood morning");
+}
+
+/// Refused with another chat open: what went with the words is back with them,
+/// once their chat is opened and not before.
+#[gpui_kit::test]
+fn what_went_with_refused_words_is_back_with_their_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    refuse_the_queue(&daemon);
+    waits_with_knowledge(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    held.release();
+    vcx.run_until_parked();
+    assert!(knowledge(&pane, vcx).is_empty());
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "And egrets?");
+    assert_eq!(knowledge(&pane, vcx), ["k1"]);
+}
+
+/// Several refused ones are back in the order they were sent, a new chat's as
+/// those queued in an open one.
+#[gpui_kit::test]
+fn refused_messages_are_back_in_their_order(cx: &mut TestAppContext) {
+    for waited in [true, false] {
+        let (daemon, _, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let mut held = Some(held);
+        if !waited {
+            held.take().unwrap().release();
+            vcx.run_until_parked();
+        }
+        let adding = daemon.hold::<methods::QueueAdd>();
+        for text in ["And egrets?", "Or a grebe?"] {
+            pane.update_in(vcx, |p, window, cx| {
+                p.queue_text(text.into(), vec![], window, cx)
+            });
+        }
+        if let Some(held) = held {
+            held.release();
+        }
+        vcx.run_until_parked();
+        type_text("Good morning", &pane, vcx);
+        adding.release();
+        vcx.run_until_parked();
+        assert_eq!(
+            typed(&pane, vcx),
+            "And egrets?\n\nOr a grebe?\n\nGood morning",
+            "waited: {waited}"
+        );
+    }
+}
+
+/// Stop, with its new chat still the one shown, goes to the chat once it is
+/// made.
+#[gpui_kit::test]
+fn a_stop_before_the_chat_is_made_goes_to_it(cx: &mut TestAppContext) {
+    let (daemon, _, pane, held, vcx) = sent(false, cx);
+    pane.update(vcx, |p, cx| p.stop(cx));
+    vcx.run_until_parked();
+    assert!(daemon.calls::<methods::TurnsStop>().is_empty());
+    held.release();
+    vcx.run_until_parked();
+    let stops = daemon.calls::<methods::TurnsStop>();
+    assert_eq!(stops.len(), 1);
+    assert_eq!(stops[0]["chatId"], "c1");
+}
+
+fn notices(stores: &Stores, vcx: &mut VisualTestContext) -> usize {
+    stores.toasts.read_with(vcx, |t, _| {
+        let lost = t
+            .toasts
+            .iter()
+            .filter(|t| t.message == "Your message wasn't sent.");
+        lost.count()
+    })
+}
+
+/// The first message is refused with another chat open: it and what waited are
+/// New Chat's draft, and what went with them is back there.
+#[gpui_kit::test]
+fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    refuse_the_queue(&daemon);
+    waits_with_knowledge(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "");
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    vcx.run_until_parked();
+    let words = "Any herons?\n\nAnd egrets?";
+    let saves = daemon.calls::<methods::DraftsSave>();
+    let last = saves.iter().rfind(|s| s["chatId"].is_null());
+    assert_eq!(last.map(|s| &s["text"]), Some(&words.into()));
+    assert!(saves.iter().all(|s| s["chatId"] != "c9"));
+    daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+        text: words.into(),
+        stored: true,
+    });
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), words);
+    assert_eq!(knowledge(&pane, vcx), ["k1"]);
+    assert_eq!(notices(&stores, vcx), 0);
+}
+
+/// A temporary chat's words are never stored: refused with another chat open,
+/// they are said to be lost.
+#[gpui_kit::test]
+fn a_temporary_chats_lost_words_are_told_and_not_stored(cx: &mut TestAppContext) {
+    for first in [true, false] {
+        let (daemon, stores, pane, held, vcx) = sent_in(true, first, cx);
+        refuse_the_queue(&daemon);
+        type_and_send("And egrets?", &pane, vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        assert_eq!(notices(&stores, vcx), 1, "the first one refused: {first}");
+        assert_eq!(typed(&pane, vcx), "");
+        let saves = daemon.calls::<methods::DraftsSave>();
+        assert!(
+            saves.iter().all(|s| !s.to_string().contains("egrets")),
+            "{saves:?}"
+        );
+    }
+}
+
+fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
+    use crate::stores::accounts::tests::{account, list};
+    stores.accounts.update(vcx, |a, cx| {
+        a.adopt(
+            list(vec![
+                account("a", "Avery", false, true),
+                account("b", "Blake", true, true),
+            ]),
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+}
+
+/// Another account takes over while a message waits: for its chat to be made,
+/// or for the one before it to be queued. It goes out in nobody's name, no box
+/// gets it, and it is told once.
+#[gpui_kit::test]
+fn what_waits_is_never_sent_as_another_account(cx: &mut TestAppContext) {
+    for made in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        type_and_send("And egrets?", &pane, vcx);
+        type_and_send("Or a grebe?", &pane, vcx);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        if made {
+            held.release();
+            vcx.run_until_parked();
+        }
+        switch_account(&stores, vcx);
+        assert_eq!(notices(&stores, vcx), 1, "made: {made}");
+        adding.release();
+        vcx.run_until_parked();
+        // Only what was out before the switch.
+        let out: &[_] = if made {
+            &[("c1".to_string(), "And egrets?".to_string())]
+        } else {
+            &[]
+        };
+        assert_eq!(queued(&daemon), out, "made: {made}");
+        assert_eq!(typed(&pane, vcx), "");
+        assert_eq!(notices(&stores, vcx), 1);
+    }
+}
+
+/// A waiting message taken away lets go of its file.
+#[gpui_kit::test]
+fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
+    let (daemon, _, pane, _held, vcx) = sent(false, cx);
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    daemon.returns::<methods::FilesReleaseHeld>(conduit_protocol::OkResult { ok: true });
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+    });
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, _| {
+            c.hold_for_test(7, "Heron.png", "direct-local:held-7")
+        })
+    });
+    type_and_send("And egrets?", &pane, vcx);
+    assert_eq!(shown(&pane, vcx).1, ["And egrets?"]);
+    assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
+    pane.update(vcx, |p, cx| p.remove_queued("0", cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        daemon.calls::<methods::FilesReleaseHeld>(),
+        [serde_json::json!({"ids": ["direct-local:held-7"]})]
+    );
+}
+
+/// The greeting's way out belongs to the new chat alone.
+#[gpui_kit::test]
+fn the_greeting_leaves_only_for_its_new_chat(cx: &mut TestAppContext) {
+    let (_, stores, pane, _held, vcx) = sent(false, cx);
+    assert!(pane.read_with(vcx, |p, _| p.handoff.is_some()));
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    assert!(pane.read_with(vcx, |p, _| p.handoff.is_none()));
+}
+
+/// The new chat's queue takes messages while those that waited are still on
+/// their way there: one sent then comes after them, and a Stop asked for before
+/// goes out first.
+#[gpui_kit::test]
+fn a_stop_goes_before_what_waits_and_newer_ones_behind(cx: &mut TestAppContext) {
+    let (daemon, _, pane, held, vcx) = sent(false, cx);
+    type_and_send("And egrets?", &pane, vcx);
+    type_and_send("Or a grebe?", &pane, vcx);
+    pane.update(vcx, |p, cx| p.stop(cx));
+    let adding = daemon.hold::<methods::QueueAdd>();
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::TurnsStop>().len(), 1);
+    pane.update_in(vcx, |p, window, cx| {
+        p.queue_text("A coot".into(), vec![], window, cx)
+    });
+    vcx.run_until_parked();
+    adding.release();
+    vcx.run_until_parked();
+    let texts: Vec<_> = queued(&daemon).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["And egrets?", "Or a grebe?", "A coot"]);
 }

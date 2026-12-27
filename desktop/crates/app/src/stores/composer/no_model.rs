@@ -55,7 +55,7 @@ impl ComposerStore {
 
     /// A model may have come: what Send said without one is taken back.
     pub(super) fn model_may_have_come(&mut self, cx: &mut Context<Self>) {
-        if self.said_no_model && !self.lacks_model() {
+        if self.said_no_model && self.list_answered() && !self.lacks_model() {
             self.said_no_model = false;
             cx.emit(ComposerEvent::ModelChosen);
         }
@@ -217,5 +217,31 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(told(), [false], "folder: {folder}");
         }
+    }
+
+    /// While the list is asked for again, an answer from before says nothing
+    /// about a model: what Send said stays until the list is there.
+    #[gpui_kit::test]
+    fn what_send_said_stays_until_the_list_answers(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList::default());
+        daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx));
+        cx.run_until_parked();
+        let seen = events(&store, cx);
+        let taken_back = move || {
+            let said = std::mem::take(&mut *seen.lock().unwrap());
+            said.iter().any(|e| matches!(e, ComposerEvent::ModelChosen))
+        };
+        store.update(cx, |s, cx| {
+            s.ask_list_again(true, cx);
+            assert!(s.said_no_model);
+            s.models_for = None;
+            s.model_may_have_come(cx);
+        });
+        cx.run_until_parked();
+        assert!(!taken_back());
     }
 }

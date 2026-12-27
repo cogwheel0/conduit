@@ -7,28 +7,20 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use conduit_protocol::{ChatFileDto, ComposerMentionDto, QueuedDraftDto, StopTurn, methods};
+use conduit_protocol::{ComposerMentionDto, QueuedDraftDto, StopTurn, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, Window};
 
 use super::ChatPane;
+use super::unsent::NextMessage;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, PendingMessage, TurnOptions};
-use crate::stores::composer::{Along, CompositionTicket, OneShot};
+use crate::stores::chat::{ChatStore, PendingMessage};
+use crate::stores::composer::{CompositionTicket, OneShot};
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 
 /// The messages sent after it, in order.
 type Next = Rc<RefCell<Vec<NextMessage>>>;
-
-/// One of them, as the composer gave it.
-pub(super) struct NextMessage {
-    pub text: String,
-    pub files: Vec<ChatFileDto>,
-    pub options: TurnOptions,
-    /// Given back with the text when the queue does not take it.
-    pub used: OneShot,
-}
 
 /// The first message on its way, and what stands for its chat meanwhile.
 #[derive(Clone)]
@@ -38,7 +30,7 @@ pub(super) struct FirstMessage {
     pub ticket: CompositionTicket,
     pub store: Entity<ChatStore>,
     pub transcript: Entity<Transcript>,
-    next: Next,
+    pub next: Next,
 }
 
 impl ChatPane {
@@ -186,10 +178,14 @@ impl ChatPane {
             return false;
         };
         let message = first.next.borrow_mut().remove(place);
+        let (removed, files) = (window.is_none(), message.used.clone());
         self.composer.update(cx, |c, cx| match window {
             Some(window) => c.give_back(&message.text, message.used, window, cx),
             None => c.message_taken(&message.used, cx),
         });
+        if removed {
+            self.composer_store.update(cx, |c, cx| c.let_go(&files, cx));
+        }
         self.show_next(&first, cx);
         true
     }
@@ -199,28 +195,18 @@ impl ChatPane {
     pub(super) fn first_gives_back(
         &mut self,
         first: &FirstMessage,
-        mut text: String,
-        mut used: OneShot,
+        text: String,
+        used: OneShot,
         cx: &mut Context<Self>,
     ) -> (String, OneShot) {
-        for mut message in first.next.take() {
-            let (along, kept) = (std::mem::take(&mut used.along), &mut message.used.along);
-            let draft = along.draft.or(kept.draft.take());
-            // Each message's recordings stay by themselves.
-            self.composer
-                .update(cx, |c, cx| c.message_kept(&message.used, cx));
-            message.used.along = Default::default();
-            (text, used) = OneShot::merge(&text, used, &message.text, message.used);
-            used.along = Along {
-                recordings: along.recordings,
-                draft: draft.map(|(key, _)| (key, text.clone())),
-            };
-        }
-        (text, used)
+        let next = first.next.take().into_iter().map(|m| (m.text, m.used));
+        self.one_unsent((text, used), next, cx)
     }
 
-    /// `first`'s chat is `chat_id`: what waited for it is queued there, and
-    /// a Stop pressed meanwhile goes out.
+    /// `first`'s chat is `chat_id`: a Stop pressed meanwhile goes out, and what
+    /// waited for it is queued there. The Stop names no answer (`turns.stop`
+    /// takes one of a comparison only), so it goes before the queue could
+    /// begin another.
     pub(super) fn first_hands_over(
         &mut self,
         first: &FirstMessage,
@@ -228,71 +214,25 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let next = first.next.take();
         let store = first.store.read(cx);
         let (stop, temporary) = (store.stop_asked(), store.temporary);
-        if next.is_empty() && !stop {
-            return;
+        if stop {
+            let rpc = self.stores.connection.read(cx).rpc();
+            let call = rpc.call::<methods::TurnsStop>(&StopTurn {
+                chat_id: chat_id.clone(),
+                message_id: None,
+            });
+            cx.spawn(async move |this, cx| {
+                if let Err(e) = call.await {
+                    log::warn!("turns.stop (new chat): {e}");
+                    let _ = this.update(cx, |this: &mut Self, cx| {
+                        let text = cx.l10n().desktop_action_failed();
+                        this.toast(conduit_protocol::NoticeLevel::Warning, text, cx);
+                    });
+                }
+            })
+            .detach();
         }
-        let rpc = self.stores.connection.read(cx).rpc();
-        cx.spawn_in(window, async move |this, cx| {
-            for mut message in next {
-                let Ok(queued) = this.update(cx, |this, cx| {
-                    let id = this.stores.router.read(cx).resolve(&chat_id);
-                    let add = message
-                        .options
-                        .into_queued(message.text.clone(), id.clone());
-                    let shown = this.chat.as_ref().map(|chat| chat.store.clone());
-                    match shown.filter(|store| store.read(cx).chat_id() == id) {
-                        Some(store) => {
-                            let composer = this.composer_store.read(cx);
-                            message.used = composer.retaken(std::mem::take(&mut message.used));
-                            store.update(cx, |s, cx| s.queue_add(add, cx))
-                        }
-                        None => {
-                            let call = rpc.call::<methods::QueueAdd>(&add);
-                            cx.spawn(async move |_, _| {
-                                call.await
-                                    .inspect_err(|e| log::warn!("queue.add (new chat): {e}"))
-                                    .is_ok()
-                            })
-                        }
-                    }
-                }) else {
-                    return;
-                };
-                let queued = queued.await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    // A temporary chat stores nothing.
-                    if !queued && !temporary {
-                        let id = this.stores.router.read(cx).resolve(&chat_id);
-                        this.composer_store.update(cx, |c, cx| {
-                            c.keep_in_chat(id, &message.text, &message.used, cx)
-                        });
-                    }
-                    this.queue_answered(queued, &message.text, message.used, window, cx)
-                });
-            }
-            if stop {
-                let _ = this.update(cx, |this, cx| {
-                    let stop = StopTurn {
-                        chat_id: this.stores.router.read(cx).resolve(&chat_id),
-                        message_id: None,
-                    };
-                    let call = rpc.call::<methods::TurnsStop>(&stop);
-                    cx.spawn(async move |this, cx| {
-                        if let Err(e) = call.await {
-                            log::warn!("turns.stop (new chat): {e}");
-                            let _ = this.update(cx, |this: &mut Self, cx| {
-                                let text = cx.l10n().desktop_action_failed();
-                                this.toast(conduit_protocol::NoticeLevel::Warning, text, cx);
-                            });
-                        }
-                    })
-                    .detach();
-                });
-            }
-        })
-        .detach();
+        self.queue_all(chat_id, temporary, first.next.take(), window, cx);
     }
 }

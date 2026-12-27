@@ -191,6 +191,10 @@ pub struct ChatPane {
     /// The first queued message of the session says the queue lives only
     /// while Conduit is open (once).
     queue_noted: bool,
+    /// The messages on their way into a queue ([`Self::queue_all`]).
+    queueing: Vec<unsent::Queueing>,
+    /// The number of the last one of them.
+    queued: u64,
     /// The requests from outside so far, and the newest that landed.
     requests: (u64, u64),
     /// The temporary switch was moved by hand: the setting's default does
@@ -244,6 +248,7 @@ mod first_message;
 pub mod more_items;
 mod queue;
 pub mod send_refusal;
+mod unsent;
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -524,15 +529,15 @@ impl ChatPane {
                     this.chat_on_screen = false;
                     crate::stores::chat::forget_held_edits(cx);
                     this.account = active;
-                    // A first send of the last account's no longer holds
-                    // this one's composer back.
-                    this.first = None;
                     let accounts = UploadAccounts::now(accounts.read(cx));
                     this.composer_store.update(cx, |c, cx| {
                         c.reset(cx);
                         c.accounts = accounts;
                     });
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
+                    // A first send of the last account's no longer holds
+                    // this one's composer back.
+                    this.unsent_of_last_account(cx);
                     // The new account's draft for what is shown.
                     this.sync_selection(cx);
                 }
@@ -771,6 +776,8 @@ impl ChatPane {
             queue_edit: None,
             hermes_queue_edits: Default::default(),
             queue_noted: false,
+            queueing: vec![],
+            queued: 0,
             requests: (0, 0),
             temporary_chosen: false,
             temporary_hand_chosen: false,
@@ -1388,6 +1395,7 @@ impl ChatPane {
                         return;
                     }
                 }
+                self.handoff = None;
                 self.switch_draft(
                     Some(DraftKey {
                         chat_id: Some(id.clone()),
@@ -1431,6 +1439,9 @@ impl ChatPane {
                 });
                 self.leave_chat(cx);
                 self.chat = None;
+                if self.first_shown(cx).is_none() {
+                    self.handoff = None;
+                }
                 self.forget_context_offer(cx);
                 // The menus were built for this selection before the pane
                 // followed it: Read Aloud follows the chat now shown.
@@ -2295,8 +2306,12 @@ impl ChatPane {
                 // opens, rekeys and clears nothing here (the account change
                 // already ended its wait).
                 if this.account != account {
+                    if result.is_err() {
+                        this.not_sent(vec![used], cx);
+                    }
                     return;
                 }
+                let folder = origin.1.clone();
                 let still_here = place(this.stores.navigation.read(cx)) == origin
                     && this.composer_store.read(cx).holds(first.ticket);
                 this.first_ends(&first, cx);
@@ -2346,10 +2361,16 @@ impl ChatPane {
                             this.handoff = None;
                         }
                         let (text, used) = this.first_gives_back(&first, text, used, cx);
+                        let home = unsent::Home {
+                            chat_id: None,
+                            folder,
+                            temporary,
+                        };
+                        this.goes_home(home, &text, used.unresolved(&e), window, cx);
                         // A file the daemon refused says so on its own chip.
                         if !this
-                            .composer
-                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
+                            .composer_store
+                            .update(cx, |c, cx| c.refused_at_send(&e, cx))
                         {
                             let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
@@ -2401,47 +2422,18 @@ impl ChatPane {
             self.keep_for_failed_files(&text, &mentions, &used, window, cx);
             return;
         };
-        let Some(chat) = &self.chat else {
-            let next = first_message::NextMessage {
-                text,
-                files,
-                options,
-                used,
-            };
-            return self.first_queues(next, cx);
+        let message = unsent::NextMessage {
+            text,
+            files,
+            options,
+            used,
         };
-        let chat_id = chat.store.read(cx).chat_id().to_string();
-        let add = options.into_queued(text.clone(), chat_id);
-        let task = chat.store.update(cx, |s, cx| s.queue_add(add, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            let queued = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.queue_answered(queued, &text, used, window, cx)
-            });
-        })
-        .detach();
-    }
-
-    /// Whether the queue took `text`: refused, it goes back in the composer.
-    fn queue_answered(
-        &mut self,
-        queued: bool,
-        text: &str,
-        used: crate::stores::composer::OneShot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !queued {
-            self.composer
-                .update(cx, |c, cx| c.give_back(text, used, window, cx));
-            return;
-        }
-        self.composer.update(cx, |c, cx| c.message_taken(&used, cx));
-        // The queue lives only while Conduit is open: said once.
-        if !std::mem::replace(&mut self.queue_noted, true) {
-            let note = cx.l10n().queued_drafts_session_note();
-            self.toast(NoticeLevel::Info, note, cx);
-        }
+        let Some(chat) = &self.chat else {
+            return self.first_queues(message, cx);
+        };
+        let store = chat.store.read(cx);
+        let (chat_id, temporary) = (store.chat_id().to_string(), store.temporary);
+        self.queue_all(chat_id, temporary, [message], window, cx);
     }
 
     /// Hands `text` to the running Hermes turn (`steer`), or as the next

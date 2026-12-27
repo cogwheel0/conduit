@@ -16,6 +16,9 @@ pub(super) struct Owed {
     /// What was typed for drafts that could not be read, and left: it goes
     /// below them once they can be.
     below: HashMap<DraftKey, String>,
+    /// What went with the words of unsent messages, for chats that are not
+    /// open.
+    unsent: HashMap<DraftKey, OneShot>,
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
@@ -60,6 +63,14 @@ impl Owed {
             let key = self.now(&key);
             let there = self.below.entry(key).or_default();
             *there = joined(there, &typed);
+        }
+        for (key, used) in self
+            .unsent
+            .extract_if(|key, _| old(key))
+            .collect::<Vec<_>>()
+        {
+            let key = self.now(&key);
+            self.unsent.insert(key, used);
         }
         for (key, owed) in self
             .drafts
@@ -207,31 +218,57 @@ impl ComposerStore {
         .detach();
     }
 
-    /// What a message `used`, taken from a new chat, is given back to once
-    /// that chat is the one shown: the chat's own composition.
-    pub fn retaken(&self, mut used: OneShot) -> OneShot {
-        if used.scope == self.scope {
-            used.draft = self.draft_round;
-        }
-        used
-    }
-
-    /// `text`, meant for `chat_id`, was not sent, and no composition shown
-    /// takes it back: it goes into that chat's draft.
-    pub fn keep_in_chat(
+    /// `text`, meant for `key`'s chat, was not sent, and that is not the one
+    /// shown: it goes into its draft, and what it `used` is held until it is
+    /// opened.
+    pub fn keep_unsent(
         &mut self,
-        chat_id: String,
+        key: DraftKey,
         text: &str,
-        used: &OneShot,
+        used: OneShot,
         cx: &mut Context<Self>,
     ) {
-        if used.scope == self.scope && !self.holds(self.goes_back_to(used)) {
-            let key = DraftKey {
-                chat_id: Some(chat_id),
-                folder_id: None,
-            };
-            self.save_below(key, text, cx);
+        let held = self.owed.unsent.remove(&key).unwrap_or_else(|| OneShot {
+            scope: used.scope,
+            ..OneShot::default()
+        });
+        // A stored draft is words alone.
+        let used = used.with_mentions(vec![]).with_along(Along::default());
+        let (_, held) = OneShot::merge("", held, "", used);
+        self.owed.unsent.insert(key.clone(), held);
+        self.save_below(key, text, cx);
+    }
+
+    /// The draft shown is open: what is held for it is back.
+    pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
+        let held = (self.draft.as_ref()).and_then(|key| self.owed.unsent.remove(key));
+        if let Some(held) = held {
+            self.put_draft(held, cx);
         }
+    }
+
+    /// An unsent message goes, with what it `used`: nothing holds its files on.
+    pub fn let_go(&self, used: &OneShot, cx: &mut Context<Self>) {
+        if self.takes_back(used) {
+            self.release_unsent(&used.attachments, cx);
+        } else {
+            // A copy on a server is the last account's to delete.
+            let held = used.attachments.iter().filter_map(Attachment::held_id);
+            self.release_held_ids(held.collect(), cx);
+        }
+    }
+
+    /// Whether `used` is of the account in charge.
+    pub fn takes_back(&self, used: &OneShot) -> bool {
+        used.scope == self.scope
+    }
+
+    /// Another account: nothing owed in the last one is saved or shown there.
+    pub(super) fn drop_owed(&mut self, cx: &mut Context<Self>) {
+        for used in std::mem::take(&mut self.owed.unsent).values() {
+            self.let_go(used, cx);
+        }
+        self.owed.forget();
     }
 
     /// `key`'s draft: what is owed for it, else the stored one.
