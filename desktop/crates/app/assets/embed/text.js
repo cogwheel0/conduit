@@ -72,7 +72,10 @@
   const known = new WeakMap();
   const isText = (node) => node.nodeType === 3 && node.data.trim();
   const arriving = new MutationObserver((records) => {
-    for (const {addedNodes, removedNodes} of records) {
+    for (const {type, target, oldValue, addedNodes, removedNodes} of records) {
+      if (type === 'characterData' && !oldValue.trim() && isText(target)) {
+        lookSoon();
+      }
       for (const node of addedNodes) {
         const size = node.getElementsByTagName?.('*').length ?? 0;
         if (known.get(node) >= size) continue;
@@ -82,7 +85,8 @@
       }
     }
   });
-  arriving.observe(document, {childList: true, subtree: true});
+  arriving.observe(document, {childList: true, subtree: true,
+    characterData: true, characterDataOldValue: true});
   addEventListener('DOMContentLoaded', lookSoon);
   // Of what the page loads, too: with a style sheet come other colours.
   addEventListener('load', ({target}) => {

@@ -294,7 +294,13 @@ new Function('document', 'parent', 'addEventListener', 'matchMedia',
     [darkest, lightest].map(Math.round))},
   (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
   (element) => element.style,
-  class { constructor(hear) { changed = hear; } observe() {}
+  class { constructor(hear) { changed = hear; }
+    // Only what is asked for is heard of.
+    observe(_, {characterData, characterDataOldValue}) {
+      const hear = changed;
+      changed = (records) => hear(records.filter(({type}) =>
+        type !== 'characterData' || characterData && characterDataOldValue));
+    }
     disconnect() { watched = false; } },
   (run) => next.push(run));
 const change = (addedNodes, removedNodes = []) =>
@@ -344,6 +350,12 @@ step('it comes back with more in it', () => {
 });
 step('a clock ticks', () => change([text('12:01')], [text('12:00')]));
 step('blank text', () => change([text(' ')]));
+// As frameworks write: into the text node that is there.
+const fill = (oldValue, data) => records.push({type: 'characterData', oldValue,
+  target: text(data), addedNodes: [], removedNodes: []});
+step('a clock writes into its text', () => fill('12:00', '12:01'));
+step('text is emptied', () => fill('12:01', ' '));
+step('an empty text is filled', () => fill(' ', 'Tide'));
 step('text in an element that is there', () => put('white'));
 step('text in place of blanks', () => put('white', [text(' ')]));
 step('an element in place of another', () =>
@@ -375,6 +387,9 @@ console.log(JSON.stringify(steps));
         'it comes back with more in it': [0, [255, 255]],
         'a clock ticks': [0],
         'blank text': [0],
+        'a clock writes into its text': [0],
+        'text is emptied': [0],
+        'an empty text is filled': [0, [255, 255]],
         'text in an element that is there': [0, [255, 255]],
         'text in place of blanks': [0, [255, 255]],
         'an element in place of another': [0, [255, 255]],
