@@ -301,7 +301,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           // The server may keep it by now: its answer says what to delete, and
           // nothing here waits for that.
           answered.then(
-            (record) => _deleteGivenUpUpload(filePath, record, accountId),
+            (record) => _deleteGivenUpUpload(record, accountId),
             onError: (Object _) {},
           );
           if (!leftBehind.isCompleted) {
@@ -340,14 +340,12 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
   }
 
-  void _deleteGivenUpUpload(
-    String filePath,
-    Map<String, dynamic> record,
-    String? accountId,
-  ) {
+  void _deleteGivenUpUpload(Map<String, dynamic> record, String? accountId) {
+    // Another file can be attached from the same path by now: it has an id of
+    // its own.
     if (!_ref.mounted ||
         record['file_id'] is! String ||
-        _currentAttachment(filePath) != null) {
+        _heldFileIds.contains(record['file_id'])) {
       return;
     }
     unawaited(

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
@@ -23,11 +22,12 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
 
 const _server = LibreChatServer(baseUrl: 'https://chat.example.com');
 final _model = libreChatCatalog(
@@ -95,6 +95,26 @@ final class _Selected extends SelectedModel {
   Model? build() => _model;
 }
 
+/// Whether the account's session is loaded.
+final _sessionProvider = NotifierProvider<_Session, bool>(_Session.new);
+
+final class _Session extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool loaded) => state = loaded;
+}
+
+final _uploads = Provider(
+  (ref) => MediaUploadCoordinator(
+    ref,
+    convertImage: (_) async => null,
+    encodeImage: (_) async => null,
+    imageSize: (_) async => null,
+    cacheImage: (_, _, _, _) {},
+  ),
+);
+
 /// A message box with one file for a LibreChat model, and its server.
 final class _Bench {
   _Bench(this.container, this.server, this.file);
@@ -112,8 +132,10 @@ final class _Bench {
   /// While set, an upload is answered once it completes.
   Completer<void>? held;
 
-  MediaUploadController get media =>
-      container.read(mediaUploadControllerProvider);
+  /// Completes once the server has all of an upload.
+  Completer<void> arrived = Completer<void>();
+
+  MediaUploadCoordinator get media => container.read(_uploads);
   LibreChatUploadedFiles get records =>
       container.read(libreChatUploadedFilesProvider.notifier);
   AttachedFilesNotifier get tray =>
@@ -160,8 +182,9 @@ Future<_Bench> _bench() async {
       appDatabaseProvider.overrideWithValue(null),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWith(_Selected.new),
-      libreChatApiServiceProvider.overrideWithValue(
-        LibreChatApiService(client),
+      libreChatApiServiceProvider.overrideWith(
+        (ref) =>
+            ref.watch(_sessionProvider) ? LibreChatApiService(client) : null,
       ),
       activeLibreChatAccountProvider.overrideWith(
         (ref) => ref.watch(_accountProvider),
@@ -175,6 +198,7 @@ Future<_Bench> _bench() async {
   fake
     ..on('POST', '/api/files', (request, match) async {
       final id = 'srv-${++uploads}';
+      if (!bench.arrived.isCompleted) bench.arrived.complete();
       await bench.held?.future;
       return FakeLibreChatResponse.json({
         'file_id': id,
@@ -200,8 +224,6 @@ const _first = ('srv-1', '/uploads/user1/srv-1.txt');
 
 /// A file that is on a LibreChat server for a message, and leaves it.
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   test('taken out before sending, it is deleted there, by what the server '
       'called it', () async {
     final bench = await _bench();
@@ -219,9 +241,7 @@ void main() {
     final bench = await _bench();
     final held = bench.held = Completer<void>();
     final upload = bench.attach().catchError((Object _) {});
-    while (bench.server.requests.every((r) => r.path != '/api/files')) {
-      await pumpEventQueue(times: 1);
-    }
+    await bench.arrived.future;
     await bench.media.removeAttachment(bench.file.path);
     await upload;
     expect(bench.deletes, isEmpty);
@@ -231,6 +251,25 @@ void main() {
     expect(bench.deletes, [
       [_first],
     ]);
+  });
+
+  test('taken out while its answer is still to come, it is deleted also when '
+      'another file was attached from the same path meanwhile', () async {
+    final bench = await _bench();
+    final held = bench.held = Completer<void>();
+    final upload = bench.attach().catchError((Object _) {});
+    await bench.arrived.future;
+    await bench.media.removeAttachment(bench.file.path);
+    await upload;
+    bench.held = null;
+    await bench.attach();
+
+    held.complete();
+    await bench.settle();
+    expect(bench.deletes, [
+      [_first],
+    ]);
+    expect(bench.container.read(attachedFilesProvider).single.fileId, 'srv-2');
   });
 
   // The tray is emptied, or left behind, while the message lives on.
@@ -368,6 +407,23 @@ void main() {
     });
     expect(bench.deletes, [
       for (var i = 0; i < 3; i++) [_first],
+    ]);
+  });
+
+  test('a session that is being loaded is waited for as a failed delete '
+      'is', () async {
+    final bench = await _bench();
+    await bench.attach();
+    final session = bench.container.read(_sessionProvider.notifier);
+    fakeAsync((time) {
+      session.set(false);
+      bench.container.read(libreChatUnsentFilesProvider).delete('srv-1');
+      time.elapse(const Duration(seconds: 1));
+      session.set(true);
+      time.elapse(const Duration(minutes: 5));
+    });
+    expect(bench.deletes, [
+      [_first],
     ]);
   });
 
