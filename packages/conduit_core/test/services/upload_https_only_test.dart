@@ -55,7 +55,10 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options.uri);
-    if (failure case final failure?) throw failure(options);
+    if (failure case final failure?) {
+      await requestStream?.drain<void>();
+      throw failure(options);
+    }
     if (options.data case FormData(files: [_, ...])) {
       await requestStream?.drain<void>();
       files.add(options.uri);
@@ -247,14 +250,15 @@ void main() {
   });
 
   test('a file on its way to a LibreChat server when the answer stops coming '
-      'is not taken for unsent', () async {
+      'is not sent again by itself', () async {
     server.failure = (options) => DioException.receiveTimeout(
       timeout: const Duration(minutes: 5),
       requestOptions: options,
     );
     final libreChat = LibreChatApiService(libreChatClient());
     final error = await _failureOf(() => _upload(libreChat));
-    check(classifyUploadFailure(error!)).equals(UploadFailureKind.retryable);
+    check(classifyUploadFailure(error!))
+        .equals(UploadFailureKind.indeterminate);
   });
 
   group('a server at a port of its own', () {

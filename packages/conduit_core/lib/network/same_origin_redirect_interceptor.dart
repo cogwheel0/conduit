@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/network/unanswered.dart'
+    show askedAheadOf, noteHandedOver;
 import 'package:dio/dio.dart';
 
 const _redirectStatusCodes = {
@@ -168,9 +170,9 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     final data = options.data;
-    if (data is! FormData ||
-        data.files.isEmpty ||
-        !options.uri.isScheme('http') ||
+    if (data is! FormData || data.files.isEmpty) return handler.next(options);
+    noteHandedOver(options);
+    if (!options.uri.isScheme('http') ||
         !HttpsOnlyOrigins._seen.contains(options.uri.origin)) {
       return handler.next(options);
     }
@@ -217,7 +219,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
       _ => false,
     };
     return error.copyWith(
-      requestOptions: upload,
+      requestOptions: askedAheadOf(upload),
       type: unanswered ? DioExceptionType.connectionError : null,
     );
   }

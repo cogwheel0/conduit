@@ -20,9 +20,16 @@ void main() {
     );
     expect(
       classifyUploadFailure(
-        _dio(DioExceptionType.unknown, error: const SocketException('down')),
+        _dio(DioExceptionType.unknown, error: const HandshakeException()),
       ),
       UploadFailureKind.offline,
+    );
+    // One met while connecting is a connectionError: this one came later.
+    expect(
+      classifyUploadFailure(
+        _dio(DioExceptionType.unknown, error: const SocketException('reset')),
+      ),
+      UploadFailureKind.indeterminate,
     );
     expect(
       classifyUploadFailure(_dio(DioExceptionType.sendTimeout)),

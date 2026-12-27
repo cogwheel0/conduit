@@ -47,6 +47,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/network/unanswered.dart' show UnansweredRequest;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
@@ -925,10 +926,23 @@ void main() {
     // Never sent, a file for LibreChat waits, however often it was tried.
     check(
       uploadRetryArgs(
-        const LibreChatApiException(message: 'away', notConnected: true),
+        const LibreChatApiException(
+          message: 'away',
+          unanswered: UnansweredRequest.neverSent,
+        ),
         4,
       )['retry'],
     ).equals('offline');
+    // LibreChat may have it: only the user sends it again.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(
+          message: 'late',
+          unanswered: UnansweredRequest.mayHaveArrived,
+        ),
+        1,
+      )['retry'],
+    ).equals('indeterminate');
   });
 
   test("a draft asked for under one account is not the next one's", () async {

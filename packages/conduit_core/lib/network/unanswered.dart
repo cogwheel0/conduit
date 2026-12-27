@@ -1,4 +1,6 @@
-import 'dart:io' show HandshakeException, IOException, SocketException;
+import 'dart:async' show TimeoutException;
+import 'dart:io'
+    show HandshakeException, HttpException, IOException, SocketException;
 
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderException;
@@ -7,19 +9,85 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 
-/// Whether [error] surfaced before a connection to the server was established:
-/// no byte of the request can have reached it.
-bool neverConnected(DioException error) => switch (error.type) {
-  DioExceptionType.connectionTimeout || DioExceptionType.connectionError => true,
-  DioExceptionType.unknown =>
-    error.error is SocketException || error.error is HandshakeException,
-  DioExceptionType.sendTimeout ||
-  DioExceptionType.receiveTimeout ||
-  DioExceptionType.transformTimeout ||
-  DioExceptionType.badCertificate ||
-  DioExceptionType.badResponse ||
-  DioExceptionType.cancel => false,
-};
+/// What a request that ended without an answer leaves open.
+enum UnansweredRequest {
+  /// Nothing of it reached the server.
+  neverSent,
+
+  /// The connection ended before all of it was handed over: no server can do
+  /// what it asks.
+  cutOff,
+
+  /// The server may have all of it.
+  mayHaveArrived,
+}
+
+const _handedOverExtraKey = 'conduit.handedOver';
+
+/// Whether all of a request's body went to the connection. What is still on its
+/// way there counts as gone, so false is certain.
+final class _HandedOver {
+  bool all = false;
+}
+
+/// Has [request] note how much of its body goes out, for
+/// [unansweredRequestOf]. For each try anew: a repeated one starts over.
+void noteHandedOver(RequestOptions request) {
+  final handedOver = _HandedOver();
+  final onSendProgress = request.onSendProgress;
+  request
+    ..extra = {...request.extra, _handedOverExtraKey: handedOver}
+    ..onSendProgress = (sent, total) {
+      handedOver.all = sent >= total;
+      onSendProgress?.call(sent, total);
+    };
+}
+
+const _askedAheadExtraKey = 'conduit.askedAhead';
+
+/// [request], for an error of a question asked ahead of it: the request itself
+/// was not sent.
+RequestOptions askedAheadOf(RequestOptions request) => request.copyWith(
+  extra: {...request.extra, _askedAheadExtraKey: true},
+);
+
+/// How [error]'s request ended without an answer; null for one that was
+/// answered, or that failed here. No type of [DioException] says it: a server
+/// that hangs up after the whole request is a `connectionError`, too, as is one
+/// that can't be reached.
+UnansweredRequest? unansweredRequestOf(DioException error) {
+  // The app's own client puts its reading of the error in its place.
+  final cause = switch (error.error) {
+    ApiError(:final DioException originalError) => originalError.error,
+    final cause => cause,
+  };
+  final handedOver = error.requestOptions.extra[_handedOverExtraKey];
+  // Not known, all of it.
+  final under = handedOver is _HandedOver && !handedOver.all
+      ? UnansweredRequest.cutOff
+      : UnansweredRequest.mayHaveArrived;
+  return switch (error.type) {
+    DioExceptionType.connectionTimeout => UnansweredRequest.neverSent,
+    DioExceptionType.connectionError =>
+      cause is HttpException &&
+              error.requestOptions.extra[_askedAheadExtraKey] != true
+          ? under
+          : UnansweredRequest.neverSent,
+    // One met while connecting is a `connectionError`; TLS comes before the
+    // request.
+    DioExceptionType.unknown => switch (cause) {
+      HandshakeException() => UnansweredRequest.neverSent,
+      SocketException() || HttpException() || TimeoutException() => under,
+      _ => null,
+    },
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.transformTimeout => under,
+    DioExceptionType.badCertificate ||
+    DioExceptionType.badResponse ||
+    DioExceptionType.cancel => null,
+  };
+}
 
 /// Whether [error]'s request got no answer from its server ([unansweredBy]):
 /// it did not refuse, and may have taken the request all the same.
