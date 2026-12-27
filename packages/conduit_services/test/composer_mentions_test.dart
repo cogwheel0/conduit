@@ -71,7 +71,7 @@ final class _Mentions implements HttpClientAdapter {
         ? 401
         : 200;
     return ResponseBody.fromString(
-      status == 401
+      const {401, 403}.contains(status)
           ? '{"detail":"401 Unauthorized"}'
           : search
           ? '{"users":[],"total":0}'

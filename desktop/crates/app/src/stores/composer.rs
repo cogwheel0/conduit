@@ -2207,6 +2207,17 @@ impl ComposerStore {
             .map(|(_, list)| list)
     }
 
+    /// Whether the gateway may have something for the command words `text`,
+    /// which it is being asked for: not once it had nothing for the words
+    /// typed before after the same command. Those are just words, and a menu
+    /// would come and go with every letter of them.
+    pub fn may_complete_hermes_args(&self, text: &str) -> bool {
+        let command = |key: &str| key.split_whitespace().next().map(str::to_owned);
+        !self.arg_results.as_ref().is_some_and(|(asked, list)| {
+            list.items.is_empty() && command(asked) == command(&self.hermes_key(text))
+        })
+    }
+
     // ── Hermes: commands, completions, approval mode ───────────────────
 
     /// The Hermes command `text` starts with (by its name or an alias),
