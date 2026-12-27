@@ -79,15 +79,16 @@ void main() {
   }
 
   /// Asked through the answer that runs in the open chat.
-  void asksHere(String type) => notifier().takeFromStream(
-    chat: OpenWebUiStreamChat.open,
-    conversationId: 'chat-1',
-    answerId: 'answer-1',
-    type: type,
-    data: {..._questions[type]!, 'interaction_id': 'i-1'},
-    acknowledge: answers.add,
-    socket: socket,
-  );
+  void asksHere(String type, [Map<String, dynamic> more = const {}]) =>
+      notifier().takeFromStream(
+        chat: OpenWebUiStreamChat.open,
+        conversationId: 'chat-1',
+        answerId: 'answer-1',
+        type: type,
+        data: {..._questions[type]!, ...more, 'interaction_id': 'i-1'},
+        acknowledge: answers.add,
+        socket: socket,
+      );
 
   void event(String type, Map<String, dynamic> data) =>
       socket.debugHandleChatEvent({
@@ -100,11 +101,14 @@ void main() {
       }, ([Object? answer]) => answers.add(answer));
 
   /// Asked over the socket alone, in a chat the person has left.
-  void asksLeft(String type) => event(type, _questions[type]!);
+  void asksLeft(String type, [Map<String, dynamic> more = const {}]) =>
+      event(type, {..._questions[type]!, ...more});
   void serverEnds() => event('request:interaction:done', const {});
 
-  Set<String> ranOut() => container.read(openWebUiRanOutQuestionsProvider);
-  const here = {'answer-1'};
+  Set<RanOutQuestion> ranOut() =>
+      container.read(openWebUiRanOutQuestionsProvider);
+  const none = <RanOutQuestion>{};
+  const here = {(chatId: 'chat-1', answerId: 'answer-1')};
 
   void run(void Function(FakeAsync time) body) => fakeAsync((time) {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -174,10 +178,10 @@ void main() {
             time.elapse(Duration(seconds: seconds));
             serverEnds();
             time.flushMicrotasks();
-            check(ranOut()).deepEquals(late ? here : const <String>{});
+            check(ranOut()).deepEquals(late ? here : none);
             check(answers).isEmpty();
             time.elapse(const Duration(minutes: 3));
-            check(ranOut()).deepEquals(late ? here : const <String>{});
+            check(ranOut()).deepEquals(late ? here : none);
           }),
         );
       }
@@ -193,6 +197,30 @@ void main() {
         }),
       );
     }
+  }
+
+  // As a function asks that gives up by itself a little later.
+  for (final left in [false, true]) {
+    test(
+      'questions with a time of their own ${left ? 'left in another chat' : 'shown'} '
+      'run out by that',
+      () => run((time) {
+        if (left) opens('chat-2');
+        time.flushMicrotasks();
+        (left ? asksLeft : asksHere)('request:user_input', {
+          'timeout_ms': 20000,
+        });
+        time.elapse(const Duration(seconds: 19));
+        check(ranOut()).isEmpty();
+        time.elapse(const Duration(seconds: 1));
+        check(ranOut()).deepEquals(here);
+        check(answers).length.equals(1);
+        time.elapse(const Duration(seconds: 2));
+        serverEnds();
+        time.flushMicrotasks();
+        check(ranOut()).deepEquals(here);
+      }),
+    );
   }
 
   test(
@@ -246,6 +274,26 @@ void main() {
       time.flushMicrotasks();
       check(answers).deepEquals([false]);
       check(ranOut()).isEmpty();
+    }),
+  );
+
+  test(
+    'one that takes the place of another in a chat the person has left runs '
+    'out as any does',
+    () => run((time) {
+      // The first is held as the chat is left, and nothing takes its place.
+      asksHere('confirmation');
+      time.elapse(const Duration(seconds: 30));
+      opens('chat-2');
+      time.flushMicrotasks();
+      check(container.read(openWebUiLivePromptProvider)?.conversationId)
+          .equals('chat-1');
+      asksLeft('request:user_input');
+      time.flushMicrotasks();
+      check(answers).deepEquals([false]);
+      time.elapse(const Duration(seconds: 120));
+      time.flushMicrotasks();
+      check(ranOut()).deepEquals(here);
     }),
   );
 

@@ -194,8 +194,7 @@ void main() {
     await runtime.container
         .read(appDatabaseProvider)!
         .syncMetaDao
-        .keepRanOutQuestion('a2');
-    runtime.container.invalidate(openWebUiRanOutQuestionsProvider);
+        .keepRanOutQuestion(chatId, 'a2');
     Future<List<String>> ranOut() async => [
       for (final message in (await chats.get(chatId))!.messages)
         if (message.questionRanOut) message.id,

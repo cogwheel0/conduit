@@ -3357,7 +3357,7 @@ final class ChatsService {
     );
     final ranOut = await _container
         .read(openWebUiRanOutQuestionsProvider.notifier)
-        .known();
+        .known(chatId);
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(

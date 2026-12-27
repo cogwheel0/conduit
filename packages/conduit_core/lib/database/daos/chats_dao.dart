@@ -2308,6 +2308,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       }
       final old = payload['content'];
       if (old is String) edited['originalContent'] = old;
+      // What it asked is gone with what it said.
+      await attachedDatabase.syncMetaDao.dropRanOutQuestion(chatId, messageId);
       await (update(
         messages,
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(

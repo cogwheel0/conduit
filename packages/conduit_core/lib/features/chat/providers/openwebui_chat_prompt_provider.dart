@@ -19,6 +19,7 @@ import 'package:conduit_core/providers/host_ports.dart'
     show uiRequestPortProvider;
 import 'package:conduit_core/services/openwebui_input_question.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 @visibleForTesting
 Duration? debugOpenWebUiPromptTimeoutOverride;
@@ -176,6 +177,20 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         _letTextGo(text, answer: true);
       }
       _cancelTextQuestions();
+    });
+    // Without this a question of a temporary chat would be left behind as the
+    // chat's id is renewed.
+    ref.listen<String?>(activeConversationProvider.select((chat) => chat?.id), (
+      was,
+      now,
+    ) {
+      if (!ref.exists(openWebUiRanOutQuestionsProvider) ||
+          !isActiveConversationInPlaceRemap(ref, was, now)) {
+        return;
+      }
+      unawaited(
+        ref.read(openWebUiRanOutQuestionsProvider.notifier).moved(was!, now!),
+      );
     });
     // The app's own chat only: a window's chat keeps nothing for another.
     if (ref.read(openWebUiFormsRejoinProvider)) {
@@ -416,6 +431,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       data: data,
       acknowledge: acknowledge,
       socket: socket,
+      answerId: answerId,
     );
     return true;
   }
@@ -637,7 +653,11 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   }
 
   void _noteRanOut(String chatId, String? answerId) {
-    if (answerId == null || !ref.mounted) return;
+    if (!ref.mounted) return;
+    if (answerId == null) {
+      DebugLogger.warning('ran-out-question-of-no-answer', scope: 'chat/prompts');
+      return;
+    }
     unawaited(
       ref
           .read(openWebUiRanOutQuestionsProvider.notifier)

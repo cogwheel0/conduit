@@ -114,31 +114,83 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   /// server.
   static String noteCopyKey(String goneId) => 'note_copy:$goneId';
 
-  /// Names an answer whose question ran out on this device. Only here: no
-  /// message, export or request is made of these rows.
+  /// Names an answer whose question ran out on this device, by its chat: a copy
+  /// of a chat has answers of the same ids. The value is the answer's id. Only
+  /// here: no message, export or request is made of these rows.
   static const String _ranOutPrefix = 'question_ran_out:';
+  static String _ranOutKey(String chatId, String answerId) =>
+      '$_ranOutPrefix$chatId/$answerId';
 
-  Future<void> keepRanOutQuestion(String answerId) =>
-      setValue('$_ranOutPrefix$answerId', '1');
+  /// The rows whose key begins with [prefix], found by the key's index.
+  Expression<bool> _keyFrom($SyncMetaTable t, String prefix) {
+    final last = prefix.codeUnitAt(prefix.length - 1);
+    final end =
+        prefix.substring(0, prefix.length - 1) + String.fromCharCode(last + 1);
+    return t.key.isBiggerOrEqualValue(prefix) & t.key.isSmallerThanValue(end);
+  }
 
-  Future<void> dropRanOutQuestion(String answerId) => (delete(
+  /// Keeps it for the chat stored as [chatId], or as the id that chat was given
+  /// meanwhile. False when no such chat is stored here.
+  Future<bool> keepRanOutQuestion(String chatId, String answerId) =>
+      transaction(() async {
+        Future<bool> stored(String id) async => await (select(
+              attachedDatabase.chats,
+            )..where((t) => t.id.equals(id))).getSingleOrNull() !=
+            null;
+        for (final id in [chatId, await getChatRemapTarget(chatId)]) {
+          if (id == null || !await stored(id)) continue;
+          await setValue(_ranOutKey(id, answerId), answerId);
+          return true;
+        }
+        return false;
+      });
+
+  Future<void> dropRanOutQuestion(String chatId, String answerId) => (delete(
     syncMeta,
-  )..where((t) => t.key.equals('$_ranOutPrefix$answerId'))).go();
+  )..where((t) => t.key.equals(_ranOutKey(chatId, answerId)))).go();
 
-  /// The answers kept so, without those that are gone.
-  Future<Set<String>> ranOutQuestions() => transaction(() async {
-    await dropRanOutQuestionsOfGoneAnswers();
+  /// Chat [from] is stored as [to] from now on.
+  Future<void> remapRanOutQuestions(String from, String to) async {
     final rows = await (select(
       syncMeta,
-    )..where((t) => t.key.like('$_ranOutPrefix%'))).get();
-    return {for (final row in rows) row.key.substring(_ranOutPrefix.length)};
-  });
+    )..where((t) => _keyFrom(t, _ranOutKey(from, '')))).get();
+    for (final row in rows) {
+      await dropRanOutQuestion(from, row.value);
+      await setValue(_ranOutKey(to, row.value), row.value);
+    }
+  }
+
+  /// The answers kept so, now and whenever they change.
+  Stream<Set<({String chatId, String answerId})>> watchRanOutQuestions() =>
+      (select(syncMeta)..where((t) => _keyFrom(t, _ranOutPrefix))).watch().map(
+        (rows) => {
+          for (final row in rows)
+            (
+              chatId: row.key.substring(
+                _ranOutPrefix.length,
+                row.key.length - row.value.length - 1,
+              ),
+              answerId: row.value,
+            ),
+        },
+      );
+
+  /// The answers of chat [chatId] kept so.
+  Future<Set<String>> ranOutQuestionsIn(String chatId) async => {
+    for (final row
+        in await (select(
+          syncMeta,
+        )..where((t) => _keyFrom(t, _ranOutKey(chatId, '')))).get())
+      row.value,
+  };
 
   Future<void> dropRanOutQuestionsOfGoneAnswers() => customUpdate(
-    // The key's index finds these rows: it is asked as messages change.
+    // By the key's index and the messages' own: it is asked as those change.
     "DELETE FROM sync_meta WHERE key >= '$_ranOutPrefix' "
-    "AND key < 'question_ran_out;' AND "
-    'substr(key, ${_ranOutPrefix.length + 1}) NOT IN (SELECT id FROM messages)',
+    "AND key < 'question_ran_out;' AND NOT EXISTS (SELECT 1 FROM messages "
+    'WHERE chat_id = substr(key, ${_ranOutPrefix.length + 1}, '
+    'length(key) - ${_ranOutPrefix.length + 1} - length(value)) '
+    'AND id = value)',
     updates: {syncMeta},
     updateKind: UpdateKind.delete,
   );
