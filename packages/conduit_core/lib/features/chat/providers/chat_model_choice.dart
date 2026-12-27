@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         UsesModel,
         captureChatSendOwner,
         chatMessagesProvider,
+        chatOfDraftIsOpen,
         chatOwnsSelection,
         chatSendOwnerIsCurrent,
         isChatStreamingProvider,
@@ -245,14 +246,15 @@ void chooseModelByHand(dynamic ref, Model model) {
 /// A picker can stay open while another chat opens under it, say from a
 /// notification, or while the account changes. Its pick is for the chat it
 /// opened for, so it is then dropped: it neither changes the chat now open
-/// nor is saved on it.
+/// nor is saved on it. A new chat that its first message has made since is the
+/// chat the picker opened for.
 bool applyChatModelPick(
   dynamic ref,
   Model model, {
   required ChatSendOwner target,
 }) {
-  if (!chatSendOwnerIsCurrent(ref, target) ||
-      !chatAcceptsModel(target.chat.conversation, model)) {
+  if (!chatSendOwnerIsCurrent(ref, target) && !chatOfDraftIsOpen(ref, target) ||
+      !chatAcceptsModel(ref.read(activeConversationProvider), model)) {
     return false;
   }
   chooseModelByHand(ref, model);

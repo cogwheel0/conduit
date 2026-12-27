@@ -243,6 +243,37 @@ bool chatSendOwnerIsCurrent(dynamic ref, ChatSendOwner owner) =>
     _readHermesConnectionId(ref) == owner.hermesConnectionId &&
     chatMutationTokenStillActive(ref, owner.chat);
 
+/// Notes whether [next], open now after [previous], is the chat the empty draft
+/// has become: it holds the messages [shown] there.
+void _noteChatOfDraft(
+  Ref ref,
+  Conversation? previous,
+  Conversation? next,
+  List<ChatMessage> shown,
+) {
+  final made =
+      previous == null &&
+      next != null &&
+      next.messages.any((message) => shown.any((m) => m.id == message.id));
+  ref.read(chatPicksSessionProvider.notifier).draftIsOpenChat = made;
+  if (made) ref.read(isManualModelSelectionProvider.notifier).goOnIn(next);
+}
+
+/// Whether the new chat [owner] was named in is the open one by now: its first
+/// message has made it. For what a person had open meanwhile, as a list to
+/// pick from; a message named for the empty draft does not go into the chat.
+bool chatOfDraftIsOpen(dynamic ref, ChatSendOwner owner) {
+  final session =
+      ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession;
+  return owner.chat.conversation == null &&
+      ref.read(activeConversationProvider) != null &&
+      session.draftIsOpenChat &&
+      identical(session.conversation, owner.chat.draft) &&
+      _chatMutationAccountIsCurrent(ref, owner.chat) &&
+      _readPrimaryLibreChatAccountId(ref) == owner.libreChatAccountId &&
+      _readHermesConnectionId(ref) == owner.hermesConnectionId;
+}
+
 /// Whether the chat [owner] named is open, of the same account and session.
 bool chatSendChatIsOpen(dynamic ref, ChatSendOwner owner) =>
     chatSendAccountIsCurrent(ref, owner) &&

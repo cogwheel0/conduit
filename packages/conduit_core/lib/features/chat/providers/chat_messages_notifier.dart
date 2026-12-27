@@ -2276,11 +2276,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// Has the composer show the model [next] uses. Where a chat whose model is
   /// gone left none selected, the default is asked for again.
   void _showModelOf(Conversation? previous, Conversation? next) {
-    if (previous == null &&
-        next != null &&
-        next.messages.any((message) => state.any((m) => m.id == message.id))) {
-      ref.read(isManualModelSelectionProvider.notifier).goOnIn(next);
-    }
+    _noteChatOfDraft(ref, previous, next, state);
     if (chatOwnsSelection(ref.read)) return showChatModel(ref);
     if (_savedModelId(previous).isEmpty ||
         ref.read(selectedModelProvider) != null) {

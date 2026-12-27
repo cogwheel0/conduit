@@ -8,6 +8,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -266,6 +267,55 @@ void main() {
 
   String? selected(ProviderContainer container) =>
       container.read(selectedModelProvider)?.id;
+
+  // The answer of a new chat's first message can be on its way for a while, and
+  // the chat gets its id meanwhile.
+  for (final early in [true, false]) {
+    test('a model picked in a list that was opened ${early ? 'before' : 'after'} '
+        'the first message made the chat is the chat\'s', () async {
+      final (:container, :list, models: _) = await signedIn();
+      list.complete(listed);
+      await container.read(modelsProvider.future);
+      container.listen(chatMessagesProvider, (_, _) {});
+      final chats = container.read(activeConversationProvider.notifier);
+      final turn = [
+        for (final role in ['user', 'assistant'])
+          ChatMessage(
+            id: role,
+            role: role,
+            content: 'Any herons?',
+            timestamp: DateTime(2026),
+          ),
+      ];
+
+      late ChatSendOwner target;
+      if (early) target = captureChatModelPickTarget(container);
+      container.read(chatMessagesProvider.notifier).addMessages(turn);
+      Conversation chat(String id, List<ChatMessage> messages) => Conversation(
+        id: id,
+        title: 'Herons',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        model: _accountDefault.id,
+        messages: messages,
+      );
+      chats.set(chat('local:new', turn));
+      if (!early) target = captureChatModelPickTarget(container);
+      chats.remapIdInPlace(fromId: 'local:new', toId: 'chat-new');
+
+      check(applyChatModelPick(container, _picked, target: target)).isTrue();
+      check(container.read(selectedModelProvider)?.id).equals(_picked.id);
+
+      // Not another chat's, nor another new one's.
+      clearSelectedFiltersForConversationBoundary(container);
+      chats.set(chat('chat-other', const []));
+      check(applyChatModelPick(container, _chatModel, target: target))
+          .isFalse();
+      chats.clear();
+      check(applyChatModelPick(container, _chatModel, target: target))
+          .isFalse();
+    });
+  }
 
   test('a turn takes its model without loading a list for it, and does not go '
       'to one that has left the list it was on', () async {
