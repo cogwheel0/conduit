@@ -219,6 +219,12 @@ void _registerBundledLicenses() {
       'pako',
     ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
+  // In flutter_tex, and the parts of its font beside it.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'MathJax',
+    ], await rootBundle.loadString('assets/mathjax_font/LICENSE'));
+  });
   // The inbuilt Tailscale library's Go modules (native/tailscale/notices.sh).
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [

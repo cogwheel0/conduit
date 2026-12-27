@@ -207,6 +207,18 @@ flutter:
     - assets/chartjs.min.js
     - assets/flutter_tex.js
     - assets/flutter_tex.css
+    - assets/mathjax_font/LICENSE
+    - assets/mathjax_font/arrows.js
+    - assets/mathjax_font/calligraphic.js
+    - assets/mathjax_font/double-struck.js
+    - assets/mathjax_font/fraktur.js
+    - assets/mathjax_font/math.js
+    - assets/mathjax_font/monospace.js
+    - assets/mathjax_font/sans-serif.js
+    - assets/mathjax_font/script.js
+    - assets/mathjax_font/shapes.js
+    - assets/mathjax_font/symbols-b-i.js
+    - assets/mathjax_font/symbols.js
     - assets/vad/
     - assets/server_plugins/openwebui_conduit_push.py.gz
 
