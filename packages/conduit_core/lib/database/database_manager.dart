@@ -6,6 +6,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:drift/drift.dart'
     show OpeningDetails, QueryExecutor, QueryExecutorUser;
 import 'package:drift/native.dart' show NativeDatabase;
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:conduit_core/models/server_config.dart';
@@ -99,6 +100,9 @@ class DatabaseManager {
   final Map<String, String> _deletingFileOwners = <String, String>{};
   Future<void>? _serverDatabasesDeletion;
 
+  /// The closed databases that [queuedUploadNames] reads now, by file name.
+  final Map<String, Future<void>> _reading = <String, Future<void>>{};
+
   /// The file names [_serverDatabasesDeletion] deletes; null for all.
   Set<String>? _serverDatabasesDeletionOnly;
 
@@ -146,6 +150,8 @@ class DatabaseManager {
     if (closing != null) {
       return DatabaseOpenDeferred(closing.closed.future);
     }
+    final reading = _reading[_databaseFileName(serverId)];
+    if (reading != null) return DatabaseOpenDeferred(reading);
     return DatabaseOpenReady(openForServerId(serverId));
   }
 
@@ -891,35 +897,70 @@ class DatabaseManager {
   );
 
   /// The names of the files that uploads are stored for, those of accounts
-  /// which are not open included. Each database is only read, as it is: opening
-  /// it as an [AppDatabase] would migrate it.
+  /// which are not open included.
+  ///
+  /// An open database is asked through its own connection: another's read lock
+  /// would fail a write of it, as there is no write-ahead log. One that is
+  /// closed is not opened before it is read ([openForServerIdIfReady]). It is
+  /// read as it is: opening it as an [AppDatabase] would migrate it.
   Future<Set<String>> queuedUploadNames() async {
     final directory = await _databaseDirectory();
-    final names = <String>{};
-    for (final database in await serverDatabaseFileNames()) {
-      final reader = NativeDatabase.createInBackground(
-        File(p.join(directory.path, '$database.sqlite')),
-        enableMigrations: false,
-        setup: (raw) => raw.execute('PRAGMA query_only = ON'),
-      );
+    final paths = <String>[];
+    for (final fileName in await serverDatabaseFileNames()) {
+      await _closing.values
+          .where((entry) => _databaseFileName(entry.serverId) == fileName)
+          .firstOrNull
+          ?.closed
+          .future;
+      final open = _byDatabase.values
+          .where((entry) => _databaseFileName(entry.serverId) == fileName)
+          .firstOrNull;
+      if (open != null) {
+        for (final row in await open.database.attachmentQueueDao.getAll()) {
+          paths.add(row.filePath);
+        }
+        continue;
+      }
+      final read = Completer<void>();
+      _reading[fileName] = read.future;
       try {
-        await reader.ensureOpen(const _ReadOnly());
-        final tables = await reader.runSelect(
-          "SELECT 1 FROM sqlite_master WHERE name = 'attachment_queue'",
-          const [],
+        paths.addAll(
+          await _queuedPathsIn(File(p.join(directory.path, '$fileName.sqlite'))),
         );
-        if (tables.isEmpty) continue;
+      } finally {
+        _reading.remove(fileName);
+        read.complete();
+      }
+    }
+    return {for (final path in paths) p.basename(path)};
+  }
+
+  @visibleForTesting
+  Future<void>? get readingClosed => _reading.values.firstOrNull;
+
+  static Future<List<String>> _queuedPathsIn(File file) async {
+    final reader = NativeDatabase.createInBackground(
+      file,
+      enableMigrations: false,
+      setup: (raw) => raw.execute('PRAGMA query_only = ON'),
+    );
+    try {
+      await reader.ensureOpen(const _ReadOnly());
+      final tables = await reader.runSelect(
+        "SELECT 1 FROM sqlite_master WHERE name = 'attachment_queue'",
+        const [],
+      );
+      if (tables.isEmpty) return const [];
+      return [
         for (final row in await reader.runSelect(
           'SELECT file_path FROM attachment_queue',
           const [],
-        )) {
-          names.add(p.basename(row['file_path']! as String));
-        }
-      } finally {
-        await reader.close();
-      }
+        ))
+          row['file_path']! as String,
+      ];
+    } finally {
+      await reader.close();
     }
-    return names;
   }
 
   /// The [fileNameFor] names of the server databases now in the directory,

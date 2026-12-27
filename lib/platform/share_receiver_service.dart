@@ -8,14 +8,13 @@ import 'package:path/path.dart' as path;
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/database/database_provider.dart'
-    show databaseManagerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/ports/share_staging_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
+import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../core/services/media_upload_controller.dart';
@@ -723,7 +722,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   // A share that waits for sign-in is stored on Android's side, and names its
   // files there: nothing goes then. Asked before anything here takes it.
   Future<void> sweepLeftBehind() async {
-    final database = ref.read(databaseManagerProvider);
+    final storedNames = ref.read(storedFileNamesProvider);
     try {
       if (Platform.isAndroid &&
           await _androidShareTextChannel.invokeMethod<bool>(
@@ -735,7 +734,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     } on Exception {
       return;
     }
-    await sweepStagedFiles(queuedNames: database.queuedUploadNames);
+    await sweepStagedFiles(queuedNames: storedNames);
   }
 
   unawaited(sweepLeftBehind());
