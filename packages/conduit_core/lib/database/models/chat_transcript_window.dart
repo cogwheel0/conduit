@@ -51,20 +51,21 @@ final class ChatScrollAnchor {
   final String messageId;
 
   /// Logical pixels from the viewport's top content inset to the top edge of
-  /// [messageId]'s row. Negative means the row begins above that inset;
-  /// positive means it begins below it.
+  /// [messageId]'s own content, under a line with its time: that can come or
+  /// go before the place is found again. Negative means the content begins
+  /// above that inset; positive means it begins below it.
   final double offsetWithinMessage;
 
   /// When set, it stands for [offsetWithinMessage]: the inset is this far
-  /// through the row's height (0 at its top), whatever height the row is
+  /// through the content's height (0 at its top), whatever height it is
   /// drawn at. A place carried from another rendering of the same message
   /// (the native chat page) lands at the same words this way, not points.
   final double? fractionWithinMessage;
 
-  /// [offsetWithinMessage] for a row drawn [rowHeight] tall.
-  double offsetForRowHeight(double rowHeight) =>
+  /// [offsetWithinMessage] for content drawn [height] tall.
+  double offsetForContentHeight(double height) =>
       switch (fractionWithinMessage) {
-        final fraction? => -fraction * rowHeight,
+        final fraction? => -fraction * height,
         null => offsetWithinMessage,
       };
 }

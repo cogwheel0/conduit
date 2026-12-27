@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -341,19 +342,27 @@ void main() {
 
       // On screen: the turns sent here (two with the same question), the
       // second answer as it streamed, and a decision card added after the
-      // read.
+      // read. Each was written at a time of its own.
       final shown = <ChatMessage>[
-        message('sent-q1', 'user', 'Which knot ties a kite line?'),
-        message('sent-a1', 'assistant', 'A bowline holds well.'),
-        message('sent-q2', 'user', 'Which knot ties a kite line?'),
-        message('sent-a2', 'assistant', 'A bowline, tied'),
-        message('card-1', 'assistant', '').copyWith(
-          metadata: const {'restoredDesktopDecision': true},
-        ),
+        for (final (index, shown) in [
+          message('sent-q1', 'user', 'Which knot ties a kite line?'),
+          message('sent-a1', 'assistant', 'A bowline holds well.'),
+          message('sent-q2', 'user', 'Which knot ties a kite line?'),
+          message('sent-a2', 'assistant', 'A bowline, tied'),
+          message('card-1', 'assistant', '').copyWith(
+            metadata: const {'restoredDesktopDecision': true},
+          ),
+        ].indexed)
+          shown.copyWith(timestamp: DateTime.utc(2026, 11, 11, 9, index)),
       ];
       check(
         keepShownHermesMessageIds(second, shown).map((m) => m.id),
       ).deepEquals(['sent-q1', 'sent-a1', 'sent-q2', 'sent-a2']);
+      // These rows have no time: the one each was sent at stays.
+      check(
+        keepShownHermesMessageIds(second, shown).map(knownMessageTime),
+      ).deepEquals(shown.take(4).map(knownMessageTime));
+      check(shown.map(knownMessageTime)).not((it) => it.contains(null));
 
       // A turn sent from elsewhere comes after them, under its own ids.
       final longer = hermesMessagesToChatMessages([

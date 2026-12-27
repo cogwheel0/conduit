@@ -430,6 +430,38 @@ void main() {
       },
     );
 
+    test('the structure signature follows the times that lines are drawn '
+        'from, and no token of an answer', () {
+      final container = buildContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages([_assistantMessage(content: 'Tide')]);
+      String signature() => container.read(chatMessageStructureSignatureProvider);
+
+      var last = signature();
+      notifier.updateMessageById(
+        'assistant-1',
+        (current) => current.copyWith(content: 'Tides turn at noon'),
+      );
+      expect(signature(), last);
+
+      for (final (what, change) in <(String, ChatMessage Function(ChatMessage))>[
+        (
+          'its time',
+          (m) => m.copyWith(timestamp: DateTime.utc(2026, 11, 8, 14, 2)),
+        ),
+        (
+          'its end',
+          (m) => m.copyWith(answerEndedAt: DateTime.utc(2026, 11, 8, 14, 5)),
+        ),
+        ('no time', (m) => m.copyWith(timeUnknown: true)),
+      ]) {
+        notifier.updateMessageById('assistant-1', change);
+        expect(signature(), isNot(last), reason: what);
+        last = signature();
+      }
+    });
+
     test('the chat\'s citation numbering is kept while an answer streams, '
         'and built again when its sources change', () async {
       final container = buildContainer();
