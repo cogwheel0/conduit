@@ -9,7 +9,9 @@ use gpui_kit::{AnyElement, App, Context, Entity, Role, SharedString, div, px};
 
 use super::{ChatPane, send_refusal};
 use crate::l10n::ActiveL10n as _;
+use crate::stores::Stores;
 use crate::stores::chat::ChatStore;
+use crate::stores::navigation::hermes_session_of;
 
 /// That `store`'s chat couldn't be read, why where that is known, and Try
 /// Again; None while there is something of it to show.
@@ -54,6 +56,19 @@ pub(super) fn page(store: &Entity<ChatStore>, t: &ConduitTheme, cx: &App) -> Opt
             )
             .into_any_element(),
     )
+}
+
+/// What the sidebar calls the chat of `s`, for its page while the chat itself
+/// isn't read.
+pub(super) fn listed_title(stores: &Stores, s: &ChatStore, cx: &App) -> Option<String> {
+    let id = s.chat_id();
+    match hermes_session_of(id) {
+        Some(session) => {
+            let areas = stores.areas.read(cx);
+            areas.hermes_session(session).map(|s| s.title.clone())
+        }
+        None => stores.chat_list.read(cx).find(id).map(|c| c.title.clone()),
+    }
 }
 
 impl ChatPane {

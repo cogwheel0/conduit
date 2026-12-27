@@ -44,6 +44,40 @@ fn a_chat_that_cannot_be_read_says_so_until_it_is(cx: &mut TestAppContext) {
     assert_eq!(said(vcx), (false, 1), "with its messages there");
 }
 
+/// Its page is headed as the sidebar calls the chat, on either side.
+#[gpui_kit::test]
+fn a_chat_that_cannot_be_read_keeps_its_listed_title(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsList>(
+        serde_json::from_value(serde_json::json!({
+            "chats": [{"id": "chat-a", "title": "Bean rows", "updatedAtMs": 1}]
+        }))
+        .unwrap(),
+    );
+    stores.chat_list.update(vcx, |l, cx| l.on_chats_changed(cx));
+    let sessions = serde_json::json!({
+        "sessions": [{"id": "s1", "chatId": "local:hermes_s1", "title": "Kite repairs"}]
+    });
+    stores.areas.update(vcx, |a, cx| {
+        a.adopt_hermes(serde_json::from_value(sessions).unwrap(), cx)
+    });
+    for (chat, title) in [
+        ("chat-a", Some("Bean rows")),
+        ("local:hermes_s1", Some("Kite repairs")),
+        ("chat-b", None),
+    ] {
+        let away = conduit_daemon::protocol::error("net.connectionFailed", "away");
+        daemon.once::<methods::ChatsGet>(Err(away));
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        vcx.run_until_parked();
+        let listed = pane.read_with(vcx, |p, cx| {
+            let store = p.chat.as_ref().unwrap().store.read(cx);
+            crate::views::chat_pane::not_loaded::listed_title(&p.stores, store, cx)
+        });
+        assert_eq!(listed.as_deref(), title, "{chat}");
+    }
+}
+
 /// A regeneration that failed is a notice, unless its answer says so itself.
 #[gpui_kit::test]
 fn a_failed_regeneration_is_told_once(cx: &mut TestAppContext) {

@@ -4619,6 +4619,7 @@ impl Render for ChatPane {
                 (
                     s.title()
                         .map(str::to_string)
+                        .or_else(|| not_loaded::listed_title(&self.stores, s, cx))
                         .filter(|t| !t.is_empty())
                         .unwrap_or_else(|| l10n.desktop_new_conversation()),
                     s.temporary,
