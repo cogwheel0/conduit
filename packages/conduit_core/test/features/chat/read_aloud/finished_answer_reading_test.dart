@@ -30,6 +30,7 @@ ChatMessage _message(
   ChatMessageError? error,
   int versions = 0,
   String? by,
+  bool byServer = false,
 }) => ChatMessage(
   id: id,
   role: role,
@@ -37,6 +38,7 @@ ChatMessage _message(
   timestamp: _at,
   model: 'heron',
   isStreaming: writing,
+  serverWritten: byServer ? 'subagentResults' : null,
   error: error,
   metadata: by == null ? null : {kMessageAuthorIdMetadataKey: by},
   versions: [
@@ -315,6 +317,100 @@ void main() {
     messages.show([question, first, _message('b2', text: 'Midnight.')]);
     pass();
     check(speech.heard).deepEquals(['b2']);
+  });
+
+  run('an answer that ended while the app was away is not read on return', () {
+    void leavesAsItIsWritten() {
+      messages.show([question, _message('a1', text: 'No', writing: true)]);
+      pass();
+      inFront = false;
+      reader.noLongerInFront();
+      pass();
+      inFront = true;
+      pass();
+    }
+
+    // Told of only now, at once or with the words it missed first.
+    leavesAsItIsWritten();
+    messages.show([question, _message('a1', text: 'Noon.')]);
+    pass();
+    leavesAsItIsWritten();
+    messages.show([question, _message('a1', text: 'Noon', writing: true)]);
+    pass(const Duration(milliseconds: 100));
+    messages.show([question, _message('a1', text: 'Noon.', versions: 1)]);
+    pass();
+    check(speech.asked).isEmpty();
+
+    // Still written after the return, it ends in front.
+    leavesAsItIsWritten();
+    messages.show([question, _message('a1', text: 'Noon', writing: true)]);
+    pass();
+    messages.show([question, _message('a1', text: 'Noon.', versions: 2)]);
+    pass();
+    check(speech.heard).deepEquals(['a1']);
+  });
+
+  run('an answer asked for again while it waits is read in its new words', () {
+    answer('a1', 'Noon.');
+    pass();
+    answer('a2', 'Midnight.', before: afterNoon);
+    pass();
+    messages.show([...afterNoon, _message('a2', writing: true, versions: 1)]);
+    pass();
+    speech.stop();
+    pass();
+    check(speech.asked.map((asked) => asked.$1)).deepEquals(['a1']);
+    messages.show([...afterNoon, _message('a2', text: 'Six.', versions: 1)]);
+    pass();
+    check(speech.asked.last).equals(('a2', 'Six.'));
+  });
+
+  run('one stopped and asked for again at once is read', () {
+    messages.show([question, _message('a1', writing: true)]);
+    pass();
+    stopped({'a1'});
+    messages.show([question, _message('a1', text: 'Noo')]);
+    pass(const Duration(milliseconds: 100));
+    messages.show([question, _message('a1', writing: true, versions: 1)]);
+    pass();
+    messages.show([question, _message('a1', text: 'Noon.', versions: 1)]);
+    pass();
+    check(speech.asked).deepEquals([('a1', 'Noon.')]);
+  });
+
+  run('a report of the server\'s is no question: the answer goes on', () {
+    messages.show([question, _message('a1', writing: true)]);
+    pass();
+    final first = [
+      question,
+      _message('a1', text: 'I look.'),
+      _message('r1', role: 'user', text: 'Done.', byServer: true),
+    ];
+    messages.show(first.take(2).toList());
+    pass(const Duration(milliseconds: 100));
+    messages.show([...first, _message('a2', text: 'No', writing: true)]);
+    pass();
+    check(speech.asked).isEmpty();
+    messages.show([...first, _message('a2', text: 'Noon.')]);
+    pass();
+    check(speech.asked.map((asked) => asked.$1)).deepEquals(['a2']);
+    check(speech.asked.single.$2).contains('Noon.');
+  });
+
+  run('a stop takes the whole answer, over a row between its messages', () {
+    messages.show([question, _message('a1', writing: true)]);
+    pass();
+    final first = [
+      question,
+      _message('a1', text: 'I look.'),
+      _message('t1', role: 'tool', text: 'Tides.').copyWith(model: null),
+    ];
+    messages.show([...first, _message('a2', writing: true)]);
+    pass();
+    container.read(stopGenerationProvider)();
+    messages.show([...first, _message('a2', text: 'Noo')]);
+    pass();
+    check(speech.asked).isEmpty();
   });
 
   run('a reading still prepared ends with the page, one that is heard not', () {

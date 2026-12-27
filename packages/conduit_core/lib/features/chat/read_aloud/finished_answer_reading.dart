@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show transcriptRowLayouts;
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -19,6 +20,10 @@ import 'text_to_speech_controller.dart';
 /// stored copy can bring the last words.
 const _settles = Duration(milliseconds: 400);
 
+/// How long an answer has to go on being written after the return to the app
+/// for its end to count as seen: what was written meanwhile comes at once.
+const _goesOn = Duration(milliseconds: 700);
+
 /// The readers there are, for the Stop of an answer to reach them.
 final finishedAnswerReadersProvider = Provider<FinishedAnswerReaders>(
   (_) => FinishedAnswerReaders(),
@@ -30,8 +35,12 @@ class FinishedAnswerReaders {
   /// The answers [ids] were stopped: they are not read.
   void answersStopped(Set<String> ids) {
     for (final reader in _readers) {
-      for (final turn in reader._turns) {
-        turn.stopped.addAll(ids);
+      for (final message in reader._messages) {
+        if (!ids.contains(message.id)) continue;
+        for (final turn in reader._turns) {
+          if (!turn.ids.contains(message.id)) continue;
+          turn.stopped[message.id] = message.versions.length;
+        }
       }
     }
   }
@@ -41,13 +50,30 @@ class FinishedAnswerReaders {
 /// and those of any other answer beside it.
 class _Turn {
   final ids = <String>{};
-  final stopped = <String>{};
+
+  /// The messages stopped, each with the versions it had: asked for again, it
+  /// is another answer.
+  final stopped = <String, int>{};
 
   /// Runs while none of it is being written.
   Timer? settling;
 
-  /// Whether the chat was in front as that began, and has been since.
-  bool inFront = false;
+  /// Whether the chat was left since it was last seen being written there.
+  bool left = false;
+
+  /// Runs from the first words that come after the return.
+  Timer? returned;
+
+  void leave() {
+    left = true;
+    returned?.cancel();
+    returned = null;
+  }
+
+  void cancel() {
+    settling?.cancel();
+    returned?.cancel();
+  }
 }
 
 typedef _Answer = ({List<String> ids, String text, AnswerOwner owner});
@@ -70,12 +96,14 @@ class FinishedAnswerReader {
         chatMessagesProvider.select(
           (messages) => [
             for (final message in messages)
-              if (message.isStreaming) message.id,
+              // With its length: that more is written tells, too.
+              if (message.isStreaming)
+                '${message.id} ${message.content.length}',
           ].join('\n'),
         ),
-        (_, ids) => _writing({
-          for (final id in ids.split('\n'))
-            if (id.isNotEmpty) id,
+        (_, _) => _writing({
+          for (final message in _messages)
+            if (message.isStreaming) message.id,
         }),
         fireImmediately: true,
       ),
@@ -117,6 +145,8 @@ class FinishedAnswerReader {
   /// once, however often it ends.
   final _taken = <(String, int)>{};
 
+  List<ChatMessage> get _messages => _container.read(chatMessagesProvider);
+
   Object get _conversation =>
       _container.read(chatPicksSessionProvider.notifier).conversation;
 
@@ -134,7 +164,7 @@ class FinishedAnswerReader {
 
   void _forgetTurns() {
     for (final turn in _turns) {
-      turn.settling?.cancel();
+      turn.cancel();
     }
     _turns.clear();
   }
@@ -151,13 +181,17 @@ class FinishedAnswerReader {
   /// dropped, what would sound later, and what just ended. What sounds goes on.
   void noLongerInFront() {
     for (final turn in _turns) {
-      turn.inFront = false;
+      turn.leave();
     }
     _dropUnheard();
   }
 
   void _dropUnheard() {
     _waiting.clear();
+    _endUnheard();
+  }
+
+  void _endUnheard() {
     final id = _reading;
     if (id == null || _sounds) return;
     _reading = null;
@@ -169,6 +203,9 @@ class FinishedAnswerReader {
 
   void _writing(Set<String> writing) {
     _leaveIfAnother();
+    // Asked for again: its old words are not read any more.
+    _waiting.removeWhere((answer) => answer.ids.any(writing.contains));
+    if (writing.contains(_reading)) _endUnheard();
     for (final id in writing) {
       if (_turns.any((turn) => turn.ids.contains(id))) continue;
       final turn = _turns.lastOrNull;
@@ -182,50 +219,58 @@ class FinishedAnswerReader {
       if (turn.ids.any(writing.contains)) {
         turn.settling?.cancel();
         turn.settling = null;
+        if (!isInFront()) {
+          turn.leave();
+        } else if (turn.left) {
+          turn.returned ??= Timer(_goesOn, () => turn.left = false);
+        }
       } else if (turn.settling == null) {
         // Where it ended is where it counts.
-        turn.inFront = isInFront();
+        if (!isInFront()) turn.leave();
+        turn.returned?.cancel();
+        turn.returned = null;
         turn.settling = Timer(_settles, () => _ended(turn));
       }
     }
   }
 
   /// Whether message [id] goes on with the answer of [turn]: no message of
-  /// the person's stands between them.
+  /// the person's stands between them. A report the server wrote is none.
   bool _sameAnswer(_Turn turn, String id) {
-    final messages = _container.read(chatMessagesProvider);
+    final messages = _messages;
     final last = messages.lastIndexWhere((m) => turn.ids.contains(m.id));
     final next = messages.indexWhere((m) => m.id == id);
     return last >= 0 &&
         !messages
             .getRange(last < next ? last : next, last < next ? next : last)
-            .any((message) => message.role == 'user');
+            .any((m) => m.role == 'user' && m.serverWritten == null);
   }
 
   void _ended(_Turn turn) {
     _leaveIfAnother();
     if (!_turns.remove(turn)) return;
-    final messages = _container.read(chatMessagesProvider);
-    for (final message in messages) {
-      if (turn.stopped.contains(message.id)) {
-        _taken.add((message.id, message.versions.length));
-      }
-    }
+    final messages = _messages;
+    _taken.addAll([for (final e in turn.stopped.entries) (e.key, e.value)]);
     final answer = _answerOf(messages, turn);
     if (answer == null) return;
     final last = messages.lastWhere((m) => m.id == answer.ids.last);
     // Taken also when it isn't read: switched on later, nothing is caught up.
     if (!_taken.add((last.id, last.versions.length))) return;
-    if (!turn.inFront || !_mayRead) return;
+    if (turn.left || !_mayRead) return;
     _waiting.add(answer);
     _next();
   }
 
-  /// The answer that [turn] wrote last, with all rows of its response but
-  /// those stopped: the shown one of a comparison. Null when it failed or says
+  /// The answer that [turn] wrote last, with all rows of its response: the
+  /// shown one of a comparison. One stopped is left out with all it said
+  /// before, not another person's beside it. Null when it failed or says
   /// nothing.
   _Answer? _answerOf(List<ChatMessage> messages, _Turn turn) {
-    bool stopped(ChatMessage m) => turn.stopped.contains(m.id);
+    final stoppedOf = {
+      for (final m in messages)
+        if (turn.stopped[m.id] == m.versions.length) (m.authorUserId,),
+    };
+    bool stopped(ChatMessage m) => stoppedOf.contains((m.authorUserId,));
     final index = messages.lastIndexWhere(
       (m) => turn.ids.contains(m.id) && !stopped(m),
     );
@@ -272,9 +317,7 @@ class FinishedAnswerReader {
     }
     _leaveIfAnother();
     if (!_mayRead) return _waiting.clear();
-    final shown = {
-      for (final message in _container.read(chatMessagesProvider)) message.id,
-    };
+    final shown = {for (final message in _messages) message.id};
     while (_waiting.isNotEmpty) {
       final answer = _waiting.removeAt(0);
       if (!answer.ids.every(shown.contains)) continue;
