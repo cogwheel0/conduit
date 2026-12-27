@@ -63,8 +63,8 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
-    TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
+    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, SearchState,
+    Trigger, TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
     model_description, model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
@@ -246,6 +246,7 @@ pub enum PickerAction {
 }
 
 mod comparison;
+mod empty_menu;
 mod given;
 mod outside;
 mod picker;
@@ -3695,19 +3696,14 @@ impl ChatComposer {
             TriggerKind::Knowledge => l10n.desktop_knowledge_menu(),
             TriggerKind::Skill => l10n.workspace_skills(),
         };
-        let empty = match menu.trigger.kind {
-            TriggerKind::Prompt | TriggerKind::HermesArgs if hermes => {
-                l10n.desktop_no_commands_match()
-            }
-            TriggerKind::Prompt | TriggerKind::HermesArgs => l10n.desktop_no_prompts_match(),
-            TriggerKind::Model if paths => l10n.desktop_no_files_match(),
-            TriggerKind::Model => l10n.desktop_no_models_available(),
-            TriggerKind::Knowledge => l10n.desktop_no_knowledge_match(),
-            TriggerKind::Skill => l10n.desktop_no_skills_match(),
-        };
+        let (state, empty) =
+            empty_menu::text(menu.trigger.kind, paths, self.composer.read(cx), &l10n);
         let entries = self.entries(cx);
         // A command's free words with nothing to complete are just words.
-        if menu.trigger.kind == TriggerKind::HermesArgs && entries.is_empty() {
+        if menu.trigger.kind == TriggerKind::HermesArgs
+            && entries.is_empty()
+            && state != SearchState::Failed
+        {
             return None;
         }
         let total = entries.len();
@@ -3809,6 +3805,9 @@ impl ChatComposer {
             .when(total == 0, |d| {
                 d.child(
                     div()
+                        .id("composer-menu-empty")
+                        .role(Role::Status)
+                        .aria_label(SharedString::from(empty.clone()))
                         .px(px(8.))
                         .py(px(6.))
                         .text_size(px(m.control))

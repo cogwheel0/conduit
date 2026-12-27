@@ -52,11 +52,13 @@ use gpui_kit::{
 mod aside;
 mod comparison;
 mod kind;
+mod model_lines;
 mod new_chat;
 mod owed;
 mod pins;
 mod settings;
 pub use aside::RequestTicket;
+pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
 
@@ -962,6 +964,9 @@ pub struct ComposerStore {
     pub skill_results: Vec<SkillSummary>,
     /// The query each list answers, once it has answered.
     searched: [Option<String>; 5],
+    search_states: [SearchState; 5],
+    /// The read of [`Self::prompts`]: until it is answered they are none.
+    prompts_state: SearchState,
     pub attachments: Vec<Attachment>,
     /// Files still being read or uploaded when their draft was taken
     /// ([`Self::take_draft`]): their upload lands here, and they go back
@@ -1098,9 +1103,19 @@ pub struct CompositionTicket {
     round: u64,
 }
 
+/// What the last search for a list says of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SearchState {
+    Searching,
+    #[default]
+    Answered,
+    /// Whether something matches is not known; typing on asks again.
+    Failed,
+}
+
 /// Which list a search fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Search {
+pub enum Search {
     Mentions = 0,
     Context = 1,
     Skills = 2,
@@ -1170,6 +1185,8 @@ impl ComposerStore {
             context_results: vec![],
             skill_results: vec![],
             searched: [None, None, None, None, None],
+            search_states: Default::default(),
+            prompts_state: SearchState::default(),
             attachments: vec![],
             parked: vec![],
             web_search: false,
@@ -2135,6 +2152,7 @@ impl ComposerStore {
         self.arg_results = None;
         for slot in [Search::HermesPaths, Search::HermesArgs] {
             self.searched[slot as usize] = None;
+            self.search_states[slot as usize] = SearchState::default();
             self._searches[slot as usize] = None;
         }
     }
@@ -2155,6 +2173,8 @@ impl ComposerStore {
         self.hermes_catalog_round += 1;
         if self.prompts_hermes {
             self.prompts = None;
+            // Read anew with the next letter typed: not known until then.
+            self.prompts_state = SearchState::Searching;
             self.hermes_commands.clear();
         }
         if self.options.hermes_paths {
@@ -2768,6 +2788,7 @@ impl ComposerStore {
             return;
         }
         self.prompts = Some(vec![]);
+        self.prompts_state = SearchState::Searching;
         self.prompts_hermes = hermes;
         self.prompts_connection = hermes.then(|| hermes_connection.clone()).flatten();
         let scope = self.scope;
@@ -2790,12 +2811,14 @@ impl ComposerStore {
                     match result {
                         Ok(catalog) => {
                             s.prompts = Some(hermes_prompts(&catalog));
+                            s.prompts_state = SearchState::Answered;
                             s.hermes_commands = catalog.commands;
                             s.hermes_commands_failed = false;
                         }
                         Err(e) => {
                             log::info!("hermes.catalog: {e}");
                             s.prompts = None;
+                            s.prompts_state = SearchState::Failed;
                             s.hermes_commands.clear();
                             s.hermes_commands_failed = true;
                         }
@@ -2816,10 +2839,14 @@ impl ComposerStore {
                     return;
                 }
                 match result {
-                    Ok(list) => s.prompts = Some(list.prompts),
+                    Ok(list) => {
+                        s.prompts = Some(list.prompts);
+                        s.prompts_state = SearchState::Answered;
+                    }
                     Err(e) => {
                         log::info!("prompts.list: {e}");
                         s.prompts = None;
+                        s.prompts_state = SearchState::Failed;
                     }
                 }
                 cx.notify();
@@ -2894,6 +2921,14 @@ impl ComposerStore {
         );
     }
 
+    pub fn search_state(&self, search: Search) -> SearchState {
+        self.search_states[search as usize]
+    }
+
+    pub fn prompts_state(&self) -> SearchState {
+        self.prompts_state
+    }
+
     /// Asks `M` 150 ms after `query` last changed, and keeps its answer.
     /// Replacing the task drops a search still waiting: only the query
     /// typed last is asked, once its pause is over. A failed one empties
@@ -2916,6 +2951,7 @@ impl ComposerStore {
             return;
         }
         self.searched[slot] = Some(query.to_string());
+        self.search_states[slot] = SearchState::Searching;
         let rpc = self.rpc.clone();
         let scope = self.scope;
         self._searches[slot] = Some(cx.spawn(
@@ -2929,9 +2965,13 @@ impl ComposerStore {
                         return;
                     }
                     match result {
-                        Ok(r) => keep(s, r),
+                        Ok(r) => {
+                            s.search_states[slot] = SearchState::Answered;
+                            keep(s, r)
+                        }
                         Err(e) => {
                             log::info!("composer search: {e}");
+                            s.search_states[slot] = SearchState::Failed;
                             keep(s, M::Result::default());
                             // The same query may be asked again.
                             s.searched[slot] = None;
@@ -5260,6 +5300,8 @@ impl ComposerStore {
         self.context_results.clear();
         self.skill_results.clear();
         self.searched = [None, None, None, None, None];
+        self.search_states = Default::default();
+        self.prompts_state = SearchState::default();
         // Held copies only: a LibreChat copy is the last account's, and its
         // id is never sent once another account is in use.
         let held = self
@@ -5595,38 +5637,6 @@ pub fn is_apple_on_device(model: &ModelSummary) -> bool {
     model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_on_device")
 }
 
-/// What the core says of `model`, in the app's language: of the Hermes agent it
-/// offers itself (`kHermesDefaultModelId`) and of Apple's models.
-fn core_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> Option<String> {
-    if model.id == "hermes:agent:default" {
-        Some(l10n.model_picker_hermes_subtitle())
-    } else if is_apple_on_device(model) {
-        Some(l10n.model_picker_apple_on_device_subtitle())
-    } else if model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_pcc") {
-        Some(l10n.model_picker_apple_pcc_subtitle())
-    } else {
-        None
-    }
-}
-
-/// `model`'s description, as the `@` menu shows it ([`core_description`]).
-pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
-    core_description(model, l10n)
-        .or_else(|| model.description.clone())
-        .unwrap_or_default()
-}
-
-/// The line under `model`'s name in the picker: where it runs, as on the phone
-/// (Apple's model, a coding agent, a device's model), else its connection.
-pub fn picker_row_line(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
-    if is_apple_on_device(model) {
-        return l10n.desktop_apple_on_this_mac();
-    }
-    model_place(model)
-        .or_else(|| model.connection.clone())
-        .unwrap_or_default()
-}
-
 /// The list an open picker keeps, and whose it is.
 struct PickerList {
     list: ModelList,
@@ -5721,40 +5731,6 @@ pub fn picker_rows(
         agents_section(&mut rows, agents);
     }
     rows
-}
-
-/// Models whose name, id, or a line the picker or the `@` menu shows with them
-/// matches `query` (a server's own description of one doesn't count): those
-/// that start with it first, and last those only a line names.
-pub fn match_models<'a>(
-    query: &str,
-    models: &'a [ModelSummary],
-    limit: usize,
-    l10n: &crate::l10n::L10n,
-) -> Vec<&'a ModelSummary> {
-    let query = query.to_lowercase();
-    let (mut starts, mut contains, mut beside) = (vec![], vec![], vec![]);
-    for m in models {
-        let (name, id) = (m.name.to_lowercase(), m.id.to_lowercase());
-        if name.starts_with(&query) || id.starts_with(&query) {
-            starts.push(m);
-        } else if name.contains(&query) || id.contains(&query) {
-            contains.push(m);
-        } else if m
-            .connection
-            .iter()
-            .cloned()
-            .chain([picker_row_line(m, l10n)])
-            .chain(core_description(m, l10n))
-            .any(|at| at.to_lowercase().contains(&query))
-        {
-            beside.push(m);
-        }
-    }
-    starts.extend(contains);
-    starts.extend(beside);
-    starts.truncate(limit);
-    starts
 }
 
 /// A Hermes catalog's `/` commands as the menu lists prompts: `/name`,
