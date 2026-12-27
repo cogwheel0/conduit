@@ -1,6 +1,8 @@
 /// The message box's drafts, without a widget: what is sent, saved and left.
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
@@ -16,6 +18,9 @@ final class _Store extends ComposerDraftStore {
   final rows = <String, String>{};
   final fails = <String>{};
 
+  /// Holds the next write until it is completed, with an error to refuse it.
+  Completer<void>? held;
+
   @override
   Future<String?> read(String scope, String chatId) async => rows[chatId];
 
@@ -25,6 +30,9 @@ final class _Store extends ComposerDraftStore {
     String chatId,
     String Function(String row) content,
   ) async {
+    final held = this.held;
+    this.held = null;
+    await held?.future;
     if (fails.contains(chatId)) throw StateError('Synthetic disk failure');
     rows[chatId] = content(rows[chatId] ?? '');
   }
@@ -222,4 +230,19 @@ void main() {
       },
     );
   }
+
+  test('words left in another chat whose write is on its way as the box closes, '
+      'and fails then, are written after all', () async {
+    await box.bind(chat('local:tide', temporary: true));
+    await type('Half a thought');
+    await box.bind(chat('other'));
+    final write = store.held = Completer<void>();
+    final aside = boxes.savedAside('local:tide', chat('stored'));
+    final closed = box.dispose();
+    await pumpEventQueue();
+    check(store.rows['stored']).isNull();
+    write.completeError(StateError('Synthetic disk failure'));
+    await (aside, closed).wait;
+    check(store.rows['stored']).equals('Half a thought');
+  });
 }

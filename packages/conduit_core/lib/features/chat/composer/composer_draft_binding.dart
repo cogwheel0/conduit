@@ -591,7 +591,16 @@ class ComposerDraftBinding {
     await _write(draft);
   }
 
-  Future<void> _write(_Draft draft) async {
+  /// The writes on their way, which can still fail.
+  final _writing = <Future<void>>{};
+
+  Future<void> _write(_Draft draft) {
+    final write = _writeNow(draft);
+    _writing.add(write);
+    return write.whenComplete(() => _writing.remove(write));
+  }
+
+  Future<void> _writeNow(_Draft draft) async {
     if (draft.context case final left when left.store == null) {
       final store = left.temporary || _disposed ? null : storeOf?.call(left);
       if (store == null) return;
@@ -972,9 +981,9 @@ class ComposerDraftBinding {
   Future<void> flush() async {
     if (_disposed) return;
     final context = _context;
-    final left = _writeAll((draft) => draft.unsaved);
     await _save();
-    await left;
+    await Future.wait([..._writing]);
+    await _writeAll((draft) => draft.unsaved);
     await context?.store?.flush();
   }
 
