@@ -284,6 +284,12 @@ AttachmentRoute attachmentRouteForChat(
   );
 }
 
+/// Runs [send] as a message on its way ([MessagesOnTheirWay]).
+Future<T> _onItsWay<T>(
+  dynamic ref,
+  Future<T> Function() send,
+) => (ref.read(messagesOnTheirWayProvider) as MessagesOnTheirWay).during(send);
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -358,7 +364,7 @@ Future<void> durableSend(
 
   /// The person's yes to what this message takes to the account's server.
   EarlierMessagesYes? agreed,
-}) => _whileNewChatSettingsTaken(ref, () async {
+}) => _whileNewChatSettingsTaken(ref, () => _onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
       case final ready?) {
@@ -973,7 +979,7 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-});
+}));
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

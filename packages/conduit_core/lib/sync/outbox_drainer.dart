@@ -15,7 +15,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
-    show redirectsToDefaultHttps;
+    show redirectsToHttps;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException;
 import 'package:conduit_core/sync/backoff.dart';
@@ -838,7 +838,7 @@ class OutboxDrainer {
     // It may have been stopped while that was asked.
     if (completion && await _handledAsStopped(op)) return;
     final notTaken =
-        error is DioException && redirectsToDefaultHttps(error.response) ||
+        error is DioException && redirectsToHttps(error.response) ||
         error is ChatCompletionHttpException && error.httpsOnly;
     if (waits || notTaken) {
       return _waitForServer(op, notTaken: notTaken, httpsOnly: !waits);

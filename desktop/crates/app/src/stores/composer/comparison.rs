@@ -1,10 +1,12 @@
 //! Compare Models: which of the chosen models alone use a switch that is on,
 //! as the core says it (`composer.comparison`).
 
-use conduit_protocol::{ComparisonFeaturesDto, ComparisonQuery, Event, methods};
+use conduit_protocol::{
+    ComparisonFeaturesDto, ComparisonQuery, Event, ModelList, ModelSummary, methods,
+};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
-use super::ComposerStore;
+use super::{ComposerStore, find_model};
 
 /// What was asked last, by whom and in which daemon session, and its answer:
 /// nothing until it is there, and nothing when it can't be had.
@@ -16,9 +18,42 @@ pub(super) struct Comparison {
     stale: bool,
     answer: ComparisonFeaturesDto,
     _task: Option<Task<()>>,
+    /// Every model chosen so far: one refused as it is gone from the list is
+    /// still called what it was.
+    chosen: Vec<ModelSummary>,
 }
 
 impl ComposerStore {
+    /// The models the next message can be compared with, as the core offers
+    /// them: not the one it goes to first.
+    pub fn comparable_models(&self) -> Vec<ModelSummary> {
+        let first = self.next_model().map(|m| &m.id);
+        self.models
+            .iter()
+            .flat_map(|list| &list.models)
+            .filter(|m| m.comparable && Some(&m.id) != first)
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn chosen_to_compare(&mut self, model: &ModelSummary) {
+        let chosen = &mut self.comparison.chosen;
+        chosen.retain(|m| m.id != model.id);
+        chosen.push(model.clone());
+    }
+
+    /// The models to name in a sentence: those listed, and those chosen to
+    /// compare with that no longer are.
+    pub fn models_to_name(&self) -> Option<ModelList> {
+        let mut list = self.models.clone().unwrap_or_default();
+        for model in &self.comparison.chosen {
+            if find_model(&list, &model.id).is_none() {
+                list.models.push(model.clone());
+            }
+        }
+        (!list.models.is_empty() || self.models.is_some()).then_some(list)
+    }
+
     /// Asks for the next message's comparison once it differs from the last one
     /// asked for. Nothing is asked while no switch is on that it could tell of.
     pub fn ask_comparison(&mut self, cx: &mut Context<Self>) {
@@ -47,6 +82,7 @@ impl ComposerStore {
         // To the same question the last answer stands until the next is there.
         let last = std::mem::take(&mut self.comparison);
         self.comparison = Comparison {
+            chosen: last.chosen,
             asked,
             answer: if same {
                 last.answer

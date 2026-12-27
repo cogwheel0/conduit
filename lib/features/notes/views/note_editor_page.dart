@@ -815,7 +815,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return;
         }
         setState(() => _isLoading = false);
-        _showError(e.toString());
+        // The page itself says that the note is gone.
+        if (e is DioException && e.response?.statusCode == 404) return;
+        _showError(AppLocalizations.of(context)!.errorMessage);
       }
     }
   }

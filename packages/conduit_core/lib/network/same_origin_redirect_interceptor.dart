@@ -95,9 +95,8 @@ bool redirectsToHttps(Response<dynamic>? response) {
   return to != null && to.path == from!.path && to.query == from.query;
 }
 
-/// Whether [response] is such an answer with both ports the default: where a
-/// message waits for another address of the server, and what the request
-/// carried may go along ([isCredentialSafeRedirectTarget]).
+/// Whether [response] is such an answer with both ports the default: what the
+/// request carried may go along ([isCredentialSafeRedirectTarget]).
 bool redirectsToDefaultHttps(Response<dynamic>? response) =>
     redirectsToHttps(response) && leadsToHttpsOfItsHost(response);
 

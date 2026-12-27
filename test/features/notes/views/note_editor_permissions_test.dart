@@ -1700,23 +1700,23 @@ void main() {
     },
   );
 
-  testWidgets('a 403 on open says access is gone, not that the note is gone', (
-    tester,
-  ) async {
-    final api = _DetailApi(
-      detailError: DioException(
-        requestOptions: RequestOptions(path: '/api/v1/notes/note-1'),
-        response: Response<void>(
-          requestOptions: RequestOptions(path: '/api/v1/notes/note-1'),
-          statusCode: 403,
-        ),
+  testWidgets('a refused opening says on the page alone whether the access or '
+      'the note is gone', (tester) async {
+    for (final status in [403, 404]) {
+      final request = RequestOptions(path: '/api/v1/notes/note-1');
+      final refusal = DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status)
+          ..data = const {'detail': 'Refused'},
         type: DioExceptionType.badResponse,
-      ),
-    );
-    await pumpEditor(tester, api);
-
-    expect(find.text(l10n(tester).noteNoAccess), findsOneWidget);
-    expect(find.text(l10n(tester).noteNotFound), findsNothing);
+      );
+      await pumpEditor(tester, _DetailApi(detailError: refusal));
+      final l = l10n(tester);
+      final words = status == 403 ? l.noteNoAccess : l.noteNotFound;
+      expect(find.text(words), findsOneWidget);
+      expect(find.textContaining('DioException'), findsNothing);
+      await closeEditor(tester);
+    }
   });
 
   testWidgets('an account switched while the note loads never hydrates it', (

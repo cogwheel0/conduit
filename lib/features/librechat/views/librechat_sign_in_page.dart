@@ -38,11 +38,11 @@ class _LibreChatSignInPageState extends ConsumerState<LibreChatSignInPage> {
     final session = ref.watch(libreChatSessionProvider).value;
     final inCharge =
         ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
-    // Signed in again, its form stays as it is until routing leaves the page.
+    // Signed in again, with this account or another, its form stays as it is
+    // until routing leaves the page.
     _ended = switch (session) {
       LibreChatNeedsSignIn(:final account) when inCharge => account,
-      LibreChatSignedInState(:final account) when account.id == _ended?.id =>
-        _ended,
+      LibreChatSignedInState() => _ended,
       _ => null,
     };
     final ended = _ended;

@@ -125,10 +125,13 @@ impl KnowledgePicker {
 
     /// The folder's knowledge now: none of it is offered.
     pub fn set_taken(&mut self, taken: &[FolderKnowledgeItem], cx: &mut Context<Self>) {
-        self.taken = taken
+        let taken: HashSet<_> = taken
             .iter()
             .map(|k| (k.r#type.clone(), k.id.clone()))
             .collect();
+        // Each one added is a row above the list, which pushes it down.
+        self.unseen |= !taken.is_subset(&self.taken);
+        self.taken = taken;
         self.highlighted = self
             .highlighted
             .min(self.offered().count().saturating_sub(1));
@@ -784,6 +787,69 @@ mod tests {
         vcx.run_until_parked();
         let (bottom, end) = ends(vcx);
         assert!(bottom < end, "{bottom} of {end}");
+    }
+
+    /// Each one added puts a row above the list. In a low sheet it stays in
+    /// view all the same, its field and Done with it, added by Return or by a
+    /// click. One taken out above leaves the sheet where the user has it.
+    #[gpui_kit::test]
+    fn the_list_stays_in_view_as_rows_are_added_above_it(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        allotment(&daemon);
+        library(&daemon);
+        let sheet = open(vcx, stores);
+        let list = picker(&sheet, vcx);
+        let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        VisualTestContext::from_window(window, vcx)
+            .simulate_resize(gpui_kit::size(px(WIDTH), px(480.)));
+        // The list's top and bottom, and the footer's top.
+        let place = |vcx: &mut VisualTestContext| {
+            let height = vcx
+                .update_window(window, |_, window, cx| {
+                    for _ in 0..3 {
+                        window.draw(cx).clear(cx);
+                    }
+                    window.viewport_size().height
+                })
+                .unwrap();
+            let list = list.read_with(vcx, |p, _| p.scroll.bounds());
+            (
+                f32::from(list.top()),
+                f32::from(list.bottom()),
+                f32::from(height) - 60.,
+            )
+        };
+        let shown = |vcx: &mut VisualTestContext, after: &str| {
+            let (top, bottom, end) = place(vcx);
+            // Room for the field above it and for Done under it.
+            assert!(
+                top > 40. && bottom + 30. < end,
+                "{after}: {top}, {bottom} of {end}"
+            );
+        };
+        shown(vcx, "opened");
+        for n in 1..=4 {
+            press("enter", vcx);
+            shown(vcx, &format!("Return {n}"));
+        }
+        for n in 1..=4 {
+            click(&list, 1, vcx);
+            shown(vcx, &format!("click {n}"));
+        }
+        let taken =
+            |vcx: &mut VisualTestContext| sheet.read_with(vcx, |s, _| s.edit.knowledge.len());
+        assert_eq!(taken(vcx), 8);
+
+        vcx.update(|_, cx| sheet::scroll_to(0., cx));
+        vcx.run_until_parked();
+        let (top, ..) = place(vcx);
+        sheet.update(vcx, |s, cx| s.remove_knowledge(0, cx));
+        vcx.run_until_parked();
+        assert_eq!(taken(vcx), 7);
+        assert!(
+            place(vcx).0 < top && place(vcx).0 > top - 80.,
+            "the sheet moved"
+        );
     }
 
     /// A page that fails keeps the ones before it, and is asked for again.

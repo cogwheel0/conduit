@@ -12604,7 +12604,7 @@ extension ConduitStrings {
 
   /// Skip
   ///
-  /// Toggle on one question of a Hermes question form that sends no answer for it.
+  /// Toggle on one question of a Hermes question form that sends no answer for it; also the button on a card asking for a sudo password or a secret that goes on without one.
   public var hermesClarifySkip: String { self.table.text("hermesClarifySkip") }
 
   /// Or type your own answer
