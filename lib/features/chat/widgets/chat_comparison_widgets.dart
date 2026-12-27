@@ -797,13 +797,16 @@ List<String> comparisonModelNames(
 /// Words for a refused comparison. Nothing was sent or saved when this shows.
 ///
 /// Pass the server's [models] so the message names models the way the picker
-/// does; without them it falls back to model ids.
+/// does; one it no longer lists has the name it was chosen by, or its id.
 String comparisonAdmissionMessage(
   AppLocalizations l10n,
   ComparisonAdmissionException error, {
   Iterable<Model>? models,
 }) {
-  var names = comparisonModelNames(error.modelIds, models);
+  var names = comparisonModelNames(error.modelIds, [
+    ...error.chosen,
+    ...?models,
+  ]);
   if (names.isEmpty) names = [l10n.chatComparisonUnnamedModel];
   final count = names.length;
   final listed = names.length == 1

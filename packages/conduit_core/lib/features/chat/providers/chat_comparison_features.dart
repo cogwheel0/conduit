@@ -143,17 +143,20 @@ bool comparisonOffers(
     _comparisonTakes(read, model);
 
 /// The ids of those of [models] that a comparison can't hold: another
-/// backend's, or one the server lists no more, once its list is read.
+/// backend's, or one the server lists no more, once its list is read. The
+/// pickers' list leaves out the hidden ones, which a chat can be saved with.
 List<String> comparisonLeavesOut(
   T Function<T>(ProviderListenable<T>) read,
   List<Model> models,
 ) {
   final listed = read(modelsProvider).asData?.value;
+  final told = read(modelsProvider.notifier).allModels;
+  bool isGone(Model model) =>
+      listed != null &&
+      (told != null || !model.isHidden) &&
+      ![...listed, ...?told].any((candidate) => candidate.id == model.id);
   return [
     for (final model in models)
-      if (!_comparisonTakes(read, model) ||
-          listed != null &&
-              !listed.any((candidate) => candidate.id == model.id))
-        model.id,
+      if (!_comparisonTakes(read, model) || isGone(model)) model.id,
   ];
 }
