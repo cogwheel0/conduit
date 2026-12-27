@@ -154,6 +154,39 @@ class ComposerDraftStore {
     ),
   );
 
+  /// Moves the new chats' drafts whose scope is one [where] takes, and their
+  /// recordings, to scope [to]: plain texts, the newest first, below what is
+  /// there. All in one write, which [atWrite] is asked in last: when that
+  /// throws, or anything fails, nothing has moved.
+  Future<void> bring({
+    required bool Function(String scope) where,
+    required String to,
+    required void Function() atWrite,
+  }) => _queue(
+    () => _database.transaction(() async {
+      final drafts = _database.composerDraftsDao;
+      final moving = await drafts.newChatsWhere(where);
+      if (moving.scopes.isEmpty) return;
+      final there = await drafts.readDraft(to, '');
+      if (moving.drafts.isNotEmpty) {
+        await drafts.saveDraft(
+          scope: to,
+          chatId: '',
+          content: [
+            ?there?.content,
+            for (final draft in moving.drafts) draft.content,
+          ].join('\n\n'),
+          updatedAt: _stamp(),
+        );
+      }
+      await _database.composerRecordingsDao.moveNewChats(moving.scopes, to);
+      for (final scope in moving.scopes) {
+        await drafts.deleteDraft(scope, '');
+      }
+      atWrite();
+    }),
+  );
+
   Future<void> _queue(Future<void> Function() operation) {
     return _database.trackComposerDraftWrite(() {
       final write = _pending.then((_) => operation());

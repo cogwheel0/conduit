@@ -14653,6 +14653,10 @@ pub struct ModelSummary {
     /// for every other model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Compare Models offers it (the core's `comparisonOffers`): one of the
+    /// account's own that the pickers show, which a comparison can hold.
+    #[serde(default)]
+    pub comparable: bool,
 }
 
 /// Reply to `models.list`.
@@ -34662,7 +34666,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xfc0bb9255144, // dto ModelSummary
+    0x9fe0856786d3, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport

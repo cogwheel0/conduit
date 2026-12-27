@@ -13,6 +13,30 @@ pub(super) struct Owed {
     saves: u64,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
+    /// What was typed for drafts that could not be read, and left: it goes
+    /// below them once they can be.
+    below: HashMap<DraftKey, String>,
+    /// The ids chats had before: what was asked under one goes on under the
+    /// chat's own.
+    moved: HashMap<String, String>,
+}
+
+/// The seconds until a draft that could not be read is asked for again; the
+/// last one from then on.
+const WAITS: [u64; 3] = [2, 5, 10];
+
+fn waits() -> impl Iterator<Item = Duration> {
+    let last = WAITS[WAITS.len() - 1];
+    let waits = WAITS.into_iter().chain(std::iter::repeat(last));
+    waits.map(Duration::from_secs)
+}
+
+fn joined(stored: &str, typed: &str) -> String {
+    match (stored.trim().is_empty(), typed.trim().is_empty()) {
+        (true, _) => typed.to_string(),
+        (_, true) => stored.to_string(),
+        _ => format!("{stored}\n\n{typed}"),
+    }
 }
 
 impl Owed {
@@ -20,13 +44,40 @@ impl Owed {
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
         self.emptied.clear();
+        self.below.clear();
+        self.moved.clear();
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
-    pub(super) fn rekey(&mut self, from: &DraftKey, to: DraftKey) {
-        if let Some(owed) = self.drafts.remove(from) {
-            self.drafts.insert(to, owed);
+    pub(super) fn rekey(&mut self, from: &str, to: &str) {
+        if from == to {
+            return;
         }
+        self.moved.remove(to);
+        self.moved.insert(from.to_string(), to.to_string());
+        let old = |key: &DraftKey| key.chat_id.as_deref() == Some(from);
+        for (key, typed) in self.below.extract_if(|key, _| old(key)).collect::<Vec<_>>() {
+            let key = self.now(&key);
+            let there = self.below.entry(key).or_default();
+            *there = joined(there, &typed);
+        }
+        for (key, owed) in self
+            .drafts
+            .extract_if(|key, _| old(key))
+            .collect::<Vec<_>>()
+        {
+            let key = self.now(&key);
+            self.drafts.insert(key, owed);
+        }
+    }
+
+    /// `key` under the id its chat has by now.
+    fn now(&self, key: &DraftKey) -> DraftKey {
+        let mut key = key.clone();
+        while let Some(to) = key.chat_id.as_ref().and_then(|id| self.moved.get(id)) {
+            key.chat_id = Some(to.clone());
+        }
+        key
     }
 }
 
@@ -94,6 +145,68 @@ impl ComposerStore {
         }
     }
 
+    /// The draft shown could not be read: it is asked for until it is, and then
+    /// shown above what was typed meanwhile.
+    pub(super) fn read_again(&mut self, cx: &mut Context<Self>) {
+        self._draft_read = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                for wait in waits() {
+                    cx.background_executor().timer(wait).await;
+                    let asked = this.update(cx, |s, cx| {
+                        let key = s.unread_key()?;
+                        Some(s.get_draft(&key, cx))
+                    });
+                    let Ok(Some(call)) = asked else {
+                        return;
+                    };
+                    let Ok(text) = call.await else {
+                        continue;
+                    };
+                    let _ = this.update(cx, |s, cx| {
+                        let Some(key) = s.unread_key() else {
+                            return;
+                        };
+                        s.draft_unknown = false;
+                        s.draft_saved = text.clone();
+                        cx.emit(ComposerEvent::DraftLoaded { key, text });
+                    });
+                    return;
+                }
+            },
+        ));
+    }
+
+    /// The draft shown, when it could not be read and is not being read.
+    fn unread_key(&self) -> Option<DraftKey> {
+        let unread = self.draft_unknown && self.draft_reading.is_none() && !self.from_outside();
+        self.draft.clone().filter(|_| unread)
+    }
+
+    /// `typed` was left in `key`'s chat, whose draft could not be read: it is
+    /// stored below that draft once it can be.
+    pub(super) fn save_below(&mut self, key: DraftKey, typed: &str, cx: &mut Context<Self>) {
+        if typed.trim().is_empty() {
+            return;
+        }
+        let above = self.owed.below.remove(&key).unwrap_or_default();
+        self.owed.below.insert(key.clone(), joined(&above, typed));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            for wait in waits() {
+                cx.background_executor().timer(wait).await;
+                let asked = this.update(cx, |s, cx| {
+                    let key = s.owed.now(&key);
+                    let owed = s.owed.below.contains_key(&key);
+                    owed.then(|| s.get_draft(&key, cx))
+                });
+                let Ok(Some(call)) = asked else {
+                    return;
+                };
+                let _ = call.await;
+            }
+        })
+        .detach();
+    }
+
     /// `key`'s draft: what is owed for it, else the stored one.
     pub(super) fn get_draft(
         &mut self,
@@ -106,13 +219,26 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
         });
         let key = key.clone();
+        let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let stored = call.await.map(|draft| draft.text);
-            let owed = this.read_with(cx, |s, _| s.owed.drafts.get(&key).cloned());
-            match owed {
-                Ok(Some((_, text))) => Ok(text),
-                _ => stored,
-            }
+            let mut stored = call.await.map(|draft| draft.text);
+            let _ = this.update(cx, |s, cx| {
+                // Another account's by now.
+                if s.scope != scope {
+                    return;
+                }
+                let key = s.owed.now(&key);
+                if let Some((_, text)) = s.owed.drafts.get(&key) {
+                    stored = Ok(text.clone());
+                }
+                if let Ok(text) = &mut stored
+                    && let Some(typed) = s.owed.below.remove(&key)
+                {
+                    *text = joined(text, &typed);
+                    s.save_now(&key, text, cx);
+                }
+            });
+            stored
         })
     }
 }
@@ -239,5 +365,48 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(*read.borrow(), "Written since");
+    }
+
+    /// Words left in a chat whose draft could not be read go below that draft
+    /// under the id the chat has by then, whether its id moved while the next
+    /// read was awaited or while it was on its way.
+    #[gpui_kit::test]
+    fn words_left_follow_their_chat_to_its_new_id(cx: &mut TestAppContext) {
+        for on_its_way in [true, false] {
+            let daemon = FakeDaemon::new();
+            daemon.once::<methods::DraftsGet>(Err(RpcError::new(
+                conduit_protocol::ErrorCode::Timeout,
+            )));
+            daemon.on::<methods::DraftsGet>(|p| {
+                let text = if p["chatId"] == "b" { "" } else { "Old words" };
+                Ok(serde_json::json!({"text": text}))
+            });
+            daemon.on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"]})));
+            let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.switch_draft(chat("a"), "", cx));
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.switch_draft(chat("b"), "typed", cx));
+            cx.run_until_parked();
+
+            let read = on_its_way.then(|| daemon.hold::<methods::DraftsGet>());
+            if on_its_way {
+                cx.executor().advance_clock(Duration::from_secs(2));
+                cx.run_until_parked();
+            }
+            store.update(cx, |s, cx| s.rekey_chat("a", "new-a", cx));
+            if let Some(read) = read {
+                read.release();
+            } else {
+                cx.executor().advance_clock(Duration::from_secs(2));
+            }
+            cx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::DraftsSave>(),
+                vec![serde_json::json!({
+                    "chatId": "new-a", "text": "Old words\n\ntyped"
+                })],
+                "on its way: {on_its_way}"
+            );
+        }
     }
 }

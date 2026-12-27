@@ -388,6 +388,7 @@ void main() {
         });
         manager.onAuthIssue();
         Completer<void>? hold;
+        final holds = Completer<void>();
         final written = runtime.container.listen<AsyncValue<AuthState>>(
           authStateManagerProvider,
           (_, next) {
@@ -399,6 +400,7 @@ void main() {
             // The renewal's last question waits.
             hold = owui.holdSessionCheck = Completer<void>();
             owui.sessionChecked = Completer<void>();
+            holds.complete();
           },
         );
         addTearDown(written.close);
@@ -415,9 +417,7 @@ void main() {
                 .has((e) => e.code, 'code')
                 .equals(ConduitErrorCodes.sessionExpired),
           );
-          while (hold == null) {
-            await Future<void>.delayed(Duration.zero);
-          }
+          await holds.future;
           await owui.sessionChecked.future;
           owui.holdSessionCheck = null;
           if (meanwhile == 'another account') {
