@@ -45,14 +45,16 @@ void main() {
   const chatId = 'chat-1';
   const answerId = 'answer-1';
 
-  void run(void Function(FakeAsync async, _Bench bench) body) =>
-      fakeAsync((async) {
-        final bench = _Bench();
-        body(async, bench);
-        bench.container.dispose();
-        unawaited(bench.db.close());
-        async.elapse(const Duration(seconds: 1));
-      });
+  void run(
+    void Function(FakeAsync async, _Bench bench) body, {
+    String text = 'Two her',
+  }) => fakeAsync((async) {
+    final bench = _Bench(text);
+    body(async, bench);
+    bench.container.dispose();
+    unawaited(bench.db.close());
+    async.elapse(const Duration(seconds: 1));
+  });
 
   for (final stopped in [false, true]) {
     test(
@@ -248,13 +250,41 @@ void main() {
             .equals(kHeldReplyUnresolvedMessage);
         bench.drain(async);
         check(bench.onServer['error']).isNull();
-      });
+
+        // The server saves something beside the text, and a pull brings it.
+        void says(ChatMessage answer, String when) => check(
+          because: when,
+          answer.error?.content,
+        ).equals(kHeldReplyUnresolvedMessage);
+        bench
+          ..serverSaves({'contextBreakdown': <String, dynamic>{}})
+          ..pull(async);
+        says(container.read(chatMessagesProvider).last, 'after a pull');
+        says(bench.open(async), 'opened after a pull');
+        bench.restart();
+        says(bench.open(async), 'after a restart of the app');
+        bench.pull(async);
+        says(bench.open(async), 'after a restart and a pull');
+
+        bench.serverSaves({'content': 'Two herons on the pier.', 'done': true});
+        for (final pulled in [false, true]) {
+          if (pulled) bench.pull(async);
+          check(because: 'pulled: $pulled', bench.open(async))
+            ..has(
+              (it) => it.content,
+              'content',
+            ).equals('Two herons on the pier.')
+            ..has((it) => it.error, 'error').isNull();
+        }
+        bench.drain(async);
+        check(bench.onServer['error']).isNull();
+      }, text: '');
     });
   }
 }
 
 final class _Bench {
-  _Bench() {
+  _Bench(String text) {
     server.seedChat(
       id: 'chat-1',
       blob: {
@@ -273,8 +303,9 @@ final class _Bench {
               'parentId': 'question-1',
               'childrenIds': <String>[],
               'role': 'assistant',
-              'content': 'Two her',
+              'content': text,
               'done': false,
+              'meta': {'response_started_at': 6999.5},
             },
           },
           'currentId': 'answer-1',
@@ -285,7 +316,8 @@ final class _Bench {
     );
   }
 
-  final server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
+  int _serverTime = 7000;
+  late final server = FakeOpenWebUiServer(nowEpochSeconds: () => _serverTime);
   final db = AppDatabase(NativeDatabase.memory());
   late final _client = FakeSyncApiClient(server);
   final _locks = ConversationLocks();
@@ -317,7 +349,8 @@ final class _Bench {
       ),
     ],
   );
-  late final container = ProviderContainer(
+  late ProviderContainer container = _started();
+  ProviderContainer _started() => ProviderContainer(
     overrides: [
       secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
       ...openWebUiStorageOpenOverrides(database: db),
@@ -334,14 +367,24 @@ final class _Bench {
               as Map)['messages']['answer-1']
           as Map<String, dynamic>;
 
-  void serverFinishes(String text) {
+  void serverFinishes(String text) =>
+      serverSaves({'content': text, 'done': true});
+
+  /// The server's own save of the answer, a second later.
+  void serverSaves(Map<String, dynamic> fields) {
+    _serverTime++;
     final chat = server.getChatById('chat-1')!['chat'] as Map<String, dynamic>;
     ((chat['history'] as Map)['messages'] as Map)['answer-1'] = {
       ...onServer,
-      'content': text,
-      'done': true,
+      ...fields,
     };
     server.saveFromTask('chat-1', chat);
+  }
+
+  /// The app is ended and started again.
+  void restart() {
+    container.dispose();
+    container = _started();
   }
 
   Future<void> rename() => db.chatsDao.updateEnvelopeWithOutbox(

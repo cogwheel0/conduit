@@ -11,7 +11,8 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
-import '../models/chat_comparison.dart' show kStoppedHereMetadataKey;
+import '../models/chat_comparison.dart'
+    show kEndUnknownMetadataKey, kStoppedHereMetadataKey;
 import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
@@ -410,7 +411,8 @@ ChatRows withAnswersFinishedHere(
 /// text, and may have died then.
 /// One marked as stopped here, by a Stop the server is not known to have taken,
 /// is kept over an unfinished copy with text as well, unless that holds more:
-/// only this device knows that it ended.
+/// only this device knows that it ended. So is one that may still be written
+/// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
 /// Any other copy still replaces the answer, a running one with text (another
 /// device continuing it, say) as much as a finished one.
 bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
@@ -420,7 +422,7 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
     (server.content.isEmpty &&
             (local.content.isNotEmpty ||
                 isRefusedHere(local) && !savedAnswerLanded(server.payload)) ||
-        _isStoppedHere(local) &&
+        _endedHereAlone(local) &&
             !storedAnswerHoldsMoreThan(
               server.content,
               _outputOf(server),
@@ -428,8 +430,10 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
               _outputOf(local),
             ));
 
-bool _isStoppedHere(MessageRowData row) => switch (row.payload['metadata']) {
-  final Map metadata => metadata[kStoppedHereMetadataKey] == true,
+bool _endedHereAlone(MessageRowData row) => switch (row.payload['metadata']) {
+  final Map metadata =>
+    metadata[kStoppedHereMetadataKey] == true ||
+        metadata[kEndUnknownMetadataKey] == true,
   _ => false,
 };
 

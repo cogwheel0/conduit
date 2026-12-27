@@ -454,10 +454,17 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // task, shown finished because nothing marked it running: the server
       // stopped in the middle of it, and the final fetch below settles it as
       // cut off. One waiting on a saved prompt is not.
+      // Nor does one stored here as perhaps still being written: the server is
+      // asked how it stands, and it stays as it is while that can't be read.
+      final endUnknown =
+          !openedAsStreaming &&
+          openedTail.metadata?[kEndUnknownMetadataKey] == true;
       final cutOffAsOpened =
           !openedAsStreaming &&
           _isThisAccountsAnswer(openedTail) &&
-          openedTail.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+          (endUnknown ||
+              openedTail.metadata?[kMessageServerUnfinishedMetadataKey] ==
+                  true) &&
           findPendingOpenWebUiToolPrompt([openedTail]) == null;
       final settlesThroughFetch = openedAsStreaming || cutOffAsOpened;
       // A restored streaming tail settles through the final fetch below:
@@ -511,7 +518,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         _recheckEarlierAnswers();
         unawaited(_takeStoredCopyThatGoesOn(owner));
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
-          (_hasStreamingAssistant || cutOffAsOpened)) {
+          (_hasStreamingAssistant || cutOffAsOpened && !endUnknown)) {
         // Its copy could not be read: it is read again on the task checks'
         // schedule, as an answer restored running is, rather than settled
         // with this device's copy, which may hold less than the server's.

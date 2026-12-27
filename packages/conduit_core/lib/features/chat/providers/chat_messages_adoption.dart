@@ -512,24 +512,39 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
   /// [copy] with each answer that ended here as it is shown, where the copy
   /// still has it running only because its end waits to be stored
-  /// ([_endsBeingStored]), or was stopped here. A comparison is taken as stored: the copy holds the
+  /// ([_endsBeingStored]), or was stopped here. So is one shown whole, as the
+  /// server has it by now, where the copy still doubts that it has ended
+  /// ([kEndUnknownMetadataKey]). A comparison is taken as stored: the copy holds the
   /// other answers as versions, which on screen are messages of their own.
   List<ChatMessage> _withEndsShownHere(List<ChatMessage> copy) {
     final db = _maybeDatabase();
     final chatId = _ref.read(activeConversationProvider)?.id;
     if (db == null || chatId == null) return copy;
+    bool doubted(ChatMessage message) =>
+        message.metadata?[kEndUnknownMetadataKey] == true;
     final ended = {
       for (final message in _messages)
         if (!message.isStreaming &&
             (_endsBeingStored.contains((db, chatId, message.id)) ||
-                message.metadata?[kSettledHereMetadataKey] == true))
+                message.metadata?[kSettledHereMetadataKey] == true ||
+                doubted(message)))
           message.id: message,
     };
-    if (ended.isEmpty) return copy;
+    final whole = {
+      for (final message in _messages)
+        if (message.role == 'assistant' &&
+            !message.isStreaming &&
+            message.content.trim().isNotEmpty &&
+            !_ChatMessagesDoneRecovery._serverReportsRunning(message) &&
+            !doubted(message))
+          message.id: message,
+    };
+    if (ended.isEmpty && whole.isEmpty) return copy;
     return [
       for (final message in copy)
-        if (ended[message.id] case final shown?
-            when answerRuns(message, AnswerState.written) &&
+        if ((doubted(message) ? whole : ended)[message.id] case final shown?
+            when (doubted(message) ||
+                    answerRuns(message, AnswerState.written)) &&
                 message.versions.every(
                   (version) => shown.versions.any((v) => v.id == version.id),
                 ))
