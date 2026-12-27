@@ -414,10 +414,7 @@ impl QuickAskView {
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_chat(cx);
         self.clear(window, cx);
-        self.composer_store.update(cx, |c, cx| {
-            c.start_over(cx);
-            c.follow_chat(None, cx);
-        });
+        self.composer_store.update(cx, |c, cx| c.start_new_chat(cx));
         self.composer.update(cx, |c, cx| c.focus_input(window, cx));
     }
 
@@ -1406,6 +1403,7 @@ mod tests {
     }
 
     mod failed_sends;
+    mod new_chat_settings;
     mod notices;
     mod requests;
 

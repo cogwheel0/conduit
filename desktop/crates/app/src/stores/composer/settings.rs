@@ -118,6 +118,8 @@ mod tests {
     use conduit_protocol::{ComposerOptions, ModelList, ModelOptionsDto, methods};
     use gpui_kit::TestAppContext;
 
+    use serde_json::json;
+
     use super::super::tests::{model, store, verdicts_with};
     use super::super::{ComposerEvent, DraftKey};
     use crate::stores::rpc::fake::FakeDaemon;
@@ -621,6 +623,92 @@ mod tests {
             store.update(cx, |s, cx| s.end_outside(cx));
             store.read_with(cx, |s, _| {
                 assert_eq!(s.draft_params(), serde_json::json!({"temperature": 0.9}));
+            });
+        }
+    }
+
+    /// Back in New Chat, what the model offers is asked once: with the settings
+    /// of what is back, an effort answered meanwhile among them, and also when a
+    /// read for what was shown before is still on its way.
+    #[gpui_kit::test]
+    fn what_is_back_asks_for_its_options_once(cx: &mut TestAppContext) {
+        for (draft, late, picked) in [
+            (false, false, true),
+            (true, false, true),
+            (true, true, true),
+            // Nothing changed, and the older read must not take its place.
+            (true, true, false),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("a", "A")],
+                selected_id: Some("a".into()),
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+            daemon.on::<methods::ModelsOptions>(|params| {
+                let effort = params["draft"]["reasoning_effort"].as_str();
+                Ok(serde_json::json!({
+                    "modelId": "a",
+                    "reasoning": {"current": effort.unwrap_or("automatic")},
+                }))
+            });
+            daemon.on::<methods::ModelsSetReasoningEffort>(|params| {
+                Ok(serde_json::json!({
+                    "modelId": "a", "reasoning": {"current": params["effort"]},
+                    "draft": {"reasoning_effort": params["effort"]},
+                }))
+            });
+            let store = store(&daemon, Arc::default(), cx);
+            let key = |chat: Option<&str>| {
+                Some(DraftKey {
+                    chat_id: chat.map(str::to_string),
+                    folder_id: None,
+                })
+            };
+            store.update(cx, |s, cx| {
+                s.switch_draft(key(None), "", cx);
+                s.refresh_models(cx);
+            });
+            cx.run_until_parked();
+            if !draft {
+                store.update(cx, |s, cx| assert!(s.begin_outside("", vec![], cx)));
+                cx.run_until_parked();
+            }
+            let answer = daemon.hold::<methods::ModelsSetReasoningEffort>();
+            if picked {
+                store.update(cx, |s, cx| s.set_reasoning_effort("high", cx));
+            }
+            cx.run_until_parked();
+            let reading = late.then(|| daemon.hold::<methods::ModelsOptions>());
+            store.update(cx, |s, cx| match draft {
+                true => assert!(s.begin_outside("", vec![], cx)),
+                false => s.switch_draft(key(Some("c1")), "Half a thought", cx),
+            });
+            cx.run_until_parked();
+            answer.release();
+            cx.run_until_parked();
+            let before = daemon.calls::<methods::ModelsOptions>().len();
+            store.update(cx, |s, cx| match draft {
+                true => s.end_outside(cx),
+                false => s.switch_draft(key(None), "", cx),
+            });
+            cx.run_until_parked();
+            if let Some(reading) = reading {
+                reading.release();
+                cx.run_until_parked();
+            }
+            let asked = daemon.calls::<methods::ModelsOptions>()[before..].to_vec();
+            let efforts: Vec<_> = asked
+                .iter()
+                .map(|call| call["draft"]["reasoning_effort"].clone())
+                .collect();
+            let effort = if picked { json!("high") } else { json!(null) };
+            assert_eq!(efforts, [effort], "{draft} {late} {picked}");
+            store.read_with(cx, |s, _| {
+                let shown = &s.answered_model_options().unwrap().reasoning.current;
+                assert_eq!(shown, if picked { "high" } else { "automatic" });
             });
         }
     }
