@@ -889,6 +889,10 @@ class RpcSession {
       (ref) => _requireChats().loadOlder(ref.id),
     );
     _on(
+      ConduitMethodSpecs.chatsAnswerNames,
+      (query) => _requireChats().answerNames(query),
+    );
+    _on(
       ConduitMethodSpecs.chatsRename,
       (r) => _requireChats().rename(r.id, r.title),
     );

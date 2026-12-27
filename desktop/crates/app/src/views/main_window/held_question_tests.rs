@@ -405,10 +405,11 @@ fn an_alert_follows_a_chat_that_moves_while_it_is_routed(cx: &mut TestAppContext
 }
 
 /// A new chat's first answer that fails at once is told before the answer to
-/// its send, which opens the chat: nothing is said over the chat on screen,
-/// and one the user is not in is told as ever.
+/// its send, which opens the chat, and a channel can be opened while the core
+/// is asked about a message in it: nothing is said over what is on screen, and
+/// what the user is not in is told as ever.
 #[gpui_kit::test]
-fn a_new_chats_quick_failure_is_no_notice_over_it(cx: &mut TestAppContext) {
+fn what_opens_meanwhile_gets_no_notice_over_it(cx: &mut TestAppContext) {
     let (daemon, stores, _view, vcx) = held(cx);
     daemon.on::<methods::NotificationsRoute>(|params| {
         let surface = if params["viewing"] == true {
@@ -421,7 +422,9 @@ fn a_new_chats_quick_failure_is_no_notice_over_it(cx: &mut TestAppContext) {
     let notices = |vcx: &mut VisualTestContext| {
         stores.toasts.read_with(vcx, |t, _| {
             let about = t.toasts.iter().filter_map(|t| t.about.clone());
-            about.filter(|a| a.starts_with("chat:")).collect::<Vec<_>>()
+            about
+                .filter(|a| a.starts_with("chat:") || a.starts_with("channel:"))
+                .collect::<Vec<_>>()
         })
     };
     for (chat, opens, told) in [("n1", true, vec![]), ("n2", false, vec!["chat:n2"])] {
@@ -441,5 +444,23 @@ fn a_new_chats_quick_failure_is_no_notice_over_it(cx: &mut TestAppContext) {
         drop(routing);
         vcx.run_until_parked();
         assert_eq!(notices(vcx), told, "{chat}");
+    }
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    for (channel, opens, told) in [("p1", true, vec![]), ("p2", false, vec!["channel:p2"])] {
+        let routing = daemon.hold::<methods::NotificationsRoute>();
+        let posted: conduit_protocol::ChannelPosted = serde_json::from_value(
+            serde_json::json!({"channelId": channel, "messageId": "m1", "author": "Wren"}),
+        )
+        .unwrap();
+        vcx.update(|_, cx| crate::desktop::on_channel_posted(&posted, cx));
+        vcx.run_until_parked();
+        if opens {
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(AreaItem::Channel(channel.into()), cx)
+            });
+        }
+        drop(routing);
+        vcx.run_until_parked();
+        assert_eq!(notices(vcx), told, "{channel}");
     }
 }

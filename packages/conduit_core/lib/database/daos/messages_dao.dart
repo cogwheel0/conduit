@@ -5,7 +5,10 @@ import 'package:drift/drift.dart';
 import '../../features/tether/tether_relay_failure.dart'
     show payloadWithTetherRecord;
 import '../../models/chat_comparison.dart'
-    show kCompletionHeldMetadataKey, kSettledHereMetadataKey;
+    show
+        kCompletionHeldMetadataKey,
+        kEndUnknownMetadataKey,
+        kSettledHereMetadataKey;
 import '../../models/chat_message.dart'
     show ChatMessageError, kCompletionViaTetherKey;
 
@@ -234,19 +237,38 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   /// [keepDirty] leaves the row's `dirty` as it is, for a row whose words may
   /// still be owed to the server: clearing it would let a pull's older copy
   /// win the merge over them.
+  ///
+  /// [unlessEnded]: the request went out, and the server may still write the
+  /// answer. It says so with this error, which stays on this device, unless
+  /// the answer is stored whole by now.
   Future<bool> markAssistantStopped({
     required String chatId,
     required String messageId,
     bool keepDirty = false,
+    ChatMessageError? unlessEnded,
   }) {
     return _updateAssistantPayload(
       chatId: chatId,
       messageId: messageId,
       keepDirty: keepDirty,
       mutate: (payload) {
+        final metadata = _asJsonMap(payload['metadata']);
+        if (unlessEnded != null &&
+            payload['done'] == true &&
+            metadata[kEndUnknownMetadataKey] != true &&
+            _asJsonMap(payload['error'])['content'] != unlessEnded.content) {
+          return;
+        }
         payload
           ..['isStreaming'] = false
           ..['done'] = true;
+        if (unlessEnded == null) return;
+        payload
+          ..['error'] = unlessEnded.toJson()
+          ..['metadata'] = <String, dynamic>{
+            ...metadata,
+            kEndUnknownMetadataKey: true,
+          };
       },
     );
   }
@@ -291,6 +313,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       mutate: (payload) {
         final metadata = _asJsonMap(payload['metadata'])
           ..remove('responseDone')
+          ..remove(kEndUnknownMetadataKey)
           ..remove(kSettledHereMetadataKey);
         payload
           ..remove('error')

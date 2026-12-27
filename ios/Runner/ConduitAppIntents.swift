@@ -3,8 +3,17 @@ import Foundation
 import UniformTypeIdentifiers
 
 @available(iOS 16.0, *)
-enum AppIntentError: Error {
+enum AppIntentError: Error, CustomLocalizedStringResourceConvertible {
+    /// Why, already in the phone's language.
     case executionFailed(String)
+
+    /// What Shortcuts and Siri say: without it, that the operation couldn't
+    /// be completed, and a number.
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .executionFailed(let message): "\(message)"
+        }
+    }
 }
 
 @available(iOS 16.0, *)
@@ -260,6 +269,9 @@ struct ConduitSendImageIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct AppShortcuts: AppShortcutsProvider {
+    // The phrases of each language are in its AppShortcuts.strings, under the
+    // English ones here (`iosShortcutPhrases`,
+    // tool/generate_ios_app_strings.dart).
     static var appShortcuts: [AppShortcut] {
         return [
             AppShortcut(

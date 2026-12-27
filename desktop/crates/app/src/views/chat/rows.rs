@@ -119,17 +119,19 @@ impl RowHost {
             .unwrap_or_default()
     }
 
-    /// `model` (an id) as an answer's header names it
-    /// ([`crate::stores::composer::answer_model_name`]): as the picker does,
-    /// else by the name the answer kept (`fallback`), else as it is.
-    pub fn model_name(&self, model: &str, fallback: Option<&str>, cx: &App) -> String {
+    /// The name an answer's header shows: the core's (`named`). Until its
+    /// turn has started there is none, and it is the one the picker gives the
+    /// `model` asked.
+    pub fn model_name(&self, named: Option<&str>, model: Option<&str>, cx: &App) -> String {
+        if let Some(name) = named {
+            return name.to_string();
+        }
+        let model = model.unwrap_or_default();
         let composer = self.composer.as_ref().and_then(WeakEntity::upgrade);
-        let composer = composer.as_ref().map(|c| c.read(cx));
-        crate::stores::composer::answer_model_name(
-            composer.and_then(|c| c.models.as_ref()),
-            model,
-            fallback,
-        )
+        let picked = composer
+            .as_ref()
+            .and_then(|c| crate::stores::composer::find_model(c.read(cx).models.as_ref()?, model));
+        picked.map_or(model, |m| &m.name).to_string()
     }
 
     /// The account has notes (the composer's `ComposerOptions.notes`).
@@ -1434,6 +1436,7 @@ impl AssistantRow {
                 blocks: col.blocks.clone(),
                 open_web_ui_links: col.open_web_ui_links,
                 model: col.model.clone(),
+                model_name: col.model_name.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
                 runs_again: col.runs_again(item),
@@ -1518,8 +1521,8 @@ impl AssistantRow {
                 .gap(px(4.))
                 .children(item.columns.iter().enumerate().map(|(i, c)| {
                     let on = i == chosen;
-                    let model = c.model.as_deref().unwrap_or_default();
-                    let name = SharedString::from(self.host.model_name(model, None, cx));
+                    let (named, model) = (c.model_name.as_deref(), c.model.as_deref());
+                    let name = SharedString::from(self.host.model_name(named, model, cx));
                     let pick = choose.clone();
                     div()
                         .id(radio_option_id(&group_id, i, on))
@@ -2536,11 +2539,9 @@ impl Render for AssistantRow {
         // Its code blocks find this chat's store by the row's key (Run).
         super::code_runs::host(&self.host.store, cx);
         let mk = self.motion_key.clone();
-        let model = item
-            .model
-            .as_deref()
-            .map(|m| self.host.model_name(m, item.model_name.as_deref(), cx))
-            .unwrap_or_default();
+        let model = self
+            .host
+            .model_name(item.model_name.as_deref(), item.model.as_deref(), cx);
 
         let handover = self.handover(now);
         let column = self.column(false, now, window, cx);

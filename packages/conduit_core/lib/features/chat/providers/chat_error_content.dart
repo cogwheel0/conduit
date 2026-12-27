@@ -88,6 +88,7 @@ String chatErrorContentForException(Object e) =>
 String? _ownErrorText(Object e) {
   if (e is ChatSendNotSent) return kMessageNotSentMessage;
   if (e is ChatSettingsUnread) return kSettingsUnreadMessage;
+  if (e is HeldReplyUnresolved) return kHeldReplyUnresolvedMessage;
   if (e is ChatBackendNotReadyException) {
     final text = switch (e.reason) {
       ChatBackendNotReady.directChatOtherModel => kDirectChatOtherModelMessage,

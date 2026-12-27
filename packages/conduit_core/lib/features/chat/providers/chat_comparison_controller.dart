@@ -967,12 +967,13 @@ Future<void> runComparisonCompletion(
         viaTether: viaTether.contains(primary.assistantMessageId),
         authSnapshot: owner.authSnapshot,
       );
-    } on ChatCompletionStopped {
+    } on ChatCompletionStopped catch (stop) {
       await settleStoppedOpenWebUiCompletion(
         ref,
         api: api,
         owner: owner,
         assistantMessageIds: slotIds,
+        held: stop.held,
       );
       return;
     } on ChatCompletionHeld {

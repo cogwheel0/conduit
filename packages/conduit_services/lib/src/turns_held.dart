@@ -13,6 +13,23 @@ extension _HeldTurns on TurnsService {
   bool _requestHeld(String answerId) =>
       _container.read(heldCompletionsProvider).contains(answerId);
 
+  /// Whether the server holds the answer to [answerId]'s request until the
+  /// reply is written, and has let the time to refuse it pass: the turn starts
+  /// then, though its send has not settled. Of [pending]'s own request: an
+  /// earlier one of the same answer says nothing of it.
+  bool _heldPastRefusal(_PendingTurn pending, String answerId) {
+    final held = _container.read(heldAnswersProvider)[answerId];
+    return held != null && !identical(held, pending.heldBefore[answerId]);
+  }
+
+  /// Starts the turns whose answers count as held from now on.
+  ProviderSubscription<Object?> _watchHeldAnswers() =>
+      _container.listen<Object?>(heldAnswersProvider, (_, _) {
+        for (final session in _sessions) {
+          _project(session);
+        }
+      });
+
   /// [turn]'s request was held by the server ([_requestHeld]): the turn ends
   /// here, with neither an answer nor a failure, as a queued one does
   /// ([_handOffQueued]), even once the server has answered the question. The
