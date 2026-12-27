@@ -122,7 +122,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSessionRegistryProvider,
         keepOpenWebUiUserSettings,
         openChatIsOn,
-        showChatModel;
+        showChatModel,
+        temporaryChatSessionOf;
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
