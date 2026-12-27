@@ -1050,6 +1050,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     }
   }
 
+  /// The notes the server no longer has leave this device, asked for now that
+  /// one was found gone.
+  Future<void> letGoneNotesGo() => _whileOpen(() => _letGoneNotesGo(ref));
+
   /// Manual pull-to-refresh deletion reconcile (bypasses the 24h throttle) for
   /// both chats and notes. Safe to call ad hoc; no-op until db/client are ready.
   @override

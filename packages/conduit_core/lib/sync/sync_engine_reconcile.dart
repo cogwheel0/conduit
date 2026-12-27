@@ -32,6 +32,20 @@ extension _Reconcile on SyncEngine {
     );
   }
 
+  Future<void> _letGoneNotesGo(Ref ref) async {
+    if (!_refreshBoundDependencies() || _inert) return;
+    try {
+      await _buildNoteReconcile(ref)?.run(ReconcileReason.manualRefresh);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'gone-notes-failed',
+        scope: 'sync/engine',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   /// Engine-internal: the §7.5 NOTE deletion reconcile (own throttle key + note
   /// list/probe endpoints + note lock domain). Mirrors [_buildReconcile].
   NoteDeletionReconcile? _buildNoteReconcile(Ref ref) {
