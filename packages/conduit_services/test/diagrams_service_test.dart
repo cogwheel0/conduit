@@ -119,6 +119,23 @@ erDiagram
     expect(title.height, needs.height);
   });
 
+  test('a column\'s title can be read on the page as its cards can', () {
+    int? colour(String word, {required bool dark, String look = ''}) =>
+        DiagramsService.layOut(
+          '${look}kanban\n  todo[To do]\n    a[Mend the net]',
+          dark: dark,
+        ).ops.singleWhere((op) => op.text == word).fill;
+    for (final dark in [false, true]) {
+      expect(colour('To do', dark: dark), colour('Mend the net', dark: dark));
+    }
+    // Its own light ground keeps its dark title.
+    const forest = '%%{init: {"theme": "forest"}}%%\n';
+    expect(
+      colour('To do', dark: true, look: forest),
+      colour('To do', dark: false, look: forest),
+    );
+  });
+
   test('a scene larger than any host draws is refused as too large', () async {
     final diagrams = DiagramsService();
     final chain = [
