@@ -207,10 +207,31 @@ LIMIT 1
   Future<String> resolveNoteRemapTarget(String id) =>
       _resolveLocalRemapTarget(id);
 
-  /// Every note held here, one whose delete still waits included.
-  Future<Set<String>> heldNoteIds() async {
-    final query = selectOnly(notes)..addColumns([notes.id]);
-    return {for (final row in await query.get()) row.read(notes.id)!};
+  /// Every note held here, by the date of the server's copy it holds; one whose
+  /// delete still waits has none.
+  Future<Map<String, int?>> heldNoteDates() async {
+    final query = selectOnly(notes)
+      ..addColumns([notes.id, notes.serverUpdatedAt, notes.deleted]);
+    return {
+      for (final row in await query.get())
+        row.read(notes.id)!: row.read(notes.deleted)!
+            ? null
+            : row.read(notes.serverUpdatedAt),
+    };
+  }
+
+  /// The notes held here that [watchNotes] keeps from [userId].
+  Future<Set<String>> noteIdsHiddenFrom(String userId) async {
+    final rows = await customSelect(
+      '''
+SELECT id FROM notes
+WHERE deleted = 0
+  AND id NOT IN (SELECT id FROM notes WHERE $_ownerPredicate)
+''',
+      variables: _ownerVariables(userId),
+      readsFrom: {notes},
+    ).get();
+    return {for (final row in rows) row.read<String>('id')};
   }
 
   /// Every non-tombstoned note carrying a SERVER id (`id NOT LIKE 'local:%'`) —

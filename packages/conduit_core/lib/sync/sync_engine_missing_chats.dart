@@ -17,7 +17,7 @@ extension _MissingChats on SyncEngine {
             client: client,
             pull: pull,
             db: db!,
-            unreadable: _pullFetchMemo.withoutBody,
+            unread: _pullFetchMemo.withoutBody,
             goOn: () =>
                 ref.mounted &&
                 !_closed &&
