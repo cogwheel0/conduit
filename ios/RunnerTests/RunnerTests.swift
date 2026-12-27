@@ -4264,9 +4264,7 @@ class RunnerTests: XCTestCase {
   func testAppIntentInvocationInterruptionIsExactlyOnceAndMarksDispatchedOwnershipIndeterminate() async {
     let completion = AppIntentInvocationCompletion()
     let responseTask = Task { () -> [String: Any] in
-      await withCheckedContinuation { continuation in
-        completion.install(continuation)
-      }
+      await withCheckedContinuation { completion.install($0) }
     }
 
     XCTAssertTrue(completion.beginDispatch())
@@ -4276,6 +4274,8 @@ class RunnerTests: XCTestCase {
 
     let response = await responseTask.value
     XCTAssertEqual(response["success"] as? Bool, false)
+    let said = appLocalized("appIntent.appNotReady", "App not ready")
+    XCTAssertEqual(response["error"] as? String, said)
     XCTAssertEqual(
       response[appIntentNativeDispatchStateKey] as? String,
       appIntentNativeDispatchIndeterminate
