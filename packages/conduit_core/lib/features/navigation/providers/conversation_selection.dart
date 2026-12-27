@@ -708,7 +708,7 @@ class ConversationSelectionController
     Conversation full, {
     required String scopedId,
   }) {
-    ref.read(attachedFilesProvider.notifier).opening(full);
+    ref.read(draftBoxesProvider).opening(full);
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
     final outgoing = ref.read(activeConversationProvider);
     if (!isSameStoredConversation(outgoing, summary)) {

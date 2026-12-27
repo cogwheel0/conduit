@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -357,6 +358,30 @@ void main() {
 
       await open(_onDevice);
       check(container.read(attachedFilesProvider)).deepEquals([picture]);
+    });
+  }
+
+  // A call started over New Chat makes a chat of its own.
+  for (final spoken in [false, true]) {
+    test('a file still in the box as a ${spoken ? 'spoken' : 'typed'} message '
+        'makes a chat ${spoken ? 'stays in New Chat' : 'goes along'}', () async {
+      final rig = await _openWebUi('synthetic-chat');
+      final container = rig.container;
+      container.read(activeConversationProvider.notifier).clear();
+      final box = container.read(attachedFilesProvider.notifier) as _Box
+        ..addFinished(_file('next.txt', 'file-2'));
+
+      spoken
+          ? await container.read(chatVoiceSendProvider)(
+              container,
+              'Which gate?',
+              isVoiceMode: true,
+            )
+          : await durableSend(container, 'Which gate?', null);
+
+      check(container.read(activeConversationProvider)).isNotNull();
+      check(container.read(attachedFilesProvider)).length.equals(spoken ? 0 : 1);
+      check(box.everywhere.single.fileId).equals('file-2');
     });
   }
 

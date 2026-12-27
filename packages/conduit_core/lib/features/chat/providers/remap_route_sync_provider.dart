@@ -61,7 +61,7 @@ void remapRouteSync(Ref ref) {
         storage: ChatStorageKind.openWebUi,
       ).scopedId;
       ref
-          .read(attachedFilesProvider.notifier)
+          .read(draftBoxesProvider)
           .moved(scoped(event.fromId), scoped(event.toId));
       // A folder read just before has the server's row beside the local one.
       ref.read(conversationsProvider.notifier).refreshFolderConversations();

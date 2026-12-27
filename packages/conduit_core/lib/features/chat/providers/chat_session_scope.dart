@@ -234,7 +234,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   attachedFilesProvider.overrideWith(
     () => AttachedFilesNotifier(followsChats: false),
   ),
-  newChatFilesProvider.overrideWith((_) => NewChatFiles()),
+  draftBoxesProvider.overrideWith(DraftBoxes.new),
   queuedDraftAttachmentsProvider.overrideWith(
     QueuedDraftAttachmentsNotifier.new,
   ),

@@ -86,7 +86,7 @@ void main() {
   ];
   void attach(String name) => box().addFinished(_file(name));
   void open(String id) {
-    box().opening(_chat(id));
+    container.read(draftBoxesProvider).opening(_chat(id));
     container.read(activeConversationProvider.notifier).set(_chat(id));
     // The composer shows it.
     container.read(attachedFilesProvider);
@@ -183,12 +183,33 @@ void main() {
     check(shown()).deepEquals(['next.png']);
   });
 
+  for (final made in [true, false]) {
+    test('a chat made by a message from elsewhere, as a call\'s, leaves the '
+        'files of New Chat there${made ? '' : ', also when it makes none'}',
+        () async {
+      start(_serverModel);
+      attach('new.png');
+      final chats = container.read(activeConversationProvider.notifier);
+      await container.read(draftBoxesProvider).apart(() async {
+        if (made) chats.set(_chat('call'));
+      });
+      check(shown()).deepEquals([if (!made) 'new.png']);
+
+      // The next message is the box's own.
+      if (made) newChat();
+      check(shown()).deepEquals(['new.png']);
+      chats.set(_chat('typed'));
+      check(shown()).deepEquals(['new.png']);
+      await pumpEventQueue();
+    });
+  }
+
   test('files follow a chat that gets its id while another is open', () {
     start(_serverModel);
     open('local-1');
     attach('a.png');
     open('b');
-    box().moved(
+    container.read(draftBoxesProvider).moved(
       conversationScopedId(_chat('local-1')),
       conversationScopedId(_chat('server-1')),
     );
@@ -196,7 +217,7 @@ void main() {
     check(shown()).deepEquals(['a.png']);
 
     // And one that is shown.
-    box().moved(
+    container.read(draftBoxesProvider).moved(
       conversationScopedId(_chat('server-1')),
       conversationScopedId(_chat('server-2')),
     );
@@ -216,8 +237,8 @@ void main() {
     open('b');
     attach('b.png');
 
-    box().forgetSelection('a');
-    box().forget(conversationScopedId(_chat('b')));
+    container.read(draftBoxesProvider).forgetSelection('a');
+    container.read(draftBoxesProvider).forget(conversationScopedId(_chat('b')));
     check(forgotten).deepEquals(['a.png', 'b.png']);
     check(shown()).isEmpty();
     open('a');
@@ -290,14 +311,14 @@ void main() {
   test('the temporary switch follows the model again once the box is emptied, '
       'and not as files are put aside', () {
     start(_serverModel);
-    final files = container.read(newChatFilesProvider);
+    final files = container.read(draftBoxesProvider);
     var emptied = 0;
     files.whenEmpty(() => emptied++);
     attach('a.png');
-    check(files.held).isTrue();
+    check(files.heldInNewChat).isTrue();
     open('a');
     check(shown()).isEmpty();
-    check(files.held).isFalse();
+    check(files.heldInNewChat).isFalse();
     check(emptied).equals(0);
     newChat();
     check(shown()).deepEquals(['a.png']);

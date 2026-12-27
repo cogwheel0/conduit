@@ -230,8 +230,10 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
-    final AttachedFilesNotifier box = ref.read(attachedFilesProvider.notifier);
-    box.moved(sourceId, conversationScopedId(created));
+    (ref.read(draftBoxesProvider) as DraftBoxes).moved(
+      sourceId,
+      conversationScopedId(created),
+    );
     if (!isOpen()) {
       _list(ref, created);
       onSavedAside?.call(created);

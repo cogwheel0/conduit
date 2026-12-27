@@ -735,7 +735,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
     // Before the model: it would choose another new chat's box to leave.
-    read(attachedFilesProvider.notifier).opening(conversation);
+    read(draftBoxesProvider).opening(conversation);
     read(selectedModelProvider.notifier).set(hermesModel);
     read(activeConversationProvider.notifier).set(conversation);
 

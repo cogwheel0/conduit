@@ -12,7 +12,6 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
-import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -466,9 +465,6 @@ void main() {
           retry: (_, _) => null,
           overrides: [
             hermesActiveConnectionIdProvider.overrideWithValue('conn-home'),
-            attachedFilesProvider.overrideWith(
-              () => AttachedFilesNotifier(followsChats: false),
-            ),
             hermesApiServiceProvider.overrideWithValue(_Transcripts(opens)),
             hermesSessionsProvider.overrideWith(
               () => _PendingSessions(Future.value(const [])),

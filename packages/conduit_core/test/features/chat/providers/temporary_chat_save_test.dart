@@ -344,8 +344,9 @@ void main() {
           '${left ? ', from a chat that is left by then' : ''}', () async {
         final gate = Completer<void>();
         final ref = container(withApi: _CreatingApi(gate: gate.future));
-        final box = ref.read(attachedFilesProvider.notifier)
-          ..addRemoteFile(
+        ref
+            .read(attachedFilesProvider.notifier)
+            .addRemoteFile(
             FileInfo(
               id: 'file-1',
               filename: 'week.pdf',
@@ -375,7 +376,7 @@ void main() {
 
         if (aside case final saved?) {
           check(shown()).isEmpty();
-          box.opening(saved);
+          ref.read(draftBoxesProvider).opening(saved);
           ref.read(activeConversationProvider.notifier).set(saved);
         }
         check(ref.read(activeConversationProvider)!.id)

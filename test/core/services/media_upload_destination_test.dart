@@ -256,7 +256,7 @@ void main() {
   });
 
   void open(ProviderContainer container, Conversation chat, Model? model) {
-    container.read(attachedFilesProvider.notifier).opening(chat);
+    container.read(draftBoxesProvider).opening(chat);
     if (model != null) container.read(selectedModelProvider.notifier).set(model);
     container.read(activeConversationProvider.notifier).set(chat);
     container.read(attachedFilesProvider);
@@ -328,7 +328,7 @@ void main() {
     await pumpEventQueue();
     open(container, other, null);
     await pumpEventQueue();
-    container.read(attachedFilesProvider.notifier).forgetSelection('chat-1');
+    container.read(draftBoxesProvider).forgetSelection('chat-1');
     await waiting;
     expect(
       container.read(attachedFilesProvider.notifier).everywhere,
@@ -396,7 +396,7 @@ void main() {
       upload,
       throwsA(isA<MediaUploadCancelledException>()),
     );
-    box.forgetSelection('chat-1');
+    container.read(draftBoxesProvider).forgetSelection('chat-1');
     await ended;
     expect(box.everywhere, isEmpty);
     expect(uploaded, ['tides.txt']);

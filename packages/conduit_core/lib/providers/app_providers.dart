@@ -128,7 +128,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
-    show newChatFilesProvider;
+    show draftBoxesProvider;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';

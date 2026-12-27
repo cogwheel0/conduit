@@ -942,7 +942,7 @@ Future<void> deleteConversation(
     return;
   }
   final active = _readProvider(ref, activeConversationProvider);
-  final box = _readProvider(ref, attachedFilesProvider.notifier);
+  final box = _readProvider(ref, draftBoxesProvider);
   if (active != null && isDeleted(active)) {
     box.forget(conversationScopedId(active));
   }

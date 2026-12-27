@@ -161,7 +161,7 @@ final class _Bench {
 
   void open(String id) {
     final chat = _Bench.chat(id);
-    tray.opening(chat);
+    container.read(draftBoxesProvider).opening(chat);
     container.read(activeConversationProvider.notifier).set(chat);
     container.read(attachedFilesProvider);
   }
@@ -354,7 +354,7 @@ void main() {
       expect(bench.deletes, isEmpty);
 
       if (deleted) {
-        bench.tray.forget(conversationScopedId(_Bench.chat('packing')));
+        bench.container.read(draftBoxesProvider).forget(conversationScopedId(_Bench.chat('packing')));
       } else {
         bench.open('packing');
         await bench.media.removeAttachment(bench.file.path);

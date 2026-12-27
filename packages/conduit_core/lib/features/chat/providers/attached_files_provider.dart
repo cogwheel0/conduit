@@ -169,16 +169,74 @@ class FileUploadState {
 
 enum FileUploadStatus { pending, uploading, completed, failed }
 
-/// Whether a new chat's box holds files, for the temporary switch
-/// (`TemporaryChatEnabled`), which the box itself reads and so cannot be
-/// watched by.
-final newChatFilesProvider = Provider((ref) => NewChatFiles());
+/// What is asked and told of the box without building it.
+final draftBoxesProvider = Provider(DraftBoxes.new);
 
-class NewChatFiles {
-  bool Function()? _held;
+class DraftBoxes {
+  DraftBoxes(this._ref);
+
+  final Ref _ref;
+
+  /// Null until something needs it: with nothing in it, it is not built for
+  /// what is told here.
+  AttachedFilesNotifier? _box;
   final _whenEmpty = <void Function()>{};
 
-  bool get held => _held?.call() ?? false;
+  /// The chat about to be opened, and whether the new chat left for it was a
+  /// temporary one.
+  ({String chat, bool temporary})? _opening;
+
+  /// Whether a new chat's box holds files, for the temporary switch
+  /// (`TemporaryChatEnabled`): the box reads that, and so cannot be watched by
+  /// it.
+  bool get heldInNewChat {
+    final box = _box;
+    return box != null && box._shown?.chat == null && box._files.isNotEmpty;
+  }
+
+  /// [chat] is about to be opened. Without this word a chat that follows a new
+  /// one is the one its send made, and keeps its files.
+  void opening(Conversation chat) {
+    if (_box == null) return;
+    _opening = (
+      chat: conversationScopedId(chat),
+      temporary: _ref.read(temporaryChatEnabledProvider),
+    );
+  }
+
+  bool _apart = false;
+
+  /// Runs [send], whose message was not written in the box: the chat that it
+  /// makes over New Chat leaves the box's files there, as it leaves the words.
+  Future<void> apart(Future<void> Function() send) async {
+    _apart = true;
+    try {
+      await send();
+    } finally {
+      // A box nobody shows has not taken note of that chat yet.
+      if (_box != null && _ref.mounted) _ref.read(attachedFilesProvider);
+      _apart = false;
+    }
+  }
+
+  /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
+  /// shown.
+  void moved(String from, String to) => _box?._moved(from, to);
+
+  /// The chat [scopedId] is deleted, and so is what waited in its box.
+  void forget(String scopedId) => _box?._forget(scopedId);
+
+  /// [forget] for a chat asked for by [id], scoped or not: one without a
+  /// storage names an Open WebUI chat, or one that is stored nowhere.
+  void forgetSelection(String id) {
+    forget(id);
+    if (ChatStorageIdentity.parse(id).storage == null) {
+      forget(
+        ChatStorageIdentity(rawId: id, storage: ChatStorageKind.openWebUi)
+            .scopedId,
+      );
+    }
+  }
 
   /// Runs [empty] when the box is emptied; the answer ends that.
   void Function() whenEmpty(void Function() empty) {
@@ -215,10 +273,6 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
   /// added since are the chat's that is begun.
   Set<FileUploadState> _cameBack = Set.identity();
 
-  /// The chat about to be opened, and whether the new chat left for it was a
-  /// temporary one.
-  ({String chat, bool temporary})? _opening;
-
   /// Told of files whose chat is gone: their uploads end, their copies go.
   void Function(List<FileUploadState> files)? onForgotten;
 
@@ -228,10 +282,11 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
 
   @override
   List<FileUploadState> build() {
-    ref.read(newChatFilesProvider)._held = () =>
-        _shown?.chat == null && _files.isNotEmpty;
+    _told._box = this;
     return _files = followsChats ? _filesHere() : const [];
   }
+
+  DraftBoxes get _told => ref.read(draftBoxesProvider);
 
   List<FileUploadState> _filesHere() {
     final scopedId = ref.watch(
@@ -246,8 +301,9 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     if (left != null && left.chat == scopedId && left.newChat == newChat) {
       return _files;
     }
-    final opening = _opening?.chat == scopedId ? _opening : null;
-    _opening = null;
+    final last = _told._opening;
+    final opening = last?.chat == scopedId ? last : null;
+    _told._opening = null;
     final temporary =
         scopedId == null && ref.read(temporaryChatEnabledProvider);
     final next = (chat: scopedId, newChat: newChat, temporary: temporary);
@@ -269,7 +325,7 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
       // The new chat a send just made, or the same chat under another id.
       final same =
           opening == null &&
-          (left.chat == null ||
+          (left.chat == null && !_told._apart ||
               leftId == _chatId ||
               (ref
                       .read(activeConversationInPlaceRemapProvider)
@@ -312,49 +368,24 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     final had = state.isNotEmpty;
     super.state = _files = files;
     if (!had || files.isNotEmpty) return;
-    for (final empty in [...ref.read(newChatFilesProvider)._whenEmpty]) {
+    for (final empty in [..._told._whenEmpty]) {
       empty();
     }
   }
 
-  /// [chat] is about to be opened. Without this word a chat that follows a new
-  /// one is the one its send made, and keeps its files.
-  void opening(Conversation chat) {
-    if (!followsChats) return;
-    _opening = (
-      chat: conversationScopedId(chat),
-      temporary: ref.read(temporaryChatEnabledProvider),
-    );
-  }
-
-  /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
-  /// shown.
-  void moved(String from, String to) {
+  void _moved(String from, String to) {
     if (_shown?.chat == from) _shown = _draftOf(to);
     final files = _aside.remove(_draftOf(from));
     if (files != null) _aside[_draftOf(to)] = files;
   }
 
-  /// The chat [scopedId] is deleted, and so is what waited in its box.
-  void forget(String scopedId) {
+  void _forget(String scopedId) {
     final files = [...?_aside.remove(_draftOf(scopedId))];
     if (_shown?.chat == scopedId) {
       files.addAll(state);
       state = const [];
     }
     if (files.isNotEmpty) onForgotten?.call(files);
-  }
-
-  /// [forget] for a chat asked for by [id], scoped or not: one without a
-  /// storage names an Open WebUI chat, or one that is stored nowhere.
-  void forgetSelection(String id) {
-    forget(id);
-    if (ChatStorageIdentity.parse(id).storage == null) {
-      forget(
-        ChatStorageIdentity(rawId: id, storage: ChatStorageKind.openWebUi)
-            .scopedId,
-      );
-    }
   }
 
   static _Draft _draftOf(String scopedId) =>

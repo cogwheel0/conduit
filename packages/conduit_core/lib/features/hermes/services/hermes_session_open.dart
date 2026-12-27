@@ -107,7 +107,7 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   if (ref.read(hermesActiveSessionProvider) == sessionId) {
     ref.read(hermesActiveSessionProvider.notifier).set(null);
   }
-  (ref.read(attachedFilesProvider.notifier) as AttachedFilesNotifier).forget(
+  (ref.read(draftBoxesProvider) as DraftBoxes).forget(
     '$kHermesSessionConversationIdPrefix$sessionId',
   );
 
