@@ -474,8 +474,11 @@ impl MainWindow {
         self.stores
             .navigation
             .update(cx, |n, cx| n.new_chat(temporary, cx));
-        self.chat_pane
-            .update(cx, |p, cx| p.focus_composer(window, cx));
+        self.chat_pane.update(cx, |p, cx| {
+            // Also in the new chat already shown.
+            p.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+            p.focus_composer(window, cx)
+        });
     }
 
     /// A pinned model in the sidebar: a new chat, with that model picked
