@@ -4475,7 +4475,7 @@
   "accountsRemoveAddress": "주소 제거",
   "accountsRemoveAddressMessage": "Conduit이 더 이상 이 주소를 시도하지 않습니다. 계정은 로그인 상태로 유지됩니다.",
   "accountsAddressConfirmTitle": "이 주소를 확인할까요?",
-  "accountsAddressConfirmMessage": "{host}이(가) 이 서버인지 확인하기 위해 Conduit이 이 기기에 저장된 계정의 세션을 해당 주소로 보냅니다. 이 주소를 신뢰하는 경우에만 계속하세요.",
+  "accountsAddressConfirmMessage": "{host}이(가) 이 서버인지 확인하기 위해 Conduit이 이 서버용으로 기기에 저장된 정보를 해당 주소로 보냅니다. 계정의 세션과, 주소에 설정된 사용자 정의 헤더 및 클라이언트 인증서가 있으면 함께 보냅니다. 이 주소를 신뢰하는 경우에만 계속하세요.",
   "accountsAddressConfirmAction": "주소 확인",
   "serverHttpsOfferTitle": "https를 사용할까요?",
   "serverHttpsOfferMessage": "이 서버는 {address} 주소로 응답합니다. 이 주소에서만 메시지를 보내고 이미지를 볼 수 있으며, 로그인 정보는 암호화되어 전송됩니다.",

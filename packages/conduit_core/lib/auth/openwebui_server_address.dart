@@ -818,7 +818,10 @@ String formatServerAddressInput(String input, {String? saved}) {
 
 /// [input] as the address to check: [formatServerAddressInput], then what its
 /// server redirects it to when no scheme was typed
-/// ([upgradeSchemeLessServerUrl]).
+/// ([upgradeSchemeLessServerUrl]). Only to where the check may send what the
+/// address has, its headers and certificate, without asking
+/// ([isCredentialSafeRedirectTarget]): any other is offered
+/// (`httpsAddressToOffer`).
 Future<String> resolveServerAddressInput(
   String input, {
   required AddressCheckRoute Function(String url) routeAt,
@@ -827,11 +830,14 @@ Future<String> resolveServerAddressInput(
   final url = formatServerAddressInput(input, saved: saved);
   if (hasExplicitHttpScheme(input)) return url;
   final route = routeAt(url);
-  return upgradeSchemeLessServerUrl(
+  final secure = await upgradeSchemeLessServerUrl(
     url,
     routing: route.routing,
     routerFor: route.routerFor,
   );
+  return isCredentialSafeRedirectTarget(Uri.parse(url), Uri.parse(secure))
+      ? secure
+      : url;
 }
 
 /// What is wrong with [input] as a server address, or null.

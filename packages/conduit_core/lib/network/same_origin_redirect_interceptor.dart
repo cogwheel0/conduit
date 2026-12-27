@@ -151,7 +151,18 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 /// is and will be: an account saved again, or routed another way, gets a new
 /// client, and its server is the same.
 abstract final class HttpsOnlyOrigins {
-  static final Set<String> _seen = {};
+  /// Where each sends its requests on to.
+  static final Map<String, Uri> _seen = {};
+
+  /// [url], a server's address, at the https one its requests were last sent on
+  /// to; null when none was. Another route may be sent on than one asked now.
+  static String? httpsOf(String url) {
+    final from = Uri.parse(url.split(RegExp('[?#]')).first);
+    final to = from.hasAuthority ? _seen[from.origin] : null;
+    return to == null
+        ? null
+        : from.replace(scheme: 'https', port: to.port).toString();
+  }
 
   /// Notes the origin of [response] if that sends the request on. For a client
   /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
@@ -162,7 +173,7 @@ abstract final class HttpsOnlyOrigins {
     if (method == 'GET' || method == 'HEAD'
         ? _sameAddressAtHttps(response)
         : redirectsToHttps(response)) {
-      _seen.add(response.requestOptions.uri.origin);
+      _seen[response.requestOptions.uri.origin] = _httpsOfItsHost(response)!;
     }
   }
 
@@ -190,7 +201,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     if (data is! FormData || data.files.isEmpty) return handler.next(options);
     noteHandedOver(options);
     if (!options.uri.isScheme('http') ||
-        !HttpsOnlyOrigins._seen.contains(options.uri.origin)) {
+        !HttpsOnlyOrigins._seen.containsKey(options.uri.origin)) {
       return handler.next(options);
     }
     final Response<void> answer;
