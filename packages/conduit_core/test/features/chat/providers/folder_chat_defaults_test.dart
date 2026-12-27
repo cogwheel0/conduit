@@ -8,7 +8,9 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -999,6 +1001,47 @@ void main() {
         chat.clear();
         check(c.read(pendingFolderIdProvider)).equals('f-3');
       }
+    });
+
+    test('leaves what is in the message box there, wherever the chat goes, '
+        'and out of the folder\'s own page', () async {
+      await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+      final c = await draftIn();
+      final chat = c.read(pendingFolderIdProvider.notifier)..clear();
+      String draft() => c.read(composerDraftContextProvider).scope;
+      List<String> notes() => [
+        for (final note in c.read(contextAttachmentsProvider)) note.id,
+      ];
+      c.listen(contextAttachmentsProvider, (_, _) {});
+      final typed = draft();
+      c
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'tides', displayName: 'Tides');
+      final held = notes();
+      check(held).isNotEmpty();
+      void stays(String what, String? folder) {
+        check(because: what, c.read(pendingFolderIdProvider)).equals(folder);
+        check(because: what, draft()).equals(typed);
+        check(because: what, notes()).deepEquals(held);
+      }
+
+      stays('before the folders are read', null);
+      await c.read(foldersProvider.future);
+      await settle();
+      stays('at launch', 'f-1');
+      chat.fileIn(null);
+      stays('taken out', null);
+      chat.clear();
+      stays('put back', 'f-1');
+      await c.read(newChatFolderChoiceProvider.notifier).choose('f-2');
+      stays('another choice', 'f-2');
+
+      // The page of the very folder new chats go to has words of its own.
+      chat.set('f-2');
+      check(draft()).not((it) => it.equals(typed));
+      check(notes()).isEmpty();
+      chat.clear();
+      stays('New Chat again', 'f-2');
     });
 
     test('is none once deleted, only readable, or turned off', () async {

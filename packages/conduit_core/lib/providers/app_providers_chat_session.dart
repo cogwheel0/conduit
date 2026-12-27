@@ -20,6 +20,7 @@ List<Override> chatSessionScopedAppOverrides() => <Override>[
   isManualModelSelectionProvider.overrideWith(IsManualModelSelection.new),
   defaultModelRestoreGuardProvider.overrideWith(DefaultModelRestoreGuard.new),
   pendingFolderIdProvider.overrideWith(_SessionPendingFolderId.new),
+  newChatDraftFolderProvider.overrideWith(NewChatDraftFolder.new),
   temporaryChatEnabledProvider.overrideWith(TemporaryChatEnabled.new),
   // Derived from the selected model, so they follow the scope's own.
   imageGenerationAvailableProvider.overrideWith(_imageGenerationAvailable),

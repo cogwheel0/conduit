@@ -316,7 +316,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     final hermes = model != null && isHermesModel(model)
         ? '$_hermes${ref.watch(hermesActiveConnectionIdProvider)}'
         : '';
-    return '$hermes\n${ref.watch(pendingFolderIdProvider) ?? ''}';
+    return '$hermes\n${ref.watch(newChatDraftFolderProvider) ?? ''}';
   }
 
   static const _hermes = 'hermes:';

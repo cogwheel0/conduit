@@ -60,7 +60,7 @@ final class PendingPhotoPick {
     }
     final storage = _storageOf(active);
     if (active == null
-        ? read(pendingFolderIdProvider) != read(newChatFolderProvider)
+        ? read(newChatDraftFolderProvider) != null
         : storage == null) {
       return null;
     }
@@ -216,7 +216,7 @@ final class PendingPhotoPick {
       read,
       active: active,
       selected: model,
-      pendingFolderId: read(pendingFolderIdProvider),
+      pendingFolderId: read(newChatDraftFolderProvider),
       temporaryEnabled: openChatIsTemporary(read),
     );
     return !context.temporary &&

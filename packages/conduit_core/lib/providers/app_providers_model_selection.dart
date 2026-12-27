@@ -21,28 +21,62 @@ class PendingFolderId extends _$PendingFolderId {
   /// Whether nothing was chosen for this new chat alone.
   bool get followsChoice => !_chosen;
 
-  /// Puts this new chat in [folderId], or in none for null.
+  /// Shows the new chat of [folderId]'s own page.
   void set(String? folderId) {
+    fileIn(folderId);
+    _draftIn(folderId);
+  }
+
+  /// Has the new chat on show go in [folderId], or in none for null. It stays
+  /// the same one, with all that is in its message box.
+  void fileIn(String? folderId) {
     _chosen = true;
     state = folderId;
   }
 
+  /// Shows New Chat, or puts it back where new chats go.
   void clear() {
     _chosen = false;
     state = ref.read(newChatFolderProvider);
+    _draftIn(null);
   }
 
   /// The folder [from] has the id [to] now.
   void renamed(String from, String to) {
     if (state == from) state = to;
+    if (ref.read(newChatDraftFolderProvider) == from) _draftIn(to);
   }
 
   /// Another account is in charge: what was chosen named a folder of the last.
   void reset() {
     _chosen = false;
     ref.invalidateSelf();
+    _draftIn(null);
   }
+
+  void _draftIn(String? folderId) =>
+      ref.read(newChatDraftFolderProvider.notifier)._show(folderId);
 }
+
+/// The folder whose page shows the new chat, or null for New Chat's own. What
+/// is written in a message box belongs to that place, wherever the chat goes
+/// ([PendingFolderId]).
+class NewChatDraftFolder extends Notifier<String?> {
+  String? _account;
+
+  @override
+  String? build() {
+    final account = ref.watch(settledActiveAccountIdProvider);
+    final same = _account == null || _account == account;
+    _account = account;
+    return same ? stateOrNull : null;
+  }
+
+  void _show(String? folderId) => state = folderId;
+}
+
+final newChatDraftFolderProvider =
+    NotifierProvider<NewChatDraftFolder, String?>(NewChatDraftFolder.new);
 
 /// [PendingFolderId] of a chat session: a window names its new chat's folder
 /// with each request, so none is taken from [newChatFolderProvider].
@@ -54,7 +88,7 @@ class _SessionPendingFolderId extends PendingFolderId {
   bool get followsChoice => false;
 
   @override
-  void clear() => state = null;
+  void clear() => set(null);
 }
 
 /// The folder whose draft could not use its saved default models because none
