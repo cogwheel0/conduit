@@ -38,6 +38,12 @@ final _gap = RegExp(r'\s*');
 final _lead = RegExp(r'^[ \t>]*');
 final _listMark = RegExp(r'^(?:[-*+]|\d{1,9}[.)])[ \t]+$');
 
+/// What makes a block of its own at the start of a line, and where a backslash
+/// before it takes that away.
+final _opensBlock = RegExp(
+  r'(\d{1,9})([.)])(?=\s|$)|()(#{1,6}(?=\s|$)|[*+-](?=\s|$)|>|~~~|```)',
+);
+
 const _questions = {'choice', 'multiselect', 'confirm'};
 const _names = {..._questions, 'preview'};
 
@@ -62,26 +68,33 @@ String readableHermesLines(String text, {bool streaming = false}) {
 }
 
 String _readable(String text, {required bool open}) {
-  final lines = _outermost(text, [
+  final known = [
     for (final match in _line.allMatches(text))
       if (_words(match[1]!, match[2]!) case final words?) (match, words),
+  ];
+  final last = open ? _beginsLine(text) : null;
+  if (known.isEmpty && last == null) return text;
+  final opens = _opens.allMatches(text).toList();
+  final inCode = offsetsInCode(text, [
+    for (final line in opens) line.start,
+    if (last != null && (opens.isEmpty || opens.last.start < last)) last,
   ]);
-  final begun = switch (open ? _beginsLine(text) : null) {
-    final at? when !_insideAnother(text, at) => at,
+  // One in code is no line: nothing stands in it.
+  opens.removeWhere((line) => inCode.contains(line.start));
+  known.removeWhere((line) => inCode.contains(line.$1.start));
+  final lines = _outermost(text, opens, known);
+  final begun = switch (last) {
+    final at? when !inCode.contains(at) && !_insideAnother(text, opens, at) =>
+      at,
     _ => null,
   };
   if (lines.isEmpty && begun == null) return text;
-  final inCode = offsetsInCode(text, [
-    for (final (match, _) in lines) match.start,
-    ?begun,
-  ]);
   final out = <String>[];
   var from = 0;
   // What stands before [from] on its line, when that is written already.
   var written = '';
   var (seen, inTable) = (-1, false);
   for (final (match, words) in lines) {
-    if (inCode.contains(match.start)) continue;
     final row = match.start == 0
         ? 0
         : text.lastIndexOf('\n', match.start - 1) + 1;
@@ -121,8 +134,16 @@ String _readable(String text, {required bool open}) {
         : inner;
     out.add('\n${inner.trimRight()}\n$written');
     from += gap.length;
+    // Words that went on in its line are no fence, heading or list now that
+    // they begin one.
+    if (!gap.contains('\n')) {
+      if (_opensBlock.matchAsPrefix(text, from) case final mark?) {
+        out.add('${mark[1] ?? ''}\\${mark[2] ?? mark[4]}');
+        from = mark.end;
+      }
+    }
   }
-  final end = begun == null || inCode.contains(begun) ? text.length : begun;
+  final end = begun ?? text.length;
   if (end > from) out.add(text.substring(from, end));
   return out.join();
 }
@@ -131,10 +152,11 @@ String _readable(String text, {required bool open}) {
 /// one, which reaches to where its paragraph ends if it isn't closed.
 List<(RegExpMatch, List<String>)> _outermost(
   String text,
+  List<RegExpMatch> begins,
   List<(RegExpMatch, List<String>)> lines,
 ) {
   if (lines.isEmpty) return lines;
-  final opens = _opens.allMatches(text).iterator;
+  final opens = begins.iterator;
   var more = opens.moveNext();
   var end = 0;
   return [
@@ -150,9 +172,9 @@ List<(RegExpMatch, List<String>)> _outermost(
   ];
 }
 
-/// Whether what begins at [at] stands in a line of [text] that began before.
-bool _insideAnother(String text, int at) => _opens
-    .allMatches(text)
+/// Whether what begins at [at] stands in a line of [text] that began before,
+/// one of [opens].
+bool _insideAnother(String text, List<RegExpMatch> opens, int at) => opens
     .takeWhile((line) => line.start < at)
     .any((line) => _endOf(text, line.end) > at);
 

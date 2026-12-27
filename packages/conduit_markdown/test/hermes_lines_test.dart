@@ -8,7 +8,7 @@ const _choice =
 const _read =
     '**Which model should run it?**\n\n- Qwen 30B\n- Qwen 70B\n- Claude';
 
-const _cases = {
+final _cases = {
   // What reads otherwise.
   _choice: _read,
   "::multiselect{title='Restart?' description='Pick any.' options='api|db'}":
@@ -33,6 +33,18 @@ const _cases = {
       '1. **Go?**\n\n   **When?**\n\n   - Now\n   - Later',
   '::form{title="a { b"}\n::confirm{title="Go?"}':
       '::form{title="a { b"}\n\n**Go?**',
+  'Write `a ::form{` first.\n$_choice': 'Write `a ::form{` first.\n\n$_read',
+  // What went on in its line begins no block.
+  for (final (words, read) in [
+    ('~~~ and more', r'\~~~ and more'),
+    ('``` and more', r'\``` and more'),
+    ('- and more', r'\- and more'),
+    ('# and more', r'\# and more'),
+    ('> and more', r'\> and more'),
+    ('2. and more', r'2\. and more'),
+    ('-5 degrees', '-5 degrees'),
+  ])
+    '::confirm{title="Go?"} $words': '**Go?**\n\n$read',
   // Its words are words, and no markup of their own.
   '::choice{title="Use a_b, *or* _c_?" options="# one|2. two|`x`|a = b=v"}':
       r'**Use a_b, \*or\* \_c\_?**'

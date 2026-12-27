@@ -331,6 +331,15 @@ String? _liveWords(String? written, _Turn turn) {
         );
 }
 
+/// What came of [turn]'s answer, now that no more does.
+String _lastWords(_Turn turn) => turn.written == null
+    ? turn.text
+    : shownAnswerText(
+        turn.written!,
+        chatId: turn.chatId,
+        model: turn.model,
+      );
+
 /// The metadata of a message with the name an answer's version was kept under.
 Map<String, dynamic>? _keptName(String? modelName) =>
     modelName == null ? null : <String, dynamic>{'modelName': modelName};
