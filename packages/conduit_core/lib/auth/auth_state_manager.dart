@@ -10,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -4469,6 +4470,23 @@ class AuthStateManager extends _$AuthStateManager {
       if (!_canCommitAuth(canCommit)) {
         DebugLogger.auth('Silent login ignored stale credential auth failure');
         return false;
+      }
+      // Not awaited: a message's own request can be waiting for this answer.
+      // The server is asked again then, as by any refusal.
+      final token = _current.isAuthenticated ? _current.token : null;
+      if (token != null) {
+        final sent = ref.read(messagesOnTheirWayProvider).sent;
+        if (sent != null) {
+          DebugLogger.auth('Session end waits for messages on their way');
+          unawaited(
+            sent.then((_) {
+              if (ref.mounted && _current.token == token) {
+                onAuthIssue(AuthFailureKind.sessionRejected);
+              }
+            }),
+          );
+          return false;
+        }
       }
 
       // Only clear credentials if this is a real auth failure, not a network
