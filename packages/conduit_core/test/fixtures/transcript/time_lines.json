@@ -1,0 +1,95 @@
+{
+  "about": "Shared cases for which messages of a chat have a line with their time above them (the core's transcriptTimeLines): the ids of those that do. A message gives its role, when it was written (at; null when that is not known), when its answer ended (endedAt) and what the server wrote it as (serverWritten). It is 6 PM on November 8. The Mac runs them for a question on its way: whether the next question has one, after the messages before it. Every time is invented.",
+  "now": "2026-11-08T18:00:00",
+  "cases": [
+    {
+      "name": "none",
+      "messages": [],
+      "expected": []
+    },
+    {
+      "name": "a chat written in one go has one, at its top",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T09:00:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T09:40:00"}
+      ],
+      "expected": ["u1"]
+    },
+    {
+      "name": "a new day, however short the pause",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-07T23:58:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-07T23:59:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T00:01:00"}
+      ],
+      "expected": ["u1", "u3"]
+    },
+    {
+      "name": "over an hour after the answer was asked for",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T09:00:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T10:01:00"}
+      ],
+      "expected": ["u1", "u3"]
+    },
+    {
+      "name": "an hour to the minute is no pause",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T09:00:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T10:00:00"}
+      ],
+      "expected": ["u1"]
+    },
+    {
+      "name": "the pause counts from when the answer ended",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T09:00:00", "endedAt": "2026-11-08T10:30:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T11:00:00"}
+      ],
+      "expected": ["u1"]
+    },
+    {
+      "name": "an answer that came long after its question",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T12:00:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T12:10:00"}
+      ],
+      "expected": ["u1", "a2"]
+    },
+    {
+      "name": "a time that is not known has none, and is passed over",
+      "messages": [
+        {"id": "u1", "role": "user", "at": null},
+        {"id": "a2", "role": "assistant", "at": "2026-11-08T09:00:00"},
+        {"id": "u3", "role": "user", "at": null},
+        {"id": "u5", "role": "user", "at": "2026-11-08T11:00:00"}
+      ],
+      "expected": ["a2", "u5"]
+    },
+    {
+      "name": "none inside an answer; the next question of that day has it",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-07T23:50:00"},
+        {"id": "a2", "role": "assistant", "at": "2026-11-07T23:51:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-08T01:30:00", "serverWritten": "timer"},
+        {"id": "a4", "role": "assistant", "at": "2026-11-08T01:30:00"},
+        {"id": "u5", "role": "user", "at": "2026-11-08T01:40:00"}
+      ],
+      "expected": ["u1", "u5"]
+    },
+    {
+      "name": "a time out of order starts no day again",
+      "messages": [
+        {"id": "u1", "role": "user", "at": "2026-11-07T10:00:00"},
+        {"id": "u2", "role": "user", "at": "2026-11-08T09:00:00"},
+        {"id": "u3", "role": "user", "at": "2026-11-07T09:30:00"}
+      ],
+      "expected": ["u1", "u2"]
+    }
+  ]
+}

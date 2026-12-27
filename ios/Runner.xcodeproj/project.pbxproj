@@ -47,6 +47,7 @@
 		C07A1ABDC1D26441C3348E00 /* AppIntentInvocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0700E3C1D3E25D23C2D9095 /* AppIntentInvocationStore.swift */; };
 		C07CD0FC676C9F75CE320600 /* FlutterConduitBridgeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07CD1E93C33B4AE1AD1A0F2 /* FlutterConduitBridgeHost.swift */; };
 		C07E03850D838F4CC4E73700 /* ShareImportBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C076D53F677D9AB9577FCB47 /* ShareImportBridge.swift */; };
+		C0A64100B7E24D19A5C3F201 /* ConduitLinkBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A64100B7E24D19A5C3F202 /* ConduitLinkBridge.swift */; };
 		C07FFD404BC56A760606B800 /* PlatformEnvironmentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07D6E81F9707D1BBEDB9BB5 /* PlatformEnvironmentBridge.swift */; };
 		C7E3A1F12F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F02F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift */; };
 		C7E3A1F32F6B4D5E8A9B0C11 /* FlutterHostChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F22F6B4D5E8A9B0C11 /* FlutterHostChannel.swift */; };
@@ -194,6 +195,7 @@
 		C073FA4B620A52333B648A35 /* CookieBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookieBridge.swift; sourceTree = "<group>"; };
 		C0748D3BCA6CB2E7D24C8438 /* VoiceAudioRouteBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAudioRouteBridge.swift; sourceTree = "<group>"; };
 		C076D53F677D9AB9577FCB47 /* ShareImportBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareImportBridge.swift; sourceTree = "<group>"; };
+		C0A64100B7E24D19A5C3F202 /* ConduitLinkBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConduitLinkBridge.swift; sourceTree = "<group>"; };
 		C07B0ACB6D900F7182D98598 /* BackgroundStreamingHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundStreamingHandler.swift; sourceTree = "<group>"; };
 		C07CD1E93C33B4AE1AD1A0F2 /* FlutterConduitBridgeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlutterConduitBridgeHost.swift; sourceTree = "<group>"; };
 		C07D6E81F9707D1BBEDB9BB5 /* PlatformEnvironmentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformEnvironmentBridge.swift; sourceTree = "<group>"; };
@@ -499,6 +501,7 @@
 				B8A11C0E5D2F4A6B9C3E7F02 /* BrowserAuthBridge.swift */,
 				C07B0ACB6D900F7182D98598 /* BackgroundStreamingHandler.swift */,
 				C076D53F677D9AB9577FCB47 /* ShareImportBridge.swift */,
+				C0A64100B7E24D19A5C3F202 /* ConduitLinkBridge.swift */,
 				D2A0B2132F5E4D6C7B8A9012 /* ConduitPlatformApis.g.swift */,
 				D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */,
 				D2A0B1D32F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift */,
@@ -919,6 +922,7 @@
 				B8A11C0E5D2F4A6B9C3E7F01 /* BrowserAuthBridge.swift in Sources */,
 				C0778A160B9E0F6B3D0E5C00 /* BackgroundStreamingHandler.swift in Sources */,
 				C07E03850D838F4CC4E73700 /* ShareImportBridge.swift in Sources */,
+				C0A64100B7E24D19A5C3F201 /* ConduitLinkBridge.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				A83A7FB9515B064865DFE057 /* PushBase64URL.swift in Sources */,
 				E433D197A968E0CBAB1D23AF /* PushConfigStore.swift in Sources */,

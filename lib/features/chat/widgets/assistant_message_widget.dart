@@ -137,6 +137,7 @@ import 'context_compaction_line.dart';
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
+import 'package:conduit/features/chat/widgets/question_ran_out_line.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
@@ -1634,6 +1635,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                           ),
                         )
                       : const SizedBox.shrink(),
+
+                QuestionRanOutLine(answerId: _activeAnswerId),
 
                 // Version switcher moved inline with action buttons below
               ],

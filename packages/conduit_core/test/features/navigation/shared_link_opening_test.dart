@@ -237,6 +237,42 @@ void main() {
     });
   });
 
+  group('a chat named by its id alone', () {
+    Future<SharedLinkOpening> openId(String id) =>
+        bench.container.read(_selection.notifier).selectById(id);
+
+    test('opens from the server, and then without one', () async {
+      bench.server.share = (
+        status: 200,
+        body: sharedChat(id: 'chat-1', owner: 'riley', write: true),
+      );
+      check(await openId('chat-1')).equals(SharedLinkOpening.opened);
+      check(bench.shown!.id).equals('chat-1');
+      await open();
+      bench.server.unreachable = true;
+      check(await openId('chat-1')).equals(SharedLinkOpening.opened);
+      check(bench.shown!.id).equals('chat-1');
+      check(await openId('chat-2')).equals(SharedLinkOpening.offline);
+      check(bench.shown!.id).equals('chat-1');
+    });
+
+    test(
+      'one the server refuses, or no server has, is said to be gone',
+      () async {
+        bench.server.share = (
+          status: 401,
+          body: {'detail': "We could not find what you're looking for :/"},
+        );
+        check(await openId('chat-1')).equals(SharedLinkOpening.unavailable);
+        final asked = bench.server.asked.length;
+        // The app's own ids are no server's.
+        check(await openId('local:c1')).equals(SharedLinkOpening.unavailable);
+        check(bench.server.asked.length).equals(asked);
+        check(bench.shown).isNull();
+      },
+    );
+  });
+
   test('a share that is a link needs no model until it is text', () {
     final imports = bench.container.read(shareImportProvider);
     const link = IncomingShare(text: '$sharedLinkHome/s/share-1');

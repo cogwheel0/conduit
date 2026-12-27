@@ -243,17 +243,16 @@ pub fn clone(
             Err(e) => {
                 done(None, cx);
                 log::warn!("chats.cloneShared: {e}");
-                let reason = e.args.get("reason").map(String::as_str);
-                let text = crate::views::chat_pane::failure_text(
-                    crate::stores::chat::ChatAction::Fork,
-                    reason,
-                    cx.l10n(),
-                );
-                toast(&stores, text, cx);
+                toast(&stores, clone_failure_text(&e, cx.l10n()), cx);
             }
         });
     })
     .detach();
+}
+
+fn clone_failure_text(e: &conduit_daemon::RpcError, l10n: &L10n) -> String {
+    use crate::stores::chat::{ChatAction, copy_refusal};
+    crate::views::chat_pane::failure_text(ChatAction::Fork, copy_refusal(e), l10n)
 }
 
 fn toast(stores: &Stores, text: String, cx: &mut App) {
@@ -265,6 +264,26 @@ fn toast(stores: &Stores, text: String, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Clone Chat names a server that wasn't reached, and keeps the reason of
+    /// one that refused.
+    #[test]
+    fn a_failed_clone_says_whether_the_server_was_reached() {
+        let l10n = L10n::new("en");
+        for (code, reason, said) in [
+            (
+                "net.connectionFailed",
+                "forkFailed",
+                l10n.desktop_couldnt_reach_server(),
+            ),
+            ("net.serverError", "forkFailed", l10n.chat_fork_failed()),
+            ("net.offline", "offline", l10n.chat_fork_offline()),
+        ] {
+            let mut e = conduit_daemon::protocol::error(code, "x");
+            e.args.insert("reason".into(), reason.into());
+            assert_eq!(clone_failure_text(&e, &l10n), said, "{code}");
+        }
+    }
 
     #[test]
     fn a_shared_chat_link_is_http_with_s_and_an_id() {
