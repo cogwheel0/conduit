@@ -4011,6 +4011,7 @@
   "resourceSharingLoadFailed": "Impossibile caricare chi ha accesso.",
   "resourceSharingSaveFailed": "Impossibile salvare l'accesso. Riprova.",
   "resourceSharingNotConfirmed": "Il server non ha confermato la modifica, quindi non si sa se è stata salvata. Controlla chi ha accesso prima di riprovare.",
+  "resourceSharingSessionChangedUnconfirmed": "L'account connesso è cambiato e non si sa se la tua modifica è stata salvata. Chiudi questa schermata e riaprila.",
   "resourceAudiencePrivateHint": "Solo le persone e i gruppi indicati sotto possono aprirlo.",
   "resourceAudienceOpenHint": "Chiunque abbia il link può visualizzarlo.",
   "channelMembersSearchHint": "Cerca membri",

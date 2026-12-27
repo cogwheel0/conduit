@@ -1,3 +1,4 @@
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
@@ -5,6 +6,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
@@ -204,6 +206,31 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('that a note was deleted elsewhere is said on the iPhone once '
+      'Settings has closed', (tester) async {
+    final l10n = await open(tester);
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final bridge = NativeSheetBridge.instance..debugSettingsSheetOpen = true;
+    addTearDown(() => bridge.debugSettingsSheetOpen = false);
+    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+    tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller
+        .replaceText(0, 0, 'Low at noon. ');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(shown(tester), 'Low at noon. High at six');
+    expect(find.text(l10n.noteRecovered), findsNothing);
+
+    bridge.onDismissed();
+    await tester.pump();
+    expect(find.text(l10n.noteRecovered), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('a new title alone brings no note back that was deleted '
       'elsewhere, and goes with what is written in it after', (tester) async {

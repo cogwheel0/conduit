@@ -2863,16 +2863,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
-      final message = error is VoiceCallStartException
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n.errorMessage;
+      final (:text, :foreign) = voiceCallFailure(l10n, error);
       // Started from the native page, which stays: said there.
-      if (_nativePage?.composerNotice(message) ?? false) return;
+      if (_nativePage?.composerNotice(text) ?? false) return;
       AdaptiveSnackBar.show(
         context,
-        message: message,
+        message: text,
+        maxLines: foreign ? AdaptiveSnackBar.foreignWordLines : null,
         type: AdaptiveSnackBarType.error,
       );
     }

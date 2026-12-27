@@ -410,11 +410,10 @@ mixin _ModelsApi on _ApiServiceBase {
         'access_grants': workspaceGrantInputs(grants),
       },
     );
-    return response.data is Map
-        ? WorkspaceModelSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
-          )
-        : null;
+    // Any other answer is a proxy's: what became of the change is not known.
+    return WorkspaceModelSummary.fromJson(
+      _requireResponseMap(response.data, 'updateWorkspaceModelAccess'),
+    );
   }
 
   Future<List<WorkspaceModelDetail>> exportWorkspaceModels() async {

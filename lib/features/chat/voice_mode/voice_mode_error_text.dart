@@ -57,6 +57,20 @@ String voiceCallStartErrorText(
   refusal: error.refusal,
 )!;
 
+/// What a voice call that did not start for [error] says, and whether the
+/// words can be any length, as a server's or the system's.
+({String text, bool foreign}) voiceCallFailure(
+  AppLocalizations l10n,
+  Object error,
+) => switch (error) {
+  VoiceCallStartException(:final kind) => (
+    text: voiceCallStartErrorText(l10n, error),
+    foreign: kind == ChatVoiceModeError.message,
+  ),
+  StateError(:final message) => (text: message, foreign: true),
+  _ => (text: l10n.errorMessage, foreign: false),
+};
+
 String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
     switch (refusal) {
       VoiceCallRefusal.modelRequired => l10n.voiceCallModelRequired,

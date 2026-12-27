@@ -4011,6 +4011,7 @@
   "resourceSharingLoadFailed": "Impossible de charger la liste des personnes ayant accès.",
   "resourceSharingSaveFailed": "Impossible d'enregistrer l'accès. Réessayez.",
   "resourceSharingNotConfirmed": "Le serveur n’a pas confirmé la modification : on ne sait pas si elle a été enregistrée. Vérifiez qui a accès avant de réessayer.",
+  "resourceSharingSessionChangedUnconfirmed": "Le compte connecté a changé et on ne sait pas si votre modification a été enregistrée. Fermez cet écran et rouvrez-le.",
   "resourceAudiencePrivateHint": "Seules les personnes et les groupes ci-dessous peuvent l'ouvrir.",
   "resourceAudienceOpenHint": "Toute personne disposant du lien peut le consulter.",
   "channelMembersSearchHint": "Rechercher des membres",

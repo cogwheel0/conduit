@@ -453,6 +453,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         context,
         message: AppLocalizations.of(context)!.noteRecovered,
         type: AdaptiveSnackBarType.info,
+        whileMeant: () => mounted,
       ),
       textUnsaved: () => _contentMarkdown != _persistence.savedMarkdown,
       onNothingLeft: () =>
@@ -1091,7 +1092,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
         setState(() {});
-        _showError(AppLocalizations.of(context)!.noteSaveFailed);
+        _showError(
+          AppLocalizations.of(context)!.noteSaveFailed,
+          whileMeant: () => mounted && _persistence.dirty,
+        );
       }
     }
   }
@@ -1099,12 +1103,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   void _logFailure(String event, Object error, StackTrace stackTrace) =>
       logErrorKind(event, error, stackTrace, scope: 'notes/editor');
 
-  void _showError(String message) {
+  void _showError(String message, {bool Function()? whileMeant}) {
     if (!mounted) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.error,
+      whileMeant: whileMeant,
     );
   }
 

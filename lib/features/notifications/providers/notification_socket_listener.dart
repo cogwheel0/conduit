@@ -211,6 +211,8 @@ void _showInAppBanner(Ref ref, AppNotification notification) {
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
     maxLines: 3,
+    whileMeant: () =>
+        ref.mounted && !ref.read(activeViewProvider).isViewing(notification),
     action: l10n.notificationViewAction,
     onActionPressed: () => unawaited(
       ref.read(notificationTapRouterProvider).openNotification(notification),

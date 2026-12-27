@@ -8600,6 +8600,8 @@
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
   "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
   "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
+  "resourceSharingSessionChangedUnconfirmed": "The signed-in account changed, and it isn't known whether your change was saved. Close this and open it again.",
+  "@resourceSharingSessionChangedUnconfirmed": {"description": "Shown in place of resourceSharingSessionChanged when a change of who has access had been sent before the account changed."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",

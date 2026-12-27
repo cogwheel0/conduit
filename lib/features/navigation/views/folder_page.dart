@@ -1162,12 +1162,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       );
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
-      final message = error is VoiceCallStartException
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n.errorMessage;
-      AdaptiveSnackBar.show(context, message: message);
+      final failure = voiceCallFailure(l10n, error);
+      AdaptiveSnackBar.show(
+        context,
+        message: failure.text,
+        maxLines: failure.foreign ? AdaptiveSnackBar.foreignWordLines : null,
+      );
     }
   }
 

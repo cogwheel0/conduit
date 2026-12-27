@@ -228,7 +228,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       case FileRefusalException(refusal: final file):
         showSendFileRefused(context, file);
       case LibreChatApiException():
-        AdaptiveSnackBar.show(context, message: libreChatRefusalText(refusal));
+        AdaptiveSnackBar.show(
+          context,
+          message: libreChatRefusalText(refusal),
+          maxLines: AdaptiveSnackBar.foreignWordLines,
+        );
       default:
         AdaptiveSnackBar.show(context, message: l10n.errorMessage);
     }

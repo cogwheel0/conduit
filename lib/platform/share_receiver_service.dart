@@ -454,6 +454,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       context,
       message: message,
       duration: const Duration(seconds: 5),
+      maxLines: AdaptiveSnackBar.foreignWordLines,
     );
   }
 
