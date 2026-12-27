@@ -6882,8 +6882,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     if (error is ContinueAnswerNeedsConnection) {
-      return const RpcError(
+      return RpcError(
         code: ConduitErrorCodes.offline,
+        args: {if (error.httpsOnly) 'reason': 'httpsOnly'},
         debugMessage: 'continuing an answer needs a live connection',
       );
     }

@@ -164,7 +164,7 @@ mixin _AuthApi on _ApiServiceBase {
   /// the question go to https, where a client certificate would be shown. False
   /// when it can't be told, or not within five seconds, which end the question.
   Future<bool> leadsToHttps() async {
-    if (!Uri.parse(serverConfig.url).isScheme('http')) return false;
+    if (Uri.tryParse(serverConfig.url)?.isScheme('http') != true) return false;
     final asking = _askingWithNothing(this);
     final overdue = CancelToken();
     final deadline = Timer(const Duration(seconds: 5), overdue.cancel);

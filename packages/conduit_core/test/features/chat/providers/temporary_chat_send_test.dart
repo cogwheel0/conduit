@@ -42,6 +42,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ContinueAnswerNeedsConnection;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';

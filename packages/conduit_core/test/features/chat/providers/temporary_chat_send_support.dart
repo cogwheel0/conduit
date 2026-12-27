@@ -44,6 +44,9 @@ final class _Server implements HttpClientAdapter {
   /// Reached at http, which it only sends on to https.
   bool httpsOnly = false;
 
+  /// Reached at http.
+  bool http = false;
+
   /// Run as the settings are read.
   void Function()? onSettings;
   final completed = Completer<void>();
@@ -237,7 +240,7 @@ final class _Client extends Notifier<ApiService> {
       serverConfig: ServerConfig(
         id: id,
         name: 'Server',
-        url: '${server.httpsOnly ? 'http' : 'https'}://$id.example.test',
+        url: '${server.http ? 'http' : 'https'}://$id.example.test',
       ),
       workerManager: WorkerManager(),
     );
@@ -275,7 +278,7 @@ typedef _Opened = Future<ProviderContainer> Function(
 void _withoutLiveUpdatesCases(
   ProviderContainer Function(_Server server, List<Override> more) signedInTo,
 ) {
-  for (final httpsOnly in [false, true]) {
+  for (final (http, httpsOnly) in [(false, false), (true, false), (true, true)]) {
     for (final MapEntry(key: what, value: (temporary, start))
         in <String, (bool, Future<void> Function(ProviderContainer))>{
       'temporary message': (
@@ -288,22 +291,33 @@ void _withoutLiveUpdatesCases(
       ),
     }.entries) {
       test('a $what without live updates names '
-          '${httpsOnly ? 'the address' : 'the connection'}', () async {
-        final server = _Server()..httpsOnly = httpsOnly;
+          '${httpsOnly ? 'the address' : 'the connection'}'
+          '${http && !httpsOnly ? ' at http, too' : ''}', () async {
+        final server = _Server()
+          ..http = http
+          ..httpsOnly = httpsOnly;
         final container = signedInTo(server, [
           temporaryChatNeedsSocketProvider.overrideWithValue(true),
         ]);
         container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+        final told = Completer<List<ChatMessage>>();
+        container.listen(chatMessagesProvider, (_, messages) {
+          final answers = [
+            for (final message in messages)
+              if (message.role == 'assistant') message,
+          ];
+          if (!told.isCompleted &&
+              answers.isNotEmpty &&
+              answers.every((answer) => answer.error != null)) {
+            told.complete(answers);
+          }
+        }, fireImmediately: true);
         try {
           await start(container);
         } on Exception {
           // Told by the answer, too.
         }
-        await pumpEventQueue(times: 200);
-        final answers = container
-            .read(chatMessagesProvider)
-            .where((message) => message.role == 'assistant');
-        check(answers).isNotEmpty();
+        final answers = await told.future;
         for (final ChatMessage(:error) in answers) {
           check(error).isNotNull();
           check(error!.failure?.known)
@@ -315,6 +329,45 @@ void _withoutLiveUpdatesCases(
         check(server.completions).isEmpty();
       });
     }
+
+    test('an answer is not continued without live updates, for '
+        '${httpsOnly ? 'the address' : 'the connection'}'
+        '${http && !httpsOnly ? ' at http, too' : ''}', () async {
+      final server = _Server()
+        ..http = http
+        ..httpsOnly = httpsOnly;
+      final container = signedInTo(server, const []);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: 'stored',
+                title: 'Birds',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                messages: [
+                  for (final (id, role) in [('q1', 'user'), ('a1', 'assistant')])
+                    ChatMessage(
+                      id: id,
+                      role: role,
+                      content: 'Herons.',
+                      model: 'model-1',
+                      timestamp: DateTime.utc(2026),
+                    ),
+                ],
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      await container.read(modelsProvider.future);
+      await check(
+        continueOpenWebUiAnswer(container, 'a1'),
+      ).throws<ContinueAnswerNeedsConnection>(
+        (it) => it.has((e) => e.httpsOnly, 'httpsOnly').equals(httpsOnly),
+      );
+      check(server.completions).isEmpty();
+    });
   }
 }
 
