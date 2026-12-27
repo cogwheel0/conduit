@@ -1,4 +1,5 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
@@ -7,9 +8,12 @@ import 'dart:io' show Platform;
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
 
 /// Full-screen bottom sheet editor shown when the chat input grows large.
 ///
@@ -22,12 +26,17 @@ class ExpandedTextEditorSheet extends StatefulWidget {
     required this.controller,
     required this.onSend,
     required this.onClose,
+    required this.direction,
     this.hint,
   });
 
   final TextEditingController controller;
   final VoidCallback onSend;
   final VoidCallback onClose;
+
+  /// Which way the message box it was opened from reads, also once that
+  /// changes.
+  final ValueListenable<ChatTextDirection> direction;
 
   /// Shown while the editor is empty: the composer's own placeholder (such
   /// as "Ask" and the chat's model), or "Ask Conduit".
@@ -131,28 +140,36 @@ class _ExpandedTextEditorSheetState extends State<ExpandedTextEditorSheet> {
           ),
           // Text editor
           Expanded(
-            child: TextField(
-              controller: widget.controller,
-              autofocus: true,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-              style: AppTypography.chatMessageStyle.copyWith(
-                color: theme.textPrimary,
-                height: 1.5,
-              ),
-              decoration: context.conduitInputStyles
-                  .borderless(hint: widget.hint ?? l10n.messageHintText)
-                  .copyWith(
-                    contentPadding: const EdgeInsets.fromLTRB(
-                      Spacing.md,
-                      Spacing.xs,
-                      Spacing.md,
-                      Spacing.sm,
-                    ),
-                    isDense: true,
+            child: ValueListenableBuilder(
+              valueListenable: widget.direction,
+              builder: (_, direction, field) =>
+                  ReadingDirectionScope(direction: direction, child: field!),
+              child: TypedTextDirection(
+                controller: widget.controller,
+                child: TextField(
+                  controller: widget.controller,
+                  autofocus: true,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                  style: AppTypography.chatMessageStyle.copyWith(
+                    color: theme.textPrimary,
+                    height: 1.5,
                   ),
+                  decoration: context.conduitInputStyles
+                      .borderless(hint: widget.hint ?? l10n.messageHintText)
+                      .copyWith(
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          Spacing.md,
+                          Spacing.xs,
+                          Spacing.md,
+                          Spacing.sm,
+                        ),
+                        isDense: true,
+                      ),
+                ),
+              ),
             ),
           ),
           // Bottom bar — send button, keyboard-aware.

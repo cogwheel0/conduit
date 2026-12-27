@@ -89,6 +89,7 @@ final class DirectCompletionRequest {
     this.enableImageGeneration = false,
     this.imageGenerationModel,
     this.tools,
+    this.onLeaving,
   }) : messages = List.unmodifiable(messages),
        parameters = Map.unmodifiable(parameters) {
     if (remoteModelId.trim().isEmpty) {
@@ -102,6 +103,15 @@ final class DirectCompletionRequest {
   final bool enableImageGeneration;
   final String? imageGenerationModel;
   final DirectToolRuntime? tools;
+
+  /// Called as [messages] leave this device, once nothing here can refuse them
+  /// any more: never for a request an adapter turned down itself.
+  final void Function()? onLeaving;
+
+  /// Says so, unless [cancelToken] keeps the request from being made.
+  void leaving(CancelToken cancelToken) {
+    if (!cancelToken.isCancelled) onLeaving?.call();
+  }
 
   /// Provider-compatible optional sampling/output parameters.
   ///

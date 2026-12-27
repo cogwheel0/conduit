@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show withShownText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner, speechAccounts;
@@ -1987,7 +1989,7 @@ final class ChatsService {
   Future<ReadAloudAnswer> answerFor(String chatId, String messageId) async {
     // Before the chat is read: whoever is in charge after that may be another.
     final accounts = speechAccounts(_container.read);
-    final List<core.ChatMessage> messages;
+    List<core.ChatMessage> messages;
     Conversation? chat;
     String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
@@ -2011,6 +2013,7 @@ final class ChatsService {
     );
     // A grouped answer is read whole, from its row's part, as the phone does.
     final parts = _answerPlaces(messages, botTitle: botTitle).parts[messageId];
+    messages = [for (final message in messages) withShownText(message, chatId)];
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
@@ -3303,7 +3306,13 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
-    messages = shownAnswers(messages, _container.read(apiServiceProvider));
+    messages = [
+      for (final message in shownAnswers(
+        messages,
+        _container.read(apiServiceProvider),
+      ))
+        withShownText(message, chatId),
+    ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
     };

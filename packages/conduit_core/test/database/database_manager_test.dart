@@ -47,6 +47,47 @@ void main() {
     }
   });
 
+  group('queuedUploadNames', () {
+    Future<void> queue(AppDatabase database, String name) =>
+        database.attachmentQueueDao.upsert(
+          AttachmentQueueCompanion.insert(
+            id: name,
+            filePath: '/staged/$name',
+            fileName: name,
+            fileSize: 1,
+            status: 'pending',
+            enqueuedAt: 0,
+          ),
+        );
+
+    // Another connection's read would fail a write of the open one.
+    test('asks an open database through its own connection', () async {
+      final closed = manager.openFor(_server('beta'));
+      await queue(closed, 'closed.txt');
+      final open = manager.openFor(_server('alpha'));
+      await queue(open, 'open.txt');
+      await _waitForClosed(closed);
+      await open.customStatement('BEGIN EXCLUSIVE');
+      check(await manager.queuedUploadNames())
+          .unorderedEquals(['open.txt', 'closed.txt']);
+      await open.customStatement('COMMIT');
+    });
+
+    test('has a closed database opened only once it is read', () async {
+      await queue(manager.openFor(_server('beta')), 'closed.txt');
+      await manager.closeActive();
+      final names = manager.queuedUploadNames();
+      while (manager.readingClosed == null) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final attempt = manager.openForIfReady(_server('beta'));
+      check(attempt).isA<DatabaseOpenDeferred>();
+      check(await names).deepEquals({'closed.txt'});
+      await (attempt as DatabaseOpenDeferred).retryAfter;
+      check(manager.openForIfReady(_server('beta'))).isA<DatabaseOpenReady>();
+    });
+  });
+
   group('openFor', () {
     test('returns the cached instance for the same server id', () async {
       final first = manager.openFor(_server('alpha'));

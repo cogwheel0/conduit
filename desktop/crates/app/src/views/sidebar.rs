@@ -69,10 +69,10 @@ use conduit_components::views::overlays::card_marker;
 use conduit_components::views::palette::{find_words, match_highlight};
 use conduit_components::views::primitives::{TreePlace, heading_turn};
 use conduit_components::views::sidebar::{
-    AccountBadge, BOTTOM_FADE, BackendSlot, BackendSwitcher, FaceLine, FolderLine, GROUP_GAP,
-    ItemLine, ROW_ACTION_SLOT, ROW_CONTENT_INSET, ROW_STATUS_GUTTER, RowAction, RowState,
-    SidebarFrame, chat_row, face_row, folder_row, heading_row, item_row, item_row_at, more_row,
-    spoken_selection,
+    AccountBadge, BOTTOM_FADE, BackendSlot, BackendSwitcher, DETAIL_LINE, FaceLine, FolderLine,
+    GROUP_GAP, ItemLine, ROW_ACTION_SLOT, ROW_CONTENT_INSET, ROW_STATUS_GUTTER, RowAction,
+    RowState, SidebarFrame, chat_row, face_row, folder_row, heading_row, item_row, item_row_at,
+    more_row, spoken_selection,
 };
 use conduit_protocol::{
     BulkChatAction, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto, HermesRoomDto,
@@ -183,9 +183,11 @@ use conduit_components::views::focus::ControlExt as _;
 
 mod area_hint;
 mod chat_marks;
+mod compose;
 mod folder_empty;
 mod hermes_commands;
 mod hermes_footer;
+mod schedules;
 use area_hint::area_hint_text;
 pub use hermes_footer::hermes_caption;
 
@@ -1188,7 +1190,7 @@ impl SidebarView {
     pub fn top(&self, cx: &App) -> Vec<TopRow> {
         top_rows(
             &self.areas(cx),
-            hermes_jobs_shown(self.stores.hermes_admin.read(cx)),
+            schedules::hermes_jobs_shown(self.stores.hermes_admin.read(cx)),
             self.shown_history(cx) == Some(History::Hermes),
         )
     }
@@ -2472,12 +2474,14 @@ impl SidebarView {
         let l = cx.l10n().clone();
         let key = KeyRow::Top(row);
         let id = format!("top-{}", row.id());
+        let detail = (row == TopRow::HermesJobs).then(|| self.schedules_line(&l, cx));
         let line = ItemLine {
             id: id.clone().into(),
             icon: top_icon(row),
             title: top_label(row, &l).into(),
+            detail: detail.clone(),
             trailing: None,
-            description: None,
+            description: detail,
             pinned: false,
             emphasized: false,
         };
@@ -2811,6 +2815,7 @@ impl SidebarView {
             id: id.clone().into(),
             icon: row.icon.unwrap_or_else(|| item_icon(&item)),
             title: item_title(&item, Some(&row.title), &l).into(),
+            detail: None,
             trailing: trailing.map(Into::into),
             description: description.map(Into::into),
             pinned: row.pinned,
@@ -6305,20 +6310,6 @@ fn footer_button(
         })
 }
 
-/// Whether the sidebar lists Hermes's Scheduled Agents: the connection
-/// in use is reachable for jobs (as far as its status says; until it is
-/// read, as long as one is in use).
-fn hermes_jobs_shown(admin: &crate::stores::hermes_admin::HermesAdminStore) -> bool {
-    if admin.active().is_none() || !admin.connections.as_ref().is_some_and(|l| l.enabled) {
-        return false;
-    }
-    admin
-        .status
-        .as_ref()
-        .and_then(crate::stores::hermes_admin::Loaded::ready)
-        .is_none_or(|s| s.capabilities.jobs || !s.reachable)
-}
-
 /// The Hermes section's switcher row: the connection in use, by its
 /// initials and name, and with more than one saved, the pop-up's ⌃⌄.
 fn hermes_connection_row(
@@ -6531,6 +6522,7 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
         }
         SidebarItem::Hairline => HAIRLINE_ROW,
         SidebarItem::SearchHit(hit) if visible_snippet(hit).is_some() => row + SNIPPET_LINE,
+        SidebarItem::Top { row: top, .. } if *top == TopRow::HermesJobs => row + DETAIL_LINE,
         SidebarItem::Hint(_) => 52.,
         _ => row,
     }
@@ -6833,9 +6825,8 @@ impl Render for SidebarView {
             .on_search(Rc::new(move |_, window, cx| {
                 this.update(cx, |s, cx| s.toggle_search(window, cx)).ok();
             }))
-            .on_compose(Rc::new(|_, window, cx| {
-                window.dispatch_action(Box::new(NewChat), cx)
-            }))
+            .on_compose(self.compose(cx))
+            .compose_keys(!self.composes_hermes(cx))
             .on_account({
                 let stores = self.stores.clone();
                 Rc::new(move |e: &ClickEvent, window, cx| {
@@ -6901,6 +6892,7 @@ mod selection_tests {
     mod more_menu_cases;
     mod name_field;
     mod not_reached;
+    mod schedules;
     mod select_names;
     mod two_rows;
     mod unread_mark;

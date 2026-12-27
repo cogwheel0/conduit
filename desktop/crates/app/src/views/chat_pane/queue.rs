@@ -23,6 +23,9 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.first_unqueues(draft_id, Some(&mut *window), cx) {
+            return self.focus_composer(window, cx);
+        }
         let text = text.to_string();
         let input = cx.new(|cx| {
             let mut s = InputState::new(window, cx);
@@ -92,10 +95,13 @@ impl ChatPane {
     }
 
     pub fn remove_queued(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+        let waited = self.first_unqueues(draft_id, None, cx);
         if let Some(chat) = &self.chat {
             chat.store
                 .update(cx, |s, cx| s.queue_remove(draft_id, cx))
                 .detach();
+        }
+        if waited || self.chat.is_some() {
             let text = cx.l10n().queued_draft_removed();
             self.toast(NoticeLevel::Info, text, cx);
         }

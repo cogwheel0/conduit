@@ -551,6 +551,9 @@ pub fn heading_row(
         .sidebar_selection(selected, key, t)
 }
 
+/// What a line under a row's title adds to its height.
+pub const DETAIL_LINE: f32 = 16.;
+
 /// An item of an area as its row shows it: a destination, a note, a
 /// channel, a Hermes session.
 #[derive(Clone, Debug, PartialEq)]
@@ -558,6 +561,8 @@ pub struct ItemLine {
     pub id: SharedString,
     pub icon: IconName,
     pub title: SharedString,
+    /// A line under the title, which makes the row [`DETAIL_LINE`] taller.
+    pub detail: Option<SharedString>,
     /// At the trailing edge: a date, or a channel's unread count.
     pub trailing: Option<SharedString>,
     /// Spoken after the title ("Yesterday", "3 unread").
@@ -601,7 +606,12 @@ pub fn item_row_at(
         .aria_selected(spoken_selection(state.selected, state.keyboard))
         .when_some(expanded, |d, e| d.aria_expanded(e))
         .relative()
-        .h(px(m.row_height))
+        .h(px(m.row_height
+            + if line.detail.is_some() {
+                DETAIL_LINE
+            } else {
+                0.
+            }))
         .px(px(ROW_CONTENT_INSET))
         .flex()
         .flex_none()
@@ -613,7 +623,14 @@ pub fn item_row_at(
         .when(!state.selected, |d| d.hover(|s| s.bg(r.hover)))
         .cursor_pointer()
         .child(icon(line.icon, folder_glyph(t), r.sidebar_text).flex_none())
-        .child(row_title(&line.title, m.row_title, r.sidebar_text))
+        .child(match &line.detail {
+            None => row_title(&line.title, m.row_title, r.sidebar_text),
+            Some(detail) => div()
+                .flex_1()
+                .min_w_0()
+                .child(row_title(&line.title, m.row_title, r.sidebar_text))
+                .child(row_title(detail, m.row_meta, r.sidebar_text_subtle)),
+        })
         .when(line.pinned, |d| {
             d.child(icon(IconName::Pin, 10., r.text_faint).flex_none())
         })
@@ -835,6 +852,8 @@ pub struct SidebarFrame {
     /// Opens the account menu.
     on_account: Option<ClickHandler>,
     on_compose: Option<ClickHandler>,
+    /// New Chat's keys do what the button does, so its tooltip names them.
+    compose_keys: bool,
     /// What the account button is, for its tooltip and description, when
     /// it is not an account (Hermes alone: the connection switcher).
     account_role: Option<SharedString>,
@@ -862,6 +881,7 @@ impl SidebarFrame {
             on_clear_search: None,
             on_account: None,
             on_compose: None,
+            compose_keys: true,
             account_role: None,
             width: None,
             head_focus: None,
@@ -915,6 +935,10 @@ impl SidebarFrame {
     }
     pub fn on_compose(mut self, h: ClickHandler) -> Self {
         self.on_compose = Some(h);
+        self
+    }
+    pub fn compose_keys(mut self, same: bool) -> Self {
+        self.compose_keys = same;
         self
     }
 }
@@ -1176,7 +1200,7 @@ impl RenderOnce for SidebarFrame {
         });
         let compose_size = m.glass_button;
         let compose = GlassButton::new("sidebar-compose", IconName::SquarePen, st.new_chat.clone())
-            .shortcut(keys.new_chat.clone())
+            .shortcut(keys.new_chat.clone().filter(|_| self.compose_keys))
             .on_click(
                 self.on_compose
                     .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
@@ -1248,7 +1272,12 @@ impl RenderOnce for SidebarFrame {
                             .when(!has_switcher, |d| d.overflow_hidden())
                             .children(leading),
                     )
-                    .child(compose),
+                    .child(
+                        div()
+                            .debug_selector(|| "sidebar-compose".into())
+                            .flex_none()
+                            .child(compose),
+                    ),
             )
     }
 }

@@ -52,6 +52,9 @@ class NotificationEventClassifier {
     required String currentUserId,
     required String scope,
   }) {
+    // A sub-agent's own reply: its chat is no one's to read. Servers without
+    // the mark send it as any other.
+    if (event['internal'] == true) return null;
     final envelope = _asMap(event['data']);
     if (envelope == null) return null;
 

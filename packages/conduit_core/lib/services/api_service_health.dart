@@ -96,7 +96,7 @@ mixin _HealthApi on _ApiServiceBase {
       if (!initialRequestCancelToken.isCancelled) {
         initialRequestCancelToken.cancel('Initial health response complete');
       }
-      await _cancelPublicHealthResponse(response);
+      await dropUnread(response);
       response = null;
       healthDio.close(force: true);
       return await _followPublicHealthRedirect(
@@ -120,7 +120,7 @@ mixin _HealthApi on _ApiServiceBase {
       if (!initialRequestCancelToken.isCancelled) {
         initialRequestCancelToken.cancel('Initial health response complete');
       }
-      await _cancelPublicHealthResponse(response);
+      await dropUnread(response);
       healthDio.close(force: true);
     }
   }
@@ -172,7 +172,7 @@ mixin _HealthApi on _ApiServiceBase {
           scheme: 'https',
           port: 443,
         );
-        await _cancelPublicHealthResponse(response);
+        await dropUnread(response);
         response = null;
         response = await tempDio.getUri<dynamic>(
           secure,
@@ -298,7 +298,7 @@ mixin _HealthApi on _ApiServiceBase {
       }
       return HealthCheckResult.unreachable;
     } finally {
-      await _cancelPublicHealthResponse(response);
+      await dropUnread(response);
       tempDio.close(force: true);
     }
   }

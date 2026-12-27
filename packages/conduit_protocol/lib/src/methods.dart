@@ -2103,7 +2103,7 @@ abstract final class ConduitMethods {
 
   /// Every namespace the protocol reserves. A method outside these prefixes
   /// is a typo, and the daemon's fallback handler says so.
-  static const Set<String> reservedPrefixes = reservedMethodPrefixes;
+  static const Set<String> reservedPrefixes = ReservedMethodPrefixes.all;
 
   /// Whether [method] sits in a namespace this protocol version defines.
   static bool isReserved(String method) =>

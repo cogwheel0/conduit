@@ -4,11 +4,13 @@
 //! very question, and only its id can tell (the same words twice are two).
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
 use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
+use crate::stores::rpc::Rpc;
 use conduit_daemon::RpcError;
 
 /// The sends of a chat.
@@ -23,6 +25,20 @@ pub(super) struct Sent {
 }
 
 impl ChatStore {
+    /// What stands for a new chat while its first message, `pending`, is on
+    /// its way: only the answer names the chat, so nothing is asked about it.
+    pub fn unnamed(rpc: Rpc, pending: PendingMessage, cx: &mut Context<Self>) -> Self {
+        let mut store = Self::bare(rpc, Rc::new(|_, _| {}), String::new(), cx);
+        store.loading = false;
+        store.send_begins(pending, cx);
+        store
+    }
+
+    /// Stop was pressed while the send was on its way, and has yet to go out.
+    pub fn stop_asked(&self) -> bool {
+        self.stop_requested
+    }
+
     /// `pending` goes out, and shows at once: the send's number.
     pub(super) fn send_begins(&mut self, pending: PendingMessage, cx: &mut Context<Self>) -> u64 {
         let stored = self.messages().iter().map(|m| m.id.clone());

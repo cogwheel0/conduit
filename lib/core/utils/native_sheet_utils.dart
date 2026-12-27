@@ -1254,6 +1254,10 @@ NativeSheetItemConfig buildNativeLoadingItem(
   );
 }
 
+/// Whether [page] is a [buildNativeLoadingDetail].
+bool isNativeLoadingDetail(NativeSheetDetailConfig page) =>
+    page.items.singleOrNull?.id == '${page.id}-loading';
+
 NativeSheetDetailConfig buildNativeLoadingDetail({
   required AppLocalizations l10n,
   required String id,

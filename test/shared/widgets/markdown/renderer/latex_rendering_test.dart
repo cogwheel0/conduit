@@ -31,6 +31,20 @@ void main() {
   setUp(LatexRenderingServer.debugReset);
   tearDown(LatexRenderingServer.debugReset);
 
+  String? cached(String tex) =>
+      TexRenderingCache.getCachedSVG(tex, MathInputType.teX);
+
+  /// Has the renderer answer [svg] for [tex], in this test alone.
+  void renders(String tex, String svg) {
+    TexRenderingCache.updateCache('${MathInputType.teX.type}_$tex', svg);
+    // The cache lets go only of its oldest, for a newer one.
+    addTearDown(() {
+      for (var i = 0; cached(tex) != null; i++) {
+        TexRenderingCache.updateCache('newer than $tex: $i', svg);
+      }
+    });
+  }
+
   /// What the app's MathJax answers for a command it does not know.
   const undefinedCommand =
       r'''<svg style="vertical-align: -0.452ex;" xmlns="http://www.w3.org/2000/svg" width="50.226ex" height="2.149ex" role="img" focusable="false" viewBox="0 -750 22200 950" xmlns:xlink="http://www.w3.org/1999/xlink"><defs></defs><g stroke="currentColor" fill="currentColor" stroke-width="0" transform="scale(1,-1)"><g data-mml-node="math" data-latex="\textcolor{red}{x}"><g data-mml-node="merror" data-mjx-error="Undefined control sequence \textcolor"><rect data-background="true" width="22200" height="950" y="-200"></rect><g data-mml-node="mtext" style="font-family: serif;"><text data-variant="-explicitFont" transform="scale(1,-1)" font-size="884px">Undefined control sequence \textcolor</text></g></g></g></g></svg>''';
@@ -42,7 +56,7 @@ void main() {
   Future<void> draw(WidgetTester tester, String tex, String svg) async {
     LatexRenderingServer.debugStartOverride = () async {};
     await LatexRenderingServer.ensureStarted();
-    TexRenderingCache.updateCache('${MathInputType.teX.type}_$tex', svg);
+    renders(tex, svg);
     await tester.pumpWidget(buildHarness('Status: \$$tex\$ today.'));
     await tester.pumpAndSettle();
   }
@@ -82,10 +96,7 @@ void main() {
     const answer = 'Status: \$$tex\$ today, and more.';
     LatexRenderingServer.debugStartOverride = () async {};
     await LatexRenderingServer.ensureStarted();
-    TexRenderingCache.updateCache(
-      '${MathInputType.teX.type}_$tex',
-      redThenPlain,
-    );
+    renders(tex, redThenPlain);
     final whole = answer.indexOf(tex) + tex.length + 1;
     for (var end = 1; end <= answer.length; end++) {
       await tester.pumpWidget(

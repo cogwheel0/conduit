@@ -65,6 +65,17 @@ final class NativeOptionsSelectorTests: XCTestCase {
     XCTAssertEqual(try button(0, in: list).accessibilityLabel, "Play a sample of Iris")
   }
 
+  func testTheSearchFieldSpeaksTheAppsLanguage() throws {
+    let key = "flutter.locale_code_v1"
+    let before = UserDefaults.standard.string(forKey: key)
+    addTeardownBlock { UserDefaults.standard.set(before, forKey: key) }
+    for (language, word) in [("fr", "Rechercher"), ("de", "Suchen")] {
+      UserDefaults.standard.set(language, forKey: key)
+      XCTAssertEqual(
+        try makeList().navigationItem.searchController?.searchBar.placeholder, word)
+    }
+  }
+
   func testTheRowBesideAButtonChoosesItself() throws {
     var chosen: [String] = []
     let list = try makeList { chosen.append($0) }

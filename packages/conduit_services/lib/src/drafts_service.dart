@@ -9,10 +9,15 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatAuthNavigationStateProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'hermes_service.dart';
@@ -99,7 +104,8 @@ final class DraftsService {
 
   /// With [settled], once the account in use is known and its storage open.
   /// Before that a draft would be taken for empty, and written over: where it
-  /// takes longer than [_settling], this fails.
+  /// takes longer than [_settling], this fails. Without it, it fails at once,
+  /// so that nothing is taken for saved.
   Future<ComposerDraftContext> _newChat(
     String? folderId, {
     bool settled = true,
@@ -121,11 +127,7 @@ final class DraftsService {
       }
       _checkAccount(epoch);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
-      if (settled &&
-          draft.store == null &&
-          _container.read(openWebUiAccountAvailableProvider) &&
-          _container.read(openWebUiDatabaseAccessProvider) !=
-              OpenWebUiDatabaseAccessPhase.closed) {
+      if (draft.store == null && _storageToCome()) {
         throw TimeoutException("the account's storage is not open yet");
       }
       return draft;
@@ -139,6 +141,21 @@ final class DraftsService {
     }
   }
 
+  /// Whether the account in use has storage that isn't open yet.
+  bool _storageToCome() =>
+      _container.read(primaryAccountKindProvider) ==
+          PrimaryAccountKind.libreChat
+      ? _container.read(libreChatDatabaseProvider) == null &&
+            _container.read(libreChatAuthNavigationStateProvider) !=
+                AuthNavigationState.needsLogin
+      : _container.read(activeServerProvider).value != null &&
+                // Not said to be there while its sign-in is still read.
+                _container.read(authNavigationStateProvider) ==
+                    AuthNavigationState.loading ||
+            _container.read(openWebUiAccountAvailableProvider) &&
+                _container.read(openWebUiDatabaseAccessProvider) !=
+                    OpenWebUiDatabaseAccessPhase.closed;
+
   Future<void> _serverKnown() async {
     try {
       await readSettled(_container, activeServerProvider.future);
@@ -150,22 +167,47 @@ final class DraftsService {
   Future<void> _signInSettled(
     Future<void> Function(Future<void> wait) inTime,
   ) async {
-    await inTime(_serverKnown());
-    if (_container.read(activeServerProvider).value == null ||
-        _container.read(primaryAccountKindProvider) ==
-            PrimaryAccountKind.libreChat) {
-      return;
+    if (_container.read(primaryAccountKindProvider) ==
+        PrimaryAccountKind.libreChat) {
+      return _until(
+        [libreChatDatabaseProvider, libreChatAuthNavigationStateProvider],
+        () => !_storageToCome(),
+        inTime,
+      );
     }
-    final settled = Completer<void>();
-    final watch = _container.listen(authNavigationStateProvider, (_, state) {
-      if (state != AuthNavigationState.loading && !settled.isCompleted) {
-        settled.complete();
-      }
-    }, fireImmediately: true);
+    await inTime(_serverKnown());
+    if (_container.read(activeServerProvider).value == null) return;
+    await _until(
+      [authNavigationStateProvider],
+      () =>
+          _container.read(authNavigationStateProvider) !=
+          AuthNavigationState.loading,
+      inTime,
+    );
+  }
+
+  /// Waits [inTime] until [settled], asked whenever one of [providers] changes.
+  Future<void> _until(
+    List<ProviderListenable<Object?>> providers,
+    bool Function() settled,
+    Future<void> Function(Future<void> wait) inTime,
+  ) async {
+    final done = Completer<void>();
+    void look() {
+      if (!done.isCompleted && settled()) done.complete();
+    }
+
+    final watches = [
+      for (final provider in providers)
+        _container.listen<Object?>(provider, (_, _) => look()),
+    ];
+    look();
     try {
-      await inTime(settled.future);
+      await inTime(done.future);
     } finally {
-      watch.close();
+      for (final watch in watches) {
+        watch.close();
+      }
     }
   }
 

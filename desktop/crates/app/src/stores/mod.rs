@@ -399,6 +399,8 @@ impl Stores {
             .update(cx, |a, cx| a.read_failed_hermes_again(true, cx));
         self.hermes_rooms
             .update(cx, |h, cx| h.read_failed_lists_again(true, cx));
+        self.hermes_admin
+            .update(cx, |h, cx| h.read_failed_jobs_again(cx));
     }
 
     /// Try Again on `area`'s message `hint`. Of Hermes's lists, what failed

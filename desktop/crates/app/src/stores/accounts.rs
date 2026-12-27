@@ -20,6 +20,7 @@ use conduit_protocol::{
     AccountSummary, AddAccount, ErrorCode, LibreChatAccountSummary, LibreChatSessionPhase,
     NoParams, PrimaryAccount, ServerDraft, methods,
 };
+use futures::channel::oneshot;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 use super::composer::UploadTo;
@@ -259,6 +260,8 @@ pub struct AccountsStore {
     /// The daemon's process the session is of.
     daemon: Option<u32>,
     _fetch: Option<Task<()>>,
+    /// Who waits for the change in flight ([`Self::settled`]).
+    settling: Vec<oneshot::Sender<()>>,
 }
 
 type SessionOf = (Option<String>, bool, Option<String>);
@@ -309,6 +312,7 @@ impl AccountsStore {
             session_of: SessionOf::default(),
             daemon: None,
             _fetch: None,
+            settling: vec![],
         }
     }
 
@@ -448,7 +452,17 @@ impl AccountsStore {
         self.busy = None;
         self.blocked = None;
         self.blocked_over = None;
+        self.settling.clear();
         cx.notify();
+    }
+
+    /// Ends, one way or the other, once the change in flight is over and the
+    /// list read after it tells who is in charge. None: no change is.
+    pub fn settled(&mut self) -> Option<oneshot::Receiver<()>> {
+        self.busy.as_ref()?;
+        let (sender, settled) = oneshot::channel();
+        self.settling.push(sender);
+        Some(settled)
     }
 
     /// Refetches `accounts.list`. Answers that arrive after a newer fetch or
@@ -475,6 +489,9 @@ impl AccountsStore {
                             cx.notify();
                         }
                     }
+                    if s.busy.is_none() {
+                        s.settling.clear();
+                    }
                 });
             }),
         );
@@ -492,6 +509,7 @@ impl AccountsStore {
         self._fetch = None;
         self.load_error = None;
         self.set_list(list, cx);
+        self.settling.clear();
         true
     }
 

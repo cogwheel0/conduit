@@ -614,7 +614,12 @@ impl EmbedView {
                 let Some(view) = self.view.clone().filter(|_| self.led_to_part()) else {
                     return;
                 };
-                let y = view.top() + px(top.clamp(0., self.height));
+                // Scrolled out of view since, or in a chat left since, it has no
+                // place to go by.
+                let Some(at) = view.top() else {
+                    return;
+                };
+                let y = at + px(top.clamp(0., self.height));
                 let _ = self
                     .store
                     .update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));

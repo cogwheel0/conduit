@@ -34,6 +34,26 @@ void main() {
     expect(stamp(evening, use24HourTime: true).text, '21:05');
   });
 
+  test('the 12 hour style is the one asked for in every app language', () {
+    final afternoon = DateTime(2026, 11, 11, 14, 2);
+    String of(String locale, {bool wide = false}) => stamp(
+      afternoon,
+      locale: locale,
+      use24HourTime: wide,
+    ).text.replaceAll('\u202f', ' ');
+    for (final locale in AppLocalizations.supportedLocales) {
+      final tag = locale.toLanguageTag();
+      expect(of(tag), allOf(contains('2:02'), isNot(contains('14'))));
+      expect(of(tag, wide: true), '14:02', reason: tag);
+    }
+    expect(of('de'), '2:02 PM');
+    expect(of('cs'), '2:02 odp.');
+    // The part of the day comes first there.
+    expect(of('ja'), '午後2:02');
+    expect(of('zh'), '下午2:02');
+    expect(of('ko'), '오후 2:02');
+  });
+
   test('yesterday says so, in the app language', () {
     final lastNight = DateTime(2026, 11, 10, 23, 59);
     expect(stamp(lastNight).text, 'Yesterday');

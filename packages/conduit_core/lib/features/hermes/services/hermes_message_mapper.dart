@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
 
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart'
+    show knownMessageTime;
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -1177,7 +1179,8 @@ List<ChatMessage> _withLocalOnly(
 /// * a question sent with files keeps them, and its words, as it was
 ///   sent: Hermes's record keeps no file's own name or picture.
 ///
-/// A name the read already uses is never given to another message.
+/// A name the read already uses is never given to another message. One the
+/// read gives no time keeps the time it had: its line in the transcript would go.
 List<ChatMessage> keepHermesMessageIds(
   List<ChatMessage> read,
   List<ChatMessage>? known, {
@@ -1268,7 +1271,17 @@ List<ChatMessage> keepHermesMessageIds(
   keep(known);
   keepRows(earlier);
   keep(earlier);
-  return out;
+  final times = {
+    for (final message in [...?earlier, ...?known])
+      message.id: ?knownMessageTime(message),
+  };
+  return [
+    for (final message in out)
+      if (knownMessageTime(message) == null && times.containsKey(message.id))
+        message.copyWith(timestamp: times[message.id]!)
+      else
+        message,
+  ];
 }
 
 /// Whether [a] and [b] both know the row they are (a durable id from a read)

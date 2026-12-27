@@ -5428,7 +5428,7 @@
   },
   "assistantSummarizePage": "Summarize page",
   "@assistantSummarizePage": {
-    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to the open chat, or to a new one when none is open, to summarize."
   },
   "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
   "@assistantScreenNotSent": {
@@ -10555,7 +10555,7 @@
   },
   "signInHttpsNeeded": "This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.",
   "@signInHttpsNeeded": {
-    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password. A button Use https is below. {address} is the full https address.",
+    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.",
     "placeholders": {
       "address": {
         "type": "String",
@@ -12720,6 +12720,10 @@
   "iosProfileSave": "Save profile",
   "@iosProfileSave": {
     "description": "iPhone: the button that saves the native profile sheet."
+  },
+  "iosSearch": "Search",
+  "@iosSearch": {
+    "description": "Placeholder of the search field over a long list on the iPhone, such as the languages or the voices."
   },
   "iosSelect": "Select",
   "@iosSelect": {

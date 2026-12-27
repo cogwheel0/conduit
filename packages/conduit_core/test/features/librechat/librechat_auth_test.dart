@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:convert';
+
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -52,9 +54,8 @@ void main() {
       // A native client has no origin; one that sends a foreign one is
       // refused as cross-site.
       check(request.header('origin')).isNull();
-      check(
-        FakeLibreChatServer.looksLikeBrowser(request.header('user-agent')),
-      ).isTrue();
+      check(FakeLibreChatServer.looksLikeBrowser(request.header('user-agent')))
+          .isTrue();
       check(request.header('authorization')).isNull();
     });
 
@@ -73,9 +74,8 @@ void main() {
         password: 'devpassword',
       );
       final tempToken = (first as LibreChatTwoFactorRequired).tempToken;
-      await check(
-        auth.verifyTwoFactor(tempToken: tempToken, code: '000000'),
-      ).throws<LibreChatApiException>();
+      await check(auth.verifyTwoFactor(tempToken: tempToken, code: '000000'))
+          .throws<LibreChatApiException>();
       final session = await auth.verifyTwoFactor(
         tempToken: tempToken,
         code: '123 456',
@@ -98,39 +98,142 @@ void main() {
     });
   });
 
+  group('at an http address that leads to https,', () {
+    final now = DateTime.now();
+    final session = LibreChatSession(
+      accessToken: 'synthetic-token',
+      user: const LibreChatUser(id: 'u1'),
+      cookies: const LibreChatCookies().apply([
+        'refreshToken=synthetic-refresh; Max-Age=3600',
+      ], now: now),
+    );
+    for (final (from, to) in [
+      ('http://chat.example/team', 'https://chat.example/team'),
+      ('http://chat.example:3080', 'https://chat.example:3443'),
+    ]) {
+      (LibreChatAuthService, _SendsOnToHttps) at() {
+        final network = _SendsOnToHttps(null, null, Uri.parse(to).port);
+        final auth = LibreChatAuthService(
+          LibreChatServer(
+            baseUrl: from,
+            customHeaders: const {'X-Gate': 'synthetic'},
+          ),
+          adapter: network,
+        );
+        addTearDown(auth.close);
+        return (auth, network);
+      }
+
+      void nothingSent(_SendsOnToHttps network, String path) {
+        check(network.asked).deepEquals(['GET $from$path']);
+        final names = network.headers.single.keys.map((it) => it.toLowerCase());
+        for (final own in ['cookie', 'authorization', 'x-gate']) {
+          check(names).not((it) => it.contains(own));
+        }
+      }
+
+      test('$from: a password and a code stay here, and it says where they '
+          'can be used', () async {
+        for (final (path, send)
+            in <(String, Future<Object?> Function(LibreChatAuthService))>[
+              (
+                '/api/auth/login',
+                (auth) => auth.signIn(email: 'ada', password: 'synthetic'),
+              ),
+              (
+                '/api/auth/2fa/verify-temp',
+                (auth) =>
+                    auth.verifyTwoFactor(tempToken: 'temp', code: '123456'),
+              ),
+            ]) {
+          final (auth, network) = at();
+          final error = await _thrown<LibreChatSignInNeedsHttps>(send(auth));
+          check(error.address).equals(to);
+          check(error.message).contains(to);
+          nothingSent(network, path);
+        }
+      });
+
+      test('$from: a session is kept, with what would renew it or end '
+          'it', () async {
+        final (renewing, asked) = at();
+        final error = await _thrown<LibreChatApiException>(
+          renewing.renew(session),
+        );
+        check(error).not((it) => it.isA<LibreChatSessionExpiredException>());
+        check(error.needsHttps).isTrue();
+        nothingSent(asked, '/api/auth/refresh');
+
+        final (ending, askedToo) = at();
+        await ending.signOut(session);
+        nothingSent(askedToo, '/api/auth/logout');
+      });
+    }
+
+    test('one that gives no answer is sent nothing either', () async {
+      final network = _SendsOnToHttps()..silent = true;
+      final auth = LibreChatAuthService(
+        const LibreChatServer(baseUrl: 'http://chat.example'),
+        adapter: network,
+      );
+      addTearDown(auth.close);
+      for (final send in [
+        () => auth.signIn(email: 'ada', password: 'synthetic'),
+        () => auth.renew(session),
+      ]) {
+        final error = await _thrown<LibreChatApiException>(send());
+        check(error.reason).equals(AnswerErrorCode.unreachable);
+      }
+      check(network.asked).every((it) => it.startsWith('GET '));
+    });
+
+    test('a server that answers at http is signed in to there', () async {
+      fake.addUser();
+      final auth = LibreChatAuthService(
+        const LibreChatServer(baseUrl: 'http://chat.example:3080'),
+        adapter: fake,
+      );
+      addTearDown(auth.close);
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
+      await auth.renew(signedIn);
+      check([for (final request in fake.requests) request.method])
+          .deepEquals(['GET', 'POST', 'GET', 'POST']);
+    });
+  });
+
   group('renewal', () {
     test('rotates the refresh cookie and keeps the user', () async {
       fake.addUser();
-      final signedIn =
-          (await auth.signIn(email: 'dev@example.com', password: 'devpassword')
-                  as LibreChatSignedIn)
-              .session;
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
       final renewed = await auth.renew(signedIn);
       check(renewed.accessToken).not((it) => it.equals(signedIn.accessToken));
-      check(
-        renewed.cookies.value('refreshToken'),
-      ).not((it) => it.equals(signedIn.cookies.value('refreshToken')));
+      check(renewed.cookies.value('refreshToken'))
+          .not((it) => it.equals(signedIn.cookies.value('refreshToken')));
       check(renewed.user).equals(signedIn.user);
       // The rotated-out cookie is dead, as on the real server.
-      await check(
-        auth.renew(signedIn),
-      ).throws<LibreChatSessionExpiredException>();
+      await check(auth.renew(signedIn))
+          .throws<LibreChatSessionExpiredException>();
     });
 
     test('a session without a refresh cookie is over', () async {
       fake.addUser();
-      final signedIn =
-          (await auth.signIn(email: 'dev@example.com', password: 'devpassword')
-                  as LibreChatSignedIn)
-              .session;
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
       final cookieless = signedIn.copyWith(
         cookies: signedIn.cookies.apply([
           'refreshToken=; Max-Age=0',
         ], now: DateTime.now()),
       );
-      await check(
-        auth.renew(cookieless),
-      ).throws<LibreChatSessionExpiredException>();
+      await check(auth.renew(cookieless))
+          .throws<LibreChatSessionExpiredException>();
     });
 
     test('LibreChat\'s plain-text 200 is a failed renewal', () async {
@@ -141,13 +244,12 @@ void main() {
             FakeLibreChatResponse.text('Refresh token not provided'),
       );
       fake.addUser();
-      final signedIn =
-          (await auth.signIn(email: 'dev@example.com', password: 'devpassword')
-                  as LibreChatSignedIn)
-              .session;
-      await check(
-        auth.renew(signedIn),
-      ).throws<LibreChatSessionExpiredException>();
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
+      await check(auth.renew(signedIn))
+          .throws<LibreChatSessionExpiredException>();
     });
 
     for (final (name, response) in [
@@ -164,13 +266,10 @@ void main() {
     ]) {
       test('$name with a 200 leaves the session for another try', () async {
         fake.addUser();
-        final signedIn =
-            (await auth.signIn(
-                      email: 'dev@example.com',
-                      password: 'devpassword',
-                    )
-                    as LibreChatSignedIn)
-                .session;
+        final signedIn = (await auth.signIn(
+          email: 'dev@example.com',
+          password: 'devpassword',
+        ) as LibreChatSignedIn).session;
         fake.on('POST', '/api/auth/refresh', (request, match) => response());
         final error = await _thrown<LibreChatApiException>(
           auth.renew(signedIn),
@@ -184,19 +283,17 @@ void main() {
 
     test('a server error leaves the session for another try', () async {
       fake.addUser();
-      final signedIn =
-          (await auth.signIn(email: 'dev@example.com', password: 'devpassword')
-                  as LibreChatSignedIn)
-              .session;
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
       fake.on(
         'POST',
         '/api/auth/refresh',
         (request, match) =>
             FakeLibreChatResponse.json({'message': 'busy'}, statusCode: 503),
       );
-      final error = await _thrown<LibreChatApiException>(
-        auth.renew(signedIn),
-      );
+      final error = await _thrown<LibreChatApiException>(auth.renew(signedIn));
       check(error).not((it) => it.isA<LibreChatSessionExpiredException>());
       check(error.statusCode).equals(503);
     });
@@ -205,13 +302,10 @@ void main() {
       late LibreChatSession signedIn;
       setUp(() async {
         fake.addUser();
-        signedIn =
-            (await auth.signIn(
-                      email: 'dev@example.com',
-                      password: 'devpassword',
-                    )
-                    as LibreChatSignedIn)
-                .session;
+        signedIn = (await auth.signIn(
+          email: 'dev@example.com',
+          password: 'devpassword',
+        ) as LibreChatSignedIn).session;
       });
       void refuse(FakeLibreChatResponse response) =>
           fake.on('POST', '/api/auth/refresh', (request, match) => response);
@@ -262,9 +356,8 @@ void main() {
       ]) {
         test('by $name ends the session', () async {
           refuse(response());
-          await check(
-            auth.renew(signedIn),
-          ).throws<LibreChatSessionExpiredException>();
+          await check(auth.renew(signedIn))
+              .throws<LibreChatSessionExpiredException>();
         });
       }
 
@@ -350,9 +443,8 @@ void main() {
             headers: {'location': '/librechat/login'},
           ),
         );
-        await check(
-          subPathAuth.renew(signedIn),
-        ).throws<LibreChatSessionExpiredException>();
+        await check(subPathAuth.renew(signedIn))
+            .throws<LibreChatSessionExpiredException>();
       });
 
       test('by a ban says so', () async {
@@ -369,10 +461,10 @@ void main() {
 
     test('sign-out ends the session on the server', () async {
       fake.addUser();
-      final signedIn =
-          (await auth.signIn(email: 'dev@example.com', password: 'devpassword')
-                  as LibreChatSignedIn)
-              .session;
+      final signedIn = (await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn).session;
       await auth.signOut(signedIn);
       check(fake.refreshTokens).isEmpty();
       check(fake.requests.last.bearer).equals(signedIn.accessToken);
@@ -397,26 +489,27 @@ void main() {
       check(info.appTitle).equals('Team Chat');
       check(info.ldapEnabled).isTrue();
       check(info.ldapUsesUsername).isTrue();
-      check(
-        info.ssoProviders.map((provider) => provider.kind),
-      ).deepEquals([LibreChatSsoKind.google, LibreChatSsoKind.openid]);
+      check(info.ssoProviders.map((provider) => provider.kind))
+          .deepEquals([LibreChatSsoKind.google, LibreChatSsoKind.openid]);
       check(info.ssoProviders.first.supportedInApp).isFalse();
       check(info.ssoProviders.last.label).equals('Company SSO');
       check(info.ssoProviders.last.path).equals('/oauth/openid');
     });
 
-    test('offers no password form while email login is off, LDAP or not',
-        () async {
-      fake.startupConfig = {
-        ...fake.startupConfig,
-        'emailLoginEnabled': false,
-        'ldap': {'enabled': true},
-      };
-      final result = await probeLibreChatServer(server, adapter: fake);
-      final info = (result as LibreChatProbeFound).info;
-      check(info.ldapEnabled).isTrue();
-      check(info.passwordSignInEnabled).isFalse();
-    });
+    test(
+      'offers no password form while email login is off, LDAP or not',
+      () async {
+        fake.startupConfig = {
+          ...fake.startupConfig,
+          'emailLoginEnabled': false,
+          'ldap': {'enabled': true},
+        };
+        final result = await probeLibreChatServer(server, adapter: fake);
+        final info = (result as LibreChatProbeFound).info;
+        check(info.ldapEnabled).isTrue();
+        check(info.passwordSignInEnabled).isFalse();
+      },
+    );
 
     test('offers no single sign-on while social login is off', () async {
       fake.startupConfig = {
@@ -428,19 +521,21 @@ void main() {
       check((result as LibreChatProbeFound).info.ssoProviders).isEmpty();
     });
 
-    test('a busy or failing server is unreachable, not something else',
-        () async {
-      for (final status in [429, 502, 503]) {
-        fake.on(
-          'GET',
-          '/api/config',
-          (request, match) =>
-              FakeLibreChatResponse.text('busy', statusCode: status),
-        );
-        final result = await probeLibreChatServer(server, adapter: fake);
-        check(result).isA<LibreChatProbeUnreachable>();
-      }
-    });
+    test(
+      'a busy or failing server is unreachable, not something else',
+      () async {
+        for (final status in [429, 502, 503]) {
+          fake.on(
+            'GET',
+            '/api/config',
+            (request, match) =>
+                FakeLibreChatResponse.text('busy', statusCode: status),
+          );
+          final result = await probeLibreChatServer(server, adapter: fake);
+          check(result).isA<LibreChatProbeUnreachable>();
+        }
+      },
+    );
 
     test('tells Open WebUI apart', () async {
       fake.on(
@@ -454,10 +549,10 @@ void main() {
         }),
       );
       final result = await probeLibreChatServer(server, adapter: fake);
-      check(result).isA<LibreChatProbeNotLibreChat>().has(
-        (it) => it.looksLikeOpenWebUi,
-        'looksLikeOpenWebUi',
-      ).isTrue();
+      check(result)
+          .isA<LibreChatProbeNotLibreChat>()
+          .has((it) => it.looksLikeOpenWebUi, 'looksLikeOpenWebUi')
+          .isTrue();
     });
 
     group('of an http address that sends on to https', () {
@@ -535,11 +630,18 @@ void main() {
 /// Sends every http request on to https, or to [location], and answers at
 /// https with [answer], a LibreChat server's startup config if none is given.
 final class _SendsOnToHttps implements HttpClientAdapter {
-  _SendsOnToHttps([this.answer, this.location]);
+  _SendsOnToHttps([this.answer, this.location, this.port = 443]);
 
   final ResponseBody Function()? answer;
   final String? location;
+
+  /// Of the https address.
+  final int port;
+
+  /// Whether nothing answers.
+  bool silent = false;
   final asked = <String>[];
+  final headers = <Map<String, dynamic>>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -548,13 +650,20 @@ final class _SendsOnToHttps implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add('${options.method} ${options.uri}');
+    headers.add(options.headers);
+    if (silent) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'synthetic',
+      );
+    }
     if (options.uri.isScheme('http')) {
       return ResponseBody.fromString(
         '',
         301,
         headers: {
           'location': [
-            location ?? '${options.uri.replace(scheme: 'https')}',
+            location ?? '${options.uri.replace(scheme: 'https', port: port)}',
           ],
         },
       );

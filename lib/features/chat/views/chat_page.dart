@@ -8,7 +8,7 @@ import '../../../shared/utils/platform_scroll_physics.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
-    show ValueListenable, listEquals, visibleForTesting;
+    show ValueListenable, visibleForTesting;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
@@ -133,6 +133,7 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
@@ -149,7 +150,6 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
-import '../widgets/file_attachment_widget.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -202,6 +202,8 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show withShownText;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
@@ -209,11 +211,15 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
         shownAnswerModel,
         textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 
 import '../widgets/streaming_turn_footer.dart';
 import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
+import '../widgets/chat_row_layout_metadata.dart';
+import '../widgets/chat_timeline_row.dart';
 import '../widgets/chat_timeline_viewport.dart';
+import '../widgets/transcript_time_line.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
 
@@ -3805,9 +3811,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return timeline.historyMessages[sourceIndex];
     }
 
-    bool? layoutRowIsArchived(String messageId) {
+    ChatRowLayoutMetadata? layoutRow(String messageId) {
       final row = layoutMetadata.indexByMessageId[messageId];
-      return row == null ? null : layoutMetadata.rows[row].isArchivedVariant;
+      return row == null ? null : layoutMetadata.rows[row];
     }
 
     String extentKeyFor(ChatMessage message) => ChatRowExtentMemory.keyFor(
@@ -3822,7 +3828,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.codeExecutions.length,
         message.sources.length,
         message.versions.length,
-        layoutRowIsArchived(message.id),
+        layoutRow(message.id)?.isArchivedVariant,
+        layoutRow(message.id)?.timeLine == null,
         boldText,
       ),
       viewportWidth: viewportWidth,
@@ -3840,6 +3847,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             attachmentCount: message.attachmentIds?.length ?? 0,
             imageCount: message.files?.length ?? 0,
             followUpCount: message.followUps.length,
+            hasTimeLine: layoutRow(message.id)?.timeLine != null,
           );
     }
 
@@ -4006,14 +4014,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       for (final message in timeline.historyMessages.reversed)
         message.id: message,
     };
-    late final layoutRowsByMessageId = <String, _ChatRowLayoutMetadata>{
+    late final layoutRowsByMessageId = <String, ChatRowLayoutMetadata>{
       for (final row in layoutMetadata.rows.reversed) row.messageId: row,
     };
     ChatMessage? historyMessageById(String messageId) =>
         historyMessagesById[messageId];
-    _ChatRowLayoutMetadata? layoutRowByMessageId(String messageId) =>
+    ChatRowLayoutMetadata? layoutRowByMessageId(String messageId) =>
         layoutRowsByMessageId[messageId];
-    Widget rowBuilder(BuildContext context, int renderIndex) {
+    Widget contentOf(int renderIndex) {
       final sourceIndex = timeline.sourceIndexAtRenderIndex(renderIndex);
       if (sourceIndex == null || renderIndex >= messageIds.length) {
         return const SizedBox.shrink();
@@ -4040,6 +4048,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
+    Widget rowBuilder(BuildContext context, int renderIndex) {
+      final time = renderIndex < messageIds.length
+          ? layoutRowByMessageId(messageIds[renderIndex])?.timeLine
+          : null;
+      return ChatTimelineRow(
+        lead: time == null ? null : TranscriptTimeLine(time),
+        child: contentOf(renderIndex),
+      );
+    }
+
     _rowBuilderTimeline = timeline;
     _rowBuilderLayout = layoutMetadata;
     _rowBuilderSuppressHaptics = suppressStreamingHaptics;
@@ -4063,7 +4081,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required ChatTimelineRenderModel timeline,
     required _ChatListStableLayoutMetadata layoutMetadata,
     required int sourceIndex,
-    required _ChatRowLayoutMetadata? Function(String) layoutRowByMessageId,
+    required ChatRowLayoutMetadata? Function(String) layoutRowByMessageId,
     required bool suppressStreamingHaptics,
   }) {
     final tailAssistant = timeline.tailAssistant;
@@ -4138,7 +4156,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required String requestedMessageId,
     required int sourceIndex,
     required ChatMessage? Function(String) historyMessageById,
-    required _ChatRowLayoutMetadata? Function(String) layoutRowByMessageId,
+    required ChatRowLayoutMetadata? Function(String) layoutRowByMessageId,
     required bool suppressStreamingHaptics,
   }) {
     final indexedMessage =
@@ -4278,7 +4296,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required WidgetRef rowRef,
     required String messageId,
     required ChatMessage latestMessage,
-    required _ChatRowLayoutMetadata rowMetadata,
+    required ChatRowLayoutMetadata rowMetadata,
     required bool suppressStreamingHaptics,
   }) {
     final groupIds = rowMetadata.groupMessageIds;
@@ -4335,7 +4353,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         final currentMessage = rowRef.read(chatMessageByIdProvider(messageId));
         if (currentMessage != null) {
-          _copyMessage(currentMessage.content);
+          _copyMessage(_shown(currentMessage).content);
         }
       },
       // The whole turn: from this row itself, its earlier ones would be left
@@ -4399,8 +4417,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
       joinGroupedResponseText([
         for (final id in groupIds)
-          rowRef.read(chatMessageByIdProvider(id))?.content,
+          if (rowRef.read(chatMessageByIdProvider(id)) case final message?)
+            _shown(message).content,
       ]);
+
+  ChatMessage _shown(ChatMessage message) =>
+      withShownText(message, ref.read(activeConversationProvider)?.id);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
@@ -4418,7 +4440,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     for (final index in candidateIndices) {
       final message = messages[index];
-      final content = message.content.trim();
+      final content = _shown(message).content.trim();
       rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
@@ -4846,8 +4868,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
                 builder: (context, composerRef, _) {
@@ -5346,7 +5367,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    return page;
+    return ChatReadingDirection(child: page);
   }
 
   /// What the native chat page shows, as this page's top bar works it out.
@@ -5503,7 +5524,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           // by the id it reads by: its response's last row.
           final messages = ref.read(chatMessagesProvider);
           final text = readAloudTextOfMessages(
-            messages,
+            [for (final message in messages) _shown(message)],
             messageIds,
             version: version,
           );
@@ -6449,91 +6470,6 @@ bool chatHeaderShowsTitle({
 }
 
 @immutable
-class _ChatRowLayoutMetadata {
-  const _ChatRowLayoutMetadata({
-    required this.messageId,
-    required this.displayModelName,
-    required this.modelIconUrl,
-    required this.versionModelNames,
-    required this.versionModelIconUrls,
-    required this.isArchivedVariant,
-    required this.replacesArchivedAssistant,
-    required this.showFollowUps,
-    required this.showModelHeader,
-    required this.showActionBar,
-    required this.groupMessageIds,
-    required this.regenerateFrom,
-  });
-
-  final String messageId;
-  final String? displayModelName;
-  final String? modelIconUrl;
-  final List<String?> versionModelNames;
-  final List<String?> versionModelIconUrls;
-  final bool isArchivedVariant;
-  final bool replacesArchivedAssistant;
-  final bool showFollowUps;
-
-  /// Whether this assistant row paints its own avatar + model name.
-  ///
-  /// A single Hermes turn lands as several assistant messages, which would
-  /// otherwise repeat the same identity header down the transcript. Runs of
-  /// consecutive assistant rows sharing one model present as one grouped
-  /// response, with only the first row carrying the header.
-  final bool showModelHeader;
-
-  /// Whether this assistant row paints the completion action bar.
-  ///
-  /// The counterpart to [showModelHeader]: the header sits on the first row of
-  /// a grouped response and the bar on the last, so one answer shows one of
-  /// each. Its actions apply to every row in [groupMessageIds].
-  final bool showActionBar;
-
-  /// Every assistant row in this row's grouped response, in display order.
-  ///
-  /// A single-element list for an ungrouped row, and empty for a row that owns
-  /// no response of its own (user turns, archived variants, decision cards).
-  final List<String> groupMessageIds;
-
-  /// The row Regenerate and Retry of this one name
-  /// ([TranscriptRowLayout.writtenAgainFrom]).
-  final String regenerateFrom;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is _ChatRowLayoutMetadata &&
-          messageId == other.messageId &&
-          displayModelName == other.displayModelName &&
-          modelIconUrl == other.modelIconUrl &&
-          listEquals(versionModelNames, other.versionModelNames) &&
-          listEquals(versionModelIconUrls, other.versionModelIconUrls) &&
-          isArchivedVariant == other.isArchivedVariant &&
-          replacesArchivedAssistant == other.replacesArchivedAssistant &&
-          showFollowUps == other.showFollowUps &&
-          showModelHeader == other.showModelHeader &&
-          showActionBar == other.showActionBar &&
-          listEquals(groupMessageIds, other.groupMessageIds) &&
-          regenerateFrom == other.regenerateFrom;
-
-  @override
-  int get hashCode => Object.hash(
-    messageId,
-    displayModelName,
-    modelIconUrl,
-    Object.hashAll(versionModelNames),
-    Object.hashAll(versionModelIconUrls),
-    isArchivedVariant,
-    replacesArchivedAssistant,
-    showFollowUps,
-    showModelHeader,
-    showActionBar,
-    Object.hashAll(groupMessageIds),
-    regenerateFrom,
-  );
-}
-
-@immutable
 class _ChatListStableLayoutSignature {
   const _ChatListStableLayoutSignature(this.value);
 
@@ -6681,7 +6617,7 @@ class _ChatListStableLayoutMetadata {
     required this.indexByMessageId,
   });
 
-  final List<_ChatRowLayoutMetadata> rows;
+  final List<ChatRowLayoutMetadata> rows;
   final Map<String, int> indexByMessageId;
 }
 
@@ -6726,7 +6662,11 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       ..write(message.metadata?['restoredDesktopDecision'] == true ? 1 : 0)
       ..write(message.serverWritten == null ? 0 : 1)
       ..write('\u0000')
-      ..write(message.versions.length);
+      ..write(message.versions.length)
+      ..write('\u0000')
+      ..write(message.timeUnknown ? '' : message.timestamp.toIso8601String())
+      ..write('\u0000')
+      ..write(message.answerEndedAt?.toIso8601String() ?? '');
     for (final version in message.versions) {
       buffer
         ..write('\u0000')
@@ -6751,7 +6691,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     models,
     directModelRegistry: directModelRegistry,
   );
-  final rows = <_ChatRowLayoutMetadata>[];
+  final rows = <ChatRowLayoutMetadata>[];
   final indexByMessageId = <String, int>{};
   final presentations = [
     for (final message in messages)
@@ -6767,6 +6707,12 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     displayModelNames: [
       for (final presentation in presentations) presentation.displayName,
     ],
+    followsUnloadedRows: followsUnloadedRows,
+  );
+
+  final timeLines = transcriptTimeLines(
+    messages,
+    now: DateTime.now(),
     followsUnloadedRows: followsUnloadedRows,
   );
 
@@ -6799,7 +6745,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     final layout = layouts[index];
 
     rows.add(
-      _ChatRowLayoutMetadata(
+      ChatRowLayoutMetadata(
         messageId: message.id,
         displayModelName: modelPresentation.displayName,
         modelIconUrl:
@@ -6819,12 +6765,13 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
         regenerateFrom: messages[layout.writtenAgainFrom ?? index].id,
         replacesArchivedAssistant: layout.replacesArchivedAssistant,
         showFollowUps: layout.showFollowUps,
+        timeLine: timeLines[message.id],
       ),
     );
   }
 
   return _ChatListStableLayoutMetadata(
-    rows: List<_ChatRowLayoutMetadata>.unmodifiable(rows),
+    rows: List<ChatRowLayoutMetadata>.unmodifiable(rows),
     indexByMessageId: Map<String, int>.unmodifiable(indexByMessageId),
   );
 }
@@ -7071,7 +7018,7 @@ typedef ChatListLayoutRowSummary = ({
 });
 
 ChatListLayoutRowSummary _chatListLayoutRowSummary(
-  _ChatRowLayoutMetadata row,
+  ChatRowLayoutMetadata row,
 ) => (
   isArchivedVariant: row.isArchivedVariant,
   showFollowUps: row.showFollowUps,

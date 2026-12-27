@@ -14,12 +14,17 @@ import '../../web_content_embed.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_render_gate.dart';
+
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/models/interface_settings.dart'
+    show ChatTextDirection;
+
 import '../markdown_config.dart';
 import 'details_group_widget.dart';
 import 'markdown_style.dart';
+import 'reading_direction.dart';
 
 /// Builds markdown body content from the current [CompiledMarkdownDetailsData].
 typedef DetailsMarkdownBodyBuilder = Widget Function(
@@ -50,6 +55,9 @@ class MarkdownDetailsBlock extends StatefulWidget {
 
 class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   static const _resultPreviewLimit = 10000;
+
+  /// The chat's, for the sheet: it stands outside the chat.
+  final _readingDirection = ValueNotifier(ChatTextDirection.auto);
   final ValueNotifier<int> _sheetRevision = ValueNotifier<int>(0);
   var _isSheetOpen = false;
   var _hasPendingSheetRefresh = false;
@@ -104,6 +112,15 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final direction = ReadingDirectionScope.of(context);
+    if (!_isSheetOpen) {
+      _readingDirection.value = direction;
+    } else {
+      // An open sheet can't be told while widgets build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _readingDirection.value = direction;
+      });
+    }
     _restoreInlineExpansionStateIfNeeded();
   }
 
@@ -132,6 +149,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   @override
   void dispose() {
     _sheetRevision.dispose();
+    _readingDirection.dispose();
     super.dispose();
   }
 
@@ -253,17 +271,31 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   Widget _buildInlineBody(BuildContext context, Widget body) {
     final theme = context.conduitTheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: Spacing.xs, left: Spacing.sm),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: theme.dividerColor.withValues(alpha: 0.28)),
-          ),
+    // Its line stands where the thought's own words begin.
+    return Directionality(
+      textDirection: ReadingDirectionScope.textDirectionOf(
+        context,
+        wordsAtTheStartOf(_detailsData.bodyMarkdown),
+      ),
+      // As wide as the chat, so that a short thought is on its own side.
+      child: Container(
+        alignment: AlignmentDirectional.topStart,
+        padding: const EdgeInsetsDirectional.only(
+          top: Spacing.xs,
+          start: Spacing.sm,
         ),
-        child: Padding(
-          padding: const EdgeInsets.only(left: Spacing.sm),
-          child: body,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(
+                color: theme.dividerColor.withValues(alpha: 0.28),
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
+            child: body,
+          ),
         ),
       ),
     );
@@ -409,14 +441,23 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   }
 
   Widget? _buildBody(BuildContext context) {
-    if (_isToolCall) {
-      return _buildToolCallBody(context, _toolCallData);
-    }
     final builder = widget.bodyBuilder;
-    if (builder == null || !_detailsData.hasBody) {
-      return null;
+    final Widget? body;
+    if (_isToolCall) {
+      body = _buildToolCallBody(context, _toolCallData);
+    } else if (builder != null && _detailsData.hasBody) {
+      body = Builder(builder: (context) => builder(context, _detailsData));
+    } else {
+      body = null;
     }
-    return builder(context, _detailsData);
+    return body == null
+        ? null
+        : ValueListenableBuilder(
+            valueListenable: _readingDirection,
+            builder: (_, direction, body) =>
+                ReadingDirectionScope(direction: direction, child: body!),
+            child: body,
+          );
   }
 
   Widget _buildLeadingIcon(
@@ -535,6 +576,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                           Expanded(
                             child: SelectableText(
                               entry.value,
+                              textDirection:
+                                  ReadingDirectionScope.textDirectionOf(
+                                    context,
+                                    entry.value,
+                                  ),
                               magnifierConfiguration:
                                   nativeIosTextMagnifierConfiguration,
                               style: markdownStyle.detailValue,
@@ -587,6 +633,10 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                 isTruncated
                     ? resultText.substring(0, _resultPreviewLimit)
                     : resultText,
+                textDirection: ReadingDirectionScope.textDirectionOf(
+                  context,
+                  resultText,
+                ),
                 magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                 style: markdownStyle.detailCode,
                 contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
@@ -994,7 +1044,9 @@ class _SheetCopyButtonState extends State<_SheetCopyButton> {
       key: const ValueKey<String>('reasoning-details-sheet-copy'),
       onPressed: () => unawaited(_copy()),
       icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
-      iconColor: _copied ? theme.statusPalette.success.base : theme.textSecondary,
+      iconColor: _copied
+          ? theme.statusPalette.success.base
+          : theme.textSecondary,
       semanticLabel: _copied ? widget.copiedLabel : widget.copyLabel,
       style: AdaptiveButtonStyle.plain,
       size: AdaptiveButtonSize.small,

@@ -119,6 +119,9 @@ abstract interface class NotificationTapNavigator {
   /// Opens sign-in for the active account, which a switch left signed out.
   void openSignIn();
 
+  /// Clears what lies over the app, which shows a sign-in of its own.
+  void showOwnSignIn();
+
   /// Makes [connectionId] the Hermes connection in use, with Hermes on, as
   /// the Accounts page does. Returns whether it is.
   Future<bool> useHermesConnection(String connectionId);
@@ -606,6 +609,7 @@ class NotificationTapRouter {
         value: LibreChatNeedsSignIn(),
         isLoading: false,
       )) {
+        _navigator.showOwnSignIn();
         return false;
       }
       if (clock.now().isAfter(deadline)) return false;

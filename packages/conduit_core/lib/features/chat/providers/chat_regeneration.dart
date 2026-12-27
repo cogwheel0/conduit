@@ -373,22 +373,14 @@ Future<void> _regenerateHermesMessage(
 Future<void> _regenerateDirectMessage(
   dynamic ref, {
   required _ResolvedDirectRoute route,
+  _TurnChoices? choices,
 }) async {
-  final reasoningEffort = _reasoningEffortOf(ref, route.model);
-  // Of the model that answers, which need not be the composer's.
-  final enableWebSearch =
-      ref.read(webSearchEnabledProvider) &&
-      webSearchAvailableFor(ref.read, route.model);
-  final enableImageGeneration =
-      ref.read(imageGenerationEnabledProvider) &&
-      imageGenerationAvailableFor(ref.read, route.model);
-  final localMcpToolIds =
-      (ref.read(selectedToolIdsProvider) as Iterable<String>)
-          .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
-          .toList(growable: false);
+  final (:reasoningEffort, :enableWebSearch, :enableImageGeneration, :toolIds) =
+      _directSwitches(ref, route, choices);
   final shown = ref.read(activeConversationProvider) as Conversation?;
   if (shown == null) throw StateError('No active conversation');
-  final active = _askedNext(shown, route);
+  final told = _ToldMark(ref, route);
+  final active = told.onAnswerAgain(shown);
   final directMutationOwner = captureChatMutationOwner(ref, active);
   final Object? sourceApi = directMutationOwner.usesOpenWebUiContext
       ? directMutationOwner.openWebUiApi
@@ -623,7 +615,8 @@ Future<void> _regenerateDirectMessage(
       enableImageGeneration: enableImageGeneration,
       imageGenerationModel: imageModel,
       reasoningEffort: reasoningEffort,
-      localMcpToolIds: localMcpToolIds,
+      localMcpToolIds: toolIds,
+      told: told,
     );
   } on _DirectOpenWebUiAuthSessionChanged catch (error) {
     registry.discardFinalizedOutput(reservation);
@@ -701,7 +694,6 @@ Future<void> _regenerateDirectMessage(
         notifier.updateMessageById(assistant.id, (_) => stoppedSnapshot);
       }
     }
-    if (ownerIsActive) takeBackMark?.call();
   } catch (error) {
     DebugLogger.error(
       'regenerate-failed',
@@ -772,6 +764,7 @@ Future<void> _regenerateDirectMessage(
     await databaseLease?.release();
     stopIndex.untrack(initialRunKey);
     registry.releaseReservation(reservation);
+    if (takeBackMark != null && told.isUnsent) takeBackMark();
   }
 }
 
@@ -1222,7 +1215,8 @@ Future<void> regenerateMessage(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  if (earlierMessagesNotSent(ref, model: selectedModel) case final earlier?) {
+  if (earlierMessagesNotSent(ref, model: selectedModel) case final earlier?
+      when !(agreed?._stillFor(earlier) ?? false)) {
     throw EarlierMessagesNotSent(earlier);
   }
   if (!reviewerMode &&
@@ -1268,7 +1262,7 @@ Future<void> regenerateMessage(
     throw Exception('No active conversation');
   }
   if (!reviewerMode && directRoute != null) {
-    await _regenerateDirectMessage(ref, route: directRoute);
+    await _regenerateDirectMessage(ref, route: directRoute, choices: choices);
     return;
   }
   _refuseRegeneratingDeviceDocuments(ref);

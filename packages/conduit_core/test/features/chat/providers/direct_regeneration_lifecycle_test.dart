@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/account_change_chats.dart' show asToldTo;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -37,6 +38,24 @@ final class _TestActiveConversationNotifier extends ActiveConversationNotifier {
 }
 
 final class _FakeApiService extends Fake implements ApiService {}
+
+final _profileOne = DirectConnectionProfile(
+  id: 'profile-one',
+  name: 'Local provider',
+  adapterKey: kOllamaAdapterKey,
+  baseUrl: 'http://localhost:11434',
+);
+
+/// What a temporary chat that connection was asked in last says of itself.
+final _toldProfileOne = asToldTo(
+  Conversation(
+    id: 'local:told',
+    title: '',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  _profileOne,
+).metadata;
 
 final class _FixedDirectProfilesController
     extends DirectConnectionProfilesController {
@@ -216,12 +235,7 @@ _makeDirectRegenerationContainer({
   DirectRunRegistry? runRegistry,
   List<Override> extraOverrides = const <Override>[],
 }) {
-  final profile = DirectConnectionProfile(
-    id: 'profile-one',
-    name: 'Local provider',
-    adapterKey: kOllamaAdapterKey,
-    baseUrl: 'http://localhost:11434',
-  );
+  final profile = _profileOne;
   final modelRegistry = DirectModelRegistry();
   final model = modelRegistry.replaceProfileModels(profile, [
     DirectRemoteModel(
@@ -344,7 +358,7 @@ void main() {
           createdAt: now,
           updatedAt: now,
           messages: <ChatMessage>[user, previousAssistant],
-          metadata: const <String, dynamic>{'backend': kDirectTransport},
+          metadata: _toldProfileOne,
         );
         container.read(activeConversationProvider.notifier).set(conversation);
         container
@@ -525,7 +539,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
         messages: [user, previousAssistant],
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       final notifier = container.read(chatMessagesProvider.notifier);
       container.read(activeConversationProvider.notifier).set(conversation);
@@ -601,7 +615,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
         messages: [user, previousAssistant],
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       container.read(activeConversationProvider.notifier).set(conversation);
       container.read(chatMessagesProvider.notifier).setMessages([
@@ -660,7 +674,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
         messages: [user, previousAssistant],
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       container.read(activeConversationProvider.notifier).set(conversation);
       container.read(chatMessagesProvider.notifier).setMessages([
@@ -713,7 +727,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
         messages: [user, previousAssistant],
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       container.read(activeConversationProvider.notifier).set(owner);
       container.read(chatMessagesProvider.notifier).setMessages(owner.messages);
@@ -730,7 +744,7 @@ void main() {
         title: 'Owner B',
         createdAt: now,
         updatedAt: now,
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       container.read(activeConversationProvider.notifier).set(other);
       container.read(chatMessagesProvider.notifier).setMessages([
@@ -775,7 +789,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
         messages: [user, previousAssistant],
-        metadata: const {'backend': kDirectTransport},
+        metadata: _toldProfileOne,
       );
       container.read(activeConversationProvider.notifier).set(conversation);
       container.read(chatMessagesProvider.notifier).setMessages([

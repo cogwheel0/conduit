@@ -20,6 +20,26 @@ Map<String, dynamic>? _tapped(String script) {
       as Map<String, dynamic>?;
 }
 
+/// [script] in an inline page that then turns out to have `<base href=[href]>`.
+String _withBase(String script, String href) =>
+    '''
+location.href = 'about:srcdoc';
+location.protocol = 'about:';
+document.baseURI = '$kWebEmbedBaseUrl';
+$script
+base = {href: '$href'};
+document.baseURI = new URL('$href', document.baseURI).href;''';
+
+/// A link to a part of an inline page, whatever window it names: the page is
+/// nowhere but here.
+const _anyTarget = {
+  'part, for a new window': 'hash #end, scroll end',
+  'part, for the frame around': 'hash #end, scroll end',
+  'part, for this frame': 'hash #end, scroll end',
+  'part, for this frame by its name': 'hash #end, scroll end',
+  'part, for no frame': 'hash #end, scroll end',
+};
+
 void main() {
   test('a file is HTML by its name or its type', () {
     for (final (name, type, html) in [
@@ -31,8 +51,10 @@ void main() {
       ('notes.md', 'text/plain', false),
       ('html', 'text/plain', false),
     ]) {
-      check(because: name, isHtmlFile(name: name, contentType: type))
-          .equals(html);
+      check(
+        because: name,
+        isHtmlFile(name: name, contentType: type),
+      ).equals(html);
     }
   });
 
@@ -53,8 +75,10 @@ void main() {
       ('<style>@import "https://a.example/b.css";</style>', true),
       ('<p style="background:url(//a.example/b.png)">', true),
       ('<script>fetch("https://a.example/tides")</script>', true),
-      ('<script type="module">import x from "https://a.example/x"</script>',
-          true),
+      (
+        '<script type="module">import x from "https://a.example/x"</script>',
+        true,
+      ),
       // Beside the file.
       ('<style>body{background:url(pier.png)}</style>', true),
       ('<style>@import "style.css";</style>', true),
@@ -196,7 +220,8 @@ void main() {
 
   test('every script element of a page has the nonce before it runs, in the '
       'page and in the frames it writes', () {
-    String marked(String protocol) => '''
+    String marked(String protocol) =>
+        '''
 globalThis.location = {protocol: '$protocol'};
 const text = [];
 const node = (localName, more) => ({
@@ -267,6 +292,7 @@ console.log(JSON.stringify([
       'part': 'hash #end, scroll end',
       // A file's page fills its place: nothing around it scrolls.
       'part, by a finger': 'hash #end, scroll end',
+      ..._anyTarget,
       'no such part, by a finger': 'hash #nowhere',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
@@ -307,6 +333,15 @@ console.log(JSON.stringify([
       'another made while handled':
           'open https://harbour.example/tides _blank, hash #end, scroll end',
     });
+    // Under a `<base>` that leads to a site, a part is one of that site's.
+    final based = _tapped(
+      _withBase(webEmbedBlockedLinksScript, 'https://example.test/log.html'),
+    )!;
+    check(based['part'])
+        .equals('open https://example.test/log.html#end _blank');
+    // One that leads nowhere else: the page has no address of its own.
+    check(_tapped(_withBase(webEmbedBlockedLinksScript, ''))!['part'])
+        .equals('hash #end, scroll end');
   });
 
   test('on Android a window for a mail link says where it leads', () {
@@ -334,8 +369,10 @@ console.log(JSON.stringify([
       final frame = ComposedPage(page).frame;
       // A doctype stays first: the page is laid out as written.
       check(frame).startsWith('$start<script>');
-      return RegExp('<script>(.*?)</script>', dotAll: true)
-          .firstMatch(frame)![1]!;
+      return RegExp(
+        '<script>(.*?)</script>',
+        dotAll: true,
+      ).firstMatch(frame)![1]!;
     }
 
     script('<!-- Tides --> <!-- of-a--day -->\n<!DOCTYPE html>');
@@ -345,8 +382,8 @@ console.log(JSON.stringify([
       for (final name in did.keys) name: 'left',
       'part': 'hash #end, scroll end',
       // Told once it stands still, and only for a finger's tap.
-      'part, by a finger':
-          'hash #end, scroll end, conduit-embed-part 640',
+      'part, by a finger': 'hash #end, scroll end, conduit-embed-part 640',
+      ..._anyTarget,
       'no such part, by a finger': 'hash #nowhere',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
@@ -361,6 +398,11 @@ console.log(JSON.stringify([
       'not bubbling': 'hash #end, scroll end',
       'another made while handled': 'left, hash #end, scroll end',
     });
+    final based = _withBase(
+      script('<!doctype html>'),
+      'https://example.test/log.html',
+    );
+    check(_tapped(based)!['part, by a finger']).equals('left');
   });
 
   group('on Android, in a page with the network,', () {
@@ -371,8 +413,10 @@ console.log(JSON.stringify([
       String address = 'about:srcdoc',
     }) {
       final page = webEmbedPage('<p>x</p>', network: WebEmbedNetwork.allowed)!;
-      final own = RegExp('<script>(.*?)</script>', dotAll: true)
-          .firstMatch(ComposedPage(page).frame)![1]!;
+      final own = RegExp(
+        '<script>(.*?)</script>',
+        dotAll: true,
+      ).firstMatch(ComposedPage(page).frame)![1]!;
       return _tapped('''
 const at = new URL(${jsonEncode(address)});
 location.href = at.href;
@@ -426,7 +470,147 @@ $own''');
       // Its own page, where the browser scrolls.
       check(did['a part, in full']).equals('left');
       check(did['a part, in full, in a drawing']).equals('left');
+      check(did['part, for a new window']).equals('left');
     });
+  });
+
+  test('on an iPhone, a link to a part of a site is told of, and any other is '
+      'left to the web view', () {
+    Map<String, dynamic>? tapped([String then = '']) => _tapped('''
+const at = new URL('https://tides.example/boards/today.html');
+location.href = at.href;
+location.protocol = at.protocol;
+document.baseURI = at.href;
+${webEmbedLinksScript(held: false, android: false)}
+$then''');
+    final did = tapped();
+    if (did == null) return;
+    for (final name in did.keys) {
+      check(because: name, '${did[name]}').not((it) => it.contains('open'));
+    }
+    for (final (name, wanted) in [
+      ('part', 'hash #end, scroll end'),
+      ('part, by a finger', 'hash #end, scroll end, conduit-embed-part 640'),
+      ('outside', 'left'),
+      ('beside', 'left'),
+      ('mail', 'left'),
+      ('script', 'left'),
+      ('download', 'left'),
+      ('in a closed one', 'left'),
+      ('a part, in full', 'left'),
+      ('part, for a new window', 'left'),
+      ('part, for the frame around', 'left'),
+      ('part, for this frame', 'hash #end, scroll end'),
+      ('part, for this frame by its name', 'hash #end, scroll end'),
+      ('part, for no frame', 'hash #end, scroll end'),
+    ]) {
+      check(because: name, did[name]).equals(wanted);
+    }
+    // Its base makes an address of another page of it.
+    check(
+      tapped(
+        "base = {href: '/'}; document.baseURI = 'https://tides.example/';",
+      )!['part'],
+    ).equals('left');
+    // Its base names the window for links that name none themselves.
+    final elsewhere = tapped("base = {target: '_blank'};")!;
+    check(elsewhere['part']).equals('left');
+    check(elsewhere['part, for no frame']).equals('left');
+    check(elsewhere['part, for this frame']).equals('hash #end, scroll end');
+    check(tapped("base = {target: 'board'};")!['part'])
+        .equals('hash #end, scroll end');
+    // Around the page there is nothing.
+    check(
+      tapped(
+        'globalThis.parent = Object.assign(window, {postMessage() {}});',
+      )!['part, for the frame around'],
+    ).equals('hash #end, scroll end');
+  });
+
+  test('a page tells where a part stands only once nothing moves', () {
+    final told = runNode('''
+const script = ${jsonEncode(webEmbedLinksScript(held: false, android: false))};
+// Where the part stands at each frame, what is heard then, and how far on a
+// second tap comes.
+const tap = (top, {ends = false, heard = {}, again} = {}) => {
+  const told = [], hears = {};
+  let frame = 0, next = [];
+  const window = {addEventListener: (type, run) => (hears[type] ??= new Set()).add(run),
+    removeEventListener: (type, run) => hears[type]?.delete(run)};
+  if (ends) window.onscrollend = null;
+  const say = (type, event) => { for (const run of hears[type] ?? []) run(event); };
+  const part = (id) => ({localName: 'p', id, scrollIntoView() {},
+    getBoundingClientRect: () => ({top: top(frame, id)})});
+  const document = {getElementById: part, getElementsByName: () => [],
+    querySelector: () => null};
+  new Function('window', 'document', 'location', 'parent', 'Element', 'Event',
+    'requestAnimationFrame', 'performance', script)(window, document, {},
+    {postMessage: ({top}) => told.push([frame, top])},
+    class { attachShadow() {} }, class {}, (run) => next.push(run),
+    {now: () => frame * 16});
+  const click = (href) => {
+    const link = {localName: 'a', getAttribute: () => href};
+    say('click', {type: 'click', bubbles: true, isTrusted: true, eventPhase: 1,
+      composedPath: () => [link], preventDefault() {}});
+  };
+  click('#pier');
+  for (; frame < 300; frame++) {
+    if (frame === again) click('#quay');
+    for (const type of heard[frame] ?? []) {
+      say(type, {target: document, isTrusted: true});
+    }
+    for (const run of next.splice(0)) run();
+  }
+  return told;
+};
+console.log(JSON.stringify([
+  tap(() => 40),
+  // It pauses on its way, as a slow start does, for as long as no rest is.
+  tap((n) => n < 6 ? 900 : n < 30 ? 900 - n * 20 : 300),
+  tap((n) => n < 14 ? 900 : 300),
+  // It comes to rest too late.
+  tap((n) => n < 80 ? n : 300),
+  // The browser says itself when it ends: a long pause is none.
+  tap((n) => n < 3 ? 900 : n < 60 ? 600 : 300,
+    {ends: true, heard: {3: ['scroll'], 60: ['scroll'], 61: ['scrollend']}}),
+  // It never comes to rest, or never says so.
+  tap((n) => n),
+  tap(() => 600, {ends: true, heard: {1: ['scroll']}}),
+  // The later tap counts.
+  tap((n, id) => id === 'pier' ? 900 - n : 200, {again: 20}),
+  tap((n, id) => id === 'pier' ? 500 : 200, {again: 3}),
+  // So does one that leads to no part.
+  tap(() => 40, {heard: {5: ['pointerdown']}}),
+  tap(() => 40, {heard: {5: ['keydown']}}),
+]));
+''');
+    if (told == null) return;
+    // The frame each is told at, and where the part stands.
+    check(told as List<Object?>).deepEquals([
+      [
+        [14, 40],
+      ],
+      [
+        [45, 300],
+      ],
+      [
+        [29, 300],
+      ],
+      <Object?>[],
+      [
+        [66, 300],
+      ],
+      <Object?>[],
+      <Object?>[],
+      [
+        [34, 200],
+      ],
+      [
+        [17, 200],
+      ],
+      <Object?>[],
+      <Object?>[],
+    ]);
   });
 
   test('a page that starts with many comments takes no longer to read', () {

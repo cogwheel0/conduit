@@ -1701,7 +1701,7 @@ void main() {
   );
 
   testWidgets('a refused opening says on the page alone whether the access or '
-      'the note is gone, and another failure in general words', (tester) async {
+      'the note is gone, or in general words that it failed', (tester) async {
     for (final status in [403, 404, 500]) {
       final request = RequestOptions(path: '/api/v1/notes/note-1');
       final refusal = DioException(
@@ -1712,16 +1712,13 @@ void main() {
       );
       await pumpEditor(tester, _DetailApi(detailError: refusal));
       final l = l10n(tester);
-      final words = status == 403 ? l.noteNoAccess : l.noteNotFound;
+      final words = switch (status) {
+        403 => l.noteNoAccess,
+        404 => l.noteNotFound,
+        _ => l.errorMessage,
+      };
       expect(find.text(words), findsOneWidget);
-      if (status == 500) {
-        expect(
-          find.widgetWithText(SnackBar, l.errorMessage),
-          findsOneWidget,
-        );
-      } else {
-        expect(find.byType(SnackBar), findsNothing);
-      }
+      expect(find.byType(SnackBar), findsNothing);
       await closeEditor(tester);
     }
   });

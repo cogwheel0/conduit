@@ -848,6 +848,86 @@ void main() {
       },
     );
 
+    for (final gone in [false, true]) {
+      test('a share of two files, ended after the first was uploaded'
+          '${gone ? ' and its copy deleted' : ''}, sends the second too', () async {
+        final database = AppDatabase(NativeDatabase.memory());
+        addTearDown(database.close);
+        final folder = await Directory(
+          p.join(Directory.systemTemp.path, shareStagingDirectoryName),
+        ).create();
+        const id = '540f82e5-30cc-40c4-9d7a-1b2c3d4e5f62';
+        final files = [
+          for (final (index, name) in ['tides.txt', 'herons.txt'].indexed)
+            File(
+              p.join(
+                folder.path,
+                '$id-0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b-$index-$name',
+              ),
+            )..writeAsStringSync(name),
+        ];
+        addTearDown(() async {
+          for (final file in files) {
+            if (await file.exists()) await file.delete();
+          }
+        });
+        final payload = SharedPayload(
+          id: id,
+          filePaths: [for (final file in files) file.path],
+        );
+        final uploaded = <String>[];
+        Future<ProviderContainer> run(AttachmentUploadQueue queue) async {
+          await queue.initialize(
+            onUpload: (path, name, {cancelToken}) async {
+              uploaded.add(name);
+              return 'server-$name';
+            },
+            database: () => database,
+          );
+          final container = _durableShareContainer(queue);
+          _markComposerPrepared(container, id);
+          return container;
+        }
+
+        final interrupted = _FailSecondDurableQueue();
+        final before = await run(interrupted);
+        expect(
+          await processSharedPayloadForTest(before, payload),
+          SharedPayloadProcessResult.retry,
+        );
+        while (interrupted.queue.single.status !=
+            QueuedAttachmentStatus.completed) {
+          await interrupted.queueStream.first;
+        }
+        await pumpEventQueue();
+        before.dispose();
+        interrupted.dispose();
+        if (gone) await files.first.delete();
+
+        final queue = AttachmentUploadQueue();
+        final after = await run(queue);
+        addTearDown(() {
+          after.dispose();
+          queue.dispose();
+        });
+        expect(files.first.existsSync(), !gone);
+        expect(
+          await processSharedPayloadForTest(after, payload),
+          SharedPayloadProcessResult.processed,
+        );
+        for (var tries = 0; tries < 200 && uploaded.length < 2; tries++) {
+          await pumpEventQueue();
+        }
+        expect(uploaded, ['tides.txt', 'herons.txt']);
+        expect(
+          [
+            for (final file in after.read(attachedFilesProvider)) file.fileName,
+          ],
+          [if (!gone) 'tides.txt', 'herons.txt'],
+        );
+      });
+    }
+
     test(
       'native payload with a Hermes model attaches through the local path',
       () async {
