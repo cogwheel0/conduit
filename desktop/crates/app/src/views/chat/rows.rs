@@ -3383,21 +3383,30 @@ fn your_name(
 }
 
 /// Whether a message reads right to left: as Text Direction says, or with
-/// Automatic as its first letter does (Hebrew, Arabic, Syriac, Thaana, NKo
-/// and the other right-to-left scripts).
+/// Automatic as its first letter does.
 pub fn reads_right_to_left(direction: conduit_protocol::ChatTextDirectionDto, text: &str) -> bool {
     use conduit_protocol::ChatTextDirectionDto as D;
     match direction {
         D::LeftToRight => false,
         D::RightToLeft => true,
-        D::Auto | D::Unknown => text
-            .chars()
-            .find(|c| c.is_alphabetic())
-            .is_some_and(|c| {
-                matches!(c as u32,
-                    0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
-            }),
+        D::Auto | D::Unknown => first_letter_right_to_left(text).unwrap_or(false),
     }
+}
+
+/// The core's `readsRightToLeft`, on every word of an answer that streams in:
+/// `reading_direction.json` has the cases. None without a letter or a mark
+/// that says it; a letter drawn as an emoji (ℹ️) does not.
+pub fn first_letter_right_to_left(text: &str) -> Option<bool> {
+    let emoji = |after: usize| text[after..].starts_with('\u{FE0F}');
+    text.char_indices()
+        .find(|&(at, c)| {
+            (c.is_alphabetic() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}'))
+                && !emoji(at + c.len_utf8())
+        })
+        .map(|(_, c)| {
+            matches!(c as u32,
+                0x200F | 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+        })
 }
 
 /// A row's view: an answer or a question.
@@ -3678,9 +3687,7 @@ mod activity_tests {
     #[test]
     fn text_direction_reads_the_setting_or_the_first_letter() {
         use conduit_protocol::ChatTextDirectionDto as D;
-        assert!(reads_right_to_left(D::Auto, "  שלום עולם"));
-        assert!(reads_right_to_left(D::Auto, "1. مرحبا"));
-        assert!(!reads_right_to_left(D::Auto, "Hello שלום"));
+        assert!(reads_right_to_left(D::Auto, "שלום"));
         assert!(!reads_right_to_left(D::Auto, "123"));
         assert!(reads_right_to_left(D::RightToLeft, "Hello"));
         assert!(!reads_right_to_left(D::LeftToRight, "שלום"));
