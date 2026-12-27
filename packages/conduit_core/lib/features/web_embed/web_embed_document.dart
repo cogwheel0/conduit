@@ -293,6 +293,11 @@ String _blockedLinksScript(String address) =>
 /// light its text gets, of what stands on the ground around the page. Where all
 /// of it stands on grounds of the page's own, any ground does. A page without
 /// text, or one that draws there, goes by the body's colour, as a drawing may.
+///
+/// It is told before the first text is painted, not once the page is there: a
+/// script the page waits for can take its time, and the text above it shows
+/// meanwhile. Until the page has loaded it is told again as more of it arrives,
+/// but not for what only moves.
 const String webEmbedTextScript = '''
 (() => {
   document.currentScript.remove();
@@ -340,15 +345,45 @@ const String webEmbedTextScript = '''
     // Nothing but faded text is a page that is still to fade in.
     const read = shown.length ? shown : faded;
     const told = read.filter(({bare}) => bare).map(({lightness}) => lightness);
-    if (!told.length && (!read.length ||
-      [...document.querySelectorAll('canvas, svg')].some((e) => seen(e)?.bare))) {
-      told.push(painted(getComputedStyle(document.body).color).lightness);
+    if (!told.length) {
+      // Nothing is drawn on a canvas before the page's scripts have run.
+      const drawn = [...document.querySelectorAll(
+        document.readyState === 'loading' ? 'svg' : 'canvas, svg',
+      )].some((e) => seen(e)?.bare);
+      // Nothing to see yet: what comes says which ground it needs.
+      if (!read.length && !drawn && document.readyState !== 'complete') return;
+      if (!read.length || drawn) {
+        told.push(painted(getComputedStyle(document.body).color).lightness);
+      }
     }
     parent.postMessage({type: 'conduit-embed-text',
       darkest: Math.min(255, ...told), lightest: Math.max(0, ...told)}, '*');
   };
-  addEventListener('DOMContentLoaded', look);
-  addEventListener('load', look);
+  // Just before the next paint, once for all that came since the last one: no
+  // sooner, as a page is not painted while a style sheet of its head is out.
+  let seenUpTo = 0, asked = false;
+  const lookSoon = () => {
+    if (asked) return;
+    asked = true;
+    requestAnimationFrame(() => {
+      asked = false;
+      const size = document.getElementsByTagName('*').length;
+      if (size <= seenUpTo) return;
+      seenUpTo = size;
+      look();
+    });
+  };
+  const lookAgain = () => { seenUpTo = 0; lookSoon(); };
+  const arriving = new MutationObserver(lookSoon);
+  arriving.observe(document, {childList: true, subtree: true});
+  addEventListener('DOMContentLoaded', lookAgain);
+  // Of what the page loads, too: with a style sheet come other colours.
+  addEventListener('load', ({target}) => {
+    if (target.localName === 'link') lookAgain();
+    if (target !== document) return;
+    arriving.disconnect();
+    look();
+  }, true);
   // One that follows the system's look by itself has another text then: at once,
   // once its own scripts have heard of it, or as its colours have moved over.
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
