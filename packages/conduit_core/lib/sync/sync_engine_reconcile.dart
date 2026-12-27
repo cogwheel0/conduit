@@ -17,6 +17,7 @@ extension _Reconcile on SyncEngine {
       return null;
     }
     final boxes = ref.read(draftBoxesProvider);
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
     return DeletionReconcile(
       client: client,
       db: db,
@@ -29,7 +30,21 @@ extension _Reconcile on SyncEngine {
           storage: ChatStorageKind.openWebUi,
         ).scopedId,
       ),
+      // What the server says to one session is nothing to the next.
+      onChangeLost: (title) {
+        if (ref.mounted &&
+            identical(ref.read(appDatabaseProvider), db) &&
+            identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+          _tellRefused(ref, ChatRefusal.gone, title);
+        }
+      },
     );
+  }
+
+  void _tellRefused(Ref ref, ChatRefusal refusal, String title) {
+    // An open folder's page reads no change of the database.
+    ref.read(conversationsProvider.notifier).refreshFolderConversations();
+    ref.read(hostChatChangeRefusedProvider)(refusal, title);
   }
 
   Future<void> _letGoneNotesGo(Ref ref) async {
