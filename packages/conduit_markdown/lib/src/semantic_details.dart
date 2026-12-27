@@ -209,22 +209,21 @@ String stripRenderedSemanticDetails(String content) {
   if (!_detailsTagHint.hasMatch(content)) {
     return content;
   }
+  final closes = NextInText(content, _detailsClosePattern);
   final kept = StringBuffer();
   var cursor = 0;
   while (cursor < content.length) {
     final opener = _nextSemanticDetailsOpener(content, cursor);
     if (opener == null) break;
-    final close = _detailsClosePattern.firstMatch(
-      content.substring(opener.end),
-    );
-    if (close == null) {
+    final close = closes.from(opener.end);
+    if (close == content.length) {
       // Still open; not a complete block, leave it in place.
       kept.write(content.substring(cursor, opener.end));
       cursor = opener.end;
       continue;
     }
     kept.write(content.substring(cursor, opener.start));
-    cursor = opener.end + close.end;
+    cursor = _detailsClosePattern.matchAsPrefix(content, close)!.end;
     while (cursor < content.length &&
         _isWhitespace(content.codeUnitAt(cursor))) {
       cursor++;
