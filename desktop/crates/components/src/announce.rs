@@ -53,6 +53,18 @@ pub struct Announcement {
     pub priority: Priority,
 }
 
+/// Words a screen reader finds where they are drawn. GPUI's text is no node of
+/// its own, so a node with a role and only text in it is found without a word.
+pub trait Says: StatefulInteractiveElement + ParentElement {
+    /// Draws `text`, and is named by it.
+    fn says(self, text: impl Into<SharedString>) -> Self {
+        let text = text.into();
+        self.aria_label(text.clone()).child(text)
+    }
+}
+
+impl<E: StatefulInteractiveElement + ParentElement> Says for E {}
+
 /// Every announcement made while this global is installed, oldest first.
 #[derive(Clone, Debug, Default)]
 pub struct AnnouncementLog(pub Vec<Announcement>);

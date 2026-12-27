@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::theme::mono_font;
 use conduit_components::views::kit::{Button, Segment, Segmented};
 use conduit_protocol::{TerminalFileContent, TerminalHtmlFile, TerminalPath, methods};
@@ -614,7 +615,7 @@ impl Render for FileSheet {
                 .role(Role::Status)
                 .text_size(px(m.control))
                 .text_color(r.text_subtle)
-                .child(SharedString::from(l.terminal_preview_unavailable()))
+                .says(SharedString::from(l.terminal_preview_unavailable()))
                 .into_any_element(),
         };
         div()

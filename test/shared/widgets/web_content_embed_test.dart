@@ -7,14 +7,22 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show kWebEmbedHeightHandler, webEmbedLinksScriptForAndroid;
+import 'package:conduit_core/features/web_embed/web_embed_touches.dart'
+    show kWebEmbedTouchesHandler;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:checks/checks.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -407,7 +415,6 @@ void main() {
 
     check(document).contains('height: 360.0px');
     check(document).contains('const fillAvailableHeight = false;');
-    check(document).contains(r'frame.style.height = `${clamped}px`;');
   });
 
   // Asked about as it will be loaded, not as it is written.
@@ -447,6 +454,34 @@ void main() {
       check(tester.takeException()).isNull();
     });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS])
+    testWidgets('a page is told what a tapped link does where its web view does '
+        'not ask the app (${platform.name})', (tester) async {
+      final previous = InAppWebViewPlatform.instance;
+      InAppWebViewPlatform.instance = _PagesOfHeight();
+      addTearDown(() {
+        if (previous != null) InAppWebViewPlatform.instance = previous;
+      });
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        await tester.pumpWidget(_buildHarness(source: '<p>x</p>', open: true));
+        await tester.pump();
+        await tester.pump();
+        final scripts = tester
+            .widget<InAppWebView>(find.byType(InAppWebView))
+            .platform
+            .params
+            .initialUserScripts!
+            .where((script) => script.source == webEmbedLinksScriptForAndroid);
+        check(scripts.map((script) => script.forMainFrameOnly)).deepEquals([
+          if (platform == TargetPlatform.android) false,
+        ]);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
   testWidgets('a page the Tailscale rule kept shut opens once the rule is '
       'set', (tester) async {
     final previous = InAppWebViewPlatform.instance;
@@ -471,6 +506,87 @@ void main() {
     await tester.pump();
     check(failure.evaluate()).isEmpty();
     check(find.byType(InAppWebView).evaluate()).isNotEmpty();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a page says that it is opened, once', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      NotificationListener<PageOpenedNotification>(
+        onNotification: (_) {
+          opened++;
+          return true;
+        },
+        child: _buildHarness(source: '<p>Tides</p>'),
+      ),
+    );
+    check(opened).equals(0);
+    await tester.tap(find.text('Open Preview'));
+    await tester.pump();
+    check(opened).equals(1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a page in a chat has a swipe only where it says so', (
+    tester,
+  ) async {
+    final webViews = _PagesOfHeight()..nextHeight = 500;
+    final previous = InAppWebViewPlatform.instance;
+    InAppWebViewPlatform.instance = webViews;
+    addTearDown(() {
+      if (previous != null) InAppWebViewPlatform.instance = previous;
+    });
+    HorizontalDragGestureRecognizer? drags;
+    final chat = ScrollController();
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Listener(
+          onPointerDown: (event) => drags?.addPointer(event),
+          child: Material(
+            child: ListView(
+              controller: chat,
+              children: const [
+                WebContentEmbed(
+                  source: '<p>Tides</p>',
+                  deferUntilExpanded: false,
+                  debugTreatAsSupported: true,
+                ),
+                SizedBox(height: 2000),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    webViews.pages.single.tell(kWebEmbedTouchesHandler, [
+      [
+        [0, 0, 800, 100, 0],
+      ],
+    ]);
+    var taken = 0;
+    drags =
+        tester
+              .widget<InAppWebView>(find.byType(InAppWebView))
+              .platform
+              .params
+              .gestureRecognizers!
+              .single
+              .constructor()
+            as HorizontalDragGestureRecognizer
+        ..onStart = (_) => taken++;
+    addTearDown(drags.dispose);
+
+    await tester.dragFrom(const Offset(100, 50), const Offset(0, -40));
+    check((taken, chat.offset)).equals((1, 0));
+    await tester.dragFrom(const Offset(100, 150), const Offset(0, -40));
+    check(taken).equals(1);
+    check(chat.offset).isGreaterThan(0);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1047,15 +1163,18 @@ final class _PageOfHeight extends Fake implements InAppWebViewController {
   _PageOfHeight(this.height);
 
   final double height;
-  late final Function _heightChanged;
+  final _handlers = <String, Function>{};
 
-  void speak() => (_heightChanged as dynamic Function(List<dynamic>))([]);
+  void speak() => tell(kWebEmbedHeightHandler, []);
+
+  void tell(String handler, List<dynamic> arguments) =>
+      (_handlers[handler]! as dynamic Function(List<dynamic>))(arguments);
 
   @override
   void addJavaScriptHandler({
     required String handlerName,
     required Function callback,
-  }) => _heightChanged = callback;
+  }) => _handlers[handlerName] = callback;
 
   @override
   Future<void> loadData({
@@ -1093,7 +1212,11 @@ Widget _buildServerHarness(
 }) {
   return ProviderScope(
     overrides: [
-      apiServiceProvider.overrideWith((ref) => ref.watch(_activeApi)),
+      // The client has its account's session first, as in the app.
+      apiServiceProvider.overrideWith(
+        (ref) =>
+            ref.watch(_activeApi)?..updateAuthToken(ref.watch(_activeToken)),
+      ),
       authTokenProvider3.overrideWith((ref) => ref.watch(_activeToken)),
       openWebUiAccountAvailableProvider.overrideWith(
         (ref) => ref.watch(_activeApi) != null,

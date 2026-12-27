@@ -14,6 +14,7 @@ import 'dart:convert';
 
 import '../web_embed/page_scripts.dart';
 import '../web_embed/web_embed_document.dart' show escapeHtmlAttribute;
+import '../web_embed/web_embed_touches.dart' show webEmbedHoldsVerticalDrags;
 import 'mcp_app_document.dart';
 import 'mcp_app_host.dart' show kMcpAppMaxCanvasRects;
 import 'openwebui_mcp_app.dart';
@@ -198,12 +199,10 @@ String mcpAppFrameScript() =>
   // canvas, and touch-action is not inherited, so the elements in it are read
   // on their own.
   let canvases = [];
+  const holdsVertical = $webEmbedHoldsVerticalDrags;
   const findCanvases = () => {
-    canvases = Array.from(document.querySelectorAll('body *')).filter(element => {
-      const action = getComputedStyle(element).touchAction;
-      return action !== 'auto' && action !== 'manipulation' &&
-        !action.split(' ').some(value => ['pan-y', 'pan-up', 'pan-down'].includes(value));
-    });
+    canvases = Array.from(document.querySelectorAll('body *')).filter(element =>
+      holdsVertical(getComputedStyle(element).touchAction));
   };
   const canvasRects = () => canvases
     .map(element => {

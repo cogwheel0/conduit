@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{
     Button, IconButton, Segment, Segmented, Switch, badge, grouped_section,
@@ -973,7 +974,7 @@ impl Render for PromptEditor {
                                     .role(Role::Alert)
                                     .text_size(px(t.metrics.small))
                                     .text_color(t.roles.danger)
-                                    .child(e),
+                                    .says(e),
                             )
                         })
                         .when(!previewing, |d| {

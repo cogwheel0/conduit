@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_manager.dart'
     show DatabaseManager;
@@ -48,6 +49,7 @@ import 'package:conduit_core/services/settings_service.dart'
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show readAloudLiveDeviceSpeechProvider;
+import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/tailscale_release_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
@@ -619,6 +621,51 @@ void holdCoreSession(ProviderContainer container) {
       unawaited(_afterTailscaleReady(container));
     }
   });
+  _sendOnceProxyLetsThrough(container);
+}
+
+/// A sign-in proxy lets the app through again: what waited for that goes, and
+/// the chat list catches up, once there is a client. A renewed sign-in there
+/// brings another one.
+void _sendOnceProxyLetsThrough(ProviderContainer container) {
+  var awaited = false;
+  void send() {
+    if (!awaited ||
+        !container.read(isAuthenticatedProvider2) ||
+        container.read(appDatabaseProvider) == null ||
+        container.read(syncApiClientProvider) == null) {
+      return;
+    }
+    awaited = false;
+    unawaited(_afterProxyLetThrough(container));
+  }
+
+  container.listen(proxySignInNeededProvider, (previous, next) {
+    if (previous == null || next != null) return;
+    awaited = true;
+    scheduleMicrotask(send);
+  });
+  container.listen(appDatabaseProvider, (_, _) => scheduleMicrotask(send));
+  container.listen(syncApiClientProvider, (_, _) => scheduleMicrotask(send));
+}
+
+Future<void> _afterProxyLetThrough(ProviderContainer container) async {
+  await Future.wait<void>([
+    _drainAfterReconnect(container),
+    () async {
+      try {
+        await container
+            .read(primarySyncProvider)
+            .requestPull(reason: 'proxy-let-through');
+      } on Object catch (error) {
+        DebugLogger.error(
+          'proxy-let-through-pull-failed',
+          scope: 'daemon/runtime',
+          error: error,
+        );
+      }
+    }(),
+  ]);
 }
 
 Future<void> _afterTailscaleReady(ProviderContainer container) async {
