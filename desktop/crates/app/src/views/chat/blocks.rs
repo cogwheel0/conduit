@@ -1958,7 +1958,7 @@ pub fn file_list(
             ));
             continue;
         }
-        if is_video(f)
+        if super::video::is_video(f)
             && let Some(file) = file_ref.clone()
         {
             children.push(super::video::video_tile(
@@ -2008,7 +2008,12 @@ pub fn file_list(
                 .into_any_element(),
         );
     }
-    div().flex().flex_wrap().gap(px(6.)).children(children)
+    div()
+        .max_w_full()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.))
+        .children(children)
 }
 
 /// What an inline image can show.
@@ -2056,18 +2061,6 @@ type OpenImage = std::rc::Rc<dyn Fn(&mut App)>;
 
 /// A picture's context menu.
 type ImageMenu = Rc<dyn Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App)>;
-
-/// Whether `file` is a video (by its type, else its name), which plays
-/// inline.
-pub fn is_video(file: &ChatFileDto) -> bool {
-    if let Some(t) = &file.content_type {
-        return t.to_ascii_lowercase().starts_with("video/");
-    }
-    let name = file.name.to_ascii_lowercase();
-    [".mp4", ".mov", ".m4v", ".webm"]
-        .iter()
-        .any(|ext| name.ends_with(ext))
-}
 
 /// One inline image in its state. `open` shows it in the viewer.
 #[allow(clippy::too_many_arguments)]
