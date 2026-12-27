@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "无法更改“{setting}”。",
   "desktopHermesSettingOutcomeUnknown": "Hermes 没有确认此更改，因此不知道是否已更改。这里显示的是 Hermes 当前的设置。",
   "desktopHermesSettingOutcomeUnverified": "Hermes 没有确认此更改，因此不知道是否已更改，且无法再次询问 Hermes。",
+  "desktopHermesApprovalModeKept": "审批模式未更改。当前设置为“{mode}”。",
   "desktopHermesSettingChangedElsewhere": "“{setting}”已在 Hermes 上被更改。这里显示的是 Hermes 当前的设置。",
   "desktopHermesSettingsNotStored": "Hermes 没有保留此更改。其设置可能由安装它的系统管理。",
   "desktopHermesTimeZoneUnknown": "“{zone}”不是 Hermes 能识别的时区。",
