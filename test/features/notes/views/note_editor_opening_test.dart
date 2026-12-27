@@ -197,6 +197,7 @@ void main() {
     for (final (failure, reached) in [
       (_failure(), false),
       (_failure(status: 502, body: 'Bad gateway'), false),
+      (_failure(status: 404, body: '404 page not found'), false),
       (_failure(status: 404, body: const {'detail': 'Not found'}), true),
     ]) {
       api.fails = failure;
