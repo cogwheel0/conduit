@@ -203,6 +203,15 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     }
 }
 
+/// A change to a chat or a folder that failed: that the server was not reached
+/// when `error` is that, else `failed`, as the phones say it.
+pub fn failed_or_not_reached(error: &RpcError, failed: String, l10n: &L10n) -> String {
+    match error.code {
+        ErrorCode::ConnectionFailed => l10n.desktop_couldnt_reach_server(),
+        _ => failed,
+    }
+}
+
 /// Whether the daemon refused a connection's form because the connection is
 /// not saved any more as the form was filled.
 pub fn changed_elsewhere(error: &RpcError) -> bool {

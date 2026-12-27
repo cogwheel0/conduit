@@ -41,8 +41,6 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
@@ -162,6 +160,7 @@ import 'account_scope.dart';
 import 'answer_presentations.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
+import 'librechat_copy_error.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
@@ -2119,12 +2118,7 @@ final class ChatsService {
         }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
-        throw RpcError(
-          code: ConduitErrorCodes.serverError,
-          args: <String, String>{'detail': libreChatRefusalText(error)},
-          debugMessage:
-              'the chat could not be duplicated: ${libreChatRefusalText(error)}',
-        );
+        throw libreChatCopyError(error);
       }
     }
     final conversation = await _loadFor(account, chatId);
