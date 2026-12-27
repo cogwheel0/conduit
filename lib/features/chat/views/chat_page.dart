@@ -4631,7 +4631,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final greetingText = resolvedGreetingName != null
         ? l10n.greetingTitle(resolvedGreetingName)
         : l10n.finishDirectSetup;
-    final isTemporary = openChatIsTemporary(ref.watch);
+    final isTemporary = emptyChatStaysOutOfHistory(ref.watch);
 
     // Check if there's a pending folder for the new chat
     final pendingFolderId = ref.watch(pendingFolderIdProvider);

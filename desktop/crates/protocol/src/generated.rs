@@ -19863,13 +19863,17 @@ pub struct SendTurn {
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
-    /// to that Direct connection or Private Cloud Compute, which has not been
-    /// sent it. Not on Apple's on-device model, which sends nothing. The
+    /// to that Direct connection, Private Cloud Compute or Hermes, which has not
+    /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
     /// account's server or of the connection; `serverHost`, where another one has
     /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along; and
-    /// `onlyTemporary`, where every chat of the account is temporary.
+    /// stays on this device; `documentsSent`, where their text goes along;
+    /// `hermesKeeps`, where Hermes answers, which keeps the question and the
+    /// answer in a session of its own until somebody deletes it there;
+    /// `staysHere`, where nothing said before goes along and that is all there is
+    /// to ask, once in a chat; and `onlyTemporary`, where every chat of the
+    /// account is temporary.
     ///
     /// After a yes, the same message with this set to the refusal's
     /// `agreement`. On a model of the account's the chat goes on as another

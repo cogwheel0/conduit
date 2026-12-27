@@ -1,9 +1,10 @@
 part of 'chat_providers.dart';
 
 /// What of the open temporary chat has not been where its next turn goes: to
-/// the account's server, what a Direct connection or an Apple model was told;
-/// to a Direct connection or Private Cloud Compute, what anyone else was. The
-/// person says first whether it may go there ([EarlierMessagesYes]).
+/// the account's server, what a Direct connection, an Apple model or Hermes was
+/// told; to a Direct connection, Private Cloud Compute or Hermes, what anyone
+/// else was. The person says first whether it may go there
+/// ([EarlierMessagesYes]).
 @immutable
 final class EarlierMessages {
   const EarlierMessages._({
@@ -14,6 +15,8 @@ final class EarlierMessages {
     required this._asked,
     this.hasDocuments = false,
     this.sendsDocuments = false,
+    this.hermesKeeps = false,
+    this.goAlong = true,
     this._connection,
   });
 
@@ -26,8 +29,9 @@ final class EarlierMessages {
   /// edited, so the ids alone would not tell.
   final String agreement;
 
-  /// The connection it goes to; null for the account's server.
-  final DirectConnectionProfile? _connection;
+  /// The connection it goes to ([toldConnectionOf]); null for the account's
+  /// server.
+  final String? _connection;
 
   /// What the account's server or the connection is called, and its address
   /// where another one here is called the same.
@@ -45,6 +49,15 @@ final class EarlierMessages {
   /// Whether the text of such a document goes along: a connection is told it
   /// with the rest, as for any question of a chat.
   final bool sendsDocuments;
+
+  /// Whether Hermes answers, which keeps the question and the answer in a
+  /// session of its own until somebody deletes it there.
+  final bool hermesKeeps;
+
+  /// Whether what was said before goes along. False only where Hermes takes the
+  /// new message alone (Hermes Desktop): what is asked about then is that it
+  /// keeps it, once in a chat.
+  final bool goAlong;
 }
 
 /// A fingerprint of [address] and what [messages] would tell the server there:
@@ -85,8 +98,7 @@ final class EarlierMessagesNotSent extends ChatSendNotSent {
 /// when not given; null when there is nothing to ask. Every turn takes the
 /// whole chat along, so whoever was asked last has had all of it: a connection
 /// by its mark ([toldConnectionOf]), else the account's server. What stays on
-/// this device asks nothing (Apple On-Device), nor does Hermes, which is not
-/// told apart here.
+/// this device asks nothing (Apple On-Device).
 EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final asked = model ?? ref.read(selectedModelProvider) as Model?;
@@ -95,7 +107,6 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
       !isUnstoredChat(chat) ||
       isHermesSessionConversation(chat) ||
       ref.read(reviewerModeProvider) == true ||
-      isHermesModel(asked) ||
       isLibreChatModel(asked)) {
     return null;
   }
@@ -105,6 +116,9 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   if (binding == null && hasReservedDirectIdentity(asked)) return null;
   final told = toldConnectionOf(chat);
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  if (isHermesModel(asked)) {
+    return _notToldToHermes(ref, asked, chat, messages, told: told);
+  }
   if (binding?.source == DirectModelSource.device) {
     return _notToldTo(ref, binding!, asked, chat, messages, told: told);
   }
@@ -167,18 +181,110 @@ EarlierMessages? _notToldTo(
     server: name,
     serverHost: address,
     asked: asked,
-    sendsDocuments: messages.any(
-      (message) =>
-          message.files?.any(
-            (file) => const {
-              'direct_local',
-              'direct_openrouter_pdf',
-            }.contains(file['source']),
-          ) ??
-          false,
-    ),
-    connection: connection,
+    sendsDocuments: messages.any(_hasDirectDocument),
+    connection: destination,
   );
+}
+
+bool _hasDirectDocument(ChatMessage message) =>
+    message.files?.any(
+      (file) => const {
+        'direct_local',
+        'direct_openrouter_pdf',
+      }.contains(file['source']),
+    ) ??
+    false;
+
+/// [earlierMessagesNotSent] for a turn on [asked], a model of the Hermes
+/// connection in use.
+EarlierMessages? _notToldToHermes(
+  dynamic ref,
+  Model asked,
+  Conversation chat,
+  List<ChatMessage> messages, {
+  required String? told,
+}) {
+  if (messages.isEmpty || ref.read(hermesApiServiceProvider) == null) {
+    return null;
+  }
+  final config = ref.read(hermesConfigProvider) as HermesConfig;
+  final destination = hermesTold(hermesConnectionIdentity(config));
+  // A new session of Hermes Desktop starts with the new message alone, unless
+  // the chat goes on from another Hermes connection.
+  final goAlong =
+      config.mode != HermesBackendMode.desktopGateway ||
+      _leavesHermesConnection(ref, chat);
+  if (told == destination || !goAlong && keptByHermes(chat, destination)) {
+    return null;
+  }
+  final (name, address) = _calledHere(
+    (name: config.name ?? 'Hermes', url: config.baseUrl),
+    [
+      for (final connection in (ref.read(
+        hermesConfigProvider.notifier,
+      ) as HermesConfigController).connections)
+        (name: connection.name, url: connection.baseUrl),
+    ],
+  );
+  final sendsDocuments =
+      goAlong &&
+      messages.any(
+        (message) => _trustedHermesReplayDocumentPrompt(message) != null,
+      );
+  return EarlierMessages._(
+    chatId: chat.id,
+    agreement: '$goAlong ${chat.id} ${_fingerprintOf(destination, messages)}',
+    server: name,
+    serverHost: address,
+    asked: asked,
+    hasDocuments:
+        goAlong && !sendsDocuments && messages.any(_hasDirectDocument),
+    sendsDocuments: sendsDocuments,
+    hermesKeeps: true,
+    goAlong: goAlong,
+    connection: destination,
+  );
+}
+
+/// The open temporary chat, still [asked], for a mark that Hermes is asked in it.
+Conversation? _openForHermes(dynamic ref, Conversation? asked) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  return chat != null &&
+          chat.id == asked?.id &&
+          isUnstoredChat(chat) &&
+          !isHermesSessionConversation(chat)
+      ? chat
+      : null;
+}
+
+String _hermesToldNow(dynamic ref) => hermesTold(
+  hermesConnectionIdentity(ref.read(hermesConfigProvider) as HermesConfig),
+);
+
+/// Marks [asked], the open temporary chat, as told to no one while a message to
+/// Hermes is made ready in it, as [_ToldMark] does for a connection: its words
+/// are for Hermes alone, should it never go out.
+void _markHermesAskedNext(dynamic ref, Conversation? asked) {
+  final chat = _openForHermes(ref, asked);
+  if (chat == null || toldConnectionOf(chat) == _hermesToldNow(ref)) return;
+  ref.read(activeConversationProvider.notifier).set(asHermesAskedNext(chat));
+}
+
+/// Marks [asked], the open temporary chat, as told to the Hermes connection in
+/// use, as its turn goes out.
+void _markToldToHermes(dynamic ref, Conversation? asked) {
+  final chat = _openForHermes(ref, asked);
+  if (chat == null) return;
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        asToldToHermes(
+          chat.copyWith(
+            messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+          ),
+          _hermesToldNow(ref),
+        ),
+      );
 }
 
 typedef _NamedPlace = ({String name, String url});
@@ -228,10 +334,7 @@ final class EarlierMessagesYes {
   /// that turn's request leaves ([_ToldMark]).
   bool _stillFor(EarlierMessages now) {
     final (to, asked) = (now._connection, agreed._connection);
-    return to != null &&
-        asked != null &&
-        connectionTold(to) == connectionTold(asked) &&
-        now.chatId == agreed.chatId;
+    return to != null && to == asked && now.chatId == agreed.chatId;
   }
 
   /// The turn's own, where the chat was taken along for it: it has nothing left
@@ -510,6 +613,15 @@ void takeEarlierMessagesToRegenerate(
   final model = turnModelNow(ref, agreed, turn);
   final now = earlierMessagesNotSent(ref, model: model);
   if (now == null) return;
+  // Hermes answers again only in its own chats: nothing to ask about.
+  if (!modelCanRegenerateIn(
+    ref.read(activeConversationProvider) as Conversation?,
+    model!,
+  )) {
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.modelCannotAnswer,
+    );
+  }
   if (now._connection == null) {
     _refuseRegeneratingDeviceDocuments(ref, question);
   }

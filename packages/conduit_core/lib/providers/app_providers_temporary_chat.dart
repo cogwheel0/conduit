@@ -136,3 +136,14 @@ bool openChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
   if (chat == null) return read(temporaryChatEnabledProvider);
   return isUnstoredChat(chat) && !isHermesSessionConversation(chat);
 }
+
+/// Whether an empty page may say that its chat stays out of the history: not a
+/// new one with a model of Hermes's or LibreChat's, which keep every chat,
+/// though the switch is on.
+bool emptyChatStaysOutOfHistory(T Function<T>(ProviderListenable<T>) read) {
+  if (!openChatIsTemporary(read)) return false;
+  final model = read(selectedModelProvider);
+  return read(activeConversationProvider) != null ||
+      model == null ||
+      !isHermesModel(model) && !isLibreChatModel(model);
+}

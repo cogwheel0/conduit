@@ -6930,6 +6930,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'LibreChat keeps every chat; temporary chat is on',
       );
     }
+    if (error is HermesTemporaryChatException) {
+      return const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        args: <String, String>{'reason': 'hermesTemporaryChat'},
+        debugMessage: 'Hermes keeps every chat; temporary chat is on',
+      );
+    }
     if (error is TemporaryChatCannotGoOnException) return _cannotGoOn;
     if (error is TemporaryChatNotAllowedException) {
       return const RpcError(

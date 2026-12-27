@@ -9141,6 +9141,7 @@
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
   "temporaryChatCannotGoOn": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera.",
   "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
+  "hermesTemporaryChatOff": "Hermes zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
@@ -11318,6 +11319,16 @@
   "earlierMessagesStaysTemporary": "Czat pozostaje tymczasowy.",
   "earlierMessagesDocuments": "Tekst Twoich dokumentów pozostaje na tym urządzeniu.",
   "earlierMessagesDocumentsSent": "Tekst Twoich dokumentów również zostanie wysłany.",
+  "hermesKeepsTitle": "Wysłać do {server}?",
+  "@hermesKeepsTitle": {
+    "description": "Title of the question before the first message of a temporary chat goes to Hermes Desktop, which is sent that message alone. hermesKeepsMessage is under it. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesKeepsMessage": "Hermes przechowuje pytanie i odpowiedź we własnej sesji, dopóki ktoś jej tam nie usunie.",
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
