@@ -756,7 +756,7 @@
       ]
     },
     {
-      "name": "a failed answer whose text is why, as the server wrote it",
+      "name": "a failed answer that is JSON keeps what there was of it",
       "title": "Tides",
       "thinking": false,
       "messages": [
@@ -769,11 +769,11 @@
         {
           "id": "a1",
           "role": "assistant",
-          "content": "{\"type\":\"token_balance\",\"balance\":0}",
+          "content": "{\"low\":\"12:04\"}",
           "timestamp": "2026-12-01T10:00:00.000Z",
           "model": "direct:shed:cmVlZA",
           "error": {
-            "content": ""
+            "content": "Something went wrong at the provider."
           }
         }
       ],
@@ -785,6 +785,8 @@
         "When is low tide?",
         "",
         "## Assistant (Reed)",
+        "",
+        "{\"low\":\"12:04\"}",
         "",
         "*This answer failed.*"
       ]
@@ -823,6 +825,370 @@
         "Low water is at",
         "",
         "*This answer failed.*"
+      ]
+    },
+    {
+      "name": "a picture by reference leaves no address behind, in a question, in thinking and in an answer",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "See ![map][m]?\n\n[m]: https://files.example/1.png"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "<think>So ![low][l].\n\n[l]: https://files.example/2.png</think>\nAt noon: ![high][h]\n\n[h]: https://files.example/3.png"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "See *map*?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "> **Thinking**",
+        ">",
+        "> So *low*.",
+        "",
+        "At noon: *high*"
+      ]
+    },
+    {
+      "name": "a question keeps lines that only look like references: a talk",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "Sum this up:\n\n[Alice]: hello\n[Ben]: yes\n[Alice]: see you at nine"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "Sum this up:",
+        "",
+        "[Alice]: hello",
+        "[Ben]: yes",
+        "[Alice]: see you at nine",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "At noon."
+      ]
+    },
+    {
+      "name": "the same: a log",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "Why is this wrong?\n\n[10:30]: started\n[10:31]: failed\n\nThanks"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "Why is this wrong?",
+        "",
+        "[10:30]: started",
+        "[10:31]: failed",
+        "",
+        "Thanks",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "At noon."
+      ]
+    },
+    {
+      "name": "the same: a note alone",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "[todo]: milk"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "[todo]: milk",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "At noon."
+      ]
+    },
+    {
+      "name": "a link by reference keeps where it leads",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "See [the tides][t].\n\n[t]: https://tides.example/today"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "See [the tides][t].\n\n[t]: https://tides.example/today"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "See [the tides][t].",
+        "",
+        "[t]: https://tides.example/today",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "See [the tides][t].",
+        "",
+        "[t]: https://tides.example/today"
+      ]
+    },
+    {
+      "name": "a reference that a picture and a link share stays",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "See ![map][m] and [the file][m].\n\n[m]: https://files.example/1.png"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "![map][m], [m]\n\n[m]: https://files.example/1.png"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "See *map* and [the file][m].",
+        "",
+        "[m]: https://files.example/1.png",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "*map*, [m]",
+        "",
+        "[m]: https://files.example/1.png"
+      ]
+    },
+    {
+      "name": "only the reference of the picture goes, and all else stays word for word",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "One:\n\n\n![map][m]\n\n[m]: https://files.example/1.png \"Map\"\n\n[todo]: milk\n\n\n[t]: https://tides.example/today\n\nThanks"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "One:",
+        "",
+        "",
+        "*map*",
+        "",
+        "[todo]: milk",
+        "",
+        "",
+        "[t]: https://tides.example/today",
+        "",
+        "Thanks",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "At noon."
+      ]
+    },
+    {
+      "name": "an answer loses the references nothing uses, as the chat hides them",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "When is low tide?"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "<think>[a]: https://files.example/1.png\n\nSo [the tides][t].\n\n[t]: https://tides.example/today</think>\nAt noon.\n[1]: https://files.example/1.png\n\n[2]: https://files.example/1.png \"By (me)\"\n\nGo at [eleven][3].\n\n[3]: https://tides.example/today"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "When is low tide?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "> **Thinking**",
+        ">",
+        "> So [the tides][t].",
+        ">",
+        "> [t]: https://tides.example/today",
+        "",
+        "At noon.",
+        "",
+        "Go at [eleven][3].",
+        "",
+        "[3]: https://tides.example/today"
+      ]
+    },
+    {
+      "name": "a reference shown in code is the text's own",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "![map][m]\n\n```\n[m]: https://files.example/1.png\n```\n\n[m]: https://files.example/1.png"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "*map*",
+        "",
+        "```",
+        "[m]: https://files.example/1.png",
+        "```",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "At noon."
+      ]
+    },
+    {
+      "name": "what a program printed stays word for word",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "When is low tide?"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "<details type=\"code_interpreter\" done=\"true\">\n<summary>Analyzed</summary>\n```python\nprint(log)\n```\n\n[Alice]: hello\n[Ben]: yes\n</details>\n\nAt noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "When is low tide?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "> **Analyzed**",
+        ">",
+        "> ```python",
+        "> print(log)",
+        "> ```",
+        ">",
+        "> [Alice]: hello",
+        "> [Ben]: yes",
+        "",
+        "At noon."
       ]
     }
   ]

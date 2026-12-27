@@ -10,23 +10,118 @@ final _start = RegExp(
 final _htmlTag = RegExp(
   '''</?(\\w+)(?:[^>"']|"[^"]*"|'[^']*')*>|</?(\\w+)[^>]*(?:>|\$)''',
 );
+final _blankLine = RegExp(r'\n[ \t]*\n');
 final _attribute = RegExp(
   r'''([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))''',
 );
 
 /// [markdown] with every picture in it as its name alone, in italics: its
-/// description, else its file's name, else "Image". Never its address. In code
-/// nothing changes, and a link stays a link.
-String picturesByName(String markdown) {
+/// description, else its file's name, else "Image". Never its address: a
+/// reference that a picture used goes with it. In code nothing changes, and a
+/// link stays a link, with the reference it uses.
+///
+/// With [hidesUnused], for an answer, the references that nothing uses go too:
+/// the chat hides them. In a person's own text they are its words.
+String picturesByName(String markdown, {bool hidesUnused = false}) {
+  final used = <String>{};
   // Without one of them, what follows may be code no longer.
-  for (var text = markdown; ;) {
-    final named = _named(text);
-    if (named == text) return text;
+  var text = markdown;
+  while (true) {
+    final named = _named(text, used);
+    if (named == text) break;
     text = named;
   }
+  return used.isEmpty && !hidesUnused
+      ? text
+      : _withoutReferences(text, used, all: hidesUnused);
 }
 
-String _named(String markdown) {
+/// A line that says where a reference leads, with its title, which may be on
+/// the next one.
+final _definition = RegExp(
+  r'''^[ \t>]{0,8}(\[)((?:[^\[\]\\]|\\.)+)\]:[ \t]*\n?[ \t]*(<[^>\n]*>|[^\s<]\S*)(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$''',
+  multiLine: true,
+);
+
+/// [text] without the definitions that a picture [used], or without [all], but
+/// for those a link uses.
+String _withoutReferences(String text, Set<String> used, {required bool all}) {
+  if (!text.contains(']:')) return text;
+  final lines = [
+    for (final match in _definition.allMatches(text))
+      if (all || used.contains(_label(match[2]!))) match,
+  ];
+  final inCode = offsetsInCode(text, [
+    for (final line in lines) line.start + line[0]!.indexOf('['),
+  ]);
+  lines.removeWhere(
+    (line) => inCode.contains(line.start + line[0]!.indexOf('[')),
+  );
+  if (lines.isEmpty) return text;
+  final linked = _linked(text, lines);
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final line in lines) {
+    if (linked.contains(_label(line[2]!)) || line.start < cursor) continue;
+    final before = text.substring(cursor, line.start);
+    out.write(before);
+    final after = _blankAfter.matchAsPrefix(text, line.end)![0]!;
+    final onItsOwn = _blankBefore.hasMatch(text.substring(0, line.start));
+    // With its line goes the space after it, where there is space before it.
+    cursor = line.end + (onItsOwn || after.isEmpty ? after.length : 1);
+  }
+  out.write(text.substring(cursor));
+  return out.toString();
+}
+
+final _blankBefore = RegExp(r'(?:^|\n)[ \t]*\n$|^$');
+final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
+
+/// The labels of [lines], definitions in [text], that a link there uses: each
+/// is made to lead to a place of its own, and looked for in what the parser
+/// made of it.
+Set<String> _linked(String text, List<RegExpMatch> lines) {
+  final labels = {for (final line in lines) _label(line[2]!)}.toList();
+  final marked = StringBuffer();
+  var cursor = 0;
+  for (final line in lines) {
+    final label = line[0]!.indexOf(']:') + 2;
+    marked
+      ..write(text.substring(cursor, line.start + label))
+      ..write(' $_place${labels.indexOf(_label(line[2]!))}');
+    cursor = line.end;
+  }
+  marked.write(text.substring(cursor));
+  final found = <String>{};
+  void visit(md.Node node) {
+    if (node is! md.Element) return;
+    final address = node.attributes['href'] ?? node.attributes['src'];
+    if (address != null && address.startsWith(_place)) {
+      final index = int.tryParse(address.substring(_place.length));
+      if (index != null && index < labels.length) found.add(labels[index]);
+    }
+    node.children?.forEach(visit);
+  }
+
+  try {
+    md.Document(extensionSet: conduitGitHubWebExtensionSet)
+        .parse(marked.toString())
+        .forEach(visit);
+  } catch (_) {
+    // The parser fails on some broken links: whatever is named stays.
+    final rest = text.replaceAll(_definition, '');
+    return {
+      for (final match in RegExp(r'\[([^\[\]]+)\]').allMatches(rest))
+        _label(match[1]!),
+    };
+  }
+  return found;
+}
+
+const _place = 'conduit-reference:';
+
+/// One pass of [picturesByName]; the references that pictures use join [used].
+String _named(String markdown, Set<String> used) {
   if (!_start.hasMatch(markdown)) return markdown;
   final starts = [for (final match in _start.allMatches(markdown)) match.start];
   final inCode = offsetsInCode(markdown, starts);
@@ -35,11 +130,16 @@ String _named(String markdown) {
   var cursor = 0;
   for (final start in starts) {
     if (start < cursor || inCode.contains(start)) continue;
+    // No picture reaches past its paragraph; one at the very end may have been
+    // cut off.
+    final end = _blankLine.allMatches(markdown, start).firstOrNull?.start;
+    final paragraph = markdown.substring(0, end);
+    final cutOff = end == null;
     final picture = markdown.startsWith('!', start)
         ? _escaped(markdown, start)
               ? null
-              : _imageAt(markdown, start, references)
-        : _tagAt(markdown, start);
+              : _imageAt(paragraph, start, references, used, cutOff: cutOff)
+        : _tagAt(paragraph, start, cutOff: cutOff);
     if (picture == null) continue;
     out
       ..write(markdown.substring(cursor, start))
@@ -78,14 +178,20 @@ bool _escaped(String text, int index) {
 
 typedef _Picture = ({int end, String name});
 
-_Picture? _imageAt(String text, int start, Map<String, String> references) {
+_Picture? _imageAt(
+  String text,
+  int start,
+  Map<String, String> references,
+  Set<String> used, {
+  required bool cutOff,
+}) {
   final close = _closing(text, start + 1, '[', ']');
   if (close == null) return null;
   final description = text.substring(start + 2, close);
   final after = close + 1;
   if (text.startsWith('(', after)) {
     final target = _target(text, after + 1);
-    if (target != null) {
+    if (target != null && (target.closed || cutOff)) {
       return (end: target.end, name: _name(description, target.address));
     }
   }
@@ -102,7 +208,9 @@ _Picture? _imageAt(String text, int start, Map<String, String> references) {
     }
   }
   final address = references[_label(label)];
-  return address == null ? null : (end: end, name: _name(description, address));
+  if (address == null) return null;
+  used.add(_label(label));
+  return (end: end, name: _name(description, address));
 }
 
 /// Where the bracket that opens at [open] closes, with those inside it.
@@ -123,7 +231,7 @@ int? _closing(String text, int open, String opening, String closing) {
 
 /// The address, and the title after it, that [from] begins, up to its closing
 /// bracket; or up to the end for an answer that was cut off within it.
-({int end, String address})? _target(String text, int from) {
+({int end, String address, bool closed})? _target(String text, int from) {
   var index = from;
   void skipSpace() {
     while (index < text.length && text[index].trim().isEmpty) {
@@ -136,7 +244,7 @@ int? _closing(String text, int open, String opening, String closing) {
   final String address;
   if (text.startsWith('<', index)) {
     final last = text.indexOf('>', index);
-    if (last < 0) return (end: text.length, address: '');
+    if (last < 0) return (end: text.length, address: '', closed: false);
     address = text.substring(index + 1, last);
     index = last + 1;
   } else {
@@ -153,21 +261,29 @@ int? _closing(String text, int open, String opening, String closing) {
       index++;
     }
     if (index >= text.length) {
-      return (end: text.length, address: text.substring(begin));
+      return (end: text.length, address: text.substring(begin), closed: false);
     }
     address = text.substring(begin, index);
   }
   skipSpace();
-  if (index >= text.length) return (end: text.length, address: address);
+  if (index >= text.length) {
+    return (end: text.length, address: address, closed: false);
+  }
   final title = text[index];
   if (title == '"' || title == "'" || title == '(') {
     final last = _afterTitle(text, index, title == '(' ? ')' : title);
-    if (last == null) return (end: text.length, address: address);
+    if (last == null) {
+      return (end: text.length, address: address, closed: false);
+    }
     index = last;
     skipSpace();
-    if (index >= text.length) return (end: text.length, address: address);
+    if (index >= text.length) {
+      return (end: text.length, address: address, closed: false);
+    }
   }
-  return text[index] == ')' ? (end: index + 1, address: address) : null;
+  return text[index] == ')'
+      ? (end: index + 1, address: address, closed: true)
+      : null;
 }
 
 int? _afterTitle(String text, int open, String closing) {
@@ -181,9 +297,9 @@ int? _afterTitle(String text, int open, String closing) {
   return null;
 }
 
-_Picture? _tagAt(String text, int start) {
+_Picture? _tagAt(String text, int start, {required bool cutOff}) {
   final tag = _htmlTag.matchAsPrefix(text, start);
-  if (tag == null) return null;
+  if (tag == null || !cutOff && !tag[0]!.endsWith('>')) return null;
   final kind = (tag[1] ?? tag[2])!.toLowerCase();
   if (kind == 'picture' || kind == 'source' || text.startsWith('</', start)) {
     return (end: tag.end, name: '');

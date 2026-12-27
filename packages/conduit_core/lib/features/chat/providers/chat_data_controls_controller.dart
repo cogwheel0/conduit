@@ -329,6 +329,7 @@ Future<String> exportReadableChat(
     title: stored.title,
     messages: stored.messages,
     thinking: thinking,
+    libreChat: isLibreChatConversation(conversation),
     modelName: (model, storedName) {
       // One no longer listed goes by its provider's name for it, never by the
       // id made here.

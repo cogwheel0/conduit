@@ -16,8 +16,10 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -165,6 +167,91 @@ void main() {
         '$start> **Thought for 3 seconds**\n>\n> Noon, I think.\n\nAt noon.\n',
       );
       check(await save(thinking: false)).equals('${start}At noon.\n');
+    });
+  }
+
+  // As the mapper stores what a LibreChat server sent.
+  for (final (name, text, parts, written) in [
+    (
+      'a sentence',
+      'This model does not support images.',
+      const <Map<String, dynamic>>[],
+      '',
+    ),
+    (
+      "a sentence and the provider's error",
+      'The model provider could not complete this request.\n'
+          '{"type":"upstream_model_error","status":400,"message":"No images."}',
+      const <Map<String, dynamic>>[],
+      '',
+    ),
+    (
+      'an error of its own type',
+      '{"type":"token_balance","balance":0,"tokenCost":12,"promptTokens":12}',
+      const <Map<String, dynamic>>[],
+      '',
+    ),
+    (
+      'an error of a type nobody knows',
+      '{"type":"shed_closed"}',
+      const <Map<String, dynamic>>[],
+      '',
+    ),
+    (
+      'a page',
+      '<html><body>502 Bad Gateway</body></html>',
+      const <Map<String, dynamic>>[],
+      '',
+    ),
+    (
+      'words of the answer and then an error',
+      '',
+      const [
+        {'type': 'text', 'text': 'Low water is at'},
+        {'type': 'error', 'error': 'The provider closed the connection.'},
+      ],
+      'Low water is at\n\n',
+    ),
+  ]) {
+    test('a LibreChat answer that failed leaves out why: $name', () async {
+      await libreChat.chatsDao.upsertServerChat(
+        rows: LibreChatMessageMapper.chatRows(
+          LibreChatConversation(const {
+            'conversationId': 'c1',
+            'title': 'Tides',
+            'createdAt': '2026-12-01T10:00:00.000Z',
+            'updatedAt': '2026-12-01T10:00:01.000Z',
+          }),
+          [
+            const LibreChatMessage({
+              'messageId': 'u1',
+              'conversationId': 'c1',
+              'parentMessageId': kLibreChatRootParentId,
+              'isCreatedByUser': true,
+              'text': 'When?',
+              'createdAt': '2026-12-01T10:00:00.000Z',
+            }),
+            LibreChatMessage({
+              'messageId': 'a1',
+              'conversationId': 'c1',
+              'parentMessageId': 'u1',
+              'isCreatedByUser': false,
+              'sender': 'Reed',
+              'text': text,
+              if (parts.isEmpty) 'error': true else 'content': parts,
+              'createdAt': '2026-12-01T10:00:01.000Z',
+            }),
+          ],
+        ),
+        userId: null,
+      );
+      final file = await exportReadableChat(
+        container(),
+        conversation: _chat(storage: ChatStorageKind.libreChat),
+      );
+      check(file).endsWith(
+        '## Assistant (Reed)\n\n$written*This answer failed.*\n',
+      );
     });
   }
 

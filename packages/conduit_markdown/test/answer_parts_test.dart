@@ -111,6 +111,32 @@ void main() {
     });
   }
 
+  test('a stray tag in the thinking ends where the chat has it end', () {
+    // Stored thinking is escaped, so it takes a server that does not.
+    for (final (body, tools) in [
+      ('so &lt;details&gt; it', 1),
+      ('so <details> it', 0),
+      ('so `<details>` it', 0),
+    ]) {
+      final content =
+          '<details type="reasoning" done="true">\n$body\n</details>\n\n'
+          '<details type="tool_calls" done="true" name="clock">\n</details>\n'
+          'Noon.';
+      expect(
+        [
+          segmentAssistantMessage(content)
+              .whereType<ToolCallsMessageBlock>()
+              .length,
+          answerParts(content)
+              .where((part) => part.kind == AnswerPartKind.tool)
+              .length,
+        ],
+        [tools, tools],
+        reason: body,
+      );
+    }
+  });
+
   test('each section says what it is and holds', () {
     final parts = answerParts(
       '$reasoning\nOne.\n'
@@ -193,6 +219,11 @@ void main() {
         if (!parts.any((part) => part.kind == AnswerPartKind.thinking)) {
           expect(without, content);
         }
+        expect(
+          _pictures(picturesByName(content, hidesUnused: true)),
+          isEmpty,
+          reason: content,
+        );
         final named = picturesByName(content);
         expect(_pictures(named), isEmpty, reason: 'of: $content\nis: $named');
       }
@@ -216,7 +247,7 @@ void main() {
     (
       'a reference',
       '![map][m] ![][m] ![M]\n\n[m]: https://files.example/low.png',
-      '*map* *low.png* *M*\n\n[m]: https://files.example/low.png',
+      '*map* *low.png* *M*\n\n',
     ),
     (
       'a picture that is a link',
@@ -255,6 +286,11 @@ void main() {
     '```\n<img src="https://files.example/1.png">\n```',
     'Wow![1]',
     'An <image-set> of <images>',
+    'See ![map](https://files.example "so\n\nand on.',
+    'See ![map](<https://files.example\n\nand on.',
+    'See ![map\n\nand on](https://tides.example).',
+    'Use <img here\n\nand on, 2 > 1.',
+    'Use <img here\n\nand on.',
   ]) {
     test('stays as it is: $content', () {
       expect(picturesByName(content), content);
@@ -272,7 +308,7 @@ List<String> _pictures(String markdown) {
         visit(child, code || node.tag == 'code' || node.tag == 'pre');
       }
     } else if (!code &&
-        RegExp('<img', caseSensitive: false).hasMatch(node.textContent)) {
+        RegExp('<img src="[^"]*">').hasMatch(node.textContent)) {
       found.add(node.textContent);
     }
   }
