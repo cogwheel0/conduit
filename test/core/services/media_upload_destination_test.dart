@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendNotSent;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -257,24 +255,214 @@ void main() {
     expect(uploaded, isEmpty);
   });
 
-  test('a file waiting for a model does not go with another chat', () async {
-    final container = await start(null);
+  void open(ProviderContainer container, Conversation chat, Model? model) {
+    container.read(draftBoxesProvider).opening(chat);
+    if (model != null) container.read(selectedModelProvider.notifier).set(model);
+    container.read(activeConversationProvider.notifier).set(chat);
+    container.read(attachedFilesProvider);
+  }
+
+  final other = _chat(ChatStorageKind.openWebUi).copyWith(id: 'chat-2');
+
+  // Its upload began only once a picture was converted, and asked then where
+  // the file goes.
+  for (final (name, model, next, to) in [
+    ('of this device', () => onDevice, () => plain, startsWith('direct-local:')),
+    ("of its server", () => plain, () => onDevice, equals('server-tides.txt')),
+  ]) {
+    test('a file whose chat is left before its upload begins goes where that '
+        "chat's model has it: one $name", () async {
+      final chat = _chat(ChatStorageKind.openWebUi);
+      final container = await start(model(), chat: chat);
+      final box = container.read(attachedFilesProvider.notifier);
+      final picked = file('tides.txt');
+      box.addFiles([LocalAttachment(file: picked, displayName: 'tides.txt')]);
+
+      open(container, other, next());
+      await container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: picked.path, fileName: 'tides.txt', fileSize: 3);
+
+      expect(container.read(attachedFilesProvider), isEmpty);
+      expect(uploaded, [if (model() == plain) 'tides.txt']);
+      expect(box.everywhere.single.fileId, to);
+    });
+  }
+
+  // It listened for a model alone: one chosen in another chat was not its, and
+  // with none chosen it waited for ever.
+  for (final begun in [true, false]) {
+    test('a file waiting for a model waits with its draft, its upload begun '
+        '${begun ? 'before' : 'once'} that is left', () async {
+      final container = await start(null);
+      final box = container.read(attachedFilesProvider.notifier);
+      final picked = file('tides.txt');
+      box.addFiles([LocalAttachment(file: picked, displayName: 'tides.txt')]);
+      Future<void> upload() => container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: picked.path, fileName: 'tides.txt', fileSize: 3);
+      final before = begun ? upload() : null;
+      open(container, other, null);
+      final waiting = before ?? upload();
+      await pumpEventQueue();
+      container.read(selectedModelProvider.notifier).set(plain);
+      await pumpEventQueue();
+      expect(uploaded, isEmpty);
+      expect(box.everywhere.single.status, FileUploadStatus.pending);
+
+      // Back in its draft, whose model is one of this device.
+      container.read(activeConversationProvider.notifier).clear();
+      container.read(selectedModelProvider.notifier).set(onDevice);
+      await waiting;
+      expect(uploaded, isEmpty);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+    });
+  }
+
+  test('a file waiting for a model goes when its draft does', () async {
+    final container = await start(null, chat: _chat(ChatStorageKind.openWebUi));
     final waiting = expectLater(
       attach(container, 'tides.txt'),
-      throwsA(isA<ChatSendNotSent>()),
+      throwsA(isA<MediaUploadCancelledException>()),
     );
     await pumpEventQueue();
-    container
-        .read(activeConversationProvider.notifier)
-        .set(_chat(ChatStorageKind.openWebUi));
-    container.read(selectedModelProvider.notifier).set(plain);
+    open(container, other, null);
+    await pumpEventQueue();
+    container.read(draftBoxesProvider).forgetSelection('chat-1');
     await waiting;
+    expect(
+      container.read(attachedFilesProvider.notifier).everywhere,
+      isEmpty,
+    );
+  });
+
+  test("a file being read as its chat is left is that chat's still", () async {
+    final container = await start(
+      onDevice,
+      chat: _chat(ChatStorageKind.openWebUi),
+    );
+    final reading = attach(container, 'chart.png');
+    await encoding.future;
+    open(container, other, plain);
+    letEncode.complete();
+    await reading;
 
     expect(uploaded, isEmpty);
+    expect(container.read(attachedFilesProvider), isEmpty);
     expect(
-      container.read(attachedFilesProvider).single.status,
-      FileUploadStatus.failed,
+      container.read(attachedFilesProvider.notifier).everywhere.single.fileId,
+      startsWith('data:image/'),
     );
+  });
+
+  // One path can be attached in two chats. The second file went by the first
+  // one's chat and model, or waited behind it for ever.
+  group('a file attached in two chats', () {
+    Future<void> attachAgain(ProviderContainer container, String name) {
+      final picked = File('${directory.path}/$name');
+      container.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: picked, displayName: name),
+      ]);
+      return container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: picked.path, fileName: name, fileSize: 3);
+    }
+
+    Future<void> shownIsUploaded(ProviderContainer container) async {
+      final done = Completer<void>();
+      final heard = container.listen(attachedFilesProvider, (_, files) {
+        if (files.single.fileId != null && !done.isCompleted) done.complete();
+      }, fireImmediately: true);
+      await done.future;
+      heard.close();
+    }
+
+    test('goes in each where its own model has it', () async {
+      final chat = _chat(ChatStorageKind.openWebUi);
+      final container = await start(onDevice, chat: chat);
+      final first = attach(container, 'chart.png');
+      await encoding.future;
+      open(container, other, plain);
+      final second = attachAgain(container, 'chart.png');
+      await pumpEventQueue();
+      expect(uploaded, isEmpty);
+      letEncode.complete();
+      await Future.wait([first, second]);
+      await shownIsUploaded(container);
+
+      expect(ids(container), {'chart.png': 'server-chart.png'});
+      expect(uploaded, ['chart.png']);
+      open(container, chat, onDevice);
+      expect(ids(container)['chart.png'], startsWith('data:image/'));
+    });
+
+    test('does not wait behind one that waits for a model', () async {
+      final container = await start(null);
+      final first = attach(container, 'tides.txt').catchError((Object _) {});
+      await pumpEventQueue();
+      open(container, other, plain);
+      await attachAgain(container, 'tides.txt');
+      expect(ids(container), {'tides.txt': 'server-tides.txt'});
+      await first;
+      await pumpEventQueue();
+
+      container.read(activeConversationProvider.notifier).clear();
+      container.read(selectedModelProvider.notifier).set(onDevice);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.pending,
+      );
+      await shownIsUploaded(container);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+      expect(uploaded, ['tides.txt']);
+    });
+  });
+
+  test("a chat's limits count its own files", () async {
+    final container = await start(
+      onDevice,
+      chat: _chat(ChatStorageKind.openWebUi),
+    );
+    for (var i = 0; i < kDirectMaxLocalDocuments; i++) {
+      await attach(container, 'first-$i.txt');
+    }
+    // One more, whose upload begins once the chat is left.
+    final box = container.read(attachedFilesProvider.notifier);
+    final late = file('late.txt');
+    box.addFiles([LocalAttachment(file: late, displayName: 'late.txt')]);
+
+    open(container, other, onDevice);
+    await attach(container, 'second.txt');
+    expect(ids(container)['second.txt'], startsWith('direct-local:'));
+    await expectLater(
+      container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: late.path, fileName: 'late.txt', fileSize: 3),
+      throwsA(isA<DirectFileRefusedException>()),
+    );
+  });
+
+  test('the files of a deleted chat end with it', () async {
+    final container = await start(
+      plain,
+      chat: _chat(ChatStorageKind.openWebUi),
+    );
+    await attach(container, 'tides.txt');
+    final box = container.read(attachedFilesProvider.notifier);
+    final waiting = file('waiting.txt');
+    box.addFiles([LocalAttachment(file: waiting, displayName: 'waiting.txt')]);
+    open(container, other, plain);
+    final upload = container
+        .read(mediaUploadControllerProvider)
+        .upload(filePath: waiting.path, fileName: 'waiting.txt', fileSize: 3);
+    final ended = expectLater(
+      upload,
+      throwsA(isA<MediaUploadCancelledException>()),
+    );
+    container.read(draftBoxesProvider).forgetSelection('chat-1');
+    await ended;
+    expect(box.everywhere, isEmpty);
+    expect(uploaded, ['tides.txt']);
   });
 
   // The send refuses these chats' messages, after their files went up.

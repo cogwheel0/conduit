@@ -718,7 +718,6 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     // model restoration that fires on conversation-open can't race past this
     // and overwrite the Hermes model with the user's OWUI default.
     read(isManualModelSelectionProvider.notifier).set(true);
-    read(selectedModelProvider.notifier).set(hermesModel);
 
     final now = DateTime.now();
     // `local:` prefix keeps the OpenWebUI socket/Drift machinery out of this chat
@@ -742,10 +741,9 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     );
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
-    read(attachedFilesProvider.notifier).chatChanged(
-      from: read(activeConversationProvider)?.id,
-      to: conversation.id,
-    );
+    // Before the model: it would choose another new chat's box to leave.
+    read(draftBoxesProvider).opening(conversation);
+    read(selectedModelProvider.notifier).set(hermesModel);
     read(activeConversationProvider.notifier).set(conversation);
 
     if (context.mounted) {

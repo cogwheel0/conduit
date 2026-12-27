@@ -1421,13 +1421,13 @@ void _refuseHermesFilesOutsideHermesChats(
   if (comparison) _refuseDeviceDocuments(attachments, states);
 }
 
-/// Refuses a message to an Open WebUI server that names a file that stays on
-/// this device ([staysOnDevice]), before anything of it is stored or sent.
+/// Refuses a message to an Open WebUI server that names a document only
+/// this device has, before anything of it is stored or sent.
 void _refuseDeviceDocuments(
   List<String>? attachments,
   List<FileUploadState> states,
 ) => refuseOtherModelFiles(
   attachments,
-  taken: (id) => !staysOnDevice(id, states),
+  taken: (id) => !isDeviceDocumentId(id),
   states: states,
 );
