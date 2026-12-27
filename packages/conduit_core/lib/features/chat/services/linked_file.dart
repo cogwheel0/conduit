@@ -57,11 +57,18 @@ Future<LinkedFile?> readLinkedFile(
       : null;
   if (id == null) {
     final saved = await savedOpenWebUiAddresses(ref, accountId);
-    // A path names a file of an account that is gone, too: any address of a
-    // server tells it from a link to another site.
+    // A path names a file of an account that is gone, too, whatever address
+    // it is read against. A link in full is any site's there, also one to the
+    // server in use.
+    final path = switch (Uri.tryParse(url.trim())) {
+      final uri? => !uri.hasScheme && !uri.hasAuthority,
+      null => false,
+    };
     id = openWebUiLinkedFileId(
       url,
-      serverUrls: saved.isEmpty && server != null ? [server.url] : saved,
+      serverUrls: saved.isEmpty && path && server != null
+          ? [server.url]
+          : saved,
     );
   }
   void requireSession() {

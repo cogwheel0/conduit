@@ -260,6 +260,11 @@ void main() {
         reason: account,
       );
     }
+    // The server in use is any other site's to an account that is gone.
+    expect(
+      await open('${at(home)}/api/v1/files/f-42', account: 'removed'),
+      isNull,
+    );
     expect(askedHome, isEmpty);
 
     void change() {
