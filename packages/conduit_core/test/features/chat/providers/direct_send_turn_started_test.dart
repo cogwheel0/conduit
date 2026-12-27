@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -50,6 +52,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 part 'direct_send_changed_meanwhile_cases.dart';
+part 'direct_send_first_waits_cases.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -78,6 +81,9 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   /// Completes when the current reply is asked for.
   Completer<void> asked = Completer<void>();
 
+  /// What it lists once the test lets it.
+  Completer<List<DirectRemoteModel>>? listing;
+
   void prepareNextRun() {
     events = StreamController<DirectStreamEvent>();
     done = Completer<void>();
@@ -92,7 +98,7 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   @override
   Future<List<DirectRemoteModel>> listModels(
     DirectConnectionProfile profile,
-  ) async => const [];
+  ) async => await listing?.future ?? const [];
 
   @override
   Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
@@ -178,6 +184,8 @@ ProviderContainer _directContainer(
   Future<List<int>> Function()? trustKey,
   _Account? account,
   bool drawsOnOpenRouter = false,
+  ChatMessagesNotifier Function()? messages,
+  void Function()? onQueueGoes,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
@@ -218,6 +226,23 @@ ProviderContainer _directContainer(
         directHistoryPolicyProvider.overrideWith(_SyncWithOpenWebUiPolicy.new),
       ],
       socketServiceProvider.overrideWithValue(null),
+      if (messages != null) chatMessagesProvider.overrideWith(messages),
+      if (onQueueGoes != null)
+        chatDraftQueueSendProvider.overrideWithValue((
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onCommitted,
+          agreed,
+          askedBy,
+        }) {
+          onQueueGoes();
+          return durableSend(ref, text, fileIds, onCommitted: onCommitted);
+        }),
       selectedModelProvider.overrideWith(() => _FixedSelectedModel(model)),
       reviewerModeProvider.overrideWithValue(false),
       directConnectionProfilesProvider.overrideWith(
@@ -332,6 +357,7 @@ void main() {
   });
 
   group('while it is prepared,', _changedMeanwhileCases);
+  group('before it is prepared,', _firstWaitsCases);
 
   ({
     ProviderContainer container,

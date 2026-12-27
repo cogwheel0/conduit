@@ -204,18 +204,24 @@ void main() {
     });
   }
 
-  test('one that names no model goes nowhere once another is picked', () async {
+  test('one that names no model goes to the one it was sent to, whichever is '
+      'picked meanwhile', () async {
     expect(app.read(appDatabaseProvider), isNull);
     final sent = turns.send(const SendTurn(text: 'Herons?', openChat: true));
     sent.ignore();
     await pumpEventQueue();
+    owui.models = const ['gpt-5', 'gpt-6'];
+    app.read(isManualModelSelectionProvider.notifier).set(true);
     app
         .read(selectedModelProvider.notifier)
         .set(const Model(id: 'gpt-6', name: 'gpt-6'));
+    final asked = owui.chats.admissionAsked = Completer<void>();
     cleared.complete();
 
-    await expectLater(sent, throwsA(isA<RpcError>()));
-    expect(owui.chats.completions, isEmpty);
+    await sent;
+    await asked.future.timeout(const Duration(seconds: 8));
+    expect(owui.chats.completions.single['model'], 'gpt-5');
+    expect(app.read(selectedModelProvider)?.id, 'gpt-6');
   });
 
   // `closed`, as wherever the app has another chat open: what sent it lets go

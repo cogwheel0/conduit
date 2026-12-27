@@ -106,7 +106,7 @@ ChatMutationOwnerToken captureChatMutationOwner(
 /// ([_chatsAreKeptTemporary]) still makes an unstored one so.
 ///
 /// [question] takes what the send's question about its Hermes chat says to the
-/// session it starts.
+/// session it starts. [model] is the one it is asked of ([TurnModel]).
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
@@ -117,6 +117,7 @@ typedef ChatSendOwner = ({
   bool temporary,
   String? folderId,
   HermesHistoryQuestion question,
+  TurnModel model,
 });
 
 /// What one send, or one answer asked for again, is told of its Hermes chat
@@ -145,10 +146,11 @@ final class HermesHistoryQuestion {
 /// for one that is not saved any more.
 typedef _NamedHermesConnection = (String?, String?);
 
-/// Asked again within one send, that send keeps its [question].
+/// Asked again within one send, that send keeps its [question] and its [model].
 ChatSendOwner captureChatSendOwner(
   dynamic ref, {
   HermesHistoryQuestion? question,
+  TurnModel? model,
 }) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   return (
@@ -165,20 +167,33 @@ ChatSendOwner captureChatSendOwner(
         ? ref.read(pendingFolderIdProvider) as String?
         : chat.folderId,
     question: question ?? HermesHistoryQuestion(),
+    model: model ?? TurnModel.chosenNow(ref, chat),
   );
 }
 
 /// [asked], sent as a temporary message from here on.
-ChatSendOwner _askedAsTemporary(ChatSendOwner asked) => (
+ChatSendOwner _askedAsTemporary(ChatSendOwner asked) =>
+    _askedWith(asked, temporary: true);
+
+/// [asked], answered by [model]: one the host set for it since.
+ChatSendOwner askedOnModel(ChatSendOwner asked, TurnModel model) =>
+    _askedWith(asked, model: model);
+
+ChatSendOwner _askedWith(
+  ChatSendOwner asked, {
+  bool? temporary,
+  TurnModel? model,
+}) => (
   api: asked.api,
   authSessionEpoch: asked.authSessionEpoch,
   libreChatAccountId: asked.libreChatAccountId,
   hermesConnectionId: asked.hermesConnectionId,
   chat: asked.chat,
   tray: asked.tray,
-  temporary: true,
+  temporary: temporary ?? asked.temporary,
   folderId: asked.folderId,
   question: asked.question,
+  model: model ?? asked.model,
 );
 
 /// Whether a new chat sent now is a temporary one: the switch is on, or the

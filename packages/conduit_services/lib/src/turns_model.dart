@@ -73,7 +73,8 @@ extension _TurnModels on TurnsService {
     final appChat = asked?._chat;
     final current = asked != null && appChat != null
         ? await _appChatModel(asked, appChat, mayLeave: mayLeave)
-        : await currentModel(_container, forChat: (null,));
+        : asked?._turn?.now(_container) ??
+              await currentModel(_container, forChat: (null,));
     if (current != null) return current;
     // A Hermes session's chat goes on with its gateway's model.
     final unpicked = appChat != null && isNativeHermesConversation(appChat)

@@ -184,13 +184,17 @@ typedef _HandoverReady = ({
   _TurnUserSettings settings,
 });
 
-/// The model of a turn asked for now: the one the person said [yes] to, whatever
-/// is picked by then, else the one selected.
-Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes]) {
-  final selected = ref.read(selectedModelProvider) as Model?;
-  final asked = yes?.agreed._asked;
-  // The selection's own is the listed one, should the list be read again.
-  return asked == null || asked.id == selected?.id ? selected : asked;
+/// The model of a turn: the one the person said [yes] to, else [turn]'s own,
+/// taken as it was asked for; one asked for now is on the one selected.
+Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes, TurnModel? turn]) {
+  if (yes == null) {
+    return turn == null
+        ? ref.read(selectedModelProvider) as Model?
+        : turn.now(ref);
+  }
+  final asked = yes.agreed._asked;
+  // As it is listed now, should the list be read again.
+  return TurnModel._listedNow(ref.read, asked.id) ?? asked;
 }
 
 /// A temporary chat a Direct or Apple model was asked in last, whose next turn
@@ -211,8 +215,12 @@ final class TemporaryChatCannotGoOnException implements TemporaryChatRefused {
 /// to the account's server without a [yes] to just that. Nothing of the turn is
 /// written before it. An account that may not have the chat is not asked about
 /// ([TemporaryChatCannotGoOnException]).
-void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
-  final model = turnModelNow(ref, yes);
+void requireEarlierMessagesSent(
+  dynamic ref, [
+  EarlierMessagesYes? yes,
+  Model? model,
+]) {
+  model ??= turnModelNow(ref, yes);
   final earlier = earlierMessagesNotSent(ref, model: model);
   if (earlier == null) return;
   if (!mayStartTemporaryChat(ref.read, model)) {
@@ -318,11 +326,15 @@ bool _isStillReady(dynamic ref, _HandoverReady ready) =>
 /// it. It throws, and leaves the chat as it was, when the person did not agree
 /// to just this ([EarlierMessagesNotSent]), or the account or its connection
 /// changed.
-bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
-  final asked = turnModelNow(ref, yes);
+bool takeAgreedEarlierMessages(
+  dynamic ref,
+  EarlierMessagesYes? yes, [
+  TurnModel? turn,
+]) {
+  final asked = turnModelNow(ref, yes, turn);
   final now = earlierMessagesNotSent(ref, model: asked);
   if (now == null) return false;
-  requireEarlierMessagesSent(ref, yes);
+  requireEarlierMessagesSent(ref, yes, asked);
   final ready = yes!._ready;
   if (ready == null) throw EarlierMessagesNotSent(now);
   if (!_isStillReady(ref, ready)) {
@@ -360,11 +372,12 @@ void takeEarlierMessagesToRegenerate(
   dynamic ref,
   ChatMessage question,
   EarlierMessagesYes? agreed,
+  TurnModel turn,
 ) {
-  final model = turnModelNow(ref, agreed);
+  final model = turnModelNow(ref, agreed, turn);
   if (earlierMessagesNotSent(ref, model: model) == null) return;
   _refuseRegeneratingDeviceDocuments(ref, question);
-  takeAgreedEarlierMessages(ref, agreed);
+  takeAgreedEarlierMessages(ref, agreed, turn);
 }
 
 /// [chat] with the mark that the connection of [binding] is asked last in it,

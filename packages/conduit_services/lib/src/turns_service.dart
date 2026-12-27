@@ -1354,7 +1354,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      asked: ask(request.chatId),
+      asked: ask(request.chatId, turn: appAsked?.model),
       // A send that only names the chat goes on in it, should the app leave.
       mayLeave: !request.openChat,
     );
@@ -1439,6 +1439,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             !(session.root && request.compareModels.isNotEmpty) &&
             (request.model != null || request.compareModels.isNotEmpty),
       );
+      if (appAsked != null && request.model != null) {
+        appAsked = askedOnModel(
+          appAsked,
+          TurnModel.chosenNow(scope, scope.read(activeConversationProvider)),
+        );
+      }
       // Only now is it known whether it can go behind an answer that waits.
       if (scope.read(isNextMessageHeldProvider)) throw _alreadyGenerating;
       // The context shown beside the files, as [_takeShownTray] found it, or
@@ -1911,6 +1917,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseTemporary(request.chatId);
+    var turn = _openTurn(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
     _Claim? claim;
     try {
@@ -1951,7 +1958,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
-        asked: session.root ? ask(session.chatId) : null,
+        asked: session.root ? ask(session.chatId, turn: turn) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -1974,6 +1981,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null || column != null,
       );
+      if (!session.root || request.model != null || column != null) turn = null;
       if (request.withoutReasoningEffort) {
         // "Automatic" clears the local pick and, for a model that was sent
         // it, the chat's saved override; the retry goes only once both are
@@ -1999,6 +2007,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (_) => regenerateHistoricalMessageById(
           session.scope.container,
           request.messageId,
+          model: turn,
           onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
@@ -2149,6 +2158,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'turns.edit needs a non-empty text',
       );
     }
+    var turn = _openTurn(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
     _Claim? claim;
     try {
@@ -2175,7 +2185,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(
         request.model ?? (session.root ? null : await selectedNow?.call()),
-        asked: session.root ? ask(session.chatId) : null,
+        asked: session.root ? ask(session.chatId, turn: turn) : null,
       );
       await _requireBackendFor(model, session.chatId);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -2189,6 +2199,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null,
       );
+      if (!session.root || request.model != null) turn = null;
       return await _run(
         session,
         account: account,
@@ -2206,6 +2217,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               session.scope.container,
               messageId: request.messageId,
               newText: text,
+              model: turn,
               isStillCurrent: () => !session.scope.isDisposed,
               isCancelled: () => pending?.dropped ?? false,
               onAssistantPlaceholderCreated: pending?.follow,
@@ -6350,7 +6362,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         model,
         temporary: appAsked?.temporary ?? request.temporary,
         openChat: request.openChat,
-        shows: request.openChat && request.model == null,
       );
     } on ChatBackendNotReadyException {
       account.require('its store was open');
