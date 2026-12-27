@@ -9,8 +9,11 @@
         const moving = new Set();
         const moves = ({target}) => { if (ends) moving.add(target); };
         const stops = ({target}) => moving.delete(target);
-        window.addEventListener('scroll', moves, true);
-        window.addEventListener('scrollend', stops, true);
+        // The host can't tell whose tap it saw: a later one is not for this.
+        const later = ({isTrusted}) => { if (isTrusted) turn++; };
+        const hears = Object.entries({scroll: moves, scrollend: stops,
+          pointerdown: later, keydown: later});
+        for (const [type, run] of hears) window.addEventListener(type, run, true);
         let last, still = 0;
         const look = () => {
           const {top} = part.getBoundingClientRect();
@@ -21,8 +24,9 @@
             requestAnimationFrame(look);
             return;
           }
-          window.removeEventListener('scroll', moves, true);
-          window.removeEventListener('scrollend', stops, true);
+          for (const [type, run] of hears) {
+            window.removeEventListener(type, run, true);
+          }
           if (mine === turn && !late) {
             parent.postMessage({type: 'conduit-embed-part', top}, '*');
           }

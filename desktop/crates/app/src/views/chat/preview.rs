@@ -403,8 +403,8 @@ const a=e.target&&e.target.closest?e.target.closest('a'):null;if(!a)return;\
 const href=a.getAttribute('href')??a.getAttributeNS('http://www.w3.org/1999/xlink','href');\
 if(href===null)return;let url;try{url=new URL(href,document.baseURI).href;}catch(_){return;}\
 const at=url.indexOf('#');if(at>=0&&url.slice(0,at)===location.href.split('#')[0]){\
-const to=a.getAttribute('target')??document.querySelector('base[target]')?.getAttribute('target');\
-if(to&&!/^_self$/i.test(to))return;setTimeout(()=>{\
+const to=a.getAttribute('target')||document.querySelector('base[target]')?.getAttribute('target');\
+if(to&&to!==window.name&&!/^_self$/i.test(to))return;setTimeout(()=>{\
 const part=e.defaultPrevented?null:partOf(url.slice(at+1));if(part)tellPart(part);},0);return;}\
 if(!/^https?:/i.test(url))return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();"

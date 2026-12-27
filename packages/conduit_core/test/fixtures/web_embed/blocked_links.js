@@ -40,9 +40,17 @@ globalThis.document = {
   createElement: (localName) => ({ localName, remove() {} }),
   getElementById: (id) => parts[id] ?? null,
   getElementsByName: (name) => name === 'old' ? [part('field', 'input'), part('old', 'a')] : [],
+  // The page's `<base>`, as `linksScript` gives it.
+  querySelector: (what) => {
+    const base = globalThis.base ?? {};
+    const name = what.match(/^base\[(\w+)\]$/)[1];
+    return name in base ? { getAttribute: (name) => base[name] ?? null } : null;
+  },
 };
 globalThis.location = { set hash(value) { told.push(`hash ${value}`); } };
-globalThis.window = listen({ open: (url, target) => told.push(`open ${url} ${target}`) });
+globalThis.window = listen({
+  name: 'board', open: (url, target) => told.push(`open ${url} ${target}`),
+});
 globalThis.Element = class {
   attachShadow({ mode }) { return listen({ mode }); }
 };
@@ -104,6 +112,11 @@ const out = {};
 const cases = {
   part: [{ href: '#end' }],
   'part, by a finger': [{ href: '#end' }, { trusted: true }],
+  'part, for a new window': [{ href: '#end', target: '_blank' }],
+  'part, for the frame around': [{ href: '#end', target: '_parent' }],
+  'part, for this frame': [{ href: '#end', target: '_SELF' }],
+  'part, for this frame by its name': [{ href: '#end', target: 'board' }],
+  'part, for no frame': [{ href: '#end', target: '' }],
   'no such part, by a finger': [{ href: '#nowhere' }, { trusted: true }],
   'anchor by name': [{ href: '#old' }],
   encoded: [{ href: '#caf%C3%A9' }],
