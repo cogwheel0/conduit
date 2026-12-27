@@ -70,7 +70,7 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
     if (held.isEmpty || held.any(taken.contains)) continue;
     taken.addAll(held);
     final rows = [for (final index in held) messages[index]];
-    final (:repeated, :answer) = _repeat(turn.answer, rows);
+    final (:repeated, :answer) = _repeat(turn, rows);
     if (whole) {
       final stored = _withKept(
         rows,
@@ -172,9 +172,7 @@ bool _isShown(ChatMessage message, ChatMessage answer) =>
   final there = as(_answerAround(messages, place + 1, turn));
   if (there.held.isEmpty || there.whole) return there;
   final rows = [for (final index in there.held) messages[index]];
-  return _repeat(turn.answer, rows).repeated.length == rows.length
-      ? there
-      : none;
+  return _repeat(turn, rows).repeated.length == rows.length ? there : none;
 }
 
 /// The rows of the answer that [index] is in, up to the questions around it.
@@ -227,13 +225,17 @@ bool _holdAll(List<ChatMessage> rows, ChatMessage answer) {
   return true;
 }
 
-/// The places in [rows] of those that [answer] says all of: their words and
-/// their tools, in order and none of it for two of them, and their files. With
-/// it [answer], its tools as those rows have them.
+/// The places in [rows] of those that the answer of [turn] says all of: their
+/// words and their tools, in order and none of it for two of them, and their
+/// files. With it that answer, its tools with the details of those rows.
+///
+/// In a running one a tool ends as its stream says, not its row: the event of
+/// its end is still to come, and is told by finding the tool open.
 ({Set<int> repeated, ChatMessage answer}) _repeat(
-  ChatMessage answer,
+  HermesKeptTurn turn,
   List<ChatMessage> rows,
 ) {
+  final answer = turn.answer;
   final words = _Words(answer.content);
   final statuses = [...answer.statusHistory];
   final repeated = <int>{};
@@ -258,7 +260,11 @@ bool _holdAll(List<ChatMessage> rows, ChatMessage answer) {
         next,
       );
       if (there < 0) return false;
-      tools[there] = _withDetails(statuses[there], first: tool);
+      tools[there] = _withDetails(
+        statuses[there],
+        first: tool,
+        ended: turn.finished && tool.done == true,
+      );
       next = there + 1;
       return true;
     });
@@ -270,7 +276,8 @@ bool _holdAll(List<ChatMessage> rows, ChatMessage answer) {
   }
   return (
     repeated: repeated,
-    answer: const ListEquality<ChatStatusUpdate>().equals(
+    answer:
+        const ListEquality<ChatStatusUpdate>().equals(
           statuses,
           answer.statusHistory,
         )
@@ -297,7 +304,11 @@ List<ChatMessage> _withKept(
               status
             else if (tools.indexWhere((tool) => _sameTool(status, tool), next)
                 case final there when there >= 0)
-              _withDetails(status, more: tools[(next = there + 1) - 1])
+              _withDetails(
+                status,
+                more: tools[there],
+                ended: tools[(next = there + 1) - 1].done == true,
+              )
             else
               status,
         ],
@@ -341,44 +352,49 @@ bool _isTool(ChatStatusUpdate status) =>
 bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
   if (a.action != b.action) return false;
   final (one, other) = (_arguments(a), _arguments(b));
-  return one == null || other == null || one == other;
+  return one == null ||
+      other == null ||
+      const DeepCollectionEquality().equals(one, other);
 }
 
-/// The arguments of [tool], however they were written: a row has them as JSON,
-/// a stream can have `{place: pier}`. Null where they aren't told, or were cut
-/// short.
-String? _arguments(ChatStatusUpdate tool) {
+/// What [tool] was called with, read from its JSON; text that is none stands
+/// for itself. Null where it isn't told, or was cut short.
+Object? _arguments(ChatStatusUpdate tool) {
   final text = tool.items
       .where((item) => item.title == 'Arguments')
       .firstOrNull
       ?.snippet;
   if (text == null || text.length >= 2048) return null;
-  Object? said = text;
+  // A stream has any run of space as one.
+  final said = text.replaceAll(_space, ' ');
   try {
-    said = jsonDecode(text);
+    return jsonDecode(said);
   } on FormatException {
-    // Not JSON.
+    return said;
   }
-  return '$said'.replaceAll(_space, '');
 }
 
 /// [tool] with the details [first] has, or those it lacks itself and [more]
-/// has.
+/// has, and done if it [ended] there. What a failed one says is an error to its
+/// stream and can be a result to its row: only one of the two is taken.
 ChatStatusUpdate _withDetails(
   ChatStatusUpdate tool, {
   ChatStatusUpdate? first,
   ChatStatusUpdate? more,
+  required bool ended,
 }) {
   final own = first?.items ?? tool.items;
   final others = first == null ? more!.items : tool.items;
-  final titles = {for (final item in own) item.title};
+  String? kind(ChatStatusItem item) =>
+      item.title == 'Error' ? 'Result' : item.title;
+  final kinds = own.map(kind).toSet();
   return tool.copyWith(
     items: [
       ...own,
       for (final item in others)
-        if (!titles.contains(item.title)) item,
+        if (!kinds.contains(kind(item))) item,
     ],
-    done: tool.done == true || (first ?? more)?.done == true,
+    done: tool.done == true || ended,
   );
 }
 

@@ -227,7 +227,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           seenEventIds.remove(seenEventOrder.removeFirst());
         }
       }
-      String value(String key) => payload[key]?.toString() ?? '';
+      String value(String key) => _desktopEventText(payload[key]);
       String firstValue(Iterable<String> keys) => keys
           .map(value)
           .firstWhere((candidate) => candidate.isNotEmpty, orElse: () => '');

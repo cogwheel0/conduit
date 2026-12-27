@@ -5,17 +5,21 @@ import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
-ChatStatusUpdate _tool(String name, {String? arguments, String? result}) =>
-    ChatStatusUpdate(
-      action: 'hermes_tool_$name',
-      description: name,
-      done: true,
-      items: [
-        if (arguments != null)
-          ChatStatusItem(title: 'Arguments', snippet: arguments),
-        if (result != null) ChatStatusItem(title: 'Result', snippet: result),
-      ],
-    );
+ChatStatusUpdate _tool(
+  String name, {
+  String? arguments,
+  String? result,
+  bool done = true,
+}) => ChatStatusUpdate(
+  action: 'hermes_tool_$name',
+  description: name,
+  done: done,
+  items: [
+    if (arguments != null)
+      ChatStatusItem(title: 'Arguments', snippet: arguments),
+    if (result != null) ChatStatusItem(title: 'Result', snippet: result),
+  ],
+);
 
 ChatMessage _message(
   String role,
@@ -117,6 +121,27 @@ void main() {
       [_tool('look_up', arguments: '{"place":"harbour"}')],
       [''],
     ),
+    // One the app missed, before the one it saw.
+    for (final (stored, live) in [
+      ('{"command": "echo a b"}', '{"command":"echo ab"}'),
+      ('{"command": "echo a b"}', '{command: echo ab}'),
+      ('{"lines": 1}', '{"lines":"1"}'),
+      ('echo a b', 'echo ab'),
+    ])
+      (
+        'a tool used with $stored, where $live came',
+        [
+          _message(
+            'assistant',
+            '',
+            row: 2,
+            tools: [_tool('terminal', arguments: stored)],
+          ),
+        ],
+        '',
+        [_tool('terminal', arguments: live)],
+        [''],
+      ),
     (
       'a picture that did not come here',
       [
@@ -139,7 +164,11 @@ void main() {
     });
   }
 
-  for (final written in ['{"place":"pier"}', '{place: pier}']) {
+  // Space within is told by neither: a stream has any run of it as one.
+  for (final written in [
+    '{"place":"pier 1","at":[1,2]}',
+    '{ "at": [1, 2], "place": "pier 1" }',
+  ]) {
     test('a tool is the same with its arguments written as $written, and keeps '
         'what its row says', () {
       final joined = joinHermesKeptTurns(
@@ -150,7 +179,11 @@ void main() {
             '',
             row: 2,
             tools: [
-              _tool('look_up', arguments: '{"place": "pier"}', result: 'open'),
+              _tool(
+                'look_up',
+                arguments: '{"place": "pier  1", "at": [1, 2]}',
+                result: 'open',
+              ),
             ],
           ),
         ],
@@ -177,7 +210,7 @@ void main() {
           ),
         ],
         '',
-        tools: [_tool('write', arguments: '{text: a}')],
+        tools: [_tool('write', arguments: '{"text":"a"}')],
       ),
     ).isEmpty();
   });
@@ -198,6 +231,35 @@ void main() {
       _message('assistant', 'It is.', row: 2),
     ], turns);
     check(joined.found.keys).deepEquals([turns.first]);
+  });
+
+  test('a tool of a finished turn has ended if its row or its stream says '
+      'so', () {
+    for (final (stored, live) in [(true, false), (false, true)]) {
+      final rows = [
+        asked,
+        _message(
+          'assistant',
+          'Let me look.',
+          row: 2,
+          tools: [_tool('look_up', done: stored)],
+        ),
+        _message('assistant', 'It is.', row: 3),
+      ];
+      final kept = turn(
+        'Let me look. It is.',
+        finished: true,
+        tools: [_tool('look_up', done: live)],
+      );
+      for (final count in [2, 3]) {
+        final joined = joinHermesKeptTurns(rows.take(count).toList(), [kept]);
+        check(joined.found[kept]!.whole).equals(count == 3);
+        check(
+          because: '$count rows, stored $stored, live $live',
+          joined.messages.expand((m) => m.statusHistory).map((s) => s.done),
+        ).deepEquals([true]);
+      }
+    }
   });
 
   test('a finished turn stored in part keeps its answer until it is whole', () {

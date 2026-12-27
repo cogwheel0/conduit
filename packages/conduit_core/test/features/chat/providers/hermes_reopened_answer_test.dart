@@ -71,10 +71,10 @@ final class _Api extends HermesApiService {
 const _asked = 'Is the harbour open?';
 const _said = 'Yes, until ten.';
 
-// As a gateway tells them: the arguments not as JSON, and not with the end.
+// An end need not say what the start said.
 const _toolStarts = HermesToolProgress(
   toolName: 'look_up',
-  arguments: '{place: pier}',
+  arguments: '{"place":"pier"}',
   done: false,
 );
 const _toolEnds = HermesToolProgress(toolName: 'look_up', done: true);
@@ -85,6 +85,8 @@ List<Map<String, dynamic>> _rows(
   int first, {
   String said = _said,
   String step = '',
+  String tool = 'look_up',
+  String place = 'pier',
   int without = 0,
 }) {
   final rows = <Map<String, dynamic>>[
@@ -96,7 +98,7 @@ List<Map<String, dynamic>> _rows(
       'tool_calls': [
         {
           'id': 'call-$first',
-          'function': {'name': 'look_up', 'arguments': '{"place": "pier"}'},
+          'function': {'name': tool, 'arguments': '{"place": "$place"}'},
         },
       ],
     },
@@ -150,9 +152,10 @@ void main() {
         selectedModelProvider.overrideWith(_Selected.new),
         reviewerModeProvider.overrideWithValue(false),
         if (keepsBytes != null)
-          hermesProjectionRetentionLimitsProvider.overrideWithValue(
-            (maxProjections: 32, maxBytes: keepsBytes),
-          ),
+          hermesProjectionRetentionLimitsProvider.overrideWithValue((
+            maxProjections: 32,
+            maxBytes: keepsBytes,
+          )),
       ],
     );
     addTearDown(container.dispose);
@@ -179,9 +182,8 @@ void main() {
   }
 
   Future<void> answerEnds() => untilAnswer((answer) => !answer.isStreaming);
-  Future<void> toolEnds() => untilAnswer(
-    (answer) => answer.statusHistory.lastOrNull?.done ?? false,
-  );
+  Future<void> toolIs({required bool done}) =>
+      untilAnswer((answer) => answer.statusHistory.lastOrNull?.done == done);
 
   /// Sends the question and tells [events] of its turn; ends it if [ends].
   Future<void> ask(
@@ -222,7 +224,9 @@ void main() {
         responseInput: HermesChatInput.text(_asked),
       ),
     );
-    final reached = ends ? answerEnds() : toolEnds();
+    final reached = ends
+        ? answerEnds()
+        : toolIs(done: events.whereType<HermesToolProgress>().last.done);
     [...events, if (ends) const HermesRunDone()].forEach(service.turn.add);
     await reached;
     await pumpEventQueue();
@@ -460,7 +464,9 @@ void main() {
       for (var turn = 0; turn < stored + 1; turn++) {
         await ask(live);
       }
-      openAgain([for (var turn = 0; turn < stored; turn++) ..._rows(10 + 4 * turn)]);
+      openAgain([
+        for (var turn = 0; turn < stored; turn++) ..._rows(10 + 4 * turn),
+      ]);
       check(shown().where((row) => row.contains(_said))).length
           .equals(stored + 1);
       openApp();
@@ -682,8 +688,9 @@ void main() {
                 final where =
                     'seed $seed, $count of ${all.length} rows of $reads, '
                     '${reopened ? 'reopened' : 'read again'}: ${shown()}';
-                int times(String words) =>
-                    words.allMatches(now.map((m) => m.content).join('|')).length;
+                int times(String words) => words
+                    .allMatches(now.map((m) => m.content).join('|'))
+                    .length;
                 final storedSteps = steps
                     .allMatches(read_.map((m) => m.content).join('|'))
                     .length;
@@ -693,13 +700,15 @@ void main() {
                 check(because: where, details().length)
                   ..isLessOrEqual(turns)
                   ..isGreaterOrEqual(storedSteps);
-                check(because: where, now.map((m) => m.id).toSet())
-                    .length
-                    .equals(now.length);
+                check(
+                  because: where,
+                  now.map((m) => m.id).toSet(),
+                ).length.equals(now.length);
                 if (count == all.length) {
                   check(because: where, times(steps)).equals(turns);
                   check(because: where, details()).deepEquals([
-                    for (var turn = 0; turn < turns; turn++) ['{"place": "pier"}', 'open'],
+                    for (var turn = 0; turn < turns; turn++)
+                      ['{"place": "pier"}', 'open'],
                   ]);
                   check(because: where, times(_said)).equals(
                     turns - 1 + (said == _said && state != 'running' ? 1 : 0),
@@ -708,9 +717,10 @@ void main() {
                     because: where,
                     now.expand((m) => m.files ?? const []).length,
                   ).equals(has == 'a picture' && state != 'running' ? 1 : 0);
-                  check(because: where, now.where((m) => m.role == 'user'))
-                      .length
-                      .equals(turns);
+                  check(
+                    because: where,
+                    now.where((m) => m.role == 'user'),
+                  ).length.equals(turns);
                 }
               }
               if (state == 'running') {
@@ -721,6 +731,155 @@ void main() {
           });
         }
       }
+    }
+  }
+
+  // The other table: a chat left while a tool runs and opened again on what
+  // was stored by then goes on as one that never was left.
+  final step = _rows(10, step: 'Let me look.');
+  for (final (stored, rows) in [
+    ('the question', step.sublist(0, 1)),
+    ('the call', step.sublist(0, 2)),
+    ('its result', step.sublist(0, 3)),
+    (
+      'a call that never came here, and this one',
+      [..._rows(6, step: 'First this.').take(3), ...step.sublist(1, 3)],
+    ),
+  ]) {
+    for (final (next, events) in <(String, List<HermesRunEvent>)>[
+      ('the end of the tool', const [_toolEnds]),
+      (
+        'its end with all it has to say',
+        const [
+          HermesToolProgress(
+            toolName: 'look_up',
+            arguments: '{"place":"pier"}',
+            result: 'open',
+            done: true,
+          ),
+        ],
+      ),
+      (
+        'its failure',
+        const [
+          HermesToolProgress(
+            toolName: 'look_up',
+            detail: 'No answer.',
+            result: 'No answer.',
+            done: true,
+            failed: true,
+          ),
+        ],
+      ),
+      (
+        'word of how far it is',
+        const [
+          HermesToolProgress(
+            toolName: 'look_up',
+            detail: 'Half way',
+            done: false,
+          ),
+          _toolEnds,
+        ],
+      ),
+      (
+        'the same tool once more',
+        const [
+          _toolEnds,
+          HermesToolProgress(
+            toolName: 'look_up',
+            arguments: '{"place":"harbour"}',
+            done: false,
+          ),
+          _toolEnds,
+        ],
+      ),
+      (
+        'another tool',
+        const [
+          HermesToolProgress(toolName: 'tide', done: false),
+          HermesToolProgress(toolName: 'tide', done: true),
+          _toolEnds,
+        ],
+      ),
+      ('a thought', const [HermesReasoningDelta('Hm.'), _toolEnds]),
+      ('its text', const [_toolEnds, HermesTokenDelta(_said)]),
+      ('the text as a whole', const [_toolEnds, HermesFinalOutput(_said)]),
+      ('an error', const [HermesRunError('The line was cut.')]),
+      ('its receipt', [_toolEnds, _receipt(10)]),
+      ('nothing more', const []),
+    ]) {
+      test('left while a tool runs, opened again with $stored stored, then '
+          '$next', () async {
+        final seen = <List<List<Object?>>>[];
+        final asDetailed = <List<List<Object?>>>[];
+        for (final left in [false, true]) {
+          openApp();
+          await ask(const [
+            HermesTokenDelta('Let me look.'),
+            _toolStarts,
+          ], ends: false);
+          if (left) openAgain(rows);
+          final states = <List<Object?>>[];
+          final said = <List<Object?>>[];
+          void look() {
+            final answer = container.read(chatMessagesProvider).last;
+            states.add([
+              answer.content,
+              answer.error?.content,
+              for (final status in answer.statusHistory)
+                (status.action, status.description, status.done),
+            ]);
+            said.add([
+              for (final status in answer.statusHistory)
+                {for (final item in status.items) item.title},
+            ]);
+          }
+
+          look();
+          for (final event in [...events, const HermesRunDone()]) {
+            service.turn.add(event);
+            await pumpEventQueue();
+            look();
+          }
+          seen.add(states);
+          asDetailed.add(said);
+        }
+        check(seen.last).deepEquals(seen.first);
+        // It may say more of a tool than the stream did, never less.
+        for (final (at, said) in asDetailed.first.indexed) {
+          for (final (tool, titles) in said.indexed) {
+            check(asDetailed.last[at][tool] as Set<Object?>)
+                .has((it) => it.containsAll(titles! as Set<Object?>), 'all')
+                .isTrue();
+          }
+        }
+        final missed = rows.length > 3 ? 1 : 0;
+        check(
+          container
+              .read(chatMessagesProvider)
+              .where((message) => message.content == 'First this.'),
+        ).length.equals(missed);
+
+        // And all of it stored: each tool once, with what Hermes has of it.
+        final more = switch (next) {
+          'the same tool once more' => _rows(14, place: 'harbour'),
+          'another tool' => _rows(14, tool: 'tide', place: 'harbour'),
+          _ => const <Map<String, dynamic>>[],
+        };
+        for (var again = 0; again < 2; again++) {
+          openAgain([
+            ...missed > 0 ? rows : step.take(3),
+            ...more.skip(1).take(2),
+            {'id': 20, 'role': 'assistant', 'content': _said},
+          ]);
+          check(details()).deepEquals([
+            for (var call = 0; call < 1 + missed; call++)
+              ['{"place": "pier"}', 'open'],
+            if (more.isNotEmpty) ['{"place": "harbour"}', 'open'],
+          ]);
+        }
+      });
     }
   }
 }
