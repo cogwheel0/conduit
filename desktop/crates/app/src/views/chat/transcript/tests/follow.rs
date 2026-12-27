@@ -146,11 +146,12 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
         ..empty_block(MessageBlockKind::Embeds)
     });
     let (_, transcript, cx, _) = open_with(vec![message("u1", "user", "The board?"), last], cx);
+    // A test's window takes no web view.
     let open = |cx: &mut VisualTestContext| {
         let page = transcript
             .read_with(cx, |t, cx| t.embed_views(cx))
             .remove(0);
-        cx.update(|window, cx| page.update(cx, |p, cx| p.open(window, cx)));
+        page.update(cx, |p, cx| p.opened(cx));
         cx.run_until_parked();
     };
     settle(&transcript, cx);
@@ -176,6 +177,40 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
         transcript.read_with(cx, |t, _| t.follows_end()),
         "back at the end, it follows again"
     );
+}
+
+/// A page or an app that could not be opened takes no room: the chat goes on
+/// following its end.
+#[gpui_kit::test]
+fn a_page_that_could_not_be_opened_leaves_the_following(cx: &mut TestAppContext) {
+    let embeds = [
+        serde_json::json!({"kind": "html", "source": "<h1>Tide board</h1>"}),
+        serde_json::json!({
+            "kind": "mcpApp",
+            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+        }),
+    ];
+    let mut last = answer("a1", 40, &[]);
+    last.blocks.push(MessageBlockDto {
+        embeds: Some(embeds.map(|e| serde_json::from_value(e).unwrap()).into()),
+        ..empty_block(MessageBlockKind::Embeds)
+    });
+    let messages = vec![message("u1", "user", "The board?"), last];
+    let (_, transcript, cx, daemon) = open_with(messages, cx);
+    daemon.once::<conduit_protocol::methods::McpAppsOpen>(Err(conduit_daemon::protocol::error(
+        conduit_daemon::protocol::codes::DISCONNECTED,
+        "lost",
+    )));
+    settle(&transcript, cx);
+    for page in transcript.read_with(cx, |t, cx| t.embed_views(cx)) {
+        cx.update(|window, cx| page.update(cx, |p, cx| p.open(window, cx)));
+        cx.run_until_parked();
+        assert!(
+            page.read_with(cx, |p, _| p.failure().is_some()),
+            "the premise"
+        );
+        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+    }
 }
 
 /// A clicked link in a page of an answer leads to a part of it: that comes right

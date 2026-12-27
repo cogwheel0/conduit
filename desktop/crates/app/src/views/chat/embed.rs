@@ -294,14 +294,20 @@ impl EmbedView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let _ = self
-            .store
-            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
         match self.embed.kind {
             EmbedKind::McpApp => self.open_app(window, cx),
             EmbedKind::Html | EmbedKind::Url => self.open_page(window, cx),
             EmbedKind::Unknown => {}
         }
+    }
+
+    /// Its web view is there, and takes its room with the next frame.
+    pub(super) fn opened(&mut self, cx: &mut Context<Self>) {
+        self.state = State::Open;
+        let _ = self
+            .store
+            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
+        cx.notify();
     }
 
     fn builder(&self, cx: &Context<Self>) -> wry::WebViewBuilder<'static> {
@@ -491,7 +497,7 @@ impl EmbedView {
                     )
                 });
                 self.view = Some(view);
-                self.state = State::Open;
+                self.opened(cx);
                 self._page = Some(cx.spawn_in(
                     window,
                     async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -834,7 +840,7 @@ impl Render for EmbedView {
             }
             State::Open => {
                 let Some(view) = self.view.clone() else {
-                    return div().into_any_element();
+                    return div().h(px(self.height)).into_any_element();
                 };
                 let this = cx.entity().downgrade();
                 let waiting = self.embed.kind == EmbedKind::McpApp && !self.started;
