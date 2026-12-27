@@ -297,15 +297,12 @@ fn what_went_with_refused_words_waits_for_a_draft_that_cannot_be_read(cx: &mut T
     assert_eq!(shown(vcx), ("And egrets?".into(), vec!["k1".into()]));
 }
 
-/// A first message refused because the daemon no longer holds its file, with
-/// another chat open: the file is back in New Chat as one that failed, not as
-/// one the next Send takes along.
-#[gpui_kit::test]
-fn a_file_gone_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppContext) {
-    let (daemon, stores, pane, held, vcx) = sent(true, cx);
-    refuse_the_queue(&daemon);
-    held.release();
-    vcx.run_until_parked();
+/// "Which heron?" goes out with a file the daemon will say it no longer holds.
+fn sends_a_file_that_is_gone(
+    daemon: &FakeDaemon,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) -> Hold {
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
     });
@@ -324,7 +321,28 @@ fn a_file_gone_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppContext)
     });
     vcx.run_until_parked();
     let sending = daemon.hold::<methods::TurnsSend>();
-    type_and_send("Which heron?", &pane, vcx);
+    type_and_send("Which heron?", pane, vcx);
+    sending
+}
+
+fn the_file_failed(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.read_with(vcx, |p, cx| {
+        let files = &p.composer_store.read(cx).attachments;
+        assert_eq!(files.len(), 1);
+        assert!(files[0].failed(), "{:?}", files[0].state);
+    });
+}
+
+/// A first message refused because the daemon no longer holds its file, with
+/// another chat open: the file is back in New Chat as one that failed, not as
+/// one the next Send takes along.
+#[gpui_kit::test]
+fn a_file_gone_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    refuse_the_queue(&daemon);
+    held.release();
+    vcx.run_until_parked();
+    let sending = sends_a_file_that_is_gone(&daemon, &pane, vcx);
     stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
     vcx.run_until_parked();
     sending.release();
@@ -332,11 +350,30 @@ fn a_file_gone_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppContext)
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "Which heron?");
-    pane.read_with(vcx, |p, cx| {
-        let files = &p.composer_store.read(cx).attachments;
-        assert_eq!(files.len(), 1);
-        assert!(files[0].failed(), "{:?}", files[0].state);
-    });
+    the_file_failed(&pane, vcx);
+}
+
+/// The same while New Chat's draft is still being read: the message waits for
+/// that, and its file comes back as failed with it.
+#[gpui_kit::test]
+fn a_file_gone_at_send_is_failed_also_behind_a_draft_being_read(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    refuse_the_queue(&daemon);
+    held.release();
+    vcx.run_until_parked();
+    let sending = sends_a_file_that_is_gone(&daemon, &pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    let reading = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    sending.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "", "not waiting for the draft");
+    reading.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "Which heron?");
+    the_file_failed(&pane, vcx);
 }
 
 /// Several refused ones are back in the order they were sent, a new chat's as
@@ -525,6 +562,77 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
     );
 }
 
+/// New Chat while a first message is on its way begins another chat, with what
+/// was typed: that is sent as a first message, too, and what waits behind the
+/// first one goes to that one's chat, which isn't opened. Refused, the first
+/// one's words are back in New Chat, above those typed since.
+#[gpui_kit::test]
+fn new_chat_beside_a_first_message_on_its_way_is_another(cx: &mut TestAppContext) {
+    for refused in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(refused, cx);
+        daemon.returns::<methods::DraftsGet>(Default::default());
+        daemon.returns::<methods::DraftsSave>(Default::default());
+        if !refused {
+            daemon.on::<methods::TurnsSend>(|p| {
+                let chat = match p["text"].as_str() {
+                    Some("Any herons?") => "c1",
+                    _ => "c2",
+                };
+                Ok(serde_json::json!({
+                    "chatId": chat, "userMessageId": "m", "assistantMessageId": "a"
+                }))
+            });
+        }
+        type_and_send("And egrets?", &pane, vcx);
+        type_text("Any owls?", &pane, vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "Any owls?");
+        pane.read_with(vcx, |p, cx| {
+            assert!(p.shown_store(cx).is_none(), "the first one still shows");
+            assert!(!p.composer.read(cx).streaming);
+        });
+        if refused {
+            held.release();
+            vcx.run_until_parked();
+            let words = "Any herons?\n\nAnd egrets?\n\nAny owls?";
+            assert_eq!(typed(&pane, vcx), words);
+            continue;
+        }
+        type_and_send("Any owls?", &pane, vcx);
+        assert_eq!(shown(&pane, vcx), (vec!["Any owls?".into()], vec![]));
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(queued(&daemon), [("c1".into(), "And egrets?".into())]);
+        let open = pane.read_with(vcx, |p, cx| p.open_chat_id(cx));
+        assert_eq!(open.as_deref(), Some("c2"));
+    }
+}
+
+/// What a share brings to New Chat while a first message is on its way lands in
+/// the chat begun beside it.
+#[gpui_kit::test]
+fn what_a_share_brings_beside_a_first_message_lands(cx: &mut TestAppContext) {
+    let (_, stores, pane, _held, vcx) = sent(false, cx);
+    let ticket = vcx.update(|_, cx| {
+        stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+        pane.update(cx, |p, cx| p.take_new_chat_ticket(true, None, cx))
+    });
+    vcx.run_until_parked();
+    let content = crate::views::chat_pane::NewChatContent {
+        text: Some("A shared page".into()),
+        ..Default::default()
+    };
+    let landed = pane.update_in(vcx, |p, window, cx| {
+        p.compose_new_chat(&ticket, content, window, cx)
+    });
+    vcx.run_until_parked();
+    assert!(landed);
+    assert_eq!(typed(&pane, vcx), "A shared page");
+    assert!(pane.read_with(vcx, |p, cx| p.shown_store(cx).is_none()));
+}
+
 /// The greeting's way out belongs to the new chat alone.
 #[gpui_kit::test]
 fn the_greeting_leaves_only_for_its_new_chat(cx: &mut TestAppContext) {
@@ -624,6 +732,45 @@ fn what_waits_behind_an_older_first_message_is_told_of_too(cx: &mut TestAppConte
     vcx.run_until_parked();
     assert!(queued(&daemon).is_empty());
     assert_eq!(typed(&pane, vcx), "");
+}
+
+/// The change is over, but its reply is older than a read of the accounts on
+/// its way: whose a message refused then was is known once that is in.
+#[gpui_kit::test]
+fn a_refusal_before_the_accounts_are_read_again_waits_for_them(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    let to = list(vec![
+        account("a", "Avery", false, true),
+        account("b", "Blake", true, true),
+    ]);
+    daemon.returns::<methods::AccountsList>(to.clone());
+    daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
+        outcome: conduit_protocol::AccountChangeOutcome::Done,
+        accounts: to,
+    });
+    let switching = daemon.hold::<methods::AccountsSwitch>();
+    let reading = daemon.hold::<methods::AccountsList>();
+    stores.accounts.update(vcx, |a, cx| {
+        let account_id = "b".to_string();
+        a.change(AccountChange::Switch { account_id }, false, cx)
+            .detach();
+        // `accounts.changed` comes before the reply.
+        a.refresh(cx)
+    });
+    vcx.run_until_parked();
+    switching.release();
+    vcx.run_until_parked();
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "", "taken for the last account's");
+    assert_eq!(notices(&stores, vcx), 0, "told before it is known");
+    reading.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "");
+    assert_eq!(notices(&stores, vcx), 1);
 }
 
 /// The new chat has its server's id by the time its Stop goes out.

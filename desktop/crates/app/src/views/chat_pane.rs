@@ -487,12 +487,16 @@ impl ChatPane {
                 },
             ),
             cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
-            // New Chat where one is shown already: what came from outside
-            // gives way to the draft, and a model it lacks is looked for
-            // again (another folder's does so as it opens).
+            // New Chat: a first message still on its way is left to it. Where
+            // one is shown already, what came from outside gives way to the
+            // draft, and a model it lacks is looked for again (another
+            // folder's does so as it opens).
             cx.subscribe(
                 &stores.navigation,
                 |this, navigation, e: &crate::stores::navigation::OpenRequested, cx| {
+                    if e.new_chat {
+                        this.leave_first(cx);
+                    }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
                         this.end_outside(true, cx);
                         let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
@@ -2343,10 +2347,7 @@ impl ChatPane {
                         };
                         this.goes_home(home, &text, used.unresolved(&e), window, cx);
                         // A file the daemon refused says so on its own chip.
-                        if !this
-                            .composer_store
-                            .update(cx, |c, cx| c.refused_at_send(&e, cx))
-                        {
+                        if !this.composer.update(cx, |c, cx| c.refused_at_send(&e, cx)) {
                             let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
@@ -3223,6 +3224,7 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_first(cx);
         self.sync_selection(cx);
         cx.defer_in(window, move |p, window, cx| {
             // Given as a prefill is: after the new chat's draft, once read.
@@ -3348,6 +3350,7 @@ impl ChatPane {
         owner: Option<&crate::shell::deep_link::ReadUnder>,
         cx: &mut Context<Self>,
     ) -> NewChatTicket {
+        self.leave_first(cx);
         self.sync_selection(cx);
         self.requests.0 += 1;
         let awaits = fresh && self.read_here(owner, cx);

@@ -260,6 +260,9 @@ pub struct AccountsStore {
     /// The daemon's process the session is of.
     daemon: Option<u32>,
     _fetch: Option<Task<()>>,
+    /// A change is over, and no list read after it is here yet: its reply can be
+    /// older than a read under way, and a failed one tells nothing.
+    change_unread: bool,
     /// Who waits for the change in flight ([`Self::settled`]).
     settling: Vec<oneshot::Sender<()>>,
 }
@@ -312,6 +315,7 @@ impl AccountsStore {
             session_of: SessionOf::default(),
             daemon: None,
             _fetch: None,
+            change_unread: false,
             settling: vec![],
         }
     }
@@ -452,14 +456,27 @@ impl AccountsStore {
         self.busy = None;
         self.blocked = None;
         self.blocked_over = None;
-        self.settling.clear();
+        self.read_after_change();
         cx.notify();
+    }
+
+    /// Whether who is in charge is open: a change is in flight, or the list
+    /// after it is.
+    pub fn changing(&self) -> bool {
+        self.busy.is_some() || self.change_unread
+    }
+
+    fn read_after_change(&mut self) {
+        self.change_unread = false;
+        self.settling.clear();
     }
 
     /// Ends, one way or the other, once the change in flight is over and the
     /// list read after it tells who is in charge. None: no change is.
     pub fn settled(&mut self) -> Option<oneshot::Receiver<()>> {
-        self.busy.as_ref()?;
+        if !self.changing() {
+            return None;
+        }
         let (sender, settled) = oneshot::channel();
         self.settling.push(sender);
         Some(settled)
@@ -490,7 +507,7 @@ impl AccountsStore {
                         }
                     }
                     if s.busy.is_none() {
-                        s.settling.clear();
+                        s.read_after_change();
                     }
                 });
             }),
@@ -509,7 +526,7 @@ impl AccountsStore {
         self._fetch = None;
         self.load_error = None;
         self.set_list(list, cx);
-        self.settling.clear();
+        self.read_after_change();
         true
     }
 
@@ -664,6 +681,7 @@ impl AccountsStore {
     ) {
         if self.busy.as_ref() == Some(&change) {
             self.busy = None;
+            self.change_unread = true;
         }
         match result {
             Ok(result) => {

@@ -92,6 +92,30 @@ impl Owed {
     }
 }
 
+impl OneShot {
+    fn file_gone(&mut self, held: &str, error: &str) {
+        for file in &mut self.attachments {
+            if file.held_id().as_deref() == Some(held) {
+                file.state = UploadState::Failed {
+                    error: error.to_string(),
+                    retry: file.bytes.is_some(),
+                };
+            }
+        }
+    }
+
+    /// [`ComposerStore::refused_at_send`] for a message that isn't back in the
+    /// box yet: a file the daemon no longer holds comes back as failed.
+    pub fn refused_at_send(&mut self, e: &RpcError) {
+        let refusal = UploadError::from_rpc(e);
+        if let Some(held) = e.args.get("fileId")
+            && refusal.reason.as_deref() == Some("heldFileGone")
+        {
+            self.file_gone(held, &refusal.message);
+        }
+    }
+}
+
 impl ComposerStore {
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
@@ -257,15 +281,8 @@ impl ComposerStore {
     /// where the daemon held it: once it is back, only Try Again sends it.
     pub(super) fn gone_from_unsent(&mut self, held: &str, error: &str) {
         let aside = self.aside.as_mut().map(|aside| &mut aside.used);
-        let unsent = self.owed.unsent.values_mut().chain(aside);
-        for file in unsent.flat_map(|used| &mut used.attachments) {
-            if file.held_id().as_deref() != Some(held) {
-                continue;
-            }
-            file.state = UploadState::Failed {
-                error: error.to_string(),
-                retry: file.bytes.is_some(),
-            };
+        for used in self.owed.unsent.values_mut().chain(aside) {
+            used.file_gone(held, error);
         }
     }
 

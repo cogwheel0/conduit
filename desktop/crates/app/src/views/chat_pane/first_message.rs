@@ -101,6 +101,22 @@ impl ChatPane {
         self.sync_first(cx);
     }
 
+    /// New Chat while a first message is on its way: that one keeps what waits
+    /// behind it, and its chat is made without being opened. The composition
+    /// shown from now is another, with what is typed in the message box.
+    pub(super) fn leave_first(&mut self, cx: &mut Context<Self>) {
+        if self.first_shown(cx).is_none() {
+            return;
+        }
+        self.handoff = None;
+        self.queue_edit = None;
+        self.composer_store
+            .update(cx, |c, cx| c.begin_beside_first(cx));
+        self.sync_first(cx);
+        self.follow_temporary_rule(cx);
+        cx.notify();
+    }
+
     /// The composer behind a first message on its way is one behind an
     /// answer: Stop, and Queue where the chat will take it.
     pub(super) fn sync_first(&mut self, cx: &mut Context<Self>) {

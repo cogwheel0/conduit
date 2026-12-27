@@ -158,7 +158,7 @@ impl ChatPane {
     /// Says what failed in the open chat: not what a change of the account ends
     /// with it.
     pub(super) fn tell_failure(&mut self, text: String, cx: &mut Context<Self>) {
-        if self.stores.accounts.read(cx).busy.is_none() {
+        if !self.stores.accounts.read(cx).changing() {
             return self.toast(NoticeLevel::Warning, text, cx);
         }
         let account = self.account.clone();

@@ -478,6 +478,14 @@ impl ComposerStore {
         }
     }
 
+    /// Another new chat is begun while the last one's first message is on its
+    /// way. That took its own settings with it, but not what is typed since.
+    pub fn begin_beside_first(&mut self, cx: &mut Context<Self>) {
+        self.new_round();
+        self.no_settings();
+        self.follow_model_options(cx);
+    }
+
     /// Whether `ticket`'s composition is shown, or put aside for now.
     pub fn keeps(&self, ticket: CompositionTicket) -> bool {
         let aside = self.aside.as_ref().map(|aside| aside.used.draft);
