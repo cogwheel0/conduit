@@ -593,6 +593,57 @@ after''';
     });
   });
 
+  test('a line shaped like a definition right under text is shown, copied and '
+      'read aloud, and one on its own is not', () {
+    for (final (content, shown, spoken) in [
+      (
+        'Log:\n[10:30]: started\n[10:31]: failed',
+        'Log:\n[10:30]: started\n[10:31]: failed',
+        'Log: [10:30]: started [10:31]: failed',
+      ),
+      (
+        'Log:\n\n[10:30]: started\n[10:31]: failed\n\nEnd.',
+        'Log:\n\nEnd.',
+        'Log: End.',
+      ),
+      (
+        '- One\n[10:30]: started',
+        '- One\n[10:30]: started',
+        'One [10:30]: started',
+      ),
+      ('# Log\n[10:30]: started\nEnd.', '# Log\n\nEnd.', 'Log End.'),
+      ('Log\n===\n[10:30]: started\nEnd.', 'Log\n===\n\nEnd.', null),
+      ('```\nx\n```\n[10:30]: started\nEnd.', '```\nx\n```\n\nEnd.', 'End.'),
+      ('`x`\n[10:30]: started', '`x`\n[10:30]: started', 'x [10:30]: started'),
+      // The line ends the thinking too, which is not copied.
+      ('<think>At:\n[10:30]: started</think>\nEnd.', null, 'End.'),
+      ('<think>Hm.</think>\n[a]: https://a.example\nEnd.', null, 'End.'),
+      // What a pipe of Open WebUI writes on the next line of an answer.
+      (
+        'Hello.\n[openai_responses:v2:reasoning:01]: #\nEnd.\n[10:30]: started',
+        'Hello.\n\nEnd.\n[10:30]: started',
+        'Hello. End. [10:30]: started',
+      ),
+    ]) {
+      if (shown != null) {
+        check(
+          because: content,
+          ConduitMarkdownPreprocessor.normalize(content),
+        ).equals(shown);
+        check(
+          because: content,
+          ConduitMarkdownPreprocessor.sanitizeForClipboard(content),
+        ).equals(shown);
+      }
+      if (spoken != null) {
+        check(
+          because: content,
+          ConduitMarkdownPreprocessor.toPlainText(content),
+        ).equals(spoken);
+      }
+    }
+  });
+
   group('ConduitMarkdownPreprocessor.toPlainText', () {
     test('whitespace-only returns empty', () {
       check(ConduitMarkdownPreprocessor.toPlainText('   ')).equals('');

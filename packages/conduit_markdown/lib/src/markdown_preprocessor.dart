@@ -2,6 +2,7 @@ import 'package:html_unescape/html_unescape.dart';
 
 import 'markup_blocks.dart';
 import 'next_in_text.dart';
+import 'reference_definitions.dart';
 import 'semantic_details.dart';
 
 /// Content preprocessing, sanitization, and transformation for Markdown.
@@ -117,6 +118,7 @@ class ConduitMarkdownPreprocessor {
     r'^ {0,3}(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\3~*[ \t]*(?=\n|$)',
     multiLine: true,
   );
+  static final _fenceStart = RegExp(r'[ ]*(?:`{3,}[^`\n]*\n|~{3})');
 
   // ============================================================
   // Pre-compiled Patterns - Plain Text (TTS)
@@ -619,14 +621,24 @@ class ConduitMarkdownPreprocessor {
   static bool hasLinkReferenceDefinitionLine(String input) =>
       input.contains(']:') && _linkReferenceDefinition.hasMatch(input);
 
-  /// Strips Markdown link reference definitions outside code spans.
+  /// Strips Markdown link reference definitions outside code spans, but no
+  /// line that only looks like one ([definitionsToHide]).
   static String _stripLinkReferenceDefinitions(String input) {
     if (!hasLinkReferenceDefinitionLine(input)) return input;
 
-    final stripped = _maskCodeAndTransform(
-      input,
-      (content) => content.replaceAll(_linkReferenceDefinition, ''),
-    );
+    final stripped = _maskCodeAndTransform(input, (content) {
+      final kept = StringBuffer();
+      var end = 0;
+      for (final line in definitionsToHide(
+        content,
+        _linkReferenceDefinition.allMatches(content),
+      )) {
+        kept.write(content.substring(end, line.start));
+        end = line.end;
+      }
+      kept.write(content.substring(end));
+      return kept.toString();
+    });
     return stripped.replaceAll(_multipleNewlines, '\n\n').trim();
   }
 
@@ -697,14 +709,25 @@ class ConduitMarkdownPreprocessor {
     final masked = input.replaceAllMapped(_codeSpanOrFence, (match) {
       final index = codeSpans.length;
       codeSpans.add(match[0] ?? '');
-      return '$marker$index\u0000';
+      // A block says so: what stands under it is no part of a paragraph.
+      final block =
+          match[0]!.startsWith(_fenceStart) &&
+          (match.start == 0 ||
+              input
+                  .substring(
+                    input.lastIndexOf('\n', match.start - 1) + 1,
+                    match.start,
+                  )
+                  .trim()
+                  .isEmpty);
+      return '$marker$index${block ? '\u0001' : ''}\u0000';
     });
     final transformed = transform(masked);
     if (codeSpans.isEmpty) return transformed;
     // Restore every placeholder in one pass; a replaceAll per span rescans
     // the whole buffer K times. Placeholders inside removed matches no longer
     // exist, so only code from the retained content is restored.
-    final placeholder = RegExp('${RegExp.escape(marker)}(\\d+)\u0000');
+    final placeholder = RegExp('${RegExp.escape(marker)}(\\d+)\u0001?\u0000');
     return transformed.replaceAllMapped(placeholder, (match) {
       final index = int.parse(match[1]!);
       return index < codeSpans.length ? codeSpans[index] : match[0]!;
