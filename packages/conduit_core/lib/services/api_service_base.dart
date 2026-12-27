@@ -63,10 +63,8 @@ abstract class _ApiServiceBase {
   final Dio _dio;
   final ServerConfig serverConfig;
 
-  late final _gone = _GoneCheck(this);
-
-  /// Runs [send]; a proxy's 404 is told from the server's ([isOpenWebUiError]).
-  Future<T> sureOf404<T>(Future<T> Function() send) => _gone.sure(send);
+  late final _gone = _GoneCheck.by404(this);
+  late final _chatGone = _GoneCheck.ofChat(this);
 
   /// What routes a client checking an address about to be saved.
   final TailscaleRouter Function()? routerFor;

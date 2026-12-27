@@ -13,6 +13,7 @@ import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/note_sync.dart';
@@ -313,6 +314,19 @@ void main() {
         check(adapter.requests).not((it) => it.contains(_deleteA1));
       });
     }
+  });
+
+  test('whether an answer is empty is asked again aside while a proxy answers '
+      'for its chat', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final client = _buildClient(
+      _heldChatServer(sessionStatus: 200, owner: null),
+    );
+    await check(emptyAnswersAmong(client, db, 'c1', ['a1']))
+        .throws<SyncTerminalException>(
+          (it) => it.has((it) => it.mayRecover, 'may recover').isTrue(),
+        );
   });
 
   group('a held answer\'s delete drained later', () {

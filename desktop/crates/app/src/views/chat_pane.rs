@@ -2032,6 +2032,11 @@ impl ChatPane {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
                         self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                     }
+                    Event::ChatsChanged(changed) => {
+                        let id = changed.chat_id.as_deref();
+                        self.composer_store
+                            .update(cx, |c, cx| c.chats_changed(id, cx));
+                    }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),
                     // Answered in another window, or out of time: its

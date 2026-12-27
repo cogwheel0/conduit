@@ -32,6 +32,7 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import '../providers/apple_pcc_providers.dart';
 import '../services/apple_pcc_adapter.dart';
+import '../widgets/apple_unavailable_text.dart';
 
 const String openWebUiDirectConnectionSourceQueryValue = 'openwebui';
 
@@ -634,8 +635,7 @@ class _AppleModelSection extends StatelessWidget {
 
   String _availabilityLabel(AppLocalizations l10n, PlatformPccStatus value) {
     if (value.availability != PlatformPccAvailability.available) {
-      return value.message ??
-          (onDevice ? l10n.appleOnDeviceUnavailable : l10n.applePccUnavailable);
+      return appleUnavailableText(l10n, value, onDevice: onDevice);
     }
     return switch (value.quotaStatus) {
       PlatformPccQuotaStatus.approachingLimit => l10n.applePccQuotaApproaching,

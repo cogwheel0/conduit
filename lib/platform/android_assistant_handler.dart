@@ -116,7 +116,7 @@ class AndroidAssistantHandler {
   }
 
   static void _newChatFromOutside(Ref ref) =>
-      startNewChat(ref, fromOutside: true);
+      startNewChat(ref);
 
   /// Runs what the assistant asked for before this handler listened. A cold
   /// start delivers the request before Dart runs, so Android holds it (#514).

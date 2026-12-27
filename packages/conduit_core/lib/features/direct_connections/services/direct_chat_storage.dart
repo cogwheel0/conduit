@@ -1,5 +1,7 @@
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
+import 'package:conduit_core/services/direct_replay_output.dart'
+    show savedOnDirectConnection;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/utils/openwebui_message_payload.dart';
@@ -117,7 +119,7 @@ Map<String, dynamic> directNewChatBlob({
   return <String, dynamic>{
     'title': title,
     'models': <String>[modelId],
-    'conduit': const <String, dynamic>{'backend': kDirectTransport},
+    ...savedOnDirectConnection(modelId),
     'history': <String, dynamic>{
       'currentId': messages.lastOrNull?.id,
       'messages': messageMap,

@@ -1,0 +1,338 @@
+/// What a message box holds beside its words, for the chat it shows: files
+/// (`attachedFilesProvider`), and web pages, notes and knowledge
+/// (`contextAttachmentsProvider`). Both follow the draft that the words belong
+/// to (`composerDraftKey`): another chat's stay aside with it, and are back when
+/// it is, as long as the app runs.
+library;
+
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show isHermesModel;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:meta/meta.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// Whose items a box holds: an open chat's, by its scoped id, or a new chat's,
+/// by what tells the drafts of new chats apart.
+typedef _Draft = ({String? chat, String newChat, bool temporary});
+
+final draftBoxesProvider = Provider(DraftBoxes.new);
+
+/// The boxes, asked and told together of what becomes of a chat, without
+/// building one: with nothing in it, it is not needed for that.
+class DraftBoxes {
+  DraftBoxes(this._ref);
+
+  final Ref _ref;
+  final _boxes = <DraftBox<Object>>{};
+  final _whenEmpty = <void Function()>{};
+
+  bool _apart = false;
+
+  /// Whether a new chat's boxes hold something. Asked by the temporary switch
+  /// (`TemporaryChatEnabled`): they watch that, and so cannot be watched by it.
+  bool get heldInNewChat =>
+      _boxes.any((box) => box._shown?.chat == null && box._items.isNotEmpty);
+
+  /// Runs [empty] when the boxes are emptied; the answer ends that.
+  void Function() whenEmpty(void Function() empty) {
+    _whenEmpty.add(empty);
+    return () => _whenEmpty.remove(empty);
+  }
+
+  void _emptied() {
+    if (_boxes.any((box) => box._items.isNotEmpty)) return;
+    for (final empty in [..._whenEmpty]) {
+      empty();
+    }
+  }
+
+  /// [chat] is about to be opened. Without this word a chat that follows a new
+  /// one is the one its send made, and keeps what the boxes hold.
+  void opening(Conversation chat) {
+    for (final box in _boxes) {
+      box._opening = conversationScopedId(chat);
+    }
+  }
+
+  /// Runs [send], whose message was not written in the box: the chat that it
+  /// makes over New Chat leaves what the boxes hold there, as it leaves the
+  /// words.
+  Future<void> apart(Future<void> Function() send) async {
+    _apart = true;
+    try {
+      await send();
+    } finally {
+      // A box nobody shows has not taken note of that chat yet.
+      if (_ref.mounted) {
+        for (final box in [..._boxes]) {
+          try {
+            box._takeNote();
+          } catch (error, stackTrace) {
+            // The message is sent all the same.
+            DebugLogger.error(
+              'box-not-worked-out',
+              scope: 'chat/draft-boxes',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
+        }
+      }
+      _apart = false;
+    }
+  }
+
+  /// The account goes, and with it what the boxes of type [B] hold for any
+  /// chat. A box outlives the invalidation of its provider, with all it holds.
+  void discard<B extends DraftBox<Object>>() {
+    for (final box in _boxes.whereType<B>()) {
+      box._discard();
+    }
+    _emptied();
+  }
+
+  /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
+  /// shown.
+  void moved(String from, String to) {
+    for (final box in _boxes) {
+      box._moved(from, to);
+    }
+  }
+
+  /// Whether something waits in the boxes of the chat [scopedId], shown or
+  /// aside.
+  bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
+
+  /// The chat [scopedId] is deleted, and so is what waited in its boxes.
+  void forget(String scopedId) {
+    for (final box in _boxes) {
+      box._forget(scopedId);
+    }
+  }
+
+  /// [forget] for a chat asked for by [id], scoped or not: one without a
+  /// storage names an Open WebUI chat, or one that is stored nowhere.
+  void forgetSelection(String id) {
+    forget(id);
+    if (ChatStorageIdentity.parse(id).storage == null) {
+      forget(
+        ChatStorageIdentity(rawId: id, storage: ChatStorageKind.openWebUi)
+            .scopedId,
+      );
+    }
+  }
+}
+
+abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
+  DraftBox({this.followsChats = true});
+
+  /// The app's box does. A chat session's belongs to its one chat.
+  final bool followsChats;
+
+  /// Whether a Hermes model takes them. Else they stay behind where the app
+  /// settles a new chat on one.
+  bool get goWithHermes => true;
+
+  final _aside = <_Draft, List<T>>{};
+  _Draft? _shown;
+  String? _chatId;
+
+  /// The chat about to be opened, until the box shows a chat.
+  String? _opening;
+
+  /// The state, for who asks while it is worked out.
+  List<T> _items = const [];
+
+  /// Items that came back with a new chat's draft. They are that draft's; those
+  /// added since are the chat's that is begun.
+  Set<T> _cameBack = Set.identity();
+
+  @override
+  List<T> build() {
+    ref.read(draftBoxesProvider)._boxes.add(this);
+    return _items = followsChats ? _itemsHere() : const [];
+  }
+
+  List<T> _itemsHere() {
+    final scopedId = ref.watch(
+      activeConversationProvider.select(
+        (chat) => chat == null ? null : conversationScopedId(chat),
+      ),
+    );
+    final newChat = scopedId == null ? _newChatDraft() : '';
+    final left = _shown;
+    final leftId = _chatId;
+    _chatId = ref.read(activeConversationProvider)?.id;
+    final next = (
+      chat: scopedId,
+      newChat: newChat,
+      temporary: scopedId == null && ref.watch(temporaryChatEnabledProvider),
+    );
+    if (left == next) return _items;
+    final opened = scopedId != null && _opening == scopedId;
+    if (scopedId != null) _opening = null;
+    _shown = next;
+    final items = _items;
+    if (left == null) return items;
+
+    final bool Function(T) goesAlong;
+    if (scopedId == null &&
+        left.temporary &&
+        !next.temporary &&
+        !ref.read(temporaryChatEnabledProvider.notifier).setByHand) {
+      // Another new chat, which is stored: not what was put in a temporary one.
+      goesAlong = (_) => false;
+    } else if (left.chat == null &&
+        scopedId == null &&
+        left.newChat == newChat) {
+      // Its temporary switch was turned: what is shown stays, as the words do.
+      goesAlong = (_) => true;
+    } else if (scopedId == null) {
+      // A new chat whose model the app settled late takes what was put in it
+      // since it began, unless words typed there stay behind.
+      final settled =
+          left.chat == null &&
+          _folderOf(left.newChat) == _folderOf(newChat) &&
+          !ref.read(isManualModelSelectionProvider) &&
+          !ref.read(messageBoxesProvider).typedInNewChat;
+      final taken = goWithHermes || !newChat.startsWith(_hermes);
+      goesAlong = (item) => settled && taken && !_cameBack.contains(item);
+    } else {
+      // The new chat a send just made, or the same chat under another id.
+      final same =
+          !opened &&
+          (left.chat == null && !ref.read(draftBoxesProvider)._apart ||
+              leftId == _chatId ||
+              (ref
+                      .read(activeConversationInPlaceRemapProvider)
+                      ?.matches(leftId, _chatId) ??
+                  false));
+      goesAlong = (_) => same;
+    }
+    final goes = items.where(goesAlong).toList();
+    final stays = [
+      for (final item in items)
+        if (!goes.any((other) => identical(other, item))) item,
+    ];
+    if (stays.isNotEmpty) {
+      _aside[left] = [...?_aside[left], ...stays];
+    }
+    final back = _aside.remove(next) ?? <T>[];
+    _cameBack = Set.identity()..addAll(scopedId == null ? back : const []);
+    return [...back, ...goes];
+  }
+
+  /// As the scope of `resolveComposerDraftContext`: a new chat with a Hermes
+  /// model has a draft of its own, and so has one in a folder.
+  String _newChatDraft() {
+    final model = ref.watch(selectedModelProvider);
+    final hermes = model != null && isHermesModel(model)
+        ? '$_hermes${ref.watch(hermesActiveConnectionIdProvider)}'
+        : '';
+    return '$hermes\n${ref.watch(pendingFolderIdProvider) ?? ''}';
+  }
+
+  static const _hermes = 'hermes:';
+
+  static String _folderOf(String newChat) => newChat.split('\n').last;
+
+  @override
+  set state(List<T> items) {
+    final had = state.isNotEmpty;
+    super.state = _items = items;
+    if (had && items.isEmpty) ref.read(draftBoxesProvider)._emptied();
+  }
+
+  /// Works the box out for the chat open now.
+  void _takeNote() => state;
+
+  void _discard() {
+    _aside.clear();
+    _items = const [];
+    _cameBack = Set.identity();
+  }
+
+  void _moved(String from, String to) {
+    if (_shown?.chat == from) _shown = _draftOf(to);
+    final items = _aside.remove(_draftOf(from));
+    if (items != null) _aside[_draftOf(to)] = items;
+  }
+
+  void _forget(String scopedId) {
+    final items = [...?_aside.remove(_draftOf(scopedId))];
+    if (_shown?.chat == scopedId) {
+      items.addAll(state);
+      state = const [];
+    }
+    if (items.isNotEmpty) forgotten(items);
+  }
+
+  /// The chat of [items] is gone.
+  @protected
+  void forgotten(List<T> items) {}
+
+  bool _holds(String scopedId) =>
+      _shown?.chat == scopedId && _items.isNotEmpty ||
+      (_aside[_draftOf(scopedId)]?.isNotEmpty ?? false);
+
+  static _Draft _draftOf(String scopedId) =>
+      (chat: scopedId, newChat: '', temporary: false);
+
+  /// The items of every chat, the shown one's first.
+  Iterable<T> get everywhere =>
+      _aside.values.fold(state, (all, items) => all.followedBy(items));
+
+  /// The items beside [item] in its own chat's box, itself included: the shown
+  /// one's when it is in none.
+  List<T> boxOf(T? item) =>
+      _aside.values
+          .where((items) => items.any((entry) => identical(entry, item)))
+          .firstOrNull ??
+      state;
+
+  bool isAside(T? item) => item != null && !identical(boxOf(item), state);
+
+  /// Empties every chat's box, as when the account goes.
+  void clearEverywhere() {
+    _aside.clear();
+    state = const [];
+  }
+
+  /// Takes exactly [items] out, whichever chat's box they are in by now.
+  void releaseIdentical(Iterable<T> items) {
+    final released = items.toList(growable: false);
+    if (released.isEmpty) return;
+    changeAll(
+      (held) => [
+        for (final entry in held)
+          if (!released.any((candidate) => identical(candidate, entry))) entry,
+      ],
+    );
+  }
+
+  /// [next] stands for [previous] from now on.
+  @protected
+  void replaced(T previous, T next) {
+    if (_cameBack.remove(previous)) _cameBack.add(next);
+  }
+
+  /// Changes every box by [change], and tells of the shown one alone.
+  @protected
+  void changeAll(List<T> Function(List<T> items) change) {
+    _aside
+      ..updateAll((_, items) => change(items))
+      ..removeWhere((_, items) => items.isEmpty);
+    final items = change(state);
+    if (items.length != state.length ||
+        items.indexed.any((entry) => !identical(entry.$2, state[entry.$1]))) {
+      state = items;
+    }
+  }
+}

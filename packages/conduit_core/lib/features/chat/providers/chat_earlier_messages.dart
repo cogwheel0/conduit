@@ -442,18 +442,19 @@ void Function() _showAskedNext(
 /// Whether what the composer holds for the chat [previousId] goes along to
 /// [nextId]: the open chat is the same one under another id, as when a Hermes
 /// answer goes on in another session, or a temporary chat goes on as the
-/// account's.
+/// account's or, [saved], as a stored one.
 bool draftFollowsChat(
   ChatModelRead read, {
   required String previousId,
   required String nextId,
+  bool saved = false,
 }) {
   final remap = read(activeConversationInPlaceRemapProvider);
   return remap != null &&
       remap.fromId == previousId &&
       remap.toId == nextId &&
       isTemporaryChat(previousId) &&
-      isTemporaryChat(nextId);
+      (saved || isTemporaryChat(nextId));
 }
 
 /// A new temporary chat's id: `local:<socket session>:<uuid>`.

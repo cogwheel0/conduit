@@ -32,6 +32,7 @@ mixin _ChatsApi on _ApiServiceBase {
     required String title,
     required List<ChatMessage> messages,
     String? model,
+    bool onDirectConnection = false,
     String? systemPrompt,
     String? folderId,
     Map<String, dynamic>? chatParams,
@@ -148,6 +149,8 @@ mixin _ChatsApi on _ApiServiceBase {
         'id': '',
         'title': title,
         'models': model != null ? [model] : [],
+        if (onDirectConnection && model != null)
+          ...savedOnDirectConnection(model),
         if (systemPrompt != null && systemPrompt.trim().isNotEmpty)
           'system': systemPrompt,
         'params': chatParams ?? <String, dynamic>{},

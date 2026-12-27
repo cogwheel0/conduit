@@ -9,10 +9,9 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
-import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show LibreChatAccountChangedException, LibreChatChatUnavailableException;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
@@ -765,7 +764,6 @@ class ConversationSelectionController
     final outgoing = ref.read(activeConversationProvider);
     if (!isSameStoredConversation(outgoing, summary)) {
       chat.clearSelectedFiltersForConversationBoundary(ref);
-      ref.read(contextAttachmentsProvider.notifier).clear();
       if (outgoing != null) {
         markConversationRead(ref, conversationScopedId(outgoing));
       }

@@ -61,8 +61,9 @@ Future<MoreChats?> serverHasMoreChats({
 }
 
 /// Keeps the difference [found] when the full [pass] for it got through and
-/// brought nothing. One that failed says nothing of what it would settle, and
-/// one that brought chats nothing of the next import, be it of as many.
+/// brought nothing. One that failed or was broken off says nothing of what it
+/// would settle, and one that brought chats nothing of the next import, be it
+/// of as many.
 Future<void> keepUnsettled(
   AppDatabase db,
   MoreChats found,
@@ -70,7 +71,8 @@ Future<void> keepUnsettled(
 ) async {
   if (!pass.ran) return;
   final at = (await _lastLook(db))['at'];
-  await _keepLook(db.syncMetaDao, at, pass.stored == 0 ? found : null);
+  final saysNothing = pass.aborted || pass.stored > 0;
+  await _keepLook(db.syncMetaDao, at, saysNothing ? null : found);
 }
 
 Future<void> _keepLook(SyncMetaDao meta, Object? at, [MoreChats? unsettled]) =>

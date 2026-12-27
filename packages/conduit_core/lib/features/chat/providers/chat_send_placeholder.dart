@@ -945,16 +945,16 @@ Future<void> durableSend(
     // folded into the persisted user message + durable rows, so clear them —
     // otherwise they stay attached and are silently re-sent on the next message
     // (mirrors `_sendMessageInternal`). Ones the caller supplied never lived in
-    // the composer, and a draft that moved on keeps its own. Only the ones
-    // this message took: any attached since stay for the next.
-    if (contextAttachments == null &&
-        (activeAtSendStart != null || presentingDraft) &&
-        // By the id the chat has now, where the server made it meanwhile.
-        (sendHandle._owns(ref, activeConversation) ||
-            sendHandle.ownsActiveChat(ref))) {
-      ref
-          .read(contextAttachmentsProvider.notifier)
-          .removeTaken(sentContextAttachments);
+    // the composer. Only the ones this message took, whichever chat is open by
+    // now: any attached since stay for the next.
+    if (contextAttachments == null) {
+      try {
+        ref
+            .read(contextAttachmentsProvider.notifier)
+            .removeTaken(sentContextAttachments);
+      } on StateError {
+        // Its scope closed as the turn was stored, and the box with it.
+      }
     }
 
     // Begun before the drain, for which it waits: the call's scope may close

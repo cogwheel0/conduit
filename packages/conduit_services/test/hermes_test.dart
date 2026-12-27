@@ -42,6 +42,8 @@ import 'support/held_block_parser.dart';
 import 'support/core.dart';
 import 'support/window.dart';
 
+const _named = [ComposerMentionDto(start: 6, end: 12, id: 'h', label: 'H')];
+
 /// Hermes Agent, against a fake of its API server: the connection,
 /// a conversation in a session, an approval, and sessions. Its jobs,
 /// catalog and connections are `hermes_admin_test.dart`'s.
@@ -351,7 +353,7 @@ void main() {
     }
 
     final first = await turns.send(
-      SendTurn(text: 'Hello Hermes', model: agent.id),
+      SendTurn(text: 'Hello Hermes', model: agent.id, mentions: _named),
     );
     subscribeWindow(events, turns, 'window', <String>[first.chatId]);
     expect(first.chatId, startsWith('local:hermes_sess_'));

@@ -35,6 +35,16 @@ const _passwordQuestionTimeout = Duration(seconds: 20);
 /// Redirects on the address's own origin that are looked behind.
 const _passwordQuestionHops = 5;
 
+/// A client for [api]'s address that sends no session and no header of its own.
+Dio _askingWithNothing(_ApiServiceBase api) => Dio(
+  BaseOptions(
+    baseUrl: api.serverConfig.url,
+    followRedirects: false,
+    validateStatus: (_) => true,
+    headers: ConduitUserAgent.mergeHeaders(),
+  ),
+)..httpClientAdapter = api._dio.httpClientAdapter;
+
 /// The refusal of a password for [path], or null where it can be sent: the one
 /// answer for a sign-in page and for what sends a password or renews a session.
 /// Asked anew each time, at [path] itself and wherever that leads on its own origin, with
@@ -53,14 +63,7 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
   final url = api.serverConfig.url;
   final server = Uri.parse(url);
   if (!server.isScheme('http') || server.port != 80) return null;
-  final asking = Dio(
-    BaseOptions(
-      baseUrl: url,
-      followRedirects: false,
-      validateStatus: (_) => true,
-      headers: ConduitUserAgent.mergeHeaders(),
-    ),
-  )..httpClientAdapter = api._dio.httpClientAdapter;
+  final asking = _askingWithNothing(api);
   final overdue = CancelToken();
   final deadline = Timer(_passwordQuestionTimeout, overdue.cancel);
   try {
@@ -151,6 +154,41 @@ mixin _AuthApi on _ApiServiceBase {
     } on PasswordNeedsHttps catch (refusal) {
       _httpsOfPassword[path] = refusal.address;
       rethrow;
+    }
+  }
+
+  /// Whether this http address only leads to the server's https one, at any
+  /// port, where nothing that is sent follows, a session's renewal neither.
+  /// Asked anew each time, where the app's own requests go: a server can send
+  /// `/health` elsewhere than those. Nothing of the user's goes along, nor does
+  /// the question go to https, where a client certificate would be shown. False
+  /// when it can't be told, or not within five seconds, which end the question.
+  Future<bool> leadsToHttps() async {
+    if (!Uri.parse(serverConfig.url).isScheme('http')) return false;
+    final asking = _askingWithNothing(this);
+    final overdue = CancelToken();
+    final deadline = Timer(const Duration(seconds: 5), overdue.cancel);
+    try {
+      var response = await asking.get<dynamic>(
+        '/api/v1/auths/',
+        options: Options(responseType: ResponseType.stream),
+        cancelToken: overdue,
+      );
+      while (true) {
+        unawaited(_cancelPublicHealthResponse(response));
+        HttpsOnlyOrigins.note(response);
+        if (redirectsToHttps(response)) return true;
+        final next = nextSameOriginRedirectRequest(
+          options: response.requestOptions,
+          response: response,
+        );
+        if (next == null || !next.uri.isScheme('http')) return false;
+        response = await asking.fetch<dynamic>(next);
+      }
+    } on DioException {
+      return false;
+    } finally {
+      deadline.cancel();
     }
   }
 
@@ -495,9 +533,8 @@ mixin _AuthApi on _ApiServiceBase {
           // One of Open WebUI's two callbacks, after any base path WEBUI_URL
           // carries: /oauth/{provider}/login/callback, or the legacy
           // /oauth/{provider}/callback.
-          !RegExp(
-            '/oauth/${RegExp.escape(provider)}/(login/)?callback\$',
-          ).hasMatch(redirectUri.path)) {
+          !RegExp('/oauth/${RegExp.escape(provider)}/(login/)?callback\$')
+              .hasMatch(redirectUri.path)) {
         return null;
       }
       final audience = query['audience'];
