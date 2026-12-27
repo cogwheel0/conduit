@@ -149,7 +149,6 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
-import '../widgets/file_attachment_widget.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -461,7 +460,7 @@ class _HermesBotActivityDotState extends State<_HermesBotActivityDot>
       child: DecoratedBox(
         key: const ValueKey('hermes-bot-activity-dot'),
         decoration: BoxDecoration(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
           shape: BoxShape.circle,
         ),
         child: const SizedBox.square(dimension: 6),
@@ -4846,8 +4845,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
                 builder: (context, composerRef, _) {

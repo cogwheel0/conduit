@@ -426,7 +426,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         text: theme.textPrimary.toARGB32(),
         muted: theme.textSecondary.toARGB32(),
         border: theme.cardBorder.toARGB32(),
-        accent: theme.buttonPrimary.toARGB32(),
+        accent: theme.accentText.toARGB32(),
       ),
     );
   }

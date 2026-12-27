@@ -78,7 +78,6 @@ import '../../chat/widgets/hermes_files_refused_notice.dart';
 import '../../chat/widgets/temporary_chat_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
-import '../../chat/widgets/file_attachment_widget.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 import '../../chat/widgets/server_file_picker_sheet.dart';
 import '../../chat/voice_call/presentation/voice_call_launcher.dart';
@@ -1659,8 +1658,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: Spacing.xl),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               RepaintBoundary(
                 child: ModernChatInput(
                   key: ValueKey<String>(

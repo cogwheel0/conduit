@@ -1,6 +1,8 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart'
+    show TemporaryChatNeedsConnectionException;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,10 +91,14 @@ Future<EarlierMessagesYes?> _yesTo(
       error: error.runtimeType,
       stackTrace: stackTrace,
     );
-    if (context.mounted && !(tell?.call(l10n.errorMessage) ?? false)) {
+    final words =
+        error is TemporaryChatNeedsConnectionException && error.httpsOnly
+        ? l10n.serverTakesHttpsOnly
+        : l10n.errorMessage;
+    if (context.mounted && !(tell?.call(words) ?? false)) {
       AdaptiveSnackBar.show(
         context,
-        message: l10n.errorMessage,
+        message: words,
         type: AdaptiveSnackBarType.error,
       );
     }

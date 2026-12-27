@@ -724,6 +724,24 @@ Future<bool> _stopAnswers(
       } else {
         final api = ref.read(apiServiceProvider);
 
+        // The server goes on writing whatever is asked of it, and stores the
+        // reply when it is done. So nothing is asked, which would only mark the
+        // answer finished there, and the answer says so here.
+        if (api != null && api.answerHeld(last.id)) {
+          if (!runsOnLast()) {
+            notifier.cancelActiveMessageStreamPreservingContent();
+          }
+          for (final answer in stopping) {
+            if (!answer.isWrittenBy(userId)) continue;
+            notifier.failLastStreamingAssistant(
+              const HeldReplyUnresolved(),
+              assistantMessageId: answer.id,
+            );
+          }
+          api.cancelStreamingMessage(last.id);
+          return Future<bool>.value(true);
+        }
+
         // Use transport-aware stop which inspects message metadata to
         // choose the right cancellation path (abort handle, task stop, or
         // both).

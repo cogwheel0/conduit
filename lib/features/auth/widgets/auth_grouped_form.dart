@@ -916,7 +916,7 @@ class AuthRowTextButton extends StatelessWidget {
       child: Text(
         label,
         style: authGroupedRowStyle(context).copyWith(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentText,
           fontWeight: FontWeight.w600,
         ),
       ),

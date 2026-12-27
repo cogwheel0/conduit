@@ -388,7 +388,7 @@ class _AudioPlayerDialogState extends State<AudioPlayerDialog> {
                     height: 48,
                     child: AdaptiveProgressIndicator(
                       strokeWidth: 3,
-                      color: theme.buttonPrimary,
+                      color: theme.accentGraphic,
                     ),
                   ),
                   const SizedBox(height: Spacing.md),

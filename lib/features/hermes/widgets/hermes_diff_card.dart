@@ -244,7 +244,7 @@ class _MoreRow extends StatelessWidget {
         child: Text(
           AppLocalizations.of(context)!.hermesChangedFilesMore(count),
           style: AppTypography.labelSmallStyle.copyWith(
-            color: theme.buttonPrimary,
+            color: theme.accentText,
           ),
         ),
       ),

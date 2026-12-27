@@ -1062,7 +1062,7 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.picture_as_pdf, size: 18, color: scheme.primary),
+          Icon(Icons.picture_as_pdf, size: 18, color: conduitTheme.accentText),
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: Text(
@@ -1080,7 +1080,7 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
           if (_canShare)
             IconButton(
               onPressed: () => unawaited(sharePdf(_filePath!, title)),
-              icon: Icon(Icons.share, size: 19, color: scheme.primary),
+              icon: Icon(Icons.share, size: 19, color: conduitTheme.accentText),
               tooltip:
                   AppLocalizations.of(context)?.shareSystemSheet ?? 'Share…',
               visualDensity: VisualDensity.compact,

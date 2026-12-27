@@ -99,6 +99,25 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   /// goes out: again when it is made a second time.
   void Function(Iterable<String> answerIds)? onAnswersRequested;
 
+  /// Told of a request the server answers only once the reply is written, when
+  /// it has not refused it within [ApiService.heldRefusalWindow].
+  void Function(Iterable<String> answerIds)? onAnswersHeld;
+
+  /// Whether the request of answer [messageId] is out, and answered only once
+  /// the reply is written. Nothing stops that reply: neither the end of the
+  /// request nor a stop of the chat, which has no job to end.
+  bool answerHeld(String messageId) => _heldAnswers.contains(messageId);
+  final Set<String> _heldAnswers = {};
+
+  /// Whether the server writes a saved chat's reply for a session no socket
+  /// has. Not while its version is unknown.
+  bool get _takesUnconnectedSessions =>
+      ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.unconnectedSessionVersion,
+      ) ==
+      true;
+
   /// Posts a chat completion request and classifies the server's response
   /// into a typed [ChatCompletionSession].
   ///
@@ -196,29 +215,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         (responseMessageId != null && responseMessageId.isNotEmpty)
         ? responseMessageId
         : const Uuid().v4();
-    // Only use the socket session ID when a real socket connection exists.
-    // When the socket is disconnected, session_id must be null/absent so the
-    // backend falls back to returning SSE directly (httpStream transport)
-    // instead of creating an async task that emits socket events to a
-    // non-existent session. This mirrors OpenWebUI's frontend which sends
-    // `session_id: $socket?.id` (undefined when disconnected).
-    final sessionId =
-        (sessionIdOverride != null && sessionIdOverride.isNotEmpty)
-        ? sessionIdOverride
-        : null;
-    // Open WebUI 0.9+ runs a saved chat's reply on the server even without a
-    // socket session, and answers that request only once the reply has
-    // finished. The wait for its headers is then the whole reply, so it gets
-    // the reply's time rather than the client's 30 seconds.
     final savedChatId = conversationId?.trim() ?? '';
     if (savedChatId.isNotEmpty && (userMessage?['id'] ?? '') == '') {
       // The server answers such a request, but never shortens its chat.
       DebugLogger.warning('question-not-named', scope: 'api/chat');
     }
-    final heldUntilReplyEnds =
-        sessionId == null &&
-        savedChatId.isNotEmpty &&
-        !savedChatId.startsWith('local:');
     // A Stop that reached this send while it was preparing ([beginSend]),
     // or that reaches it before its request goes out: the request is never
     // sent. A request for several answers ([messageIds]) is the send of each:
@@ -294,6 +295,37 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     if (regenerationMessageId != null || queueIfRunning) {
       await _readServerVersionIfUnknown();
     }
+    final connectedSessionId =
+        (sessionIdOverride != null && sessionIdOverride.isNotEmpty)
+        ? sessionIdOverride
+        : null;
+    // With no socket connected, a saved chat's request names a session of its
+    // own, and the server runs the reply as a job: it answers at once, stores
+    // the text as it is written, and can stop it. Named none, as its own web
+    // client does then, it answers only once the reply is written, and nothing
+    // stops that.
+    //
+    // Not where the server may ask this session back: nobody would answer.
+    final unconnected =
+        connectedSessionId == null &&
+        _takesUnconnectedSessions &&
+        savedChatId.isNotEmpty &&
+        !savedChatId.startsWith('local:') &&
+        !continueAnswer &&
+        (messageIds?.length ?? 0) < 2 &&
+        (toolIds?.isEmpty ?? true) &&
+        (toolServers?.isEmpty ?? true) &&
+        (terminalId?.isEmpty ?? true) &&
+        !enableCodeInterpreter;
+    final sessionId = unconnected ? const Uuid().v4() : connectedSessionId;
+    // Open WebUI 0.9+ runs a saved chat's reply on the server even without a
+    // session, and answers that request only once the reply has finished. The
+    // wait for its headers is then the whole reply, so it gets the reply's
+    // time rather than the client's 30 seconds.
+    final heldUntilReplyEnds =
+        sessionId == null &&
+        savedChatId.isNotEmpty &&
+        !savedChatId.startsWith('local:');
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;
@@ -301,6 +333,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // stored the answer by then.
     var askToQueue = queueIfRunning && _queuesMessages == true;
 
+    Timer? refusalWindow;
     Future<Response<ResponseBody>> postWithMetadataFormat(
       _ChatRequestMetadataFormat metadataFormat,
     ) async {
@@ -364,6 +397,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       activeCancelToken = cancelToken;
 
       onAnswersRequested?.call(answerIds);
+      if (heldUntilReplyEnds) {
+        _heldAnswers.addAll(answerIds);
+        refusalWindow = Timer(
+          ApiService.heldRefusalWindow,
+          () => onAnswersHeld?.call(answerIds),
+        );
+      }
       return _dio.post<ResponseBody>(
         '/api/chat/completions',
         data: data,
@@ -394,7 +434,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       } on DioException catch (error) {
         // Cancelled by a Stop, or refused unsent once [sender] was replaced.
         if (error.type == DioExceptionType.cancel && stoppedOrReplaced()) {
-          throw ChatCompletionStopped(error.requestOptions);
+          throw ChatCompletionStopped(
+            error.requestOptions,
+            held: _heldAnswers.containsAll(answerIds),
+          );
         }
         if (!heldUntilReplyEnds ||
             error.type != DioExceptionType.receiveTimeout) {
@@ -406,6 +449,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           data: {'chatId': savedChatId, 'messageId': messageId},
         );
         return null;
+      } finally {
+        refusalWindow?.cancel();
+        _heldAnswers.removeAll(answerIds);
       }
     }
 
@@ -515,6 +561,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         sessionId: sessionId,
         conversationId: conversationId,
         abort: abort,
+        unconnected: unconnected,
       );
     } on ChatCompletionHeld {
       // Nothing streams, so no Stop is kept for its answers.
@@ -553,6 +600,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    bool unconnected = false,
   }) async {
     final ct = resp.headers.value('content-type') ?? '';
     final isJsonCt = ct.contains('application/json');
@@ -597,6 +645,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         sessionId: sessionId,
         conversationId: conversationId,
         abort: abort,
+        unconnected: unconnected,
       );
     }
 
@@ -631,6 +680,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           sessionId: sessionId,
           conversationId: conversationId,
           abort: abort,
+          unconnected: unconnected,
         );
     }
 
@@ -1195,12 +1245,16 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 /// stopped before it was sent ([ApiService.beginSend]), or cancelled on its
 /// way. A cancellation, as Dio reports one.
 final class ChatCompletionStopped extends DioException {
-  ChatCompletionStopped(RequestOptions requestOptions)
+  ChatCompletionStopped(RequestOptions requestOptions, {this.held = false})
     : super(
         requestOptions: requestOptions,
         type: DioExceptionType.cancel,
         error: 'Stopped',
       );
+
+  /// The request had gone out, and the server writes the answer inside it
+  /// ([ApiService.answerHeld]): it may go on without being heard.
+  final bool held;
 }
 
 /// Open WebUI refused files for a knowledge base: too many in one upload,
@@ -1226,7 +1280,7 @@ final class TemporaryChatResume {
 
   /// The error a running reply shows when the chat resumes with no task left:
   /// the reply ended, or failed, while no session received it.
-  static const String connectionLostMessage = 'Connection lost. Please retry.';
+  static const String connectionLostMessage = kAnswerCutOffMessage;
   static final ChatMessageError connectionLost = ChatMessageError(
     content: connectionLostMessage,
     failure: AnswerFailure(AnswerErrorCode.cutOff),
@@ -1247,7 +1301,11 @@ final class TemporaryChatResume {
 /// A temporary chat on Open WebUI 0.13 or later was sent without a connected
 /// socket, which such a server refuses.
 final class TemporaryChatNeedsConnectionException implements Exception {
-  const TemporaryChatNeedsConnectionException();
+  const TemporaryChatNeedsConnectionException({this.httpsOnly = false});
+
+  /// Whether it is the server's http address, which leads to https: live
+  /// updates don't follow there, whatever the connection does.
+  final bool httpsOnly;
 
   @override
   String toString() =>

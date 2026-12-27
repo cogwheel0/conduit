@@ -3092,11 +3092,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
 
     final chatError = chatMessageErrorFor(error, _sourceOf(ref, target));
+    ChatMessage failed(ChatMessage message) => message.copyWith(
+      error: chatError,
+      metadata: error is HeldReplyUnresolved
+          ? {...?message.metadata, kEndUnknownMetadataKey: true}
+          : message.metadata,
+    );
     if (state.last.id == target.id) {
-      updateMessageById(
-        target.id,
-        (message) => message.copyWith(error: chatError),
-      );
+      updateMessageById(target.id, failed);
       _completeStreamingMessage(
         releaseTransport: true,
         persistTurn: persistTurn,
@@ -3109,7 +3112,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // stuck in isStreaming: true.
     updateMessageById(
       target.id,
-      (message) => message.copyWith(error: chatError, isStreaming: false),
+      (message) => failed(message).copyWith(isStreaming: false),
     );
     // The failed assistant can stop being the tail while its original
     // transport still owns callbacks and buffered timers. Retire only that
@@ -3362,6 +3365,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final next = Map<String, dynamic>.from(metadata);
     next
       ..remove('responseDone')
+      ..remove(kEndUnknownMetadataKey)
       ..remove(kSettledHereMetadataKey)
       ..remove('tasksCancelled');
     return next.isEmpty ? null : next;

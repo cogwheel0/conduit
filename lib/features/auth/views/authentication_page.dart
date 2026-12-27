@@ -904,7 +904,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     }) => AuthGroupedRow(
       key: ValueKey<String>(key),
       title: title,
-      titleColor: idle ? theme.buttonPrimary : theme.textTertiary,
+      titleColor: idle ? theme.accentText : theme.textTertiary,
       showChevron: chevron,
       onTap: idle ? onTap : null,
     );

@@ -378,7 +378,7 @@ class _ChatBranchVersionTile extends StatelessWidget {
             )
           : null,
       trailing: selected
-          ? Icon(Icons.check, color: theme.buttonPrimary, size: IconSize.medium)
+          ? Icon(Icons.check, color: theme.accentText, size: IconSize.medium)
           : null,
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.sm,
