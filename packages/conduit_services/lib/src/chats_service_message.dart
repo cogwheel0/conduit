@@ -9,6 +9,7 @@ extension _ChatsServiceMessage on ChatsService {
     required AnswerPresentations answers,
     core.ChatMessage? parent,
     Conversation? conversation,
+    String? answeredBy,
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
     List<String>? answerParts,
@@ -46,7 +47,11 @@ extension _ChatsServiceMessage on ChatsService {
       content: message.content,
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,
-      modelName: answerModelNameOf(message),
+      modelName:
+          (assistant && message.model == kHermesDefaultModelId
+              ? answeredBy
+              : null) ??
+          answerModelNameOf(message),
       questionActions: answers.questionActionsAt(index),
       streaming: written.contains(message.id),
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
