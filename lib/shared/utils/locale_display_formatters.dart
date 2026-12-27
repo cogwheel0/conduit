@@ -43,6 +43,25 @@ abstract final class LocaleDisplayFormatters {
   static String shortDate(BuildContext context, DateTime value) =>
       DateFormat.MMMd(_locale(context)).format(value);
 
+  /// [date] as the app's language writes a date, or the default locale's way
+  /// when that language's date data is not loaded.
+  static String date(
+    AppLocalizations l10n,
+    DateTime date, {
+    bool time = false,
+  }) {
+    String on(String? locale) {
+      final day = DateFormat.yMMMd(locale);
+      return (time ? day.add_jm() : day).format(date);
+    }
+
+    try {
+      return on(l10n.localeName);
+    } on Exception {
+      return on(null);
+    }
+  }
+
   static String compactRelativeTime(BuildContext context, DateTime value) {
     final l10n = AppLocalizations.of(context)!;
     return relativeTime(l10n, value, locale: _locale(context));

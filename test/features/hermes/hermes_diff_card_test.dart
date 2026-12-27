@@ -8,6 +8,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -140,50 +141,57 @@ void main() {
     expect(find.text('$root/lib/src/widgets/card.dart'), findsOneWidget);
   });
 
-  testWidgets('a reply lists its files from the open chat\'s directory', (
-    tester,
-  ) async {
-    const root = '/home/dev/projects/sample-app';
-    const file = '$root/lib/main.dart';
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          apiServiceProvider.overrideWithValue(null),
-          textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
-          streamingHapticsEnabledProvider.overrideWithValue(false),
-          hermesReplyWorkingDirectoryProvider.overrideWith(
-            (ref, session) => session == 'session-1' ? root : null,
-          ),
-        ],
-        child: _app(
-          AssistantMessageWidget(
-            message: ChatMessage(
-              id: 'reply-1',
-              role: 'assistant',
-              content: 'Done.',
-              timestamp: DateTime.utc(2030),
-              isStreaming: false,
-              metadata: const {
-                'responseDone': true,
-                'hermesSessionId': 'session-1',
-              },
-              statusHistory: [_patch('a/$file → b/$file\n+x')],
+  for (final (which, session) in [
+    ('a reply', {'hermesSessionId': 'session-1'}),
+    (
+      'a reply read back from an Open WebUI chat',
+      {
+        kHermesSessionCandidateMetadataKey: {'hermesSessionId': 'session-1'},
+      },
+    ),
+  ]) {
+    testWidgets('$which lists its files from the open chat\'s directory', (
+      tester,
+    ) async {
+      const root = '/home/dev/projects/sample-app';
+      const file = '$root/lib/main.dart';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiServiceProvider.overrideWithValue(null),
+            textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
+            streamingHapticsEnabledProvider.overrideWithValue(false),
+            hermesReplyWorkingDirectoryProvider.overrideWith(
+              (ref, session) => session == 'session-1' ? root : null,
             ),
-            isStreaming: false,
-            showFollowUps: false,
-            animateOnMount: false,
-            onCopy: () {},
-            onRegenerate: () {},
-            onDelete: () {},
+          ],
+          child: _app(
+            AssistantMessageWidget(
+              message: ChatMessage(
+                id: 'reply-1',
+                role: 'assistant',
+                content: 'Done.',
+                timestamp: DateTime.utc(2030),
+                isStreaming: false,
+                metadata: {'responseDone': true, ...session},
+                statusHistory: [_patch('a/$file → b/$file\n+x')],
+              ),
+              isStreaming: false,
+              showFollowUps: false,
+              animateOnMount: false,
+              onCopy: () {},
+              onRegenerate: () {},
+              onDelete: () {},
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('main.dart'), findsOneWidget);
-    expect(find.text('lib/'), findsOneWidget);
-  });
+      expect(find.text('main.dart'), findsOneWidget);
+      expect(find.text('lib/'), findsOneWidget);
+    });
+  }
 
   testWidgets('cuts a long folder in the middle, keeping its end', (
     tester,

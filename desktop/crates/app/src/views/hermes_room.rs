@@ -44,7 +44,12 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::hermes_rooms::{HermesRoomsStore, RoomKey, SendOutcome, newest_seq};
 use crate::views::hermes_faces::{self, Face};
+use crate::views::timeline_days::{DayChanged, StuckDay, day_row};
+
+mod lines;
+
 use crate::views::hermes_rooms::{self, RoomCommand};
+use lines::{item_rows, notice_label, quiet_line, route_text};
 
 /// The most bots the mention list shows at once.
 const MENTION_ROWS: usize = 5;
@@ -295,6 +300,8 @@ pub fn insert_mention(text: &str, start: usize, caret: usize, handle: &str) -> (
 enum Row {
     /// An empty room: its faces, name and purpose.
     Intro,
+    /// The label above a day's first message.
+    Day(chrono::NaiveDate),
     Item(HermesRoomItemDto),
     Action(HermesRoomActionDto),
 }
@@ -303,6 +310,7 @@ impl Row {
     fn key(&self) -> String {
         match self {
             Self::Intro => "intro".into(),
+            Self::Day(day) => format!("day-{day}"),
             Self::Item(item) => item.key.clone(),
             Self::Action(a) => {
                 format!("action:{}:{}:{}", a.kind, a.task_id, a.execution_generation)
@@ -331,6 +339,7 @@ pub struct HermesRoomPane {
     mention: Option<Mention>,
     rows: Vec<Row>,
     list: ListState,
+    stuck: Entity<StuckDay>,
     texts: HashMap<String, (String, Entity<TextViewState>)>,
     /// A send under way: the words it took.
     sending: Option<String>,
@@ -370,8 +379,16 @@ impl HermesRoomPane {
         }
         let list = ListState::new(0, ListAlignment::Top, px(600.));
         list.set_follow_mode(FollowMode::Tail);
+        let stuck = cx.new(|cx| StuckDay::new(list.clone(), cx));
+        let moving = stuck.downgrade();
+        list.set_scroll_handler(move |_, _, cx| {
+            let _ = moving.update(cx, |s, cx| s.moved(cx));
+        });
         let weak = cx.entity().downgrade();
         let subscriptions = vec![
+            cx.subscribe_in(&stuck, window, |this, _, _: &DayChanged, window, cx| {
+                this.sync(window, cx)
+            }),
             cx.subscribe_in(
                 &input,
                 window,
@@ -439,6 +456,7 @@ impl HermesRoomPane {
             mention: None,
             rows: vec![],
             list,
+            stuck,
             texts: HashMap::new(),
             sending: None,
             answering: HashSet::new(),
@@ -464,7 +482,7 @@ impl HermesRoomPane {
                 let mut rows: Vec<Row> = if v.items.is_empty() {
                     vec![Row::Intro]
                 } else {
-                    v.items.iter().cloned().map(Row::Item).collect()
+                    item_rows(&v.items, &chrono::Local::now())
                 };
                 rows.extend(v.actions.iter().cloned().map(Row::Action));
                 rows
@@ -486,6 +504,12 @@ impl HermesRoomPane {
             self.list.splice(kept..old.len(), new.len() - kept);
             let live: HashSet<String> = new.into_iter().collect();
             self.texts.retain(|k, _| live.contains(k));
+            self.stuck.update(cx, |s, _| {
+                s.set_rows(rows.iter().map(|row| match row {
+                    Row::Day(day) => Some(*day),
+                    _ => None,
+                }))
+            });
             self.rows = rows;
         }
         let working = view
@@ -920,6 +944,7 @@ impl HermesRoomPane {
         };
         let body = match row {
             Row::Intro => self.intro(&t, &l, cx),
+            Row::Day(day) => day_row(day, &l, &t),
             Row::Item(item) => match item.kind {
                 HermesRoomItemKind::Message if item.own => self.own_message(&item, &t),
                 HermesRoomItemKind::Message => self.bot_message(&item, &t, &l, cx),
@@ -1649,64 +1674,6 @@ impl HermesRoomPane {
 }
 
 /// A quiet centred line between messages.
-fn quiet_line(
-    key: &str,
-    text: String,
-    italic: bool,
-    leading: Option<AnyElement>,
-    color: gpui_kit::Hsla,
-    t: &ConduitTheme,
-) -> AnyElement {
-    div()
-        .id(ElementId::Name(format!("hermes-room-line-{key}").into()))
-        .role(Role::Status)
-        .aria_label(SharedString::from(text.clone()))
-        .w_full()
-        .py(px(6.))
-        .flex()
-        .justify_center()
-        .items_center()
-        .gap(px(6.))
-        .children(leading)
-        .child(
-            div()
-                .max_w(px(560.))
-                .text_center()
-                .text_size(px(t.metrics.small))
-                .text_color(color)
-                .when(italic, |d| d.italic())
-                .child(SharedString::from(text)),
-        )
-        .into_any_element()
-}
-
-fn notice_label(kind: Option<HermesRoomNoticeKind>, l: &L10n) -> String {
-    match kind {
-        Some(HermesRoomNoticeKind::TurnFailed) => l.hermes_room_turn_failed(),
-        Some(HermesRoomNoticeKind::TurnCancelled) => l.hermes_room_turn_cancelled(),
-        Some(HermesRoomNoticeKind::TurnDeferred) => l.hermes_room_turn_deferred(),
-        Some(HermesRoomNoticeKind::MemberUnavailable) => l.hermes_room_member_unavailable(),
-        Some(HermesRoomNoticeKind::Stopped) => l.hermes_room_stopped(),
-        Some(HermesRoomNoticeKind::Disbanded) => l.hermes_room_disbanded(),
-        Some(HermesRoomNoticeKind::AuthorityLost) => l.hermes_room_authority_lost(),
-        _ => l.hermes_room_work_limit(),
-    }
-}
-
-fn route_text(item: &HermesRoomItemDto, l: &L10n) -> String {
-    let names = item.names.join(", ");
-    let lead = item.lead.clone().unwrap_or_default();
-    match item.route {
-        Some(HermesRoomRouteKind::RoutedTo) => l.hermes_room_routed_to(&names),
-        Some(HermesRoomRouteKind::RoutedEveryone) => l.hermes_room_routed_everyone(),
-        Some(HermesRoomRouteKind::RoutedFallback) => l.hermes_room_routed_fallback(),
-        Some(HermesRoomRouteKind::Assigned) => l.hermes_room_assigned(&lead, &names),
-        Some(HermesRoomRouteKind::LeadTaking) => l.hermes_room_lead_taking(&lead),
-        Some(HermesRoomRouteKind::Continued) => l.hermes_room_continued(),
-        _ => l.hermes_room_handoff(&lead, &names),
-    }
-}
-
 impl Render for HermesRoomPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
@@ -1799,9 +1766,11 @@ impl Render for HermesRoomPane {
                 div()
                     .id("hermes-room-timeline")
                     .role(Role::List)
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(body),
+                    .child(body)
+                    .child(self.stuck.clone()),
             )
             .child(
                 div()

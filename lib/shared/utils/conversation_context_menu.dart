@@ -21,7 +21,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException;
+    show OpenWebUiAccountChangedException, openWebUiNotReached;
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatPageMoreItem;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
@@ -304,9 +304,9 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         selectionId,
         !isPinned,
       );
-    } catch (_) {
+    } catch (error) {
       if (!context.mounted) return;
-      await _showConversationError(context, errorMessage);
+      await _showConversationError(context, errorMessage, error);
     }
   }
 
@@ -319,9 +319,9 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         selectionId,
         !isArchived,
       );
-    } catch (_) {
+    } catch (error) {
       if (!context.mounted) return;
-      await _showConversationError(context, errorMessage);
+      await _showConversationError(context, errorMessage, error);
     }
   }
 
@@ -333,9 +333,9 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         ProviderScope.containerOf(context, listen: false),
         selectionId,
       );
-    } catch (_) {
+    } catch (error) {
       if (!context.mounted) return;
-      await _showConversationError(context, errorMessage);
+      await _showConversationError(context, errorMessage, error);
     }
   }
 
@@ -449,9 +449,9 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           _ => failed,
         },
       );
-    } catch (_) {
+    } catch (error) {
       if (!context.mounted) return;
-      await _showConversationError(context, failed);
+      await _showConversationError(context, failed, error);
     }
   }
 
@@ -632,9 +632,9 @@ Future<void> _moveConversation(
     );
     if (!context.mounted) return;
     ConduitHaptics.selectionClick();
-  } catch (_) {
+  } catch (error) {
     if (!context.mounted) return;
-    await _showConversationError(context, l10n.failedToMoveChat);
+    await _showConversationError(context, l10n.failedToMoveChat, error);
   }
 }
 
@@ -881,9 +881,9 @@ Future<void> _renameConversation(
     }
     await _saveConversationTitle(container, conversationId, newName);
     ConduitHaptics.selectionClick();
-  } catch (_) {
+  } catch (error) {
     if (!errorContext.mounted) return;
-    await _showConversationError(errorContext, renameError);
+    await _showConversationError(errorContext, renameError, error);
   }
 }
 
@@ -958,6 +958,7 @@ Future<void> _generateConversationTitleOnce(
   final container = ProviderScope.containerOf(context, listen: false);
   final messageContext = Navigator.of(context, rootNavigator: true).context;
   String? message;
+  Object? failure;
   try {
     final generated = await generateConversationTitle(
       container,
@@ -975,11 +976,12 @@ Future<void> _generateConversationTitleOnce(
     }
   } on OpenWebUiAccountChangedException {
     // Not the account in charge now, which has nothing to hear of it.
-  } catch (_) {
+  } catch (error) {
     message = l10n.generateTitleFailed;
+    failure = error;
   }
   if (message == null || !messageContext.mounted) return;
-  await _showConversationError(messageContext, message);
+  await _showConversationError(messageContext, message, failure);
 }
 
 Future<void> _confirmAndDeleteConversation(
@@ -1031,16 +1033,18 @@ Future<void> _confirmAndDeleteConversation(
     }
     ConduitHaptics.mediumImpact();
     refreshConversationsCache(container);
-  } catch (_) {
+  } catch (error) {
     if (!context.mounted) return;
-    await _showConversationError(context, deleteError);
+    await _showConversationError(context, deleteError, error);
   }
 }
 
+/// Says [message], or that the server was not reached when [error] is that.
 Future<void> _showConversationError(
   BuildContext context,
-  String message,
-) async {
+  String message, [
+  Object? error,
+]) async {
   if (!context.mounted) return;
   final l10n = AppLocalizations.of(context)!;
   final theme = context.conduitTheme;
@@ -1048,7 +1052,9 @@ Future<void> _showConversationError(
     context,
     title: l10n.errorMessage,
     content: Text(
-      message,
+      error != null && openWebUiNotReached(error)
+          ? l10n.unableToConnectServer
+          : message,
       style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
     ),
     actions: [

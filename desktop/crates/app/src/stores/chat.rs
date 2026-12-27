@@ -58,8 +58,8 @@ use conduit_protocol::{
     ComposerMentionDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn, Event, ForkChat,
     McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd,
     QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef,
-    RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn, SendTurnAccepted, ServerWrittenRowDto,
-    SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
+    RateTurn, RatingDetailsDto, RegenerateTurn, RetryQueuedResult, SendTurn, SendTurnAccepted,
+    ServerWrittenRowDto, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -73,10 +73,12 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
+mod earlier;
 mod message_actions;
 mod queue_read;
 mod queued_state;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use earlier::EarlierMessages;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -316,10 +318,9 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps
-        | MessageBlockKind::MadeArtifacts
-        | MessageBlockKind::Unknown => false,
+        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+            false
+        }
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -339,12 +340,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
 pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
     blocks
         .iter()
-        .filter(|b| {
-            !matches!(
-                b.kind,
-                MessageBlockKind::MadeArtifacts | MessageBlockKind::Unknown
-            )
-        })
+        .filter(|b| b.kind != MessageBlockKind::Unknown)
         .cloned()
         .collect()
 }
@@ -628,6 +624,8 @@ pub enum ChatStoreEvent {
     /// An answer waiting to go out is now in `state`, as its banner shows,
     /// for screen readers to hear ([`ToldQueued`]).
     Queued { state: QueuedState },
+    /// A queued answer goes without its effort, but later ones may keep it.
+    EffortNotCleared,
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
@@ -1316,8 +1314,7 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort,
         });
-        let call = async move { call.await.map(|_| conduit_protocol::OkResult { ok: true }) };
-        self.queued_call(message_id, call, true, cx);
+        self.queued_call(message_id, call, Self::retried, cx);
     }
 
     /// Removes a queued answer before it goes out.
@@ -1327,16 +1324,16 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort: false,
         });
-        self.queued_call(message_id, call, false, cx);
+        self.queued_call(message_id, call, |_, _, _, _| {}, cx);
     }
 
-    /// Runs a queued answer's Retry (`retry`) or Remove, then reads the
-    /// chat again.
-    fn queued_call(
+    /// Runs a queued answer's Retry or Remove, `done` with its reply, then
+    /// reads the chat again.
+    fn queued_call<R: 'static>(
         &mut self,
         message_id: &str,
-        call: impl std::future::Future<Output = Result<conduit_protocol::OkResult, RpcError>> + 'static,
-        retry: bool,
+        call: impl Future<Output = Result<R, RpcError>> + 'static,
+        done: impl FnOnce(&mut Self, &str, R, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         if !self.queued_busy.insert(message_id.to_string()) {
@@ -1350,8 +1347,7 @@ impl ChatStore {
                 s.queued_busy.remove(&id);
                 match result {
                     Err(e) => s.failed(ChatAction::Queued, &e, cx),
-                    Ok(r) if retry && r.ok => s.retried(&id, cx),
-                    Ok(_) => {}
+                    Ok(r) => done(s, &id, r, cx),
                 }
                 s.fetch(cx);
                 cx.notify();
@@ -2496,7 +2492,10 @@ impl ChatStore {
     /// reaches is heard anew, a failure as soon as the next read shows one,
     /// while the copy read until now still shows the failure that Retry
     /// answered.
-    fn retried(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn retried(&mut self, id: &str, r: RetryQueuedResult, cx: &mut Context<Self>) {
+        if !r.effort_cleared {
+            cx.emit(ChatStoreEvent::EffortNotCleared);
+        }
         self.retried_at.insert(id.to_string(), self.generation);
         let chat_id = self.chat_id.clone();
         cx.default_global::<ToldQueued>()
@@ -3493,8 +3492,9 @@ impl ChatStore {
                     s.pending = None;
                     s.answered(false, cx);
                     // A refusal that names a file is the composer's to say,
-                    // on that file's chip; the sender says it otherwise.
-                    if !e.args.contains_key("fileId") {
+                    // on that file's chip, and one to be asked about is the
+                    // window's to ask; the sender says it otherwise.
+                    if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none() {
                         s.failed(ChatAction::Send, e, cx);
                     }
                     s.rebuild(cx);
@@ -6782,6 +6782,7 @@ mod tests {
     mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
+    mod queued_effort;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

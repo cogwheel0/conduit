@@ -44,6 +44,7 @@ use crate::views::chat::composer::{
 };
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
+use crate::views::chat_pane::earlier::{Asker, send_asking};
 use crate::views::chat_pane::send_refusal::{action_failure_text, send_failure_text};
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
 
@@ -104,7 +105,7 @@ pub struct QuickAskView {
     /// The account (and whether it has a session) this exchange belongs to.
     scope: (Option<String>, bool),
     /// A short notice in the footer ("Copied", a failed send).
-    notice: Option<String>,
+    pub(super) notice: Option<String>,
     /// What the composer's notice in [`Self::notice`] is about, with its
     /// words: it goes with its file's chip, unless replaced since.
     notice_about: Option<(String, String)>,
@@ -342,7 +343,12 @@ impl QuickAskView {
 
     /// "Copied", after a copy in the transcript.
     pub fn notify_copied(&mut self, cx: &mut Context<Self>) {
-        self.notice = Some(cx.l10n().desktop_copied());
+        self.say(cx.l10n().desktop_copied(), cx);
+    }
+
+    /// `words` in the footer.
+    pub fn say(&mut self, words: String, cx: &mut Context<Self>) {
+        self.notice = Some(words);
         cx.notify();
     }
 
@@ -648,6 +654,10 @@ impl QuickAskView {
                             crate::views::chat::rows::queued_announcement(*state, cx.l10n());
                         conduit_components::announce::announce(text, priority, cx);
                     }
+                    ChatStoreEvent::EffortNotCleared => {
+                        this.notice = Some(cx.l10n().reasoning_effort_clear_incomplete());
+                        cx.notify();
+                    }
                     // Said in the footer as in the main window: a page that
                     // did not load would otherwise leave the button ready
                     // with nothing to say why.
@@ -739,13 +749,15 @@ impl QuickAskView {
             let turn = options.into_turn(text.clone(), None, false);
             let task = chat.store.update(cx, |s, cx| {
                 s.model_hint = model;
-                s.send(turn, pending, cx)
+                s.send(turn.clone(), pending.clone(), cx)
             });
+            let (asker, store) = (Asker::new(&self.stores, cx), chat.store.clone());
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |this, cx| {
-                if let Err(e) = task.await {
+                let sent = send_asking(&asker, store, turn, pending, task, cx).await;
+                if let Err(e) = sent {
                     // Not after New Chat or another account (give_back). One
                     // notice: on the file's chip, else the send's own.
                     let marked = composer
@@ -955,6 +967,8 @@ fn scope_of(stores: &Stores, cx: &App) -> (Option<String>, bool) {
 
 #[cfg(test)]
 mod tests {
+    mod earlier;
+
     use super::*;
     use conduit_components::theme::{ConduitTheme, DesignPrefs, composite};
 

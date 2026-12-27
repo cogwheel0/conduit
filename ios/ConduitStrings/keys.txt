@@ -305,6 +305,7 @@ code
 nextLabel
 previousLabel
 file
+unableToConnectServer
 unableToLoadImage
 imageFileType
 audioFileType
