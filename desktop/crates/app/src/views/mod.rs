@@ -23,6 +23,7 @@ pub mod dates;
 pub mod direct;
 pub mod folder_settings;
 pub mod forms;
+pub mod held_file;
 pub mod hermes;
 pub mod hermes_cards;
 pub mod hermes_checkpoints_sheet;

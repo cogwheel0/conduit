@@ -399,3 +399,30 @@ mod columns_followups;
 mod list_tree;
 mod recording;
 mod saving;
+
+/// A file's name need not say what it is: its stored type counts as well. A web
+/// archive opens no app, but the sheet with its download.
+#[gpui_kit::test]
+fn a_notes_file_goes_by_its_type_too(cx: &mut gpui_kit::TestAppContext) {
+    use crate::views::{sheet, terminal::viewer::FileSheet};
+    let (_daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    for action in [FileAction::Open, FileAction::QuickLook] {
+        pane.update_in(vcx, |p, window, cx| {
+            let (id, name) = ("f1".to_string(), "ferry".to_string());
+            p.detail.as_mut().unwrap().files = vec![NoteFile {
+                id: id.clone(),
+                name: name.clone(),
+                size: None,
+                content_type: Some("application/x-webarchive".into()),
+            }];
+            p.file_action_for_tests(FileLink { id, name }, action, window, cx);
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            assert!(sheet::current::<FileSheet>(cx).is_some());
+            sheet::dismiss(cx);
+        });
+        vcx.run_until_parked();
+    }
+}
