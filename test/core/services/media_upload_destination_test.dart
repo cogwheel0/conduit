@@ -355,6 +355,60 @@ void main() {
     );
   });
 
+  // One path can be attached in two chats. The second file went by the first
+  // one's chat and model, or waited behind it for ever.
+  group('a file attached in two chats', () {
+    Future<void> attachAgain(ProviderContainer container, String name) {
+      final picked = File('${directory.path}/$name');
+      container.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: picked, displayName: name),
+      ]);
+      return container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: picked.path, fileName: name, fileSize: 3);
+    }
+
+    test('goes in each where its own model has it', () async {
+      final chat = _chat(ChatStorageKind.openWebUi);
+      final container = await start(onDevice, chat: chat);
+      final first = attach(container, 'chart.png');
+      await encoding.future;
+      open(container, other, plain);
+      final second = attachAgain(container, 'chart.png');
+      await pumpEventQueue();
+      expect(uploaded, isEmpty);
+      letEncode.complete();
+      await Future.wait([first, second]);
+      await pumpEventQueue(times: 200);
+
+      expect(ids(container), {'chart.png': 'server-chart.png'});
+      expect(uploaded, ['chart.png']);
+      open(container, chat, onDevice);
+      expect(ids(container)['chart.png'], startsWith('data:image/'));
+    });
+
+    test('does not wait behind one that waits for a model', () async {
+      final container = await start(null);
+      final first = attach(container, 'tides.txt').catchError((Object _) {});
+      await pumpEventQueue();
+      open(container, other, plain);
+      await attachAgain(container, 'tides.txt');
+      expect(ids(container), {'tides.txt': 'server-tides.txt'});
+      await first;
+      await pumpEventQueue();
+
+      container.read(activeConversationProvider.notifier).clear();
+      container.read(selectedModelProvider.notifier).set(onDevice);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.pending,
+      );
+      await pumpEventQueue(times: 200);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+      expect(uploaded, ['tides.txt']);
+    });
+  });
+
   test("a chat's limits count its own files", () async {
     final container = await start(
       onDevice,

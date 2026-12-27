@@ -182,9 +182,8 @@ class DraftBoxes {
   AttachedFilesNotifier? _box;
   final _whenEmpty = <void Function()>{};
 
-  /// The chat about to be opened, and whether the new chat left for it was a
-  /// temporary one.
-  ({String chat, bool temporary})? _opening;
+  /// The chat about to be opened.
+  String? _opening;
 
   /// Whether a new chat's box holds files, for the temporary switch
   /// (`TemporaryChatEnabled`): the box reads that, and so cannot be watched by
@@ -197,11 +196,7 @@ class DraftBoxes {
   /// [chat] is about to be opened. Without this word a chat that follows a new
   /// one is the one its send made, and keeps its files.
   void opening(Conversation chat) {
-    if (_box == null) return;
-    _opening = (
-      chat: conversationScopedId(chat),
-      temporary: _ref.read(temporaryChatEnabledProvider),
-    );
+    if (_box != null) _opening = conversationScopedId(chat);
   }
 
   bool _apart = false;
@@ -262,7 +257,8 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
 
   /// The chat a file was added in (null: a new one) and the model it had then,
   /// where that was known.
-  final _addedIn = Expando<({Conversation? chat, Model? model})>();
+  final _addedIn = Expando<({Conversation? chat, Model? model, int order})>();
+  int _added = 0;
   _Draft? _shown;
 
   /// The state, for who asks while it is worked out.
@@ -298,21 +294,23 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     final left = _shown;
     final leftId = _chatId;
     _chatId = ref.read(activeConversationProvider)?.id;
-    if (left != null && left.chat == scopedId && left.newChat == newChat) {
-      return _files;
-    }
-    final last = _told._opening;
-    final opening = last?.chat == scopedId ? last : null;
+    final next = (
+      chat: scopedId,
+      newChat: newChat,
+      temporary: scopedId == null && ref.watch(temporaryChatEnabledProvider),
+    );
+    if (left == next) return _files;
+    final opened = scopedId != null && _told._opening == scopedId;
     _told._opening = null;
-    final temporary =
-        scopedId == null && ref.read(temporaryChatEnabledProvider);
-    final next = (chat: scopedId, newChat: newChat, temporary: temporary);
     _shown = next;
     final files = _files;
     if (left == null) return files;
 
     final bool Function(FileUploadState) goesAlong;
-    if (scopedId == null) {
+    if (left.chat == null && scopedId == null && left.newChat == newChat) {
+      // Its temporary switch was turned: what is shown stays, as the words do.
+      goesAlong = (_) => true;
+    } else if (scopedId == null) {
       // A new chat whose model the app settled late takes what was put in it
       // since it began, unless words typed there stay behind.
       final settled =
@@ -324,7 +322,7 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     } else {
       // The new chat a send just made, or the same chat under another id.
       final same =
-          opening == null &&
+          !opened &&
           (left.chat == null && !_told._apart ||
               leftId == _chatId ||
               (ref
@@ -339,12 +337,7 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
         if (!goes.contains(file)) file,
     ];
     if (stays.isNotEmpty) {
-      final own = (
-        chat: left.chat,
-        newChat: left.newChat,
-        temporary: left.chat == null && (opening?.temporary ?? temporary),
-      );
-      _aside[own] = [...?_aside[own], ...stays];
+      _aside[left] = [...?_aside[left], ...stays];
     }
     final back = _aside.remove(next) ?? const <FileUploadState>[];
     _cameBack = Set.identity()..addAll(scopedId == null ? back : const []);
@@ -408,8 +401,27 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
 
   /// What an upload of [file] that begins once its chat is left goes by; null
   /// while the file is in the shown box.
-  ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) =>
-      isAside(file) ? _addedIn[file!] ?? (chat: null, model: null) : null;
+  ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) {
+    if (!isAside(file)) return null;
+    final added = _addedIn[file!];
+    return (chat: added?.chat, model: added?.model);
+  }
+
+  /// Of [files], the one added last, whichever chat's box it is in.
+  FileUploadState? newestOf(Iterable<FileUploadState> files) {
+    int order(FileUploadState file) => _addedIn[file]?.order ?? 0;
+    return files.fold<FileUploadState?>(
+      null,
+      (newest, file) =>
+          newest == null || order(file) >= order(newest) ? file : newest,
+    );
+  }
+
+  /// Whether both are in boxes, and not in the same one.
+  bool inTwoChats(FileUploadState? a, FileUploadState? b) =>
+      everywhere.any((file) => identical(file, a)) &&
+      everywhere.any((file) => identical(file, b)) &&
+      !identical(boxOf(a), boxOf(b));
 
   /// Changes every box by [change], and tells of the shown one alone.
   void _changeAll(
@@ -457,7 +469,7 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
         _ => null,
       };
       for (final file in newStates) {
-        _addedIn[file] = (chat: chat, model: model);
+        _addedIn[file] = (chat: chat, model: model, order: ++_added);
       }
     }
     state = [...state, ...newStates];
@@ -519,6 +531,7 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
+      _addedIn[next] ??= _addedIn[previous];
       if (_cameBack.remove(previous)) _cameBack.add(next);
     }
     return next;

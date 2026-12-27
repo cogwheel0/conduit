@@ -261,6 +261,24 @@ void main() {
     check(shown()).deepEquals(['quiet.png']);
   });
 
+  // The words are back as the switch is turned; the files were not.
+  test('the files of a temporary new chat are back once the switch is on '
+      'again, beside those there', () {
+    start(_serverModel);
+    final temporary = container.read(temporaryChatEnabledProvider.notifier);
+    temporary.set(true);
+    attach('quiet.png');
+    open('a');
+    newChat();
+    check(shown()).isEmpty();
+    attach('open.png');
+
+    temporary.set(true);
+    check(shown()).deepEquals(['quiet.png', 'open.png']);
+    temporary.set(false);
+    check(shown()).deepEquals(['quiet.png', 'open.png']);
+  });
+
   // The words have a draft of their own for a new chat with a Hermes model.
   test('files leave with the words when a Hermes model is picked, and come '
       'back with the other', () {

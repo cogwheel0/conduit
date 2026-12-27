@@ -698,9 +698,19 @@ class MediaUploadCoordinator {
     FileUploadState? attachment,
   }) {
     final existing = _inflight[filePath];
+    FileUploadState? displaced;
     if (existing != null && existing.isJoinable) {
-      _failJoinedAttachmentWhenSettled(filePath, existing);
-      return (inflight: existing, started: false);
+      final owner = existing.attachmentOwner;
+      final next = attachment ?? _box.newestOf(_waitingInTray(filePath));
+      if (!existing.waitsForModel || !_box.inTwoChats(next, owner)) {
+        _failJoinedAttachmentWhenSettled(filePath, existing);
+        return (inflight: existing, started: false);
+      }
+      // It waits for its own chat's model, which can take for ever: this one
+      // goes first.
+      displaced = owner;
+      _inflight.remove(filePath);
+      unawaited(existing.cancel());
     }
 
     final generation = ++_nextGeneration;
@@ -726,6 +736,10 @@ class MediaUploadCoordinator {
       inflight: inflight,
     );
     inflight.bindTerminal(terminal);
+    if (displaced case final waits?) {
+      void again([Object? _]) => _startAnew(waits);
+      unawaited(terminal.then<void>(again, onError: again));
+    }
     return (inflight: inflight, started: true);
   }
 
@@ -1007,7 +1021,7 @@ class MediaUploadCoordinator {
     if (owner != null && (_heldByQueuedDraft(owner) || _inTray(owner))) return;
     // Of several at one pathname, the one attached last has no upload yet.
     final attachment =
-        _waitingInTray(filePath).lastOrNull ?? _trayAttachment(filePath);
+        _box.newestOf(_waitingInTray(filePath)) ?? _trayAttachment(filePath);
     if (attachment != null) inflight.captureAttachment(attachment);
   }
 
@@ -1024,8 +1038,10 @@ class MediaUploadCoordinator {
     UploadAttempt inflight,
   ) {
     final owner = inflight.attachmentOwner;
-    final joined = _waitingInTray(filePath).lastOrNull;
+    final joined = _box.newestOf(_waitingInTray(filePath));
     if (joined == null || owner == null || identical(joined, owner)) return;
+    // Another chat's file gets an upload of its own then.
+    final apart = _box.inTwoChats(joined, owner);
     // Asked now, for the chat and the model it is attached in; the answer can
     // take a while, and nothing asked later may stand in for it.
     Future<void>? settlingPlace;
@@ -1047,6 +1063,7 @@ class MediaUploadCoordinator {
     }
 
     void fail() {
+      if (apart) return _startAnew(joined);
       try {
         final failed = FileUploadState(
           file: joined.file,
@@ -1217,6 +1234,9 @@ final class UploadAttempt {
 
   final int generation;
   bool _cancelled = false;
+
+  /// It has not begun: its chat has no model yet.
+  bool waitsForModel = false;
 
   /// Its file left the message unsent for good.
   bool givenUp = false;
