@@ -782,7 +782,7 @@ class AdaptiveListTile extends StatelessWidget {
         child: tile,
       );
     }
-    return tile;
+    return Semantics(selected: selected ? true : null, child: tile);
   }
 }
 

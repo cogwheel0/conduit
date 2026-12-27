@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -32,9 +33,12 @@ class _FixedPersonalization extends PersonalizationSettings {
   Future<ServerUserSettings> build() async => const ServerUserSettings();
 }
 
-class _EmptySelected extends SelectedModel {
+class _FixedSelected extends SelectedModel {
+  _FixedSelected(this._model);
+  final Model? _model;
+
   @override
-  Model? build() => null;
+  Model? build() => _model;
 }
 
 class _NoProfiles extends DirectConnectionProfilesController {
@@ -54,30 +58,17 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> openMoreModels(
-    WidgetTester tester, {
-    List<Model>? models,
+  Future<void> pumpSheet(
+    WidgetTester tester,
+    List<Model> models, {
+    Model? selected,
     List<String> pinned = const [],
-    String shown = 'bravo-two',
   }) async {
-    // The first four models are featured; the rest of the second endpoint
-    // lands in its own section under more models.
-    models ??= libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'Alpha': <String, dynamic>{'order': 0},
-        'Bravo': <String, dynamic>{'order': 1},
-      },
-      models: const <String, List<String>>{
-        'Alpha': <String>['alpha-one', 'alpha-two', 'alpha-three'],
-        'Bravo': <String>['bravo-one', 'bravo-two', 'bravo-three'],
-      },
-    );
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(_EmptySelected.new),
+        selectedModelProvider.overrideWith(() => _FixedSelected(selected)),
         activeConversationProvider.overrideWith(_NoActive.new),
         personalizationSettingsProvider.overrideWith(_FixedPersonalization.new),
         directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
@@ -102,6 +93,28 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> openMoreModels(
+    WidgetTester tester, {
+    List<Model>? models,
+    List<String> pinned = const [],
+    String shown = 'bravo-two',
+  }) async {
+    // The first four models are featured; the rest of the second endpoint
+    // lands in its own section under more models.
+    models ??= libreChatCatalog(
+      startupConfig: const <String, dynamic>{},
+      endpoints: const <String, dynamic>{
+        'Alpha': <String, dynamic>{'order': 0},
+        'Bravo': <String, dynamic>{'order': 1},
+      },
+      models: const <String, List<String>>{
+        'Alpha': <String>['alpha-one', 'alpha-two', 'alpha-three'],
+        'Bravo': <String>['bravo-one', 'bravo-two', 'bravo-three'],
+      },
+    );
+    await pumpSheet(tester, models, pinned: pinned);
     await tester.tap(find.text('More Models'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text(shown), findsOneWidget);
@@ -132,6 +145,49 @@ void main() {
       tester.getSemantics(title),
       isSemantics(hasExpandedState: true, isExpanded: false),
     );
+    semantics.dispose();
+  });
+
+  testWidgets('a screen reader hears which model is chosen, and whether Fast '
+      'Tier is on', (tester) async {
+    final semantics = tester.ensureSemantics();
+    Model hermes(String name) => hermesDesktopModel(
+      modelId: name,
+      name: name,
+      provider: 'harbor',
+      supportsFast: true,
+    );
+    final chosen = hermes('tide-large');
+    await pumpSheet(tester, [chosen, hermes('tide-small')], selected: chosen);
+
+    Finder row(String name) => find.ancestor(
+      of: find.text(name),
+      matching: find.byType(ModelListTile),
+    );
+    expect(
+      tester.getSemantics(row('tide-large')),
+      isSemantics(isSelected: true, hasTapAction: true),
+    );
+    expect(
+      tester.getSemantics(row('tide-small')),
+      isSemantics(isSelected: false, hasTapAction: true),
+    );
+
+    // Its name alone: the state is the platform's to say.
+    final fast = find.semantics.byLabel('Fast Tier');
+    for (final on in [false, true]) {
+      expect(
+        fast,
+        isSemantics(
+          label: 'Fast Tier',
+          hasToggledState: true,
+          isToggled: on,
+          hasTapAction: true,
+        ),
+      );
+      tester.semantics.tap(fast);
+      await tester.pump();
+    }
     semantics.dispose();
   });
 
