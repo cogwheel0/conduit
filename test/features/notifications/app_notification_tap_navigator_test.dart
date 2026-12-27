@@ -38,6 +38,8 @@ import 'package:material_ui/material_ui.dart' as app;
 
 import 'support/chat_stubs.dart';
 
+import '../../support/attached_router.dart';
+
 /// Calls [onRead] as the database is read.
 final class _ReadHook extends QueryInterceptor {
   void Function()? onRead;
@@ -171,8 +173,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
     }
 
     test('a temporary chat still open is gone back to, not loaded', () async {
@@ -266,7 +267,6 @@ void main() {
             .openOpenWebUiChat('c1', stillLatest: () => latest);
         check(NavigationService.currentRoute)
             .equals(latest ? '/chat' : '/channel/general');
-        NavigationService.detachRouter();
       }
     });
 
@@ -346,8 +346,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -414,27 +413,42 @@ void main() {
 
     late _Switches connections;
 
-    /// The app under an open Settings: what happens to it, in order.
-    /// [dismissed] is waited for by each request to close it.
+    /// The app under an open Settings: what happens to it, in order. iOS
+    /// answers a request to close it after [answers], and says that it has
+    /// gone after [gone].
     Future<(AppNotificationTapNavigator, List<String>)> underSettings(
       WidgetTester tester, {
       ConversationSelectionResult answer = committed,
-      Future<void> Function()? dismissed,
+      Future<void> Function()? answers,
+      Future<void>? gone,
     }) async {
       final order = <String>[];
+      final bridge = NativeSheetBridge.instance;
       final messenger = tester.binding.defaultBinaryMessenger;
       final dismissal = BasicMessageChannel<Object?>(
         'dev.flutter.pigeon.conduit.NativeSheetHostApi.dismiss',
         NativeSheetHostApi.pigeonChannelCodec,
       );
       messenger.setMockDecodedMessageHandler<Object?>(dismissal, (_) async {
-        order.add('closed');
-        await dismissed?.call();
+        order.add('asked to close');
+        await answers?.call();
+        unawaited(
+          Future(() async {
+            await gone;
+            if (!bridge.settingsSheetOpen) return;
+            order.add('closed');
+            bridge.onDismissed();
+          }),
+        );
         return <Object?>[true];
       });
-      NativeSheetBridge.instance.debugIsIOSOverride = true;
+      bridge
+        ..debugIsIOSOverride = true
+        ..debugSettingsSheetOpen = true;
       addTearDown(() {
-        NativeSheetBridge.instance.debugIsIOSOverride = null;
+        bridge
+          ..debugIsIOSOverride = null
+          ..debugSettingsSheetOpen = false;
         messenger.setMockDecodedMessageHandler<Object?>(dismissal, null);
       });
       final container = ProviderContainer(
@@ -470,8 +484,7 @@ void main() {
       );
       addTearDown(router.dispose);
       router.routerDelegate.addListener(() => order.add('shown'));
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -650,8 +663,11 @@ void main() {
           final l10n = AppLocalizations.of(
             NavigationService.navigatorKey.currentContext!,
           )!;
-          check(order.contains('closed')).equals(shows);
+          check(order.contains('asked to close')).equals(shows);
+          check(NativeSheetBridge.instance.settingsSheetOpen).equals(!shows);
           if (page != null) {
+            // Nothing newer can come between the tap and its page.
+            check(order.first).equals('shown');
             check(find.text('at $page').evaluate()).isNotEmpty();
           }
           if (says != null) {
@@ -680,7 +696,7 @@ void main() {
         final first = Completer<void>();
         final (navigator, _) = await underSettings(
           tester,
-          dismissed: slowFirst(first),
+          answers: slowFirst(first),
         );
         open(navigator);
         await tester.pump();
@@ -698,7 +714,7 @@ void main() {
       final first = Completer<void>();
       final (navigator, _) = await underSettings(
         tester,
-        dismissed: slowFirst(first),
+        answers: slowFirst(first),
       );
       final used = navigator.useHermesConnection('conn-work');
       await tester.pump();
@@ -715,7 +731,7 @@ void main() {
       final gone = Completer<void>();
       final (navigator, _) = await underSettings(
         tester,
-        dismissed: () => gone.future,
+        gone: gone.future,
       );
       unawaited(navigator.confirmSwitchStopsReply());
       await tester.pump(const Duration(milliseconds: 100));
@@ -825,8 +841,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        NavigationService.attachRouter(router);
-        addTearDown(NavigationService.detachRouter);
+        attachRouterForTest(router);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,

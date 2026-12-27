@@ -12,6 +12,7 @@ import '../../features/chat/providers/text_to_speech_provider.dart';
 import 'native_voice_samples.dart';
 
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show modelControlChoicesProvider, modelControlStates;
@@ -184,8 +185,9 @@ class NativeSheetHydrationService {
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
 
-  /// The Auto-Send switch that counts, followed while Voice is on screen.
-  ProviderSubscription<AutoSendSwitch>? _autoSend;
+  /// The Auto-Send switch that counts, and the one for reading finished
+  /// answers, followed while Voice is on screen.
+  ProviderSubscription<AccountOrDeviceSwitch>? _autoSend, _readFinished;
 
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;

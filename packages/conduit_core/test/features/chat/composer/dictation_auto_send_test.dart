@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -338,7 +339,7 @@ void main() {
       await pumpEventQueue();
       check(on(container)).isTrue();
 
-      readDictationAutoSendAnew(container.invalidate);
+      readAccountSwitchesAnew(container.invalidate);
       check(on(container)).isTrue();
       await pumpEventQueue();
       check(on(container)).isFalse();
@@ -364,6 +365,39 @@ void main() {
       check(await direction(account)).equals(ChatTextDirection.leftToRight);
     });
 
+    test('reading finished answers is the account\'s in its chats, this '
+        'device\'s in others, and off in both at first', () async {
+      server.settings = {
+        'ui': {'theme': 'dark'},
+      };
+      final accounts = open();
+      final device = open(model: rig);
+      bool reads(ProviderContainer container) =>
+          container.read(readFinishedAnswersProvider);
+      for (final container in [accounts, device]) {
+        container.listen(readFinishedAnswersProvider, (_, _) {});
+      }
+      await pumpEventQueue();
+      check([reads(accounts), reads(device)]).deepEquals([false, false]);
+      check(accounts.read(readFinishedAnswersSwitchProvider))
+          .equals((on: false, account: true));
+
+      await device
+          .read(readFinishedAnswersProvider.notifier)
+          .set(true, account: false);
+      check([reads(accounts), reads(device)]).deepEquals([false, true]);
+      check(server.settings['ui'] as Map).deepEquals({'theme': 'dark'});
+      // It is there again after a start.
+      check(open(model: rig).read(readFinishedAnswersProvider)).isTrue();
+
+      await accounts
+          .read(readFinishedAnswersProvider.notifier)
+          .set(true, account: true);
+      check(reads(accounts)).isTrue();
+      check(server.settings['ui'] as Map)
+          .deepEquals({'theme': 'dark', 'responseAutoPlayback': true});
+    });
+
     test('is off as soon as one of its two reads fails', () async {
       final defaults = Completer<void>();
       final flaky = _Flaky(server, defaults.future);
@@ -371,7 +405,7 @@ void main() {
       await turnedOn(container);
 
       flaky.fails = true;
-      readDictationAutoSendAnew(container.invalidate);
+      readAccountSwitchesAnew(container.invalidate);
       await pumpEventQueue();
       check(on(container)).isFalse();
       defaults.complete();

@@ -207,6 +207,8 @@
   "voiceStatusRecording": "녹음 중…",
   "voiceHoldToTalk": "누르고 말하기",
   "voiceAutoSend": "자동 전송",
+  "readFinishedAnswers": "답변 자동 재생",
+  "readFinishedAnswersDescription": "답변이 끝나면 소리 내어 읽어 줍니다.",
   "voiceTranscript": "전사",
   "voicePromptSpeakNow": "지금 말하세요…",
   "voicePromptTapStart": "시작을 탭하여 시작",

@@ -11,7 +11,6 @@ import 'package:conduit/features/chat/widgets/enhanced_image_attachment.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
-import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -39,6 +38,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/attached_router.dart';
 
 const _shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
 const _pathChannel = MethodChannel('plugins.flutter.io/path_provider');
@@ -199,8 +200,6 @@ void main() {
   late bool sessionTaken;
 
   setUp(() {
-    // Another file's router, closed since, can still be attached.
-    NavigationService.detachRouter();
     sessionTaken = true;
     temp = Directory.systemTemp.createTempSync('linked-file-test');
     shared = [];
@@ -500,9 +499,8 @@ void main() {
           GoRoute(path: '/channel/:id', builder: (_, _) => const SizedBox()),
         ],
       );
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       addTearDown(router.dispose);
-      addTearDown(NavigationService.detachRouter);
     });
 
     /// The channel and thread the app was sent to; null when it stayed.

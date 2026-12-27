@@ -404,6 +404,12 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     return toggleForMessage(messageId: messageId, text: text);
   }
 
+  /// Ends the reading of answer [messageId], also one still on its way, and
+  /// leaves any other alone.
+  Future<void> stopReading(String messageId) async {
+    if (ref.mounted && state.activeMessageId == messageId) await stop();
+  }
+
   static const _samplePrefix = 'tts_sample:';
 
   /// The voice list that asked for the last sample.

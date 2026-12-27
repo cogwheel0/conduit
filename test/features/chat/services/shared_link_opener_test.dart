@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/attached_router.dart';
+
 /// Answers each link with the next of [openings].
 class _Selection extends ConversationSelection {
   _Selection(this.openings);
@@ -143,8 +145,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       late BuildContext tapped;
       final slow = _Slow();
       await _pump(tester, slow, (context) => tapped = context, router: router);

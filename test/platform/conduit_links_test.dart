@@ -25,6 +25,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/attached_router.dart';
+
 const _model = Model(id: 'finch', name: 'Finch');
 const _server = ServerConfig(
   id: 'home',
@@ -87,8 +89,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),

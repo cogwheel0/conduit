@@ -826,6 +826,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Automatycznie odtwarzaj odpowiedź",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Czyta na głos każdą odpowiedź po jej zakończeniu.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Transkrypcja",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
