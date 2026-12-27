@@ -10,6 +10,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -34,6 +36,9 @@ enum NoteAudioNotice {
 
   /// Staging or uploading failed; the recording is kept for a retry.
   uploadFailed,
+
+  /// The same, as the server takes files at its https address only.
+  needsHttps,
 
   /// A pending recording was removed.
   removed,
@@ -687,7 +692,11 @@ class NoteAttachmentsController {
           if (kept && (showFeedback || _toRemove.contains(id))) {
             _onNotice(NoteAudioNotice.recordingSaved);
           } else if (showFeedback) {
-            _onNotice(NoteAudioNotice.uploadFailed);
+            _onNotice(
+              result.lastError == kHttpsOnlyError
+                  ? NoteAudioNotice.needsHttps
+                  : NoteAudioNotice.uploadFailed,
+            );
           }
         }
       }

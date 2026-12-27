@@ -55,7 +55,7 @@ final recordingLocalUnavailableProvider =
       ),
     );
 
-enum _RecordingError { export, transcription, discard, capture }
+enum _RecordingError { export, transcription, needsHttps, discard, capture }
 
 /// Recoverable audio is part of the unsent draft, never chat history. Keying
 /// this widget by its owner also retires pending transcription UI when
@@ -130,6 +130,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       kind: switch (newest.value.kind) {
         ComposerRecordingFailure.capture => _RecordingError.capture,
         ComposerRecordingFailure.transcription => _RecordingError.transcription,
+        ComposerRecordingFailure.needsHttps => _RecordingError.needsHttps,
       },
     );
   }
@@ -408,6 +409,8 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                                 l10n.recordingExportFailed,
                               _RecordingError.transcription =>
                                 l10n.recordingTranscriptionFailed,
+                              _RecordingError.needsHttps =>
+                                l10n.serverTakesFilesHttpsOnly,
                               _RecordingError.discard =>
                                 l10n.recordingDiscardFailed,
                               _RecordingError.capture =>

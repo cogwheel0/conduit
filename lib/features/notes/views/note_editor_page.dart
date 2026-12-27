@@ -764,6 +764,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         );
       case NoteAudioNotice.uploadFailed:
         _showError(l10n.failedToUploadAudio);
+      case NoteAudioNotice.needsHttps:
+        _showError(l10n.serverTakesFilesHttpsOnly);
       case NoteAudioNotice.removed:
         ConduitHaptics.lightImpact();
         AdaptiveSnackBar.show(

@@ -25,6 +25,7 @@ import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1031,6 +1032,11 @@ void main() {
       final notice = rig.row(_root, '$_root-notice')!;
       check(notice.title).equals('Too many files.');
       check(notice.sfSymbol).equals('exclamationmark.triangle');
+
+      browser.failure = _sentOnToHttps();
+      await rig.change(_row('upload', _key, ''));
+      check(rig.row(_root, '$_root-notice')!.title)
+          .equals(_l10n.serverTakesFilesHttpsOnly);
     });
 
     testWidgets('the owner may also delete a file it removes; another may '
@@ -1378,4 +1384,19 @@ void main() {
       check(rig.row(form, name)!.value).equals('');
     });
   });
+}
+
+DioException _sentOnToHttps() {
+  final options = RequestOptions(path: 'http://chat.example/api/v1/files/');
+  return DioException.badResponse(
+    statusCode: 301,
+    requestOptions: options,
+    response: Response<void>(
+      requestOptions: options,
+      statusCode: 301,
+      headers: Headers.fromMap({
+        'location': ['https://chat.example/api/v1/files/'],
+      }),
+    ),
+  );
 }

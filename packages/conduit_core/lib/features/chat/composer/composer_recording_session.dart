@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/capture_ports.dart';
 
@@ -184,9 +186,14 @@ Future<void> transcribeComposerRecording({
       insert(text.trim());
       store.clearFailure(id);
     }
-  } catch (_) {
+  } catch (error) {
     if (current()) {
-      store.noteFailure(id, ComposerRecordingFailure.transcription);
+      store.noteFailure(
+        id,
+        failedForHttps(error)
+            ? ComposerRecordingFailure.needsHttps
+            : ComposerRecordingFailure.transcription,
+      );
     }
   }
 }

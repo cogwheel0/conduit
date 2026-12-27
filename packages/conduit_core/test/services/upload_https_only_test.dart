@@ -31,6 +31,7 @@ import '../support/on_fake_time.dart';
 /// [redirects].
 final class _Server implements HttpClientAdapter {
   bool redirects = true;
+  int status = 301;
 
   /// What each request ends in instead of an answer.
   Exception Function(RequestOptions options)? failure;
@@ -74,7 +75,7 @@ final class _Server implements HttpClientAdapter {
     await held[options.uri.path]?.future;
     return ResponseBody.fromString(
       sentOn ? '' : '{"id":"file-1","text":"high water"}',
-      sentOn ? 301 : 200,
+      sentOn ? status : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
         if (sentOn)
@@ -423,6 +424,24 @@ void main() {
     }
     check(server.files).isEmpty();
   });
+
+  test('a file stays after a read was sent on with 303, too', () async {
+    server.status = 303;
+    await api.getUserPermissions();
+    check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+    check(server.files).isEmpty();
+  });
+
+  test(
+    'a file answered with 303 has arrived, and holds back no other',
+    () async {
+      server.status = 303;
+      for (var time = 0; time < 2; time++) {
+        check(await api.uploadFile(file.path, 'tides.txt')).equals('file-1');
+      }
+      check(server.files).length.equals(2);
+    },
+  );
 
   test('a file for a LibreChat server stays, too', () async {
     final client = LibreChatHttpClient(

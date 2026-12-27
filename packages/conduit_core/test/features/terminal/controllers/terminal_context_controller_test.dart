@@ -11,6 +11,7 @@ import 'package:conduit_core/features/terminal/services/terminal_port_preview.da
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:dio/dio.dart' hide ProgressCallback;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -1211,6 +1212,63 @@ void main() {
       }
     });
   });
+
+  for (final (kind, failure) in [
+    (TerminalServerKind.system, TerminalBrowserFailure.uploadNeedsHttps),
+    // Its address is not among the accounts'.
+    (TerminalServerKind.direct, TerminalBrowserFailure.upload),
+  ]) {
+    test('a file for a ${kind.name} terminal that takes it at https only '
+        'fails as ${failure.name}', () async {
+      final service = _MockTerminalService();
+      final server = TerminalServerInfo(
+        kind: kind,
+        selectionId: 'harbour',
+        baseUrl: Uri.parse('http://chat.example'),
+      );
+      final harness = _TerminalControllerHarness(
+        _FakeTerminalGateway(service: service)..selectedServer = server,
+      );
+      addTearDown(harness.dispose);
+      harness.platform.picked = const TerminalUploadFile(
+        name: 'tides.txt',
+        path: '/tides.txt',
+      );
+      when(
+        () => service.uploadFile(
+          server,
+          '/',
+          '/tides.txt',
+          'tides.txt',
+          sessionScopeId: 'scope',
+        ),
+      ).thenThrow(_sentOnToHttps());
+      await harness.browser.pickAndUploadFile(
+        TerminalBrowserOperationContext(
+          service: service,
+          server: server,
+          sessionScopeId: 'scope',
+          currentPath: '/',
+        ),
+      );
+      check(harness.browserFailures).deepEquals([failure]);
+    });
+  }
+}
+
+DioException _sentOnToHttps() {
+  final options = RequestOptions(path: 'http://chat.example/api/v1/files/');
+  return DioException.badResponse(
+    statusCode: 301,
+    requestOptions: options,
+    response: Response<void>(
+      requestOptions: options,
+      statusCode: 301,
+      headers: Headers.fromMap({
+        'location': ['https://chat.example/api/v1/files/'],
+      }),
+    ),
+  );
 }
 
 final class _TerminalControllerHarness {
@@ -1228,7 +1286,7 @@ final class _TerminalControllerHarness {
       gateway: gateway,
       platformGateway: platform,
       isCurrentContext: isCurrentContext,
-      onFailure: (_) {},
+      onFailure: browserFailures.add,
     );
     context = TerminalContextController(
       gateway: gateway,
@@ -1244,6 +1302,7 @@ final class _TerminalControllerHarness {
   final _FakeTerminalPlatformGateway platform = _FakeTerminalPlatformGateway();
   final FakeTerminalScreen screen = FakeTerminalScreen();
   final List<TerminalContextFailure> failures = [];
+  final List<TerminalBrowserFailure> browserFailures = [];
   late final TerminalSessionController session;
   late final TerminalBrowserController browser;
   late final TerminalContextController context;
@@ -1350,7 +1409,8 @@ final class _FakeTerminalPlatformGateway
   bool previewSharesAppStore = false;
 
   @override
-  Future<TerminalUploadFile?> pickUploadFile() async => null;
+  Future<TerminalUploadFile?> pickUploadFile() async => picked;
+  TerminalUploadFile? picked;
 
   @override
   Future<void> saveDownload(TerminalDownloadedFile downloaded) async {}
