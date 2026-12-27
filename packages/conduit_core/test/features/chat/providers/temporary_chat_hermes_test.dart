@@ -77,6 +77,9 @@ final class _Api extends HermesApiService {
 
   final runs = <(List<String> before, String question)>[];
 
+  /// What comes back for a run's start, in place of the run.
+  Object? startFails;
+
   @override
   Future<String> createSession({
     String? title,
@@ -99,6 +102,7 @@ final class _Api extends HermesApiService {
       ],
       input,
     ));
+    if (startFails case final error?) throw error;
     return 'run-${runs.length}';
   }
 
@@ -124,6 +128,12 @@ final class _Desktop extends HermesApiService
   final asked = <String?>[];
   bool opensSessions = true;
 
+  /// Whether the gateway took the prompt; where not, the turn ends without it.
+  bool takesPrompts = true;
+
+  /// What the start of a turn waits for.
+  Future<void>? hold;
+
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
     String id,
@@ -148,12 +158,14 @@ final class _Desktop extends HermesApiService
     int? truncateSeenThroughRowId,
   }) async {
     asked.add(options.model);
+    await hold;
     return HermesResponseStream(
-      events: Stream.fromIterable(const [
-        HermesTokenDelta('Low at six.'),
-        HermesRunDone(),
+      events: Stream.fromIterable([
+        if (takesPrompts) const HermesTokenDelta('Low at six.'),
+        const HermesRunDone(),
       ]),
       sessionId: 'session-1',
+      promptAccepted: () => takesPrompts,
     );
   }
 }
@@ -483,6 +495,99 @@ void main() {
       check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
     },
   );
+
+  test('a turn that ends before Hermes Desktop takes its prompt leaves the '
+      'chat told to no one new', () async {
+    final service = _Desktop()..takesPrompts = false;
+    final container = await opened(service);
+    pick(container, heron);
+    final earlier = await askedBy(durableSend(container, 'Low tide?', null));
+    await durableSend(
+      container,
+      'Low tide?',
+      null,
+      agreed: EarlierMessagesYes(earlier),
+    );
+    check(service.asked).length.equals(1);
+    check(earlierMessagesNotSent(container)?.hermesKeeps).equals(true);
+    check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
+  });
+
+  test('an answer to a stopped turn that comes late leaves the chat to whoever '
+      'was asked since', () async {
+    final taken = Completer<void>();
+    final service = _Desktop()..hold = taken.future;
+    final container = await opened(service);
+    pick(container, heron);
+    final earlier = await askedBy(durableSend(container, 'Low tide?', null));
+    final stopped = durableSend(
+      container,
+      'Low tide?',
+      null,
+      agreed: EarlierMessagesYes(earlier),
+    );
+    while (service.asked.isEmpty) {
+      await pumpEventQueue();
+    }
+    container.read(stopGenerationProvider)();
+    await pumpEventQueue();
+
+    pick(container, reef);
+    final onReef = await askedBy(durableSend(container, 'And there?', null));
+    await durableSend(
+      container,
+      'And there?',
+      null,
+      agreed: EarlierMessagesYes(onReef),
+    );
+    taken.complete();
+    await stopped;
+    check(earlierMessagesNotSent(container)).isNull();
+    check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
+  });
+
+  DioException failed(DioExceptionType type, {int? status}) {
+    final request = RequestOptions(path: '/v1/runs');
+    return DioException(
+      requestOptions: request,
+      type: type,
+      response: status == null
+          ? null
+          : Response(requestOptions: request, statusCode: status),
+    );
+  }
+
+  for (final (what, error, told) in [
+    ('refuses', failed(DioExceptionType.badResponse, status: 422), false),
+    ('is never reached for', failed(DioExceptionType.connectionTimeout), false),
+    ('says nothing about', failed(DioExceptionType.receiveTimeout), true),
+    (
+      'saves for later',
+      HermesApiException(
+        requestOptions: RequestOptions(path: '/v1/runs'),
+        statusCode: 503,
+        code: HermesApiErrorCode.admissionQueued,
+      ),
+      true,
+    ),
+  ]) {
+    test('a run the Hermes API $what leaves the chat '
+        '${told ? 'told to it' : 'told to no one new'}', () async {
+      final service = _Api()..startFails = error;
+      final container = await opened(service);
+      pick(container, heron);
+      final earlier = await askedBy(durableSend(container, 'Low tide?', null));
+      await durableSend(
+        container,
+        'Low tide?',
+        null,
+        agreed: EarlierMessagesYes(earlier),
+      );
+      check(service.runs).length.equals(1);
+      check(earlierMessagesNotSent(container) == null).equals(told);
+      check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
+    });
+  }
 
   group('a new chat with Temporary Chat on', () {
     test('is not started, and goes once the switch is off', () async {

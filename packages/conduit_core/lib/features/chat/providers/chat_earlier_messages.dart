@@ -270,21 +270,28 @@ void _markHermesAskedNext(dynamic ref, Conversation? asked) {
   ref.read(activeConversationProvider.notifier).set(asHermesAskedNext(chat));
 }
 
-/// Marks [asked], the open temporary chat, as told to the Hermes connection in
-/// use, as its turn goes out.
-void _markToldToHermes(dynamic ref, Conversation? asked) {
-  final chat = _openForHermes(ref, asked);
-  if (chat == null) return;
+/// Marks [asked], the open temporary chat, as [told] to a Hermes connection,
+/// which has the turn answered by [answerId], or may have it. Not once a later
+/// turn is in the chat: that one went elsewhere, or makes its own mark.
+void _markToldToHermes(
+  dynamic ref,
+  Conversation? asked,
+  String answerId,
+  String told,
+) {
+  final Conversation? chat;
+  final List<ChatMessage> messages;
+  try {
+    chat = _openForHermes(ref, asked);
+    messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  } catch (_) {
+    // Gone with its window by the time Hermes answered.
+    return;
+  }
+  if (chat == null || messages.lastOrNull?.id != answerId) return;
   ref
       .read(activeConversationProvider.notifier)
-      .set(
-        asToldToHermes(
-          chat.copyWith(
-            messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
-          ),
-          _hermesToldNow(ref),
-        ),
-      );
+      .set(asToldToHermes(chat.copyWith(messages: messages), told));
 }
 
 typedef _NamedPlace = ({String name, String url});
