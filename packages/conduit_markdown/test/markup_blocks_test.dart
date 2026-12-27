@@ -129,13 +129,74 @@ void main() {
     expect(withoutBlocks(text, kinds), text);
     expect(holding.placesTried, lessThanOrEqualTo(text.length + 1));
   });
+
+  test('no list of sections makes a search go over a text again', () {
+    for (final (name, kinds) in [
+      ('every section', detailsBlocks),
+      ('any `<details`', anyDetailsBlocks),
+      ('tool calls', toolCallBlocks),
+      ("around a streaming answer's words", wrapperDetailsBlocks),
+    ]) {
+      final counted = <_CountingPattern>[];
+      Pattern? count(Pattern? pattern) {
+        if (pattern == null) return null;
+        counted.add(_CountingPattern(pattern));
+        return counted.last;
+      }
+
+      final counting = [
+        for (final kind in kinds)
+          MarkupBlock(
+            count(kind.opening)!,
+            hasAttributes: kind.hasAttributes,
+            holding: count(kind.holding),
+            heading: count(kind.heading),
+            closing: count(kind.closing),
+          ),
+      ];
+      for (final opening in openings.where((o) => o.startsWith('<details'))) {
+        for (final pattern in counted) {
+          pattern.placesTried = 0;
+        }
+        final text = opening * 1000;
+        expect(withoutBlocks(text, counting), text, reason: name);
+        for (final pattern in counted) {
+          expect(
+            pattern.placesTried,
+            // Each place and the end once, and an opening once more to see
+            // where it ends.
+            lessThanOrEqualTo(text.length + 1 + 1000),
+            reason: '$name: ${pattern.pattern} in $opening',
+          );
+        }
+      }
+    }
+  });
+
+  test('any `<details` goes up to the first closing tag, for what stands in '
+      'its place', () {
+    for (final (text, left) in const [
+      ('One<details type="a">x</details>two', 'One two'),
+      ('One<details x</details>two</details>', 'One two</details>'),
+      ('<details><details>x</details></details>', ' </details>'),
+      ('<details>1</details><details>2</details>', '  '),
+      ('One <details>two', 'One <details>two'),
+      ('<DETAILS>x</DETAILS>', '<DETAILS>x</DETAILS>'),
+    ]) {
+      expect(
+        withoutBlocks(text, anyDetailsBlocks, replacement: ' '),
+        left,
+        reason: text,
+      );
+    }
+  });
 }
 
-/// [text] as a pattern that counts the places it is tried at.
+/// [pattern], counting the places it is tried at.
 final class _CountingPattern implements Pattern {
-  _CountingPattern(this.text);
+  _CountingPattern(this.pattern);
 
-  final String text;
+  final Pattern pattern;
   int placesTried = 0;
 
   @override
@@ -145,6 +206,6 @@ final class _CountingPattern implements Pattern {
   @override
   Match? matchAsPrefix(String string, [int start = 0]) {
     placesTried++;
-    return text.matchAsPrefix(string, start);
+    return pattern.matchAsPrefix(string, start);
   }
 }

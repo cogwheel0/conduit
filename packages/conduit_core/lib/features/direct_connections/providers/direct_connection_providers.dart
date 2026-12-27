@@ -635,7 +635,8 @@ class DirectConnectionProfilesController
     }
     final persistedProfile = persisted.singleWhere((p) => p.id == profile.id);
     final transportChanged =
-        previous != null && _transportChanged(previous, persistedProfile);
+        previous != null &&
+        !asksDirectConnectionTheSame(previous, persistedProfile);
     if (transportChanged) {
       // The secure-store write is authoritative. Invalidate old routing
       // authority before publishing the new state so no watcher can target the
@@ -663,7 +664,8 @@ class DirectConnectionProfilesController
     final invalidatedProfileIds = <String>{};
     for (final oldProfile in previous) {
       final nextProfile = persistedById[oldProfile.id];
-      if (nextProfile == null || _transportChanged(oldProfile, nextProfile)) {
+      if (nextProfile == null ||
+          !asksDirectConnectionTheSame(oldProfile, nextProfile)) {
         invalidatedProfileIds.add(oldProfile.id);
         _invalidateDirectProfileTransportBestEffort(
           resources.clientPool,
@@ -877,7 +879,8 @@ class DirectConnectionProfilesController
     if (previous != null) {
       for (final oldProfile in previous) {
         final newProfile = nextById[oldProfile.id];
-        if (newProfile == null || _transportChanged(oldProfile, newProfile)) {
+        if (newProfile == null ||
+            !asksDirectConnectionTheSame(oldProfile, newProfile)) {
           invalidatedProfileIds.add(oldProfile.id);
           _invalidateDirectProfileTransportBestEffort(
             resources.clientPool,
@@ -1535,7 +1538,7 @@ class OpenWebUiDirectConnectionsController
         final newRecord = nextById[oldProfile.id];
         if (newRecord == null ||
             newRecord.index != oldRecord.index ||
-            _transportChanged(oldProfile, newRecord.profile)) {
+            !asksDirectConnectionTheSame(oldProfile, newRecord.profile)) {
           invalidatedProfileIds.add(oldProfile.id);
           _invalidateDirectProfileTransportBestEffort(
             cleanup.clientPool,
@@ -2679,17 +2682,6 @@ int _profileSignature(DirectConnectionProfile profile) => Object.hashAll([
   profile.mtlsPrivateKeyPassword,
   profile.tailscaleRouting,
 ]);
-
-bool _transportChanged(
-  DirectConnectionProfile previous,
-  DirectConnectionProfile next,
-) =>
-    _profileSignature(previous) != _profileSignature(next) ||
-    previous.enabled != next.enabled ||
-    !const ListEquality<Object?>().equals(
-      previous.manualModelIds,
-      next.manualModelIds,
-    );
 
 void _invalidateDirectProfileTransportBestEffort(
   DirectHttpClientPool pool,

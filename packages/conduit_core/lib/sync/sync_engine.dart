@@ -4,10 +4,14 @@ import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart'
+    show draftBoxesProvider;
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
@@ -773,7 +777,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       currentAccountId: () =>
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
-      serverAnswers: _serverAnswers,
+      serverAnswers: ref._serverAnswers,
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -802,7 +806,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           db: db!,
           locks: locks!,
           pull: pull,
-          serverAnswers: _serverAnswers,
+          serverAnswers: ref._serverAnswers,
           session: () =>
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
@@ -818,16 +822,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }
-
-  Future<bool> _needsHttps() async =>
-      ref.mounted &&
-      await ref.read(proxySignInNeededProvider.notifier).needsHttps();
-
-  Future<bool> _serverAnswers({bool refused = true}) async =>
-      ref.mounted &&
-      await ref
-          .read(proxySignInNeededProvider.notifier)
-          .serverAnswers(refused: refused);
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
@@ -897,8 +891,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _authEpoch == drainerAuthEpoch &&
           ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
-      serverAnswers: _serverAnswers,
-      needsHttps: _needsHttps,
+      serverAnswers: ref._serverAnswers,
+      needsHttps: ref._needsHttps,
       isCurrent: () =>
           ref.mounted &&
           identical(_boundDb, db) &&
@@ -1264,6 +1258,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final noteAdapter = _buildNoteAdapterForPull(cycleEpoch);
     AdapterPullResult? noteResult;
     int? previousNotesWatermark;
+    var notesLacking = const <String>{};
     if (noteAdapter != null) {
       try {
         previousNotesWatermark = await db.syncMetaDao.getNotesPullWatermark();
@@ -1279,6 +1274,12 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
+        // Before the outbox: a note whose delete goes out there was held.
+        final listed = noteAdapter.listedIds;
+        if (listed.isNotEmpty) {
+          final held = await db.notesDao.heldNoteDates();
+          notesLacking = listed.difference(held.keys.toSet());
+        }
         DebugLogger.log(
           'note-cycle-done',
           scope: 'sync/notes',
@@ -1359,7 +1360,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     await _reconcileChatsInCycle(ref, result);
     if (!_cycleStillBound(cycleEpoch, 'after-chat-reconcile')) return null;
     _readMissingChats(ref);
-    await _reconcileNotesInCycle(ref, noteAdapter?.listedIds ?? const {});
+    await _reconcileNotesInCycle(ref, notesLacking);
     if (!_cycleStillBound(cycleEpoch, 'after-note-reconcile')) return null;
 
     final foldersEnabled = result.foldersFeatureEnabled;

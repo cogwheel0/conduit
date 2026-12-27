@@ -356,6 +356,9 @@ Future<bool> resendEditedUserMessage(
 
   /// The person's yes to what this takes to the account's server.
   EarlierMessagesYes? agreed,
+
+  /// The model it was asked of; the chat's now without one.
+  TurnModel? model,
   // Its backend is waited for before the send counts the message itself.
 }) => onItsWay(ref, () async {
   var told = false;
@@ -384,12 +387,13 @@ Future<bool> resendEditedUserMessage(
     if (isCancelled?.call() ?? false) throw const ChatEditCancelledException();
   }
 
-  var asked = captureChatSendOwner(ref);
+  var asked = captureChatSendOwner(ref, model: model);
   Future<void>? prepare() {
     final prepared = prepareChatTurnBackend(
       ref,
       agreed: agreed,
       question: asked.question,
+      model: asked.model,
     );
     return prepared == null
         ? readyToTakeEarlierMessages(ref, agreed)
@@ -449,7 +453,7 @@ Future<bool> resendEditedUserMessage(
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
-    final selected = turnModelNow(ref, agreed);
+    final selected = turnModelNow(ref, agreed, asked.model);
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }
@@ -492,8 +496,12 @@ Future<bool> resendEditedUserMessage(
       messageId,
       includeTarget: false,
     );
-    if (takeAgreedEarlierMessages(ref, agreed)) {
-      asked = captureChatSendOwner(ref, question: asked.question);
+    if (takeAgreedEarlierMessages(ref, agreed, asked.model)) {
+      asked = captureChatSendOwner(
+        ref,
+        question: asked.question,
+        model: asked.model,
+      );
     }
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);

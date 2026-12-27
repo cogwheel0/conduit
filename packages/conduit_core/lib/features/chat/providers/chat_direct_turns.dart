@@ -1246,6 +1246,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   onRunStarting?.call();
   final accumulator = DirectStreamingAccumulator();
   var generatedImageBytes = 0;
+  var sawTerminalEvent = false;
   Object? terminalFailure;
   StackTrace? terminalFailureStack;
   var uiProjectionIsCurrent = false;
@@ -1262,7 +1263,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     );
     var cancellationWasSignalled = false;
     var ownerAuthWasRevoked = false;
-    var sawTerminalEvent = false;
     var leftOutShown = false;
     Completer<_DirectStreamMove>? pendingMove;
     ProviderSubscription<Object>? ownerAuthEpochSubscription;
@@ -1734,6 +1734,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       } catch (_) {}
     }
     if (!registry.isLatest(reservation)) return;
+    if (!sawTerminalEvent && registry.connectionChanged(reservation)) {
+      terminalFailure = _directRouteChangedWhileAnswering;
+      terminalFailureStack = StackTrace.current;
+    }
     ChatMessage partialAnswer() => assistantSeed.copyWith(
       content: accumulator.render(done: true),
       isStreaming: false,

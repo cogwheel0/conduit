@@ -221,7 +221,6 @@ Future<void>? requireChatBackendReady(
     model,
     conversation: conversation,
     temporary: temporary,
-    shows: !openChatDecides,
   );
 }
 
@@ -272,8 +271,7 @@ const Duration kAccountStoreOpening = Duration(seconds: 10);
 ///
 /// Afterwards the turn is still what was asked for: the same account at the
 /// same address, for one in the app's [openChat] that chat and its folder
-/// too, with nothing started or opened in between, and
-/// for one on the model the app [shows] that as well. Throws
+/// too, with nothing started or opened in between. Throws
 /// [ChatSendNotSent] otherwise, and when the store takes too long; and
 /// [ChatBackendNotReadyException] when it could not be opened. A new Direct
 /// chat is kept on this device then.
@@ -283,7 +281,6 @@ Future<void>? accountStoreForTurn(
   Conversation? conversation,
   bool? temporary,
   bool openChat = true,
-  bool shows = true,
 }) {
   final isTemporary = _isTemporary(ref, conversation, temporary);
   if (_accountStore(ref) != null ||
@@ -306,7 +303,6 @@ Future<void>? accountStoreForTurn(
       (ref.read(activeConversationProvider) as Conversation?)?.id,
       ref.read(pendingFolderIdProvider),
     ],
-    if (shows) (ref.read(selectedModelProvider) as Model?)?.id,
   ];
   final before = asked();
   final isolation = ref.read(

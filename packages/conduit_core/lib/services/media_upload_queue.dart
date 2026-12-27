@@ -130,31 +130,6 @@ extension _UploadExecution on MediaUploadCoordinator {
     return _ref.read(attachedFilesProvider.notifier);
   }
 
-  /// Uploads [file], whose path another chat's file had until now, unless it is
-  /// gone or has that one's result.
-  void _startAnew(FileUploadState file) {
-    final path = file.file.path;
-    if (!_waitingInTray(path).any((entry) => identical(entry, file))) return;
-    _startUpload(
-      filePath: path,
-      fileName: file.fileName,
-      fileSize: file.fileSize,
-      mimeType: null,
-      checksum: null,
-      attachment: file,
-    ).inflight.terminalFuture.ignore();
-  }
-
-  /// The attachments at [filePath] whose upload is not over.
-  Iterable<FileUploadState> _waitingInTray(String filePath) => _everywhere
-      .where(
-        (entry) =>
-            entry.file.path == filePath &&
-            !entry.isRemote &&
-            (entry.status == FileUploadStatus.pending ||
-                entry.status == FileUploadStatus.uploading),
-      );
-
   /// The chat of [files] is deleted: they go as if each was taken out.
   void _forget(List<FileUploadState> files) {
     _deleteUnsentCopies(files);
@@ -225,14 +200,11 @@ extension _UploadExecution on MediaUploadCoordinator {
         _ref.container.listen(selectedModelProvider, (_, _) => look()),
         _ref.container.listen(attachedFilesProvider, (_, _) => look()),
       ];
-      inflight
-        ..abortRequest = look
-        ..waitsForModel = true;
+      inflight.abortRequest = look;
       look();
       try {
         await done.future;
       } finally {
-        inflight.waitsForModel = false;
         for (final subscription in heard) {
           subscription.close();
         }
@@ -545,6 +517,9 @@ extension _UploadExecution on MediaUploadCoordinator {
     // is memory-bounded for large iOS photos/documents and lets restore-time
     // cleanup reject a pathname that was replaced while the app was dead.
     final int queuedFileSize;
+    // Failed, a file is what it was before it was converted, as the attachment
+    // still points at that: another try converts it again.
+    final ({String name, int size}) source;
     final String queuedChecksum;
     final String id;
     final bool insertedQueueRow;
@@ -554,6 +529,9 @@ extension _UploadExecution on MediaUploadCoordinator {
       final identity = await _streamUploadFileIdentity(File(uploadPath));
       queuedFileSize = identity.fileSize;
       queuedChecksum = identity.checksum;
+      source = convertedTempPath == null
+          ? (name: uploadFileName, size: queuedFileSize)
+          : (name: fileName, size: await File(filePath).length());
       _throwIfOperationNotActive(filePath, inflight);
       if (checksum != null && checksum != queuedChecksum) {
         DebugLogger.warning(
@@ -684,35 +662,9 @@ extension _UploadExecution on MediaUploadCoordinator {
           }
         }
 
-        // A photo compressed as it was picked is the tray's own copy, which
-        // its preview, and a send that took it, read until the attachment is
-        // sent or removed and that send is done; those delete it. The row
-        // stays to clean it up after a restart.
-        if (pickedConversion &&
-            entry?.status == QueuedAttachmentStatus.completed &&
-            (_currentAttachment(filePath) != null || _sentHolds(filePath))) {
-          _trayHeldRows[filePath] = (queue: uploader, id: id);
-          return;
-        }
-
         // Keep the durable terminal row until every app-owned source/temp path
         // is confirmed absent. A failed cleanup is retried when this server's
         // queue is restored on a later launch.
-        final sourceCleaned = await _cleanupAttachmentForGeneration(
-          targetPath: filePath,
-          ownershipPath: filePath,
-          inflight: inflight,
-          fencePathIdentity: true,
-        );
-        if (!sourceCleaned) {
-          DebugLogger.warning(
-            'terminal-upload-cleanup-deferred',
-            scope: 'media/upload',
-            data: {'id': id, 'fileName': displayFileName},
-          );
-          return;
-        }
-
         if (tempFilePath != null) {
           final tempCleaned = await _cleanupAttachmentForGeneration(
             targetPath: tempFilePath,
@@ -728,6 +680,30 @@ extension _UploadExecution on MediaUploadCoordinator {
             );
             return;
           }
+        }
+
+        // The file belongs to its attachment: the tray shows it, and a send that
+        // took it reads it, until that is sent or taken out, which deletes it.
+        // The row stays to clean it up after a restart.
+        if (entry?.status == QueuedAttachmentStatus.completed &&
+            (_currentAttachment(filePath) != null || _sentHolds(filePath))) {
+          _trayHeldRows[filePath] = (queue: uploader, id: id);
+          return;
+        }
+
+        final sourceCleaned = await _cleanupAttachmentForGeneration(
+          targetPath: filePath,
+          ownershipPath: filePath,
+          inflight: inflight,
+          fencePathIdentity: true,
+        );
+        if (!sourceCleaned) {
+          DebugLogger.warning(
+            'terminal-upload-cleanup-deferred',
+            scope: 'media/upload',
+            data: {'id': id, 'fileName': displayFileName},
+          );
+          return;
         }
 
         await uploader.acknowledgeTerminal(id);
@@ -786,14 +762,20 @@ extension _UploadExecution on MediaUploadCoordinator {
 
           final newState = FileUploadState(
             file: File(filePath),
-            fileName: displayFileName,
-            fileSize: queuedFileSize,
+            fileName: status == FileUploadStatus.failed
+                ? source.name
+                : displayFileName,
+            fileSize: status == FileUploadStatus.failed
+                ? source.size
+                : queuedFileSize,
             progress: status == FileUploadStatus.completed
                 ? 1.0
                 : existing.progress,
             status: status,
             fileId: entry.fileId ?? existing.fileId,
             error: entry.lastError,
+            refusedForGood: uploader.wasRefused(id),
+            serverReason: uploader.serverReason(id),
             isImage: isImage,
           );
           _updateAttachmentIfOwned(filePath, inflight, newState);

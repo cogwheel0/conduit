@@ -11,6 +11,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/providers/unanswered_reads.dart';
 import 'package:path_provider/path_provider.dart';
+import 'platform/phone_share_staging.dart';
 import 'platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:drift/drift.dart';
@@ -55,7 +56,6 @@ import 'platform/native_screens.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show shareStagingDirectoryName;
 
-import 'platform/ios_share_staging.dart';
 import 'platform/just_audio_playback.dart';
 import 'platform/read_aloud_host.dart';
 import 'platform/record_audio_capture.dart';
@@ -219,6 +219,12 @@ void _registerBundledLicenses() {
       'pako',
     ], await rootBundle.loadString('assets/computer/novnc-LICENSE.txt'));
   });
+  // In flutter_tex, and the parts of its font beside it.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'MathJax',
+    ], await rootBundle.loadString('assets/mathjax_font/LICENSE'));
+  });
   // The inbuilt Tailscale library's Go modules (native/tailscale/notices.sh).
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
@@ -262,7 +268,7 @@ void main() {
   }
   LocationPort.hostDefault = const GeolocatorLocationPort();
   WakelockPort.hostDefault = const WakelockPlusPort();
-  ShareStagingPort.hostDefault = IosShareStaging(
+  ShareStagingPort.hostDefault = PhoneShareStaging(
     stagingDirectoryName: shareStagingDirectoryName,
   );
   AudioCapturePort.hostFactory = RecordAudioCapture.new;

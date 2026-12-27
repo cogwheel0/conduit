@@ -445,6 +445,176 @@ void agentTerminalLeft(ChatModelRead read) {
 /// nothing.
 const maxModelQuestions = 8;
 
+/// The model a turn is asked of: what was picked, saved or shown in its chat as
+/// it was asked for. Whatever is picked later is the next turn's. Nothing on a
+/// turn's way reads the selection but this, as it is made.
+///
+/// Only what was not known then is found out later ([find]). Whether its
+/// backend still offers the model is looked at each time: one that was removed
+/// since is asked nothing, and nothing takes its place.
+final class TurnModel {
+  TurnModel._(this._chat);
+
+  /// For a turn in [chat], the open one, or a new chat (null).
+  factory TurnModel.chosenNow(dynamic ref, Conversation? chat) =>
+      TurnModel._(chat)
+        .._connection = _readHermesConnectionId(ref)
+        .._choose(ref);
+
+  final Conversation? _chat;
+
+  String? _connection;
+
+  /// The pick a comparison's column may be on.
+  ChatModelPick? get pick => _pick;
+  ChatModelPick? _pick;
+  Model? _known;
+  Model? _selected;
+
+  /// Found, and whether it was on the server's list then.
+  Model? _model;
+  bool _listed = false;
+
+  /// The connection of a Direct model still to be found.
+  DirectConnectionProfile? _profile;
+
+  void _choose(dynamic ref) {
+    final ChatModelRead read = ref.read;
+    _pick = read(chatModelPickProvider);
+    _known = _knownIn(read, _chat);
+    _selected = read(selectedModelProvider);
+    _model = null;
+    if (chatModelOf(read, _chat, known: _known, selected: _selected)
+        case UsesModel(:final model?)) {
+      _settle(ref, model);
+    } else {
+      _profile = _profileNow(read);
+    }
+  }
+
+  void _settle(dynamic ref, Model model) {
+    _model = model;
+    _listed =
+        directBindingOf(model) == null &&
+        !isTerminalAgentModelId(model.id) &&
+        _listedNow(ref, model.id) != null;
+  }
+
+  DirectConnectionProfile? _profileNow(ChatModelRead read) {
+    final id = DirectModelId.decode(_known?.id ?? _savedModelId(_chat));
+    return id == null
+        ? null
+        : read(directConnectionProfilesProvider).value
+              ?.where((profile) => profile.id == id.profileId)
+              .firstOrNull;
+  }
+
+  /// Whether the connection to find the model on is asked elsewhere now.
+  bool _connectionChanged(ChatModelRead read) {
+    final then = _profile;
+    if (then == null) return false;
+    final now = _profileNow(read);
+    return now == null || !asksDirectConnectionTheSame(then, now);
+  }
+
+  /// Model [id] on the list there is. A turn does not load one to see that.
+  static Model? _listedNow(dynamic ref, String id) =>
+      ref.exists(modelsProvider) as bool
+      ? (ref.read(modelsProvider) as AsyncValue<List<Model>>).value
+            ?.where((model) => model.id == id)
+            .firstOrNull
+      : null;
+
+  /// Nothing was chosen yet: a new chat's first model is waited for.
+  bool get _isOpen =>
+      _model == null &&
+      _known == null &&
+      _selected == null &&
+      _savedModelId(_chat).isEmpty;
+
+  /// Another Hermes connection, once the person agreed to switch to it on the
+  /// way, has models of its own: the chat's there is taken.
+  void afterHermesOffer(dynamic ref) {
+    if (_readHermesConnectionId(ref) != _connection) _choose(ref);
+    _connection = _readHermesConnectionId(ref);
+  }
+
+  ChatModel _now(dynamic ref) {
+    final ChatModelRead read = ref.read;
+    final model = _model;
+    if (model == null) {
+      if (_isOpen) _choose(ref);
+      if (_connectionChanged(read)) return const NoModel();
+      return _model == null
+          ? chatModelOf(read, _chat, known: _known, selected: _selected)
+          : UsesModel(_model);
+    }
+    // Its terminal can be left since, which is the next turn's.
+    if (isTerminalAgentModelId(model.id) || read(reviewerModeProvider)) {
+      return UsesModel(model);
+    }
+    if (directBindingOf(model) != null) {
+      return read(directModelRegistryProvider).resolve(model) == null
+          ? const NoModel()
+          : UsesModel(model);
+    }
+    // Neither listed nor picked or saved: the one selected, as it is.
+    if (!_listed && _known == null && _savedModelId(_chat).isEmpty ||
+        read(modelsProvider).isLoading ||
+        _listedNow(ref, model.id) != null) {
+      return UsesModel(model);
+    }
+    // Hidden from the picker since, or gone.
+    return offeredNow(
+          read,
+          model.id,
+          ModelService.of(model),
+          chat: _chat,
+          known: model,
+          shown: model,
+        ) ??
+        const NoModel();
+  }
+
+  /// The model as far as it is known now; null while it is not, or when it is
+  /// gone.
+  Model? now(dynamic ref) => switch (_now(ref)) {
+    UsesModel(:final model) => model,
+    FindingModel(:final shown) => _model ?? shown,
+    NoModel() => null,
+  };
+
+  /// The model, asked until it is known, as [chatTurnModel] does and throws.
+  FutureOr<Model?> find(
+    dynamic ref, {
+    required ChatMutationOwnerToken askedAs,
+    bool Function()? wanted,
+  }) {
+    final ChatModelRead read = ref.read;
+    return _askChatModel(
+      ref,
+      _chat,
+      () {
+        _requireChatStillOpen(ref, askedAs);
+        if (!(wanted?.call() ?? true)) {
+          throw ChatSendNotSent('No longer wanted.');
+        }
+        return _now(ref);
+      },
+      (model) {
+        // The picker shows it, unless the person has picked for the next turn.
+        final shown = read(selectedModelProvider);
+        if (identical(shown, _selected) && !identical(shown, model)) {
+          read(selectedModelProvider.notifier).show(model);
+          _selected = model;
+        }
+        if (model != null) _settle(ref, model);
+        return model;
+      },
+    );
+  }
+}
+
 /// Refuses to go on once [owner]'s chat is no longer the open one.
 void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   if (chatMutationTokenStillActive(ref, owner)) return;
@@ -703,12 +873,16 @@ Future<void>? prepareChatTurnBackend(
   bool Function()? wanted,
   EarlierMessagesYes? agreed,
   HermesHistoryQuestion? question,
+
+  /// The turn's; null takes the one chosen now.
+  TurnModel? model,
 }) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
+  final turn = model ?? TurnModel.chosenNow(ref, chat);
   FutureOr<Model?> ask() => agreed != null
       ? turnModelNow(ref, agreed)
-      : chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
+      : turn.find(ref, askedAs: owner, wanted: wanted);
   final offer = _hermesConnectionSwitchOffered(ref, chat)
       ? _offerHermesConnectionSwitchForMixedChat(
           ref,
@@ -716,19 +890,24 @@ Future<void>? prepareChatTurnBackend(
           question: question,
         )
       : null;
-  final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
-  final ready = model is Future<Model?>
-      ? model.then<void>(
-          (_) => _requireAnsweringBackendReady(ref, temporary, agreed),
+  final asked = offer is Future<void>
+      ? offer.then((_) {
+          turn.afterHermesOffer(ref);
+          return ask();
+        })
+      : ask();
+  final ready = asked is Future<Model?>
+      ? asked.then<void>(
+          (model) => _requireAnsweringBackendReady(ref, temporary, model),
         )
-      : _requireAnsweringBackendReady(ref, temporary, agreed);
+      : _requireAnsweringBackendReady(ref, temporary, asked);
   if (ready == null) {
-    requireEarlierMessagesSent(ref, agreed);
+    requireEarlierMessagesSent(ref, agreed, turnModelNow(ref, agreed, turn));
     return null;
   }
   return ready
       .then((_) => ask())
-      .then((_) => requireEarlierMessagesSent(ref, agreed));
+      .then((model) => requireEarlierMessagesSent(ref, agreed, model));
 }
 
 /// The saved connection a Hermes session's own chat with [identity] is on.

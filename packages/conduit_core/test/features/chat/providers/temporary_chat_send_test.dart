@@ -1164,6 +1164,8 @@ void main() {
           .not((it) => it.equals(earlier.agreement));
     });
 
+    _connectionYesCases((more) => opened(_Server(), more: more));
+
     // What starts after a yes, and what the server is told then.
     final starts =
         <

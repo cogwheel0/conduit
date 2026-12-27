@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -178,6 +180,50 @@ void main() {
           .equals(chats.length);
     },
   );
+
+  for (final (what, message, reason) in [
+    (
+      'an Open WebUI document',
+      const SendTurn(
+        text: 'Read the uploaded notes',
+        fileIds: <String>['owui-notes'],
+        openChat: true,
+      ),
+      'notPicture',
+    ),
+    (
+      'a note beside the message',
+      const SendTurn(
+        text: 'Read the note',
+        context: <ContextAttachmentDto>[
+          ContextAttachmentDto(
+            id: 'pier',
+            kind: ContextAttachmentKind.note,
+            name: 'Pier notes',
+          ),
+        ],
+        openChat: true,
+      ),
+      'contextNotOffered',
+    ),
+  ]) {
+    test('$what is refused for the model the open chat asked, though another '
+        'is picked on its way', () async {
+      final app = runtime.container;
+      final direct = await turns.modelForTurn(model);
+      final appTurns = TurnsService(app, EventBus(), followsAppChat: true);
+      addTearDown(appTurns.dispose);
+      final pick = app.read(selectedModelProvider.notifier)..set(direct);
+      final before = provider.requests.length;
+      final sending = appTurns.send(message);
+      pick.set(const Model(id: 'harbor-model', name: 'Harbor'));
+      await check(sending).throws<RpcError>(
+        (error) => error.has((e) => e.args['reason'], 'reason').equals(reason),
+      );
+      check(provider.requests.length).equals(before);
+      check(app.read(chatMessagesProvider)).isEmpty();
+    });
+  }
 
   test(
     'a server file whose kind could not be read is refused as unread',

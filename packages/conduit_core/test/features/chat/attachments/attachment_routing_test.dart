@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -218,10 +219,10 @@ void main() {
       });
       await check(
         sendMessageWithContainer(container, 'Heron count at dawn?', null),
-      ).throws<Exception>(
+      ).throws<ChatBackendNotReadyException>(
         (it) => it
-            .has((error) => error.toString(), 'message')
-            .contains('No API service or model selected'),
+            .has((error) => error.reason, 'reason')
+            .equals(ChatBackendNotReady.modelUnavailable),
       );
       check(container.read(chatMessagesProvider)).isEmpty();
     });

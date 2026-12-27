@@ -17,6 +17,15 @@ const bool _kIsWeb = bool.fromEnvironment('dart.library.js_util');
 class ServerTlsHttpClientFactory {
   const ServerTlsHttpClientFactory._();
 
+  /// How long a connection is kept for the next request once the last is over.
+  ///
+  /// While it waits, dart:io doesn't see the server close it. The next request
+  /// goes out on it all the same and is lost, and a message or a file can't be
+  /// sent again unasked. Open WebUI's own server closes after five seconds, so
+  /// dart:io's fifteen are too many. These are Dio's, for the client that is
+  /// replaced here.
+  static const Duration _idleTimeout = Duration(seconds: 3);
+
   /// Parses a server base URL into a usable [Uri].
   static Uri? parseBaseUri(String baseUrl) {
     final trimmed = baseUrl.trim();
@@ -64,7 +73,7 @@ class ServerTlsHttpClientFactory {
     adapter.createHttpClient = () {
       final client = requiresCustomHttpClient(serverConfig)
           ? createHttpClient(serverConfig)
-          : HttpClient();
+          : (HttpClient()..idleTimeout = _idleTimeout);
       if (routerFor != null) {
         applyTailscaleProxyToHttpClient(
           client,
@@ -86,7 +95,7 @@ class ServerTlsHttpClientFactory {
     SecurityContext? fallbackContext,
   }) {
     final context = _createSecurityContext(serverConfig) ?? fallbackContext;
-    final client = HttpClient(context: context);
+    final client = HttpClient(context: context)..idleTimeout = _idleTimeout;
 
     _configureBadCertificateCallback(client, serverConfig);
     applyTailscaleProxyToHttpClient(

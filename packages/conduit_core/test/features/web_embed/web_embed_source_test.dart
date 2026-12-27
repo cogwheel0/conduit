@@ -550,6 +550,7 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
     for (final (name, script) in [
       ('height', webEmbedAllFrameBootstrapScript),
       ('text', webEmbedTextScript),
+      ('part', webEmbedTellPartScript),
       ('ground', webEmbedGroundScript(false)),
     ]) {
       final file = File('../../desktop/crates/app/assets/embed/$name.js');

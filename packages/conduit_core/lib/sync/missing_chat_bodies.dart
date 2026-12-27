@@ -103,6 +103,8 @@ Future<void> readMissingChatBodies({
     if (status != 401) return false;
     try {
       return !await client.probeChatExists(id);
+    } on ChatSeemsGone {
+      return true;
     } catch (_) {
       return false;
     }

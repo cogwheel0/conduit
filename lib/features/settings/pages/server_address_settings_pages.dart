@@ -1297,10 +1297,10 @@ class ServerAddressSettingsPages extends SettingsPageModule {
           switch (outcome) {
             case ServerAddressSaved():
               saved = true;
-            case ServerAddressNotSaved(:final problem):
+            case ServerAddressNotSaved(:final problem, :final savedAs):
               notice = problem == null
                   ? null
-                  : serverAddressProblemText(problem, l10n);
+                  : serverAddressProblemText(problem, l10n, savedAs: savedAs);
           }
       }
     } catch (error, stackTrace) {

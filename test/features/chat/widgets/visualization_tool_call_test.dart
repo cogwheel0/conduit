@@ -12,7 +12,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_touches.dart'
-    show kWebEmbedTouchesHandler;
+    show kWebEmbedTouchesHandler, webEmbedTouchesScript;
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
@@ -23,7 +23,8 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
+import 'package:flutter/gestures.dart'
+    show HorizontalDragGestureRecognizer, OneSequenceGestureRecognizer;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,18 +57,7 @@ final class _WebView extends PlatformInAppWebViewWidget {
   _WebView(super.params) : super.implementation();
 
   @override
-  Widget build(BuildContext context) => Listener(
-    behavior: HitTestBehavior.opaque,
-    onPointerDown: (event) {
-      for (final recognizer in params.gestureRecognizers!) {
-        // It takes no finger that nobody hears of.
-        (recognizer.constructor() as HorizontalDragGestureRecognizer
-              ..onStart = (_) {})
-            .addPointer(event);
-      }
-    },
-    child: const SizedBox.expand(),
-  );
+  Widget build(BuildContext context) => _Touched(params.gestureRecognizers!);
 
   @override
   T controllerFromPlatform<T>(PlatformInAppWebViewController controller) =>
@@ -75,6 +65,44 @@ final class _WebView extends PlatformInAppWebViewWidget {
 
   @override
   void dispose() {}
+}
+
+/// Has the web view's recognizers hear its fingers, the same ones for all.
+final class _Touched extends StatefulWidget {
+  const _Touched(this.recognizers);
+
+  final Set<Factory<OneSequenceGestureRecognizer>> recognizers;
+
+  @override
+  State<_Touched> createState() => _TouchedState();
+}
+
+final class _TouchedState extends State<_Touched> {
+  late final _drags = [
+    for (final recognizer in widget.recognizers)
+      // It takes no finger that nobody hears of.
+      (recognizer.constructor() as HorizontalDragGestureRecognizer)
+        ..onStart = (_) {},
+  ];
+
+  @override
+  void dispose() {
+    for (final drag in _drags) {
+      drag.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      for (final drag in _drags) {
+        drag.addPointer(event);
+      }
+    },
+    child: const SizedBox.expand(),
+  );
 }
 
 /// The page's side of a web view: the bridge handler the view registers,
@@ -323,8 +351,9 @@ void main() {
         return chat.offset;
       }
 
-      final tell = frame.page.handlers[kWebEmbedTouchesHandler]! as dynamic
-          Function(List<dynamic>);
+      final tell =
+          frame.page.handlers[kWebEmbedTouchesHandler]!
+              as dynamic Function(List<dynamic>);
       // More below: the swipe is the drawing's. At its end, the chat's.
       tell([
         [
@@ -338,6 +367,19 @@ void main() {
         ],
       ]);
       expect(await swipedUp(), greaterThan(200));
+      // Two fingers are the drawing's.
+      chat.jumpTo(100);
+      await tester.pump();
+      final fingers = [
+        for (final x in [300.0, 500.0])
+          await tester.startGesture(Offset(x, 300)),
+      ];
+      for (final finger in fingers) {
+        await finger.moveBy(const Offset(0, -200));
+        await finger.up();
+      }
+      await tester.pumpAndSettle();
+      expect(chat.offset, 100);
       // Its height is remembered for its place in the message.
       frame.post({'type': 'height', 'value': 160});
     });
@@ -371,9 +413,18 @@ void main() {
           webViewHostRules(),
         );
         expect(view.initialData, isNotNull);
-        final script = view.initialUserScripts!.first;
-        expect(script.source, contains(webEmbedBlockedNetworkScript));
-        expect(script.forMainFrameOnly, isFalse);
+        for (final part in [
+          webEmbedBlockedNetworkScript,
+          // Which tells of its parts that have a use for a finger.
+          webEmbedTouchesScript,
+        ]) {
+          expect(
+            view.initialUserScripts!
+                .singleWhere((script) => script.source.contains(part))
+                .forMainFrameOnly,
+            isFalse,
+          );
+        }
 
         expect(find.byType(InAppWebView), findsOneWidget);
         void startLoading() {
@@ -547,6 +598,38 @@ void main() {
         frame.page.delivered.where((message) => message['type'] == 'preview'),
         isEmpty,
       );
+    });
+
+    testWidgets('goes nowhere once it is there', (tester) async {
+      final webViews = _installWebViews();
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          child: _visualization(
+            arguments: _arguments('<p>High</p>'),
+            result: _accepted,
+            status: 'completed',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final frame = _Frame(webViews.built.single);
+      for (final (url, policy) in [
+        ('https://example.com/', NavigationActionPolicy.CANCEL),
+        ('about:srcdoc', NavigationActionPolicy.ALLOW),
+        ('about:srcdoc', NavigationActionPolicy.CANCEL),
+        ('about:blank', NavigationActionPolicy.CANCEL),
+      ]) {
+        final answer = await frame.view.shouldOverrideUrlLoading!(
+          InAppWebViewController.fromPlatform(platform: frame.page),
+          NavigationAction(
+            request: URLRequest(url: WebUri(url)),
+            isForMainFrame: false,
+          ),
+        );
+        expect(answer, policy, reason: url);
+      }
     });
 
     testWidgets('redraws a streaming preview at most every interval', (

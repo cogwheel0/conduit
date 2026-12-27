@@ -28,6 +28,16 @@ impl ComposerStore {
         }
     }
 
+    /// Whether nothing is here that would go along with words put into the
+    /// field.
+    pub fn holds_nothing(&self) -> bool {
+        self.attachments.is_empty()
+            && self.context.is_empty()
+            && self.knowledge.is_empty()
+            && self.mention.is_none()
+            && self.compare_with.is_empty()
+    }
+
     /// A new chat whose list answered and names no model for it, as while the
     /// account's own can't be read.
     pub(super) fn lacks_model(&self) -> bool {

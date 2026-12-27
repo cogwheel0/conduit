@@ -3,14 +3,13 @@
 
 use super::*;
 
-/// Review round 1 (4868353826): a suggested follow-up (or any send
-/// that is not the composer's own) holds while a file is shown
+/// Review round 1 (4868353826): a send holds while a file is shown
 /// failed: nothing goes, the file and the text stay, and a notice
 /// says why. Review (4880887173): so too for a file held on this Mac
 /// with a comparison chosen, which the comparison's own refusal does
 /// not reach.
 #[gpui_kit::test]
-fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
+fn a_send_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
     let mut failed = Attachment::held_for_test(1, "plan.pdf", "direct-local:held-1");
     failed.state = crate::stores::composer::UploadState::Failed {
@@ -42,6 +41,119 @@ fn a_follow_up_holds_while_a_file_is_shown_failed(cx: &mut TestAppContext) {
             "no notice"
         );
     });
+}
+
+/// A suggested follow-up sends its words alone, to the chat's model with its
+/// tools: the composer's text, files (a failed one too), context, knowledge, `@`
+/// model and comparison wait for the person's own message.
+#[gpui_kit::test]
+fn a_suggested_follow_up_takes_nothing_from_the_composer(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let model = |id: &str| serde_json::json!({"id": id, "name": id});
+    let list = serde_json::json!({"models": [model("k"), model("owl")], "selectedId": "k"});
+    daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let mut failed = uploaded("plan.pdf");
+    failed.state = crate::stores::composer::UploadState::Failed {
+        error: "refused".into(),
+        retry: false,
+    };
+    let owl: conduit_protocol::ModelSummary = serde_json::from_value(model("owl")).unwrap();
+    let knowledge = serde_json::from_value(serde_json::json!({"id": "kb", "name": "Beds"}));
+    let context = serde_json::from_value(serde_json::json!({
+        "id": "n1", "kind": "note", "name": "Seed order"
+    }));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.attachments.extend([uploaded("beds.pdf"), failed]);
+            c.knowledge.push(knowledge.unwrap());
+            c.context.push(context.unwrap());
+            c.tool_ids.insert("weather".into());
+            c.mention = Some(owl.clone());
+            c.toggle_compare_with(owl, cx);
+        });
+        p.composer
+            .update(cx, |c, cx| c.set_text("My own words", window, cx));
+    });
+    let held = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            let c = p.composer_store.read(cx);
+            (
+                c.attachments.len(),
+                c.knowledge.len(),
+                c.context.len(),
+                c.compare_with.len(),
+                c.mention.is_some(),
+                p.composer.read(cx).text(cx),
+            )
+        })
+    };
+    let before = held(vcx);
+    assert_eq!(before, (2, 1, 1, 1, true, "My own words".to_string()));
+
+    // Not answered here, so refused: that leaves the composer alone, too.
+    let sink = crate::views::chat::rows::RowSink::Pane(pane.downgrade());
+    vcx.update(|window, cx| sink.send("And the tests?".into(), window, cx));
+    vcx.run_until_parked();
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "not sent");
+    assert_eq!(sent[0]["text"], "And the tests?");
+    assert_eq!(sent[0]["model"], "k");
+    assert_eq!(sent[0]["toolIds"], serde_json::json!(["weather"]));
+    for taken in [
+        "fileIds",
+        "knowledge",
+        "context",
+        "compareModels",
+        "mentions",
+    ] {
+        let value = &sent[0][taken];
+        assert!(
+            value.is_null() || value == &serde_json::json!([]),
+            "{taken}: {value}"
+        );
+    }
+    assert_eq!(held(vcx), before);
+}
+
+/// A follow-up clicked before the chat's list of models is here isn't sent. It
+/// waits in an empty composer; one in use stays as it is, and the suggestion is
+/// there to click again.
+#[gpui_kit::test]
+fn a_follow_up_without_a_model_list_leaves_a_composer_in_use(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::ModelsList>(|_| {
+        Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "the models could not be read",
+        ))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let sink = crate::views::chat::rows::RowSink::Pane(pane.downgrade());
+    for (typed, file, left) in [
+        ("My own words", false, "My own words"),
+        ("", true, ""),
+        ("", false, "And the tests?"),
+    ] {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.attachments = file.then(|| uploaded("beds.pdf")).into_iter().collect();
+            });
+            p.composer.update(cx, |c, cx| c.set_text(typed, window, cx));
+        });
+        let asked = daemon.calls::<methods::ModelsList>().len();
+        vcx.update(|window, cx| sink.send("And the tests?".into(), window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            composer_text(&pane, vcx),
+            left,
+            "typed {typed:?}, file {file}"
+        );
+        assert!(daemon.calls::<methods::ModelsList>().len() > asked);
+    }
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 }
 
 /// Review (4875553449, 4877531528): a notice is about one chip, not

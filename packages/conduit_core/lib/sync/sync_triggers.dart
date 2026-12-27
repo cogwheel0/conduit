@@ -207,8 +207,9 @@ class SyncTriggers extends _$SyncTriggers {
     _queueMaybeFireStart();
   }
 
-  void _drainAfterSignIn() {
-    if (!_signInAwaited) return;
+  /// Whether it did: something may have waited for one.
+  bool _drainAfterSignIn() {
+    if (!_signInAwaited) return false;
     _signInAwaited = false;
     _runEngineOperation(
       'drain-now',
@@ -216,6 +217,7 @@ class SyncTriggers extends _$SyncTriggers {
       // The engine whose changes waited, whichever account has the Chats tab.
       run: (_) => ref.read(syncEngineProvider.notifier).drainNow(),
     );
+    return true;
   }
 
   void _maybeFireStart() {
@@ -224,7 +226,7 @@ class SyncTriggers extends _$SyncTriggers {
     if (!ref.read(isAuthenticatedProvider2) || db == null || client == null) {
       return;
     }
-    _drainAfterSignIn();
+    final drained = _drainAfterSignIn();
 
     final currentPairAlreadyStarted =
         _startFired &&
@@ -243,6 +245,15 @@ class SyncTriggers extends _$SyncTriggers {
     }
 
     if (currentPairAlreadyStarted) return;
+    if (!drained && _startFired && identical(db, _startDatabase)) {
+      // Another address of the same account: what waited for one goes at once,
+      // not after a pull of everything there.
+      _runEngineOperation(
+        'drain-outbox',
+        reason: 'another-client',
+        run: (_) => ref.read(syncEngineProvider.notifier).drainOutbox(),
+      );
+    }
     if (_request('start')) {
       _recordStartedPair(db, client);
     }

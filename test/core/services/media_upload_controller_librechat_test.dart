@@ -14,12 +14,12 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
-import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -350,13 +350,20 @@ void main() {
       container
           .read(mediaUploadControllerProvider)
           .upload(filePath: document.path, fileName: 'notes.txt'),
-      throwsA(isA<LibreChatApiException>()),
+      throwsA(isA<FileTooLargeForServerException>()),
     );
     expect(uploads, 0);
+    final failed = container.read(attachedFilesProvider).single;
+    expect(failed.status, FileUploadStatus.failed);
     expect(
-      container.read(attachedFilesProvider).single.status,
-      isNot(FileUploadStatus.completed),
+      failed.refusal,
+      const FileRefusal(
+        FileRefusalReason.fileTooLarge,
+        name: 'notes.txt',
+        limit: 1,
+      ),
     );
+    expect(failed.retriesUpload, isFalse);
   });
 
   test('a file uploading when the LibreChat account changes is never '

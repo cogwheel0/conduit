@@ -26,8 +26,9 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// list leaves out (unpinned or archived elsewhere, or another user's chat,
 /// which keeps its owner's pin). Counts a complete reading could not bring
 /// together are not read for again while every cycle sees them unchanged
-/// ([PullFetchMemo.archivedCountsUnsettled]); a read that failed or a write
-/// held back leaves them to the next cycle.
+/// ([PullFetchMemo.archivedCountsUnsettled]), and only now and then while a
+/// chat in doubt seems gone without the server's word; a read that failed or a
+/// write held back leaves them to the next cycle.
 ///
 /// Nothing read is written over a chat changed here after the first request
 /// ([ChatsDao.envelopeChangedSince], checked under the chat's lock), or after
@@ -142,28 +143,33 @@ Future<int> syncServerPinsAndArchives({
     }
   }
 
+  var unsure = false;
+
   /// Reads chat [id] and takes its copy. False when the read failed and may
-  /// not next time; a chat the server no longer has leaves nothing to do.
+  /// not next time; a chat the server no longer has leaves nothing to do, and
+  /// one that only seems gone leaves it [unsure].
   Future<bool> adopt(String id) async {
-    final Map<String, dynamic>? raw;
+    Map<String, dynamic>? raw;
     try {
       raw = await client.getChatRaw(id);
     } catch (error) {
-      // Open WebUI answers 401 for a chat it no longer has.
-      bool gone;
-      try {
-        gone = !await client.probeChatExists(id);
-      } catch (_) {
-        gone = false;
-      }
       DebugLogger.log(
         'pin-archive-read-failed',
         scope: 'sync/pull',
-        data: {'chatId': id, 'gone': gone},
+        data: {'chatId': id, 'errorType': error.runtimeType.toString()},
       );
-      return gone;
     }
-    if (raw == null) return true;
+    if (raw == null) {
+      // Open WebUI answers 401 for a chat it no longer has. A 404 may be a
+      // proxy's, which the read doesn't tell.
+      try {
+        return !await client.probeChatExists(id);
+      } on ChatSeemsGone {
+        return unsure = true;
+      } catch (_) {
+        return false;
+      }
+    }
     final folderId = raw['folder_id'];
     final ownerId = raw['user_id'];
     return apply(
@@ -194,7 +200,11 @@ Future<int> syncServerPinsAndArchives({
     }
     final here = archivedHere();
     if (settled && here != archivedOnServer) {
-      memo?.noteArchivedCountsUnsettled(archivedOnServer!, here);
+      memo?.noteArchivedCountsUnsettled(
+        archivedOnServer!,
+        here,
+        unsure: unsure,
+      );
     }
   }
 

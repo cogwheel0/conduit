@@ -249,6 +249,7 @@ pub mod earlier;
 mod first_message;
 pub mod more_items;
 mod queue;
+mod send_here;
 pub mod send_refusal;
 mod unsent;
 
@@ -1956,10 +1957,11 @@ impl ChatPane {
                             cx.notify();
                         }
                         // For the app's view in the transcript; the transcript
-                        // scrolls for a version shown itself.
+                        // scrolls for these itself.
                         ChatStoreEvent::McpApp(_)
                         | ChatStoreEvent::VersionShown
-                        | ChatStoreEvent::EmbedOpened => {}
+                        | ChatStoreEvent::EmbedOpened
+                        | ChatStoreEvent::PagePart { .. } => {}
                         ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
                             this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);
@@ -2052,6 +2054,11 @@ impl ChatPane {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
                         self.composer_store.update(cx, |c, cx| c.models_changed(cx));
+                    }
+                    Event::ChatsChanged(changed) => {
+                        let id = changed.chat_id.as_deref();
+                        self.composer_store
+                            .update(cx, |c, cx| c.chats_changed(id, cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),
@@ -2147,8 +2154,8 @@ impl ChatPane {
 
     /// A message not sent because a file is shown failed
     /// ([`ComposerStore::take_turn`]): its text and recordings stay in the
-    /// composer, and the notice says why. Whatever sent it (the composer, a
-    /// suggested follow-up, a held command), nothing goes without the file.
+    /// composer, and the notice says why. Whatever sent it (the composer, a held
+    /// command), nothing goes without the file.
     fn keep_for_failed_files(
         &mut self,
         text: &str,
@@ -2220,53 +2227,8 @@ impl ChatPane {
         // Whose settings the first message carries (not their values).
         let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
-        if let Some(chat) = &self.chat {
-            let turn = options.into_turn(text.clone(), None, false);
-            let task = chat.store.update(cx, |s, cx| {
-                s.model_hint = model;
-                s.compare_hint = compare;
-                s.send(turn.clone(), pending.clone(), cx)
-            });
-            let asker = earlier::Asker::new(&self.stores, cx);
-            let store = chat.store.clone();
-            chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
-            let composer = self.composer.downgrade();
-            let models = self.composer_store.downgrade();
-            let account = self.account.clone();
-            cx.spawn_in(window, async move |this, cx| {
-                let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
-                if let Err(e) = sent {
-                    Self::accounts_settled(&this, cx).await;
-                    let ours = this.update(cx, |p, _| p.account == account);
-                    if !ours.unwrap_or(false) {
-                        let _ = this.update(cx, |p, cx| p.not_sent(vec![used], cx));
-                        return;
-                    }
-                    // One notice: on the file's chip, else the send's own.
-                    let marked = composer
-                        .update_in(cx, |c, window, cx| {
-                            c.send_failed(&text, used, &e, window, cx)
-                        })
-                        .unwrap_or(false);
-                    if !marked && e.args.contains_key("fileId") {
-                        let _ = this.update(cx, |p, cx| {
-                            let models = p.composer_store.read(cx).models_to_name();
-                            let text = send_refusal::send_failure_text(
-                                &e.args,
-                                models.as_ref(),
-                                cx.l10n(),
-                            );
-                            p.toast(NoticeLevel::Warning, text, cx);
-                        });
-                    }
-                } else {
-                    let _ = composer.update(cx, |c, cx| c.message_taken(&used, cx));
-                }
-                // `turns.send` with no model lets the daemon pick (and keep)
-                // one: the label shows it without opening the picker.
-                let _ = models.update(cx, |m, cx| m.refresh_models(cx));
-            })
-            .detach();
+        if self.chat.is_some() {
+            self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
         let temporary = self.temporary_for(options.model.as_deref(), cx);
@@ -7959,6 +7921,37 @@ mod tests {
                 sent[0]["chatParams"], saved,
                 "the switch dropped the settings saved on this new chat"
             );
+        }
+
+        /// New Chat over a folder's new chat: the words stay with the folder,
+        /// and the message goes to none.
+        #[gpui_kit::test]
+        fn new_chat_leaves_the_folder_of_the_new_chat_shown(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"]})));
+            let navigation = stores.navigation.clone();
+            navigation.update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Pack the kite", window, cx))
+            });
+            navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "");
+            let saved = daemon.calls::<methods::DraftsSave>();
+            assert_eq!(saved.len(), 1);
+            assert_eq!(saved[0]["folderId"], "f1");
+            assert_eq!(saved[0]["text"], "Pack the kite");
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Any herons?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let sent = daemon.calls::<methods::TurnsSend>();
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0]["folderId"].is_null());
         }
 
         #[gpui_kit::test]

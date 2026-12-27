@@ -117,17 +117,66 @@ void main() {
     });
   }
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  testWidgets('typed without a scheme, an address that leads to https on '
+      'another port is asked about before a header goes there', (tester) async {
+    final network = _RedirectsToHttps();
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = network;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final harness = AdaptiveAuthHarness(
+      server: const ServerConfig(
+        id: 'server-1',
+        name: 'Open WebUI',
+        url: 'http://chat.example:8080',
+        isActive: true,
+        customHeaders: {'X-Team': 'blue'},
+      ),
+    );
+    addTearDown(harness.dispose);
+    saved(harness, OpenWebUiRegistry.empty);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.serverConnection),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('server-url-field')),
+        matching: find.byType(EditableText),
+      ),
+      'chat.example:8080',
+    );
+    final connect = find.byType(ConduitButton).last;
+    await tester.ensureVisible(connect);
+    await tester.tap(connect);
+    await answered(tester);
+
+    expect(
+      find.text(l10n.serverHttpsOfferMessage('https://chat.example:8080')),
+      findsOneWidget,
+    );
+    expect(network.headersAtHttps, 0);
+    await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+    await answered(tester);
+    expect(network.headersAtHttps, isPositive);
+    expect(network.inTheClear, isEmpty);
+    await harness.unmount(tester);
+  });
+
+  for (final (platform, at) in [
+    (TargetPlatform.android, 'chat.example'),
+    (TargetPlatform.iOS, 'chat.example'),
+    (TargetPlatform.android, 'chat.example:8080'),
+  ]) {
     testWidgets('on ${platform.name} the sign-in page has no fields for a '
         'password that http would only send on, and goes on at '
-        'https', (tester) async {
+        'https: $at', (tester) async {
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = _RedirectsToHttps();
       addTearDown(() => HttpOverrides.global = previousOverrides);
-      const server = ServerConfig(
+      final server = ServerConfig(
         id: 'server-1',
         name: 'Harbour',
-        url: 'http://chat.example',
+        url: 'http://$at',
       );
       final harness = AdaptiveAuthHarness(server: server, platform: platform);
       addTearDown(harness.dispose);
@@ -138,7 +187,7 @@ void main() {
       await settle(tester);
 
       final password = find.byKey(const ValueKey('credentials_form'));
-      final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+      final notice = find.text(l10n.signInHttpsNeeded('https://$at'));
       expect(notice, findsOneWidget);
       expect(password, findsNothing);
 
@@ -153,7 +202,7 @@ void main() {
       await settle(tester);
       expect(notice, findsNothing);
       expect(password, findsOneWidget);
-      expect(find.textContaining('http://chat.example'), findsNothing);
+      expect(find.textContaining('http://$at'), findsNothing);
 
       // Rebuilt by its route, which still has the address it was opened with.
       harness.router.refresh();
@@ -422,6 +471,9 @@ final class _RedirectsToHttps extends InMemoryHttp {
   /// Requests over http that carried a header of the account's.
   final inTheClear = <Uri>[];
 
+  /// How many requests to https carried a header of the account's.
+  var headersAtHttps = 0;
+
   /// The cookies sent to https.
   final cookies = <String>[];
 
@@ -435,6 +487,9 @@ final class _RedirectsToHttps extends InMemoryHttp {
   @override
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
     final cookie = headers.value(HttpHeaders.cookieHeader);
+    if (url.isScheme('https') && headers.value('X-Team') != null) {
+      headersAtHttps++;
+    }
     if (url.isScheme('http')) {
       if (cookie != null || headers.value('X-Team') != null) {
         inTheClear.add(url);

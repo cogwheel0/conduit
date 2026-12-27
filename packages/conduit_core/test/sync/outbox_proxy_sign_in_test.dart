@@ -19,6 +19,7 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -267,183 +268,12 @@ Future<void> _storeFolder(AppDatabase db) => db
     );
 
 void main() {
-  /// Queues [kind] with a proxy's cookie on [server], and drains once.
-  void queued(
-    String what,
-    Future<void> Function(
-      _Server server,
-      Future<OutboxOp?> Function() op,
-      Future<void> Function() drain,
-      Future<void> Function() signInAtProxy,
-    )
-    body, {
-    required void Function(_Server server) given,
-    OutboxKind kind = OutboxKind.requestCompletion,
-    Map<String, dynamic>? payload,
-    bool shownInPlace = true,
-    bool proxyCookie = true,
-    bool libreChat = false,
-    bool open = false,
-    String url = 'https://a.example',
-    String? socketSession = 'socket-1',
-    Future<void> Function(AppDatabase db)? queue,
-  }) {
-    test(what, () {
-      onFakeTime(() async {
-        final db = AppDatabase(NativeDatabase.memory());
-        final workers = WorkerManager(maxConcurrentTasks: 1);
-        final server = _Server()..url = url;
-        final clients = <ApiService>[];
-        ApiService client(String cookie) {
-          final api = ApiService(
-            serverConfig: ServerConfig(
-              id: 'a',
-              name: 'A',
-              url: server.url,
-              customHeaders: {
-                if (proxyCookie) 'Cookie': 'proxy_session=$cookie',
-              },
-            ),
-            workerManager: workers,
-            authToken: 'invented-token',
-          )..dio.httpClientAdapter = server;
-          clients.add(api);
-          return api;
-        }
-
-        await db
-            .into(db.chats)
-            .insert(
-              ChatsCompanion.insert(
-                id: _chatId,
-                title: 'Herons',
-                createdAt: 1,
-                updatedAt: 1,
-                bodySynced: const Value(true),
-              ),
-            );
-        for (final (index, id) in ['q1', 'a1', 'a2'].indexed) {
-          await db
-              .into(db.messages)
-              .insert(
-                MessagesCompanion.insert(
-                  id: id,
-                  chatId: _chatId,
-                  parentId: Value(index == 0 ? null : 'q1'),
-                  role: index == 0 ? 'user' : 'assistant',
-                  content: index == 0 ? 'Do herons fly?' : '',
-                  createdAt: 1,
-                  orderIndex: index,
-                  payload: '{}',
-                ),
-              );
-        }
-
-        final container = ProviderContainer(
-          overrides: [
-            openWebUiStorageOpenOverrides().first,
-            appDatabaseProvider.overrideWith(
-              (ref) => ref.watch(_storageReady) ? db : null,
-            ),
-            syncClockProvider.overrideWithValue(const _FakeClock()),
-            isAuthenticatedProvider2.overrideWithValue(true),
-            reviewerModeProvider.overrideWithValue(false),
-            currentUserProvider2.overrideWithValue(
-              const User(
-                id: FakeOpenWebUiServer.userId,
-                username: 'ada',
-                email: 'ada@example.com',
-                role: 'user',
-              ),
-            ),
-            socketServiceProvider.overrideWithValue(_Socket(socketSession)),
-            proxySignInShownInPlaceProvider.overrideWithValue(shownInPlace),
-            apiServiceProvider.overrideWith((ref) => ref.watch(_client)),
-            isOnlineProvider.overrideWith((ref) => true),
-            requestCompletionRunnerProvider.overrideWith(
-              (ref) => ref.watch(chatRequestCompletionRunnerProvider),
-            ),
-            if (open) ...[
-              activeConversationProvider.overrideWith(_Open.new),
-              chatMessagesProvider.overrideWith(_Transcript.new),
-            ],
-            hostNoteDeleteRefusedProvider.overrideWithValue(server.told.add),
-            hostChatChangeRefusedProvider.overrideWithValue(
-              (refusal, title) => server.told.add('$refusal $title'),
-            ),
-            if (libreChat) primarySyncProvider.overrideWithValue(_LibreChat()),
-            legacyConversationCachePurgerProvider.overrideWith(
-              (ref) => () async {},
-            ),
-          ],
-        );
-        Future<void> settled() =>
-            Future<void>.delayed(const Duration(seconds: 2));
-        try {
-          container.read(_client.notifier).use(client('old'));
-          container.listen(proxySignInNeededProvider, (_, _) {});
-          container.listen(syncTriggersProvider, (_, _) {});
-          container.listen(syncEngineProvider, (_, _) {});
-          await Future<void>.delayed(const Duration(minutes: 1));
-          given(server);
-          await (queue?.call(db) ??
-              db.outboxDao.enqueue(
-                kind: kind,
-                chatId: _chatId,
-                payload: payload ?? const {},
-              ));
-          final engine = container.read(syncEngineProvider.notifier);
-          server.reconcile = engine.reconcileNow;
-          Future<void> drain() async {
-            await engine.drainNow();
-            await settled();
-          }
-
-          await drain();
-          await body(
-            server,
-            () async {
-              server
-                ..note = await db.notesDao.getNote('n1')
-                ..folder = await db.foldersDao.getFolder('f1');
-              return (await db.select(db.outboxOps).get()).firstOrNull;
-            },
-            drain,
-            () async {
-              // It brings a new client, a moment later.
-              server
-                ..asksFrom = null
-                ..proxyAsks = false
-                ..arrived.clear();
-              container.read(_client.notifier).use(null);
-              await settled();
-              // Its storage is certified for it later still.
-              container.read(_storageReady.notifier).say(false);
-              container.read(_client.notifier).use(client('new'));
-              await settled();
-              container.read(_storageReady.notifier).say(true);
-              await settled();
-            },
-          );
-        } finally {
-          container.dispose();
-          for (final it in clients) {
-            it.dispose();
-          }
-          workers.dispose();
-          await Future<void>.delayed(Duration.zero);
-          await db.close();
-        }
-      });
-    });
-  }
-
   for (final (what, path) in [
     ('is read first', '/api/v1/notes/n1'),
     ('is saved', '/api/v1/notes/n1/update'),
   ]) {
     for (final own in [false, true]) {
-      queued(
+      _queued(
         'a text whose note $what is ${own ? 'not sent again' : 'kept to be sent'} '
         'after a 404 of ${own ? 'the server' : 'a proxy without it'}',
         (server, op, drain, _) async {
@@ -510,8 +340,8 @@ void main() {
   );
 
   const readsChat = 'GET /api/v1/chats/$_chatId';
-  for (final (what, queue, sent, letThrough)
-      in <(String, Future<void> Function(AppDatabase), String, String?)>[
+  final writes =
+      <(String, Future<void> Function(AppDatabase), String, String?)>[
         (
           'a deleted note',
           (db) async {
@@ -617,8 +447,9 @@ void main() {
           'DELETE /api/v1/folders/f1',
           null,
         ),
-      ]) {
-    queued(
+      ];
+  for (final (what, queue, sent, letThrough) in writes) {
+    _queued(
       '$what waits while a proxy without its server answers 404, and goes '
       'once that is back',
       queue: queue,
@@ -646,6 +477,63 @@ void main() {
       },
     );
   }
+
+  for (final (what, queue, sent, _) in writes) {
+    if (sent.startsWith('GET')) continue;
+    // A move's 404 is about the folder.
+    final thing = sent.endsWith('/folder')
+        ? '/api/v1/folders/f1'
+        : '/api/v1/${sent.split('/').skip(3).take(2).join('/')}';
+    _queued(
+      '$what goes out once, and what it is for is read before it goes again',
+      kind: OutboxKind.updateChat,
+      queue: queue,
+      given: (server) {
+        var refused = false;
+        // The server is back just after.
+        server.gone = (it) =>
+            !refused && (refused = '${it.method} ${it.uri.path}' == sent);
+      },
+      (server, op, drain, _) async {
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.pages).deepEquals([sent]);
+        // Else it could go over what somebody else changed in between.
+        final since = server.arrived.sublist(server.refusedAfter!);
+        check(since.takeWhile((it) => it != sent)).contains('GET $thing');
+        check(since.where((it) => it == sent)).length.isLessThan(2);
+      },
+    );
+  }
+
+  // A 404 for the delete itself can also be a server without that route, for
+  // which the chat is written without the message. The proxy answers that too.
+  const deletesA2 = 'DELETE /api/v1/chats/$_chatId/messages/a2';
+  var refusedLast = 0;
+  _queued(
+    'a deleted message refused both ways is read again before it goes again',
+    kind: OutboxKind.deleteMessages,
+    payload: const {
+      kDeleteMessagesIdsKey: ['a2'],
+    },
+    given: (server) {
+      final refuses = {deletesA2, 'POST /api/v1/chats/$_chatId'};
+      server.gone = (it) {
+        final refused = refuses.remove('${it.method} ${it.uri.path}');
+        if (refused) refusedLast = server.arrived.length;
+        return refused;
+      };
+    },
+    (server, op, drain, _) async {
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(await op()).isNull();
+      check(server.pages).length.equals(2);
+      final since = server.arrived.sublist(refusedLast);
+      check(since).contains(deletesA2);
+      check(since.takeWhile((it) => it != deletesA2)).contains(readsChat);
+      check(since.where((it) => it == deletesA2)).length.equals(1);
+    },
+  );
 
   // A proxy that puts a page of its own in the place of every error, in front
   // of a server that runs: what is gone there is gone.
@@ -748,7 +636,7 @@ void main() {
           inFolder,
         ),
       ]) {
-    queued(
+    _queued(
       '$what waits no longer when it is gone on a server whose proxy puts a '
       'page in the place of its 404',
       queue: (db) => queue(here = db),
@@ -762,7 +650,7 @@ void main() {
     );
   }
 
-  queued(
+  _queued(
     'a message in a new chat goes out, outside its folder, when that is gone '
     'on a server whose proxy puts a page in the place of its 404',
     queue: (db) => newChatInFolder(here = db),
@@ -774,7 +662,110 @@ void main() {
     },
   );
 
-  queued(
+  /// Renames the chat, and sends its message after that.
+  Future<void> renameAndSend(AppDatabase db) async {
+    here = db;
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      _chatId,
+      title: const Value('Egrets'),
+      enqueue: true,
+    );
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: _chatId,
+      payload: _message(),
+    );
+  }
+
+  _queued(
+    'a change of a chat, and a message after it, come to an end when the chat '
+    'is gone on a server whose proxy puts a page in the place of its 401',
+    queue: renameAndSend,
+    given: (server) =>
+        server.hidden = (it) =>
+            it.uri.path.startsWith('/api/v1/chats/$_chatId'),
+    (server, op, drain, _) async {
+      await drain();
+      check(server.told).deepEquals(['${ChatRefusal.gone} Egrets']);
+      final ops = await here.select(here.outboxOps).get();
+      check(ops.first.status).equals(OutboxStatus.failed);
+      // It is shown as held up by a change that was refused.
+      check(queuedCompletionDisplaysOf(ops, isOnline: true)['a1'])
+          .isNotNull()
+          .has((it) => it.changeRefused, 'waits behind a refused change')
+          .isTrue();
+      check(server.arrived).not((it) => it.contains('POST $_completions'));
+    },
+  );
+
+  _queued(
+    'they wait while such a proxy hides that no chat is shown to the account, '
+    'and go out after that',
+    queue: renameAndSend,
+    given: (server) =>
+        server.hidden = (it) => it.uri.path.startsWith('/api/v1/chats/'),
+    (server, op, drain, _) async {
+      await drain();
+      check(server.told).isEmpty();
+      check(await waiting()).length.equals(2);
+      // Still queued, or just being tried again.
+      check(await op())
+          .isNotNull()
+          .has((it) => it.status, 'status')
+          .not((it) => it.equals(OutboxStatus.failed));
+      server.hidden = null;
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(await waiting()).isEmpty();
+      check(server.arrived).contains('POST $_completions');
+      check(server.told).isEmpty();
+    },
+  );
+
+  _queued(
+    'a change the account may no longer make in a chat it still sees is not '
+    'told as a chat that is gone',
+    queue: renameAndSend,
+    given: (server) =>
+        server.hidden = (it) =>
+            it.method == 'POST' && it.uri.path == '/api/v1/chats/$_chatId',
+    (server, op, drain, _) async {
+      await drain();
+      check(server.told).deepEquals(['${ChatRefusal.changed} Egrets']);
+    },
+  );
+
+  _queued(
+    'a chat deleted elsewhere goes when a proxy puts a page in the place of '
+    'the server\'s 401',
+    queue: (db) async => here = db,
+    given: (server) =>
+        server.hidden = (it) => it.uri.path == '/api/v1/chats/$_chatId',
+    (server, op, drain, _) async {
+      await server.reconcile();
+      check(await here.chatsDao.getChat(_chatId)).isNull();
+    },
+  );
+
+  _queued(
+    'a chat that seems gone behind such a proxy stays with a change and a '
+    'message that were not sent',
+    queue: renameAndSend,
+    given: (server) =>
+        server.hidden = (it) => it.uri.path == '/api/v1/chats/$_chatId',
+    (server, op, drain, _) async {
+      await server.reconcile();
+      check(await here.chatsDao.getChat(_chatId))
+          .isNotNull()
+          .has((it) => it.title, 'title')
+          .equals('Egrets');
+      check(await waiting()).deepEquals([
+        OutboxKind.updateChat.name,
+        OutboxKind.requestCompletion.name,
+      ]);
+    },
+  );
+
+  _queued(
     'a change goes to a server that came back as it was asked whether it runs',
     queue: (db) async {
       here = db;
@@ -786,13 +777,16 @@ void main() {
       ..stopped = true
       ..onConfig = () => server.stopped = false,
     (server, op, drain, _) async {
-      check(server.pages).deepEquals(['DELETE /api/v1/notes/n1/delete']);
+      check(
+        server.pages,
+      ).deepEquals(['DELETE /api/v1/notes/n1/delete', 'GET /api/v1/notes/n1']);
+      await Future<void>.delayed(const Duration(minutes: 1));
       check(server.arrived).contains('DELETE /api/v1/notes/n1/delete');
       check(await waiting()).isEmpty();
     },
   );
 
-  queued(
+  _queued(
     'the words written in a note gone on a server whose proxy puts a page in '
     'the place of its 404 end in a copy, which goes out',
     queue: (db) async {
@@ -824,7 +818,7 @@ void main() {
   );
 
   for (final stopped in [false, true]) {
-    queued(
+    _queued(
       'many notes deleted elsewhere at once ${stopped ? 'stay while the '
                 'server is stopped' : 'go when a proxy puts a page in the '
                 'place of the server\'s 404'}',
@@ -861,7 +855,7 @@ void main() {
   }
 
   for (final stopped in [false, true]) {
-    queued(
+    _queued(
       'a note deleted elsewhere ${stopped ? 'stays while the server is '
                 'stopped' : 'goes when a proxy puts a page in the place of the '
                 'server\'s 404'}',
@@ -948,7 +942,7 @@ void main() {
     'a message': _message(),
     'a message to two models': _message(compared: true),
   }.entries) {
-    queued(
+    _queued(
       '$what a server takes at its https address only waits, however long, '
       'and goes once it is saved there',
       url: 'http://a.example',
@@ -985,7 +979,7 @@ void main() {
       // It saves the chat again before it asks.
       ('0.8.12', '/api/v1/chats/$_chatId'),
     ]) {
-      queued(
+      _queued(
         'a message$where whose $path is sent on to https by a server that does '
         'not say what it took goes at its https address',
         url: 'http://a.example',
@@ -1008,7 +1002,7 @@ void main() {
       );
     }
     for (final asks in [false, true]) {
-      queued(
+      _queued(
         'a message$where sent on to https still asks to be queued at its https '
         'address${asks ? ', after the sign-in its proxy asks for' : ''}',
         url: 'http://a.example',
@@ -1035,7 +1029,7 @@ void main() {
 
   for (final MapEntry(key: what, value: (kind, payload, from, sent))
       in changes.entries) {
-    queued(
+    _queued(
       '$what waits while the proxy asks, and goes once it lets the app '
       'through, whoever has the Chats tab',
       kind: kind,
@@ -1074,7 +1068,7 @@ void main() {
 
   for (final MapEntry(key: what, value: (kind, payload, from, _))
       in changes.entries.where((it) => !it.key.contains('met by'))) {
-    queued(
+    _queued(
       '$what that meets a server in trouble does not ask about the session',
       kind: kind,
       payload: payload,
@@ -1094,7 +1088,7 @@ void main() {
   for (final cookie in [false, true]) {
     for (final MapEntry(key: what, value: (kind, payload, from, sent))
         in changes.entries.where((it) => !it.key.contains('met by'))) {
-      queued(
+      _queued(
         '$what refused because the session is over waits, and goes once with '
         'the next one${cookie ? ', behind a proxy too' : ''}',
         kind: kind,
@@ -1117,7 +1111,7 @@ void main() {
     }
   }
 
-  queued(
+  _queued(
     'a message whose refusal its answer already shows is not sent again as the '
     'proxy asks after that',
     payload: _message(),
@@ -1134,7 +1128,7 @@ void main() {
     ('', null),
     (', also when it lets the chat be read', 'GET /api/v1/chats/$_chatId'),
   ]) {
-    queued(
+    _queued(
       'a pin the proxy refuses is not told as refused by the server, and goes '
       'once let through$what',
       kind: OutboxKind.updateChat,
@@ -1208,7 +1202,7 @@ void main() {
           'DELETE /api/v1/folders/f1',
         ),
       ]) {
-    queued(
+    _queued(
       '$what waits as the proxy refuses it, changes nothing here and is told '
       'to nobody',
       queue: queue,
@@ -1234,7 +1228,7 @@ void main() {
     );
   }
 
-  queued(
+  _queued(
     'a chat that must be read before its change goes waits as the proxy '
     'refuses the read',
     kind: OutboxKind.updateChat,
@@ -1254,7 +1248,7 @@ void main() {
     },
   );
 
-  queued(
+  _queued(
     'a message whose settings are not read is a failed try when nothing says '
     'that a proxy asks',
     payload: _message(),
@@ -1271,7 +1265,7 @@ void main() {
     (true, _completions),
     (false, '/api/v1/chats/$_chatId'),
   ]) {
-    queued(
+    _queued(
       'a refused message waits while nothing tells whose refusal it is, and is '
       'tried again by itself: $path${open ? ', in the open chat' : ''}',
       payload: _message(),
@@ -1298,7 +1292,7 @@ void main() {
     );
   }
 
-  queued(
+  _queued(
     'a message that waits for an answer to whose refusal it is goes by itself '
     'also when the client is replaced meanwhile',
     payload: _message(),
@@ -1320,7 +1314,7 @@ void main() {
   );
 
   for (final kind in [OutboxKind.updateChat, OutboxKind.requestCompletion]) {
-    queued(
+    _queued(
       'a proxy that says not found to the read before ${kind.name} is not '
       'taken for the server without the chat',
       kind: kind,
@@ -1344,7 +1338,7 @@ void main() {
 
   late AppDatabase stored;
   for (final proxyAsks in [false, true]) {
-    queued(
+    _queued(
       'a Stop while the last try asks whose refusal it was ends the message, '
       'and leaves nothing to retry${proxyAsks ? ', also when a proxy asks' : ''}',
       queue: (db) async {
@@ -1369,7 +1363,7 @@ void main() {
     );
   }
 
-  queued(
+  _queued(
     'a refusal told as the server\'s is not asked about again, whatever comes '
     'of that',
     queue: _pin,
@@ -1383,7 +1377,7 @@ void main() {
     },
   );
 
-  queued(
+  _queued(
     'a chat found gone, whose second read then fails, is told so by itself',
     queue: (db) async {
       await db.foldersDao.upsertFolderWithOutbox(
@@ -1448,7 +1442,7 @@ void main() {
       ('nothing of a proxy is kept', '{}', true, false),
       ('the host has no place to say it', '{}', false, true),
     ]) {
-      queued(
+      _queued(
         '$what is set aside where $why',
         kind: kind,
         payload: payload,

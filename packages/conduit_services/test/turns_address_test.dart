@@ -272,6 +272,17 @@ void main() {
       expect(turns.addressAnswering, isFalse);
     });
 
+    test('a reply is the same one from its send to its end', () async {
+      final held = await heldPreparing(atOutbox: false);
+      final asked = turns.addressAnswers;
+      expect(asked, hasLength(1));
+      owui.chats.holdStream = Completer<void>();
+      owui.holdSettings!.complete();
+      final sent = await clock.during(held);
+      expect(turns.isRunning(sent.chatId), isTrue);
+      expect(turns.addressAnswers, asked);
+    });
+
     test('a message is stored and sent on one read of the settings', () async {
       const chatId = 'chat-kitchen';
       owui.chats.seed(chatId, userId: 'user-ada');

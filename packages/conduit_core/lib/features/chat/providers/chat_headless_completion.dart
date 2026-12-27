@@ -986,7 +986,9 @@ Future<void> _deferUnlessServerRefused(
   if (!mayBeProxyAnswer(refusal.statusCode) || refusal.relay != null) return;
   final proxy =
       ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
-  if (!await proxy.serverAnswers()) throw const RefusalUnconfirmed();
+  if (!await proxy.serverAnswers(sentOn: refusal.httpsOnly)) {
+    throw const RefusalUnconfirmed();
+  }
 }
 
 /// Without this a refusal went back to the outbox as a transient failure:

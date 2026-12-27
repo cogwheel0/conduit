@@ -17,12 +17,12 @@ pub(super) fn fold(text: &str) -> String {
             _ => {
                 let mut parts = std::iter::once(letter).nfd();
                 let plain = parts.next().unwrap_or(letter);
-                // Taken apart otherwise, as Korean is, it is no accented one.
-                folded.push(if parts.all(|c| accent(&c)) {
-                    plain
-                } else {
-                    letter
-                });
+                let mut marks = parts.peekable();
+                // Taken apart otherwise, as Korean is, or only another sign
+                // for the same, or a sign with a stroke, it is no accented one.
+                let accented =
+                    plain.is_alphabetic() && marks.peek().is_some() && marks.all(|c| accent(&c));
+                folded.push(if accented { plain } else { letter });
             }
         }
     }
@@ -97,6 +97,12 @@ mod tests {
                     assert_eq!(fold(&capital), fold(plain), "{capital}");
                 }
             }
+        }
+        let stays = shared["stays"].as_object().expect("signs that stay");
+        assert!(!stays.is_empty());
+        for sign in stays.values() {
+            let sign = sign.as_str().expect("a sign");
+            assert_eq!(fold(sign), sign);
         }
         // Not of these alphabets, taken apart or not.
         for other in ["한국어", "が", "नमस्ते"] {

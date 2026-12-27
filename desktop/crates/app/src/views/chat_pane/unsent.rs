@@ -244,6 +244,10 @@ impl ChatPane {
             self.composer.update(cx, |c, cx| c.message_kept(used, cx));
             self.composer_store.update(cx, |c, cx| c.let_go(used, cx));
         }
+        self.tell_not_sent(cx);
+    }
+
+    pub(super) fn tell_not_sent(&mut self, cx: &mut Context<Self>) {
         let text = cx.l10n().desktop_channel_send_failed();
         // One notice, whatever comes to it of one switch.
         self.stores.toasts.update(cx, |t, cx| {

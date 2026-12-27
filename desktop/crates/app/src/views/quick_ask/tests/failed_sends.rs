@@ -154,3 +154,33 @@ fn a_send_refused_for_a_file_marks_its_chip(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// A suggested follow-up goes out alone here, too, and leaves the composer as it
+/// is when it is refused.
+#[gpui_kit::test]
+fn a_suggested_follow_up_takes_no_file_along(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+    });
+    vcx.run_until_parked();
+    view.update_in(vcx, |v, _, cx| {
+        v.composer_store
+            .update(cx, |c, cx| c.adopt_attachments(vec![uploaded("q.txt")], cx));
+    });
+    let sink = crate::views::chat::rows::RowSink::QuickAsk(view.downgrade());
+    vcx.update(|window, cx| sink.send("And the tests?".into(), window, cx));
+    vcx.run_until_parked();
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "not sent");
+    assert_eq!(sent[0]["text"], "And the tests?");
+    let files = &sent[0]["fileIds"];
+    assert!(
+        files.is_null() || files == &serde_json::json!([]),
+        "{files}"
+    );
+    view.read_with(vcx, |v, cx| {
+        assert_eq!(v.composer_store.read(cx).attachments.len(), 1);
+        assert_eq!(v.composer.read(cx).text(cx), "");
+    });
+}

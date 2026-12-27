@@ -1361,6 +1361,8 @@ void main() {
     );
     for (final (url, policy) in [
       ('about:srcdoc', NavigationActionPolicy.ALLOW),
+      ('about:blank', NavigationActionPolicy.CANCEL),
+      ('about:blank#pier', NavigationActionPolicy.CANCEL),
       ('https://map.example/tides', NavigationActionPolicy.ALLOW),
       ('https://evil.example/', NavigationActionPolicy.CANCEL),
     ]) {
