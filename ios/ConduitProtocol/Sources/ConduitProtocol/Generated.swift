@@ -20522,34 +20522,42 @@ public struct DiagramGradientDto: Codable, Equatable, Sendable {
 /// gateway for Hermes, a LibreChat server for its own.
 public struct DictationTarget: Codable, Equatable, Sendable {
   /// The chat's model, or null for the one stored chat [chatId] was saved
-  /// with, else the account's default.
+  /// with. Named neither, and no [note], no server is offered.
   public var modelId: String?
   /// The stored chat, for a window that shows no model in it.
   public var chatId: String?
+  /// Dictation into a note, which only its account's Open WebUI server may
+  /// write down, whatever else is named.
+  public var note: Bool
 
   public init(
     modelId: String? = nil,
-    chatId: String? = nil
+    chatId: String? = nil,
+    note: Bool = false
   ) {
     self.modelId = modelId
     self.chatId = chatId
+    self.note = note
   }
 
   private enum CodingKeys: String, CodingKey {
     case modelId
     case chatId
+    case note
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.note = try container.decodeIfPresent(Bool.self, forKey: .note) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.note, forKey: .note)
   }
 }
 
@@ -59924,7 +59932,7 @@ let wireEntries: [UInt64] = [
   0xefda541974e2, // dto DiagramQuery
   0x2d33ee41b8f6, // dto DiagramSceneDto
   0x26a13bf65f1b, // dto DictationStatus
-  0x785606d4823a, // dto DictationTarget
+  0xc187bddf1cbb, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0x3dde62c49084, // dto DirectConnectionEdit

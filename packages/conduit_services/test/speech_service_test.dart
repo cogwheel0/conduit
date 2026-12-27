@@ -33,7 +33,7 @@ void main() {
 
   void start({
     required TtsEngine engine,
-    Future<({String content, String? model})> Function(String, String)?
+    Future<ReadAloudAnswer> Function(String, String)?
     answerFor,
   }) {
     bus = EventBus();
@@ -53,7 +53,7 @@ void main() {
       voice: voice,
       answerFor:
           answerFor ??
-          (chatId, messageId) async => (content: answer, model: 'fake-model'),
+          (chatId, messageId) async => (content: answer, model: 'fake-model', chat: null),
       speechFor: (modelId) async => _Server(),
     );
     window = _Window(bus, speech);
@@ -114,7 +114,7 @@ void main() {
   test(
     'a reading stopped while its answer is looked up never starts',
     () async {
-      final found = Completer<({String content, String? model})>();
+      final found = Completer<ReadAloudAnswer>();
       start(
         engine: TtsEngine.device,
         answerFor: (chatId, messageId) => found.future,
@@ -123,7 +123,7 @@ void main() {
         const SpeechToggle(chatId: 'chat-harbour', messageId: 'answer-1'),
       );
       await speech.stop();
-      found.complete((content: answer, model: 'fake-model'));
+      found.complete((content: answer, model: 'fake-model', chat: null));
       final state = await toggled;
       expect(state.progress.messageId, isNull, reason: 'it started after Stop');
       expect(speech.get().progress.status, SpeechStatus.idle);
@@ -132,7 +132,7 @@ void main() {
 
   test('a reading still looking up its answer when the service is disposed '
       'never starts', () async {
-    final found = Completer<({String content, String? model})>();
+    final found = Completer<ReadAloudAnswer>();
     start(
       engine: TtsEngine.device,
       answerFor: (chatId, messageId) => found.future,
@@ -141,7 +141,7 @@ void main() {
       const SpeechToggle(chatId: 'chat-harbour', messageId: 'answer-1'),
     );
     final disposed = speech.dispose();
-    found.complete((content: answer, model: 'fake-model'));
+    found.complete((content: answer, model: 'fake-model', chat: null));
     await toggled;
     await disposed;
     await pumpEventQueue();

@@ -463,6 +463,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'voiceModels': VoiceModels.fromJson,
       'voiceModelRef': VoiceModelRef.fromJson,
       'dictationTarget': DictationTarget.fromJson,
+      'dictationTargetNote': DictationTarget.fromJson,
       'dictationStatus': DictationStatus.fromJson,
       'recordingTarget': RecordingTarget.fromJson,
       'recordingDto': RecordingDto.fromJson,
