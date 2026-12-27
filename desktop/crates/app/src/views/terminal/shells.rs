@@ -1,5 +1,6 @@
 //! Shells: those of a terminal page that run on the server, whether or not
-//! the page shows one, newest first, each to open here or to end.
+//! the page shows one, then those of the account's other chats, each newest
+//! first and each to open here or to end.
 //!
 //! A shell goes on without its page (Open Terminal 0.16.2 and later), so
 //! this is where one that was left is found and ended. Opened from the
@@ -11,7 +12,7 @@ use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::{Button, grouped, heading, text};
 use conduit_protocol::{
-    NoticeLevel, TerminalHandleRef, TerminalShellDto, TerminalShellRef, methods,
+    NoticeLevel, TerminalHandleRef, TerminalShellChat, TerminalShellDto, TerminalShellRef, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -81,6 +82,26 @@ fn name(shell: &TerminalShellDto, l: &L10n) -> String {
     }
 }
 
+/// The chat a shell of another page is of; none for the page's own.
+pub fn chat_of(shell: &TerminalShellDto, l: &L10n) -> Option<String> {
+    Some(match shell.chat_kind.as_ref()? {
+        TerminalShellChat::Saved => match shell.chat_title.as_deref().map(str::trim) {
+            None | Some("") => l.terminal_shell_another_chat(),
+            Some(title) => super::names::undisguised_name(title),
+        },
+        TerminalShellChat::Deleted => l.terminal_shell_deleted_chat(),
+        TerminalShellChat::Temporary => l.temporary_chat(),
+        TerminalShellChat::None => l.terminal_shell_no_chat(),
+        _ => l.terminal_shell_elsewhere(),
+    })
+}
+
+/// Whether a page can show `shell`: the server lets nobody join one whose chat
+/// is gone.
+pub fn opens(shell: &TerminalShellDto) -> bool {
+    shell.chat_kind != Some(TerminalShellChat::Deleted)
+}
+
 impl ShellsSheet {
     fn new(
         stores: Stores,
@@ -129,11 +150,7 @@ impl ShellsSheet {
                     return;
                 }
                 s.listed = match answer {
-                    // Those of other chats need words of their own first.
-                    Ok(mut listed) => {
-                        listed.shells.retain(|shell| shell.chat_kind.is_none());
-                        Listed::Shells(listed.shells)
-                    }
+                    Ok(listed) => Listed::Shells(listed.shells),
                     Err(e) => {
                         log::warn!("terminal.shells: {e}");
                         Listed::Failed
@@ -211,7 +228,8 @@ impl ShellsSheet {
             let (when, _) = dates::stamp(ms, &Local::now(), &l);
             l.terminal_shell_started(&when)
         });
-        let spoken = [Some(name.clone()), when.clone()]
+        let chat = chat_of(shell, &l);
+        let spoken = [Some(name.clone()), chat.clone(), when.clone()]
             .into_iter()
             .flatten()
             .chain(shell.shown.then(|| l.terminal_shell_shown()))
@@ -243,15 +261,20 @@ impl ShellsSheet {
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
+                    .children(chat.map(|chat| text(chat, m.small, r.text_subtle).truncate()))
                     .children(when.map(|when| text(when, m.small, r.text_subtle))),
             )
-            .child(match shell.shown {
-                true => text(l.terminal_shell_shown(), m.small, r.text_subtle).into_any_element(),
-                false => button("open", l.desktop_terminal_open())
-                    .on_click(Rc::new(move |_, _, cx| {
-                        view.update(cx, |s, cx| s.show(show.clone(), cx)).ok();
-                    }))
-                    .into_any_element(),
+            .children(match shell.shown {
+                true => {
+                    Some(text(l.terminal_shell_shown(), m.small, r.text_subtle).into_any_element())
+                }
+                false => opens(shell).then(|| {
+                    button("open", l.desktop_terminal_open())
+                        .on_click(Rc::new(move |_, _, cx| {
+                            view.update(cx, |s, cx| s.show(show.clone(), cx)).ok();
+                        }))
+                        .into_any_element()
+                }),
             })
             .child(
                 button("end", l.terminal_end_shell())
@@ -314,15 +337,40 @@ impl Render for ShellsSheet {
             Listed::Failed => word(l.terminal_shells_failed()),
             Listed::Shells(shells) if shells.is_empty() => word(l.terminal_shells_none()),
             Listed::Shells(shells) => {
-                let rows = shells.iter().enumerate().map(|(i, s)| self.row(i, s, cx));
-                let rows = rows.collect();
+                let (mut own, mut others) = (vec![], vec![]);
+                for (i, shell) in shells.iter().enumerate() {
+                    let group = match shell.chat_kind {
+                        None => &mut own,
+                        Some(_) => &mut others,
+                    };
+                    group.push(self.row(i, shell, cx));
+                }
+                let own = match own.is_empty() {
+                    true => word(l.terminal_shells_none()),
+                    false => grouped(own, cx).into_any_element(),
+                };
+                let others = (!others.is_empty()).then(|| {
+                    let title = heading(
+                        "terminal-shells-others",
+                        l.terminal_shells_other_chats(),
+                        2,
+                        m.small,
+                        FontWeight::SEMIBOLD,
+                        r.text_subtle,
+                    );
+                    [
+                        div().pt(px(16.)).pb(px(6.)).child(title).into_any_element(),
+                        grouped(others, cx).into_any_element(),
+                    ]
+                });
                 div()
                     .id("terminal-shells")
                     .role(Role::List)
                     .aria_label(SharedString::from(l.terminal_shells()))
                     .max_h(px(360.))
                     .overflow_y_scroll()
-                    .child(grouped(rows, cx))
+                    .child(own)
+                    .children(others.into_iter().flatten())
                     .into_any_element()
             }
         };
