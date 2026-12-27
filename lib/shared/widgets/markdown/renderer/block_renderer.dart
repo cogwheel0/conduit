@@ -1309,6 +1309,7 @@ class BlockRenderer {
   }) {
     final cellStyle = isHeader ? style.tableHeader : style.tableCell;
     final children = cell.children;
+    if (isHeader) inlineRenderer.linkColor = style.tableHeaderLinkColor;
     final text = DirectedBlock(
       rightToLeft: nodesReadRightToLeft([cell]),
       inCell: true,
@@ -1318,6 +1319,7 @@ class BlockRenderer {
             )
           : Text(cell.textContent, style: cellStyle),
     );
+    inlineRenderer.linkColor = style.linkColor;
     final alignment = switch (cell.attributes['align']) {
       'left' => Alignment.topLeft,
       'center' => Alignment.topCenter,

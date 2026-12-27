@@ -367,6 +367,46 @@ void main() {
       ),
     );
     check(await found()).equals('https://chat.example:8443/owui');
+    // Another server at the origin has a path, and perhaps a port, of its own.
+    check(
+      HttpsOnlyOrigins.httpsOf('http://chat.example:8080/other'),
+    ).isNull();
+  });
+
+  test('the address only a sign-in is sent on to is found, with nothing seen in '
+      'this run', () async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
+    const saved = ServerConfig(
+      id: 'a',
+      name: 'Chat',
+      url: 'http://chat.example:8080/owui',
+      customHeaders: {'X-Gate': 'synthetic'},
+    );
+    final (container, _) = await signedIn(saved);
+    for (final path in ['/auths/signin', '/auths/ldap']) {
+      final network = await _Network.start({
+        'location': 'https://chat.example:8443/owui/api/v1$path',
+        'sendsOn': path,
+        'secure': 'openWebUi',
+      });
+      check(
+        because: path,
+        await HttpOverrides.runWithHttpOverrides(
+          () async => httpsAddressInItsPlace(
+            container,
+            await beginHttpsMove(container, server: saved, joining: false),
+          ),
+          network,
+        ),
+      ).equals('https://chat.example:8443/owui');
+      check(network.asked).every(
+        (it) => it
+          ..has((asked) => asked.gate, 'gate').isFalse()
+          ..has((asked) => asked.session, 'session').isFalse(),
+      );
+      HttpsOnlyOrigins.debugReset();
+    }
   });
 
   /// Moves http://chat.example to https, which says that the kept session is
@@ -1341,7 +1381,8 @@ final class _Network extends HttpOverrides {
     ));
     final response = request.response;
     if (_case['location'] case final String location
-        when origin.isScheme('http')) {
+        when origin.isScheme('http') &&
+            request.uri.path.endsWith(_case['sendsOn'] as String? ?? '')) {
       response
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(HttpHeaders.locationHeader, location);

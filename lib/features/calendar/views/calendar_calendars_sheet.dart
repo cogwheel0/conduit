@@ -316,7 +316,7 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet> {
                         ? CupertinoIcons.check_mark_circled_solid
                         : Icons.check_circle,
                     key: const ValueKey<String>('shown'),
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                     size: IconSize.medium,
                   )
                 : Icon(

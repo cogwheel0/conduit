@@ -479,7 +479,7 @@ class _ChatMergeSourcesSheetState extends State<ChatMergeSourcesSheet> {
                 android: Icons.radio_button_unchecked,
               ),
         size: IconSize.medium,
-        color: chosen ? theme.buttonPrimary : theme.iconSecondary,
+        color: chosen ? theme.accentText : theme.iconSecondary,
       ),
       onTap: () => setState(() {
         if (!_chosen.remove(answer.messageId)) _chosen.add(answer.messageId);

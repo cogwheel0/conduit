@@ -12,6 +12,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -49,6 +51,14 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart'
+    show
+        UploadFailureKind,
+        classifyUploadFailure,
+        kUploadOutcomeUnknownError,
+        refusedForGood,
+        uploadRefusedError,
+        uploadServerReason;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -99,6 +109,17 @@ final class UploadsNotAllowedException implements FileRefusalException {
   @override
   FileRefusal get refusal =>
       const FileRefusal(FileRefusalReason.uploadsNotAllowed);
+
+  @override
+  String toString() => '$refusal';
+}
+
+/// A file over the limit its server gives, refused before it is sent.
+final class FileTooLargeForServerException implements FileRefusalException {
+  const FileTooLargeForServerException(this.refusal);
+
+  @override
+  final FileRefusal refusal;
 
   @override
   String toString() => '$refusal';
@@ -757,6 +778,12 @@ class MediaUploadCoordinator {
       // disappearing composer row into a visible failed attachment.
       rethrow;
     } catch (error) {
+      // Its words can quote what the request carried.
+      DebugLogger.warning(
+        'attachment-failed',
+        scope: 'media/upload',
+        data: {'error': '${error.runtimeType}'},
+      );
       final existing = _ownedAttachment(filePath, inflight);
       if (existing != null && existing.status != FileUploadStatus.completed) {
         _updateAttachmentIfOwned(
@@ -769,8 +796,10 @@ class MediaUploadCoordinator {
             progress: existing.progress,
             status: FileUploadStatus.failed,
             fileId: existing.fileId,
-            error: error.toString(),
+            error: _errorKept(error),
             refusal: fileRefusalOf(error),
+            refusedForGood: refusedForGood(error),
+            serverReason: uploadServerReason(error),
             isImage: existing.isImage,
             base64DataUrl: existing.base64DataUrl,
           ),
@@ -790,6 +819,20 @@ class MediaUploadCoordinator {
       }
       _tryPrunePathGeneration(filePath, inflight);
     }
+  }
+
+  /// What a file that failed with [error] keeps, as a row of the upload queue
+  /// keeps it. Of those that end here, only LibreChat's asked a server.
+  static String _errorKept(Object error) {
+    if (refusedForGood(error)) {
+      return uploadRefusedError(uploadServerReason(error));
+    }
+    if (error is! LibreChatApiException) return error.toString();
+    return switch (classifyUploadFailure(error)) {
+      UploadFailureKind.indeterminate => kUploadOutcomeUnknownError,
+      UploadFailureKind.needsHttps => kHttpsOnlyError,
+      _ => error.toString(),
+    };
   }
 
   /// Cancels any in-flight upload for [filePath] and performs the share-staging
@@ -1019,14 +1062,44 @@ class MediaUploadCoordinator {
     if (held == null || failed == null || !held.retriesUpload) {
       return Future<void>.value();
     }
+    return _retryUpload(
+      failed,
+      replaceWith: (restarted) => _ref
+          .read(queuedDraftAttachmentsProvider.notifier)
+          .replaceUpload(failed, restarted),
+    );
+  }
+
+  /// Uploads the failed [file] of the composer's tray again, in its place, by
+  /// the rules of [retryQueuedAttachment]. The user asked for it, so also where
+  /// the server may have the file already.
+  Future<void> retryTrayAttachment(FileUploadState file) {
+    if (!_inTray(file) || !file.retriesUpload) return Future<void>.value();
+    return _retryUpload(
+      file,
+      replaceWith: (restarted) {
+        _ref
+            .read(attachedFilesProvider.notifier)
+            .updateFileState(file.file.path, restarted, of: file);
+        return _inTray(restarted);
+      },
+    );
+  }
+
+  /// Starts the upload of [failed] anew, for the state [replaceWith] puts in
+  /// its place; it doesn't where that file is gone.
+  Future<void> _retryUpload(
+    FileUploadState failed, {
+    required bool Function(FileUploadState restarted) replaceWith,
+  }) {
     final filePath = failed.file.path;
-    if (!canRetryQueuedUpload(failed, _inflight[filePath])) {
+    if (!canRetryUpload(failed, _inflight[filePath])) {
       return Future<void>.value();
     }
 
     // An account still loading when the file was attached is the one in use
-    // now: only that account's own queue offers Retry. Settled at the press,
-    // before any wait in which another could come.
+    // now: only that account's own queue and tray offer Retry. Settled at the
+    // press, before any wait in which another could come.
     final attachedFor = failed.attachedFor!;
     final restarted = FileUploadState(
       file: failed.file,
@@ -1040,11 +1113,7 @@ class MediaUploadCoordinator {
         attachedAtNow(_ref.read, attachedFor.destination),
       ),
     );
-    if (!_ref
-        .read(queuedDraftAttachmentsProvider.notifier)
-        .replaceUpload(failed, restarted)) {
-      return Future<void>.value();
-    }
+    if (!replaceWith(restarted)) return Future<void>.value();
     return _startUpload(
       filePath: filePath,
       fileName: failed.fileName,
@@ -1115,7 +1184,7 @@ extension on QueuedAttachmentStatus {
   };
 }
 
-bool canRetryQueuedUpload(FileUploadState file, UploadAttempt? running) =>
+bool canRetryUpload(FileUploadState file, UploadAttempt? running) =>
     file.status == FileUploadStatus.failed &&
     !file.isRemote &&
     running?.isJoinable != true;

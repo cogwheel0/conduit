@@ -52,6 +52,9 @@ Dio _askingWithNothing(_ApiServiceBase api) => Dio(
 /// answer within [_passwordQuestionTimeout], or at the end of the redirects,
 /// nothing is sent either ([PasswordNotSent]).
 ///
+/// At any port but the default ones only the same address at https counts: what
+/// else answers at the host may be another app.
+///
 /// Without the headers a server has of its own ([hasHeaders]) a proxy may lead
 /// to its page, which they would pass. Such a redirect elsewhere counts only
 /// once Open WebUI answered at https without them.
@@ -62,7 +65,7 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
 }) async {
   final url = api.serverConfig.url;
   final server = Uri.parse(url);
-  if (!server.isScheme('http') || server.port != 80) return null;
+  if (!server.isScheme('http')) return null;
   final asking = _askingWithNothing(api);
   final overdue = CancelToken();
   final deadline = Timer(_passwordQuestionTimeout, overdue.cancel);
@@ -76,7 +79,9 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
     for (var hop = 0; ; hop++) {
       unawaited(_cancelPublicHealthResponse(response));
       HttpsOnlyOrigins.note(response);
-      if (leadsToHttpsOfItsHost(response)) break;
+      if (leadsToHttpsOfItsHost(response) || sameAddressAtHttps(response)) {
+        break;
+      }
       final next = nextSameOriginRedirectRequest(
         options: response.requestOptions,
         response: response,
@@ -90,17 +95,20 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
       }
       response = await asking.fetch<dynamic>(next);
     }
+    final to = Uri.parse(response.headers.value('location')!);
     final address = Uri(
       scheme: 'https',
       host: server.host,
+      port: to.port,
       path: server.path.replaceFirst(RegExp(r'/+$'), ''),
     ).toString();
-    final to = Uri.parse(response.headers.value('location')!);
     final samePlace =
         response.statusCode != HttpStatus.seeOther &&
         to.path == asked.path &&
         to.query == asked.query;
     if (hasHeaders && !samePlace) {
+      // A client certificate would be shown there.
+      if (!leadsToHttpsOfItsHost(response)) return null;
       final config = await asking.get<dynamic>(
         '$address/api/config',
         cancelToken: overdue,
@@ -164,7 +172,7 @@ mixin _AuthApi on _ApiServiceBase {
   /// the question go to https, where a client certificate would be shown. False
   /// when it can't be told, or not within five seconds, which end the question.
   Future<bool> leadsToHttps() async {
-    if (!Uri.parse(serverConfig.url).isScheme('http')) return false;
+    if (Uri.tryParse(serverConfig.url)?.isScheme('http') != true) return false;
     final asking = _askingWithNothing(this);
     final overdue = CancelToken();
     final deadline = Timer(const Duration(seconds: 5), overdue.cancel);
@@ -229,6 +237,7 @@ mixin _AuthApi on _ApiServiceBase {
 
   static bool _isRedirect(Response<dynamic>? response) =>
       leadsToHttpsOfItsHost(response) ||
+      sameAddressAtHttps(response) ||
       (response?.statusCode == 307 || response?.statusCode == 308) &&
           response?.headers.value('location') != null;
 

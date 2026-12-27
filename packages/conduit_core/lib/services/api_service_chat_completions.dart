@@ -1247,7 +1247,11 @@ final class TemporaryChatResume {
 /// A temporary chat on Open WebUI 0.13 or later was sent without a connected
 /// socket, which such a server refuses.
 final class TemporaryChatNeedsConnectionException implements Exception {
-  const TemporaryChatNeedsConnectionException();
+  const TemporaryChatNeedsConnectionException({this.httpsOnly = false});
+
+  /// Whether it is the server's http address, which leads to https: live
+  /// updates don't follow there, whatever the connection does.
+  final bool httpsOnly;
 
   @override
   String toString() =>

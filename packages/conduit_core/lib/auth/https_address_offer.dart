@@ -114,7 +114,7 @@ final httpsSignInAddressProvider = FutureProvider.autoDispose
     .family<String?, HttpsSignInServer>((ref, server) async {
       ApiService? api;
       try {
-        if (!_mayRedirect(server.url)) return null;
+        if (!Uri.parse(server.url).isScheme('http')) return null;
         final asking = api = buildAddressCheckApi(
           ref.container,
           ServerConfig(
@@ -359,9 +359,10 @@ Future<String?> savedHttpsAddress(
 }
 
 /// Where the http address [move] began with sends its requests on, at https on
-/// its host and whatever port, or else where it did last; null when it was not
-/// seen to. Asked now, with nothing of the user's. [moveSavedAddressToHttps] asks before
-/// anything of theirs goes to another port.
+/// its host and whatever port, or else where it did last, or where it sends a
+/// sign-in; null when none of them says so. Asked now, with nothing of the
+/// user's. [moveSavedAddressToHttps] asks before anything of theirs goes to
+/// another port.
 Future<String?> httpsAddressSentOnTo(
   ProviderContainer container,
   HttpsMove move,
@@ -382,7 +383,24 @@ Future<String?> httpsAddressSentOnTo(
     routing: routing,
     routerFor: routerFor,
   );
-  return to == url ? HttpsOnlyOrigins.httpsOf(url) : to;
+  if (to != url) return to;
+  if (HttpsOnlyOrigins.httpsOf(url) case final last?) return last;
+  for (final ldap in [false, true]) {
+    final asking = httpsSignInAddressProvider((
+      url: url,
+      routing: server.tailscaleRouting,
+      selfSigned: server.allowSelfSignedCertificates,
+      headers: server.customHeaders.isNotEmpty,
+      ldap: ldap,
+    ));
+    final kept = container.listen(asking, (_, _) {});
+    try {
+      if (await container.read(asking.future) case final there?) return there;
+    } finally {
+      kept.close();
+    }
+  }
+  return null;
 }
 
 /// The https address to use in place of the http one [move] began with: the one

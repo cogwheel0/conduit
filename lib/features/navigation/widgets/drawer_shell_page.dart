@@ -169,7 +169,7 @@ class _StripSections extends ConsumerWidget {
                         _stripSectionItem(sidebarTabDescriptor(id), l10n),
                     ],
                     selectedIndex: navigation.selectedIndex,
-                    tint: context.conduitTheme.buttonPrimary,
+                    tint: context.conduitTheme.accentText,
                     onTap: (index) {
                       ConduitHaptics.selectionClick();
                       selectSidebarTab(context, ref, index);

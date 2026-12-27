@@ -295,7 +295,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
               Icon(
                 selected ? Icons.radio_button_checked : Icons.radio_button_off,
                 size: IconSize.medium,
-                color: selected ? theme.buttonPrimary : theme.textSecondary,
+                color: selected ? theme.accentText : theme.textSecondary,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(

@@ -24,14 +24,18 @@ class TerminalConnectionBadge extends StatelessWidget {
     };
     final color = switch (state.status) {
       TerminalConnectionStatus.connected => const Color(0xFF16A34A),
-      TerminalConnectionStatus.connecting => theme.buttonPrimary,
+      TerminalConnectionStatus.connecting => theme.accentTextOnTint,
       TerminalConnectionStatus.error => theme.error,
       TerminalConnectionStatus.disconnected => theme.textSecondary,
     };
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color:
+            (state.status == TerminalConnectionStatus.connecting
+                    ? theme.buttonPrimary
+                    : color)
+                .withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(AppBorderRadius.pill),
       ),
       child: Padding(

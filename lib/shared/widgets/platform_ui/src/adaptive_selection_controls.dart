@@ -568,7 +568,7 @@ class AdaptiveCheckbox extends StatelessWidget {
               height: 22,
               decoration: BoxDecoration(
                 color: selected
-                    ? activeColor ?? CupertinoTheme.of(context).primaryColor
+                    ? activeColor ?? Theme.of(context).colorScheme.primary
                     : CupertinoColors.systemBackground.resolveFrom(context),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(

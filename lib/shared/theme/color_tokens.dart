@@ -30,6 +30,15 @@ Color withMinContrast(Color color, Color surface, double minContrast) {
   return identical(result, channels) ? color : _color(result);
 }
 
+/// The accent for words at [context], or for those on a tint of it; the theme's
+/// primary where the app's tokens are not installed.
+Color accentTextOf(BuildContext context, {bool onTint = false}) {
+  final theme = Theme.of(context);
+  final tokens = theme.extension<AppColorTokens>();
+  return (onTint ? tokens?.accentTextOnTint : tokens?.accentText) ??
+      theme.colorScheme.primary;
+}
+
 /// Immutable set of semantic color tokens exposed through [ThemeExtension].
 ///
 /// The tokens are computed from the palette by `computedColorTokens` in
@@ -53,6 +62,9 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
     required this.brandTone60,
     required this.brandOn60,
     required this.brandOn90,
+    required this.accentText,
+    required this.accentTextOnTint,
+    required this.accentGraphic,
     required this.accentIndigo60,
     required this.accentOnIndigo60,
     required this.accentTeal60,
@@ -99,6 +111,16 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
   final Color brandTone60;
   final Color brandOn60;
   final Color brandOn90;
+
+  /// The accent for words, links and icons on any surface; [brandTone60] is a
+  /// fill.
+  final Color accentText;
+
+  /// The same on a tint of the accent, as in a badge.
+  final Color accentTextOnTint;
+
+  /// The accent for spinners, bars, dots and icons that only decorate.
+  final Color accentGraphic;
 
   // Accent tokens
   final Color accentIndigo60;
@@ -168,6 +190,9 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
       brandTone60: token('brandTone60'),
       brandOn60: token('brandOn60'),
       brandOn90: token('brandOn90'),
+      accentText: token('accentText'),
+      accentTextOnTint: token('accentTextOnTint'),
+      accentGraphic: token('accentGraphic'),
       accentIndigo60: token('accentIndigo60'),
       accentOnIndigo60: token('accentOnIndigo60'),
       accentTeal60: token('accentTeal60'),
@@ -206,6 +231,9 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
     Color? brandTone60,
     Color? brandOn60,
     Color? brandOn90,
+    Color? accentText,
+    Color? accentTextOnTint,
+    Color? accentGraphic,
     Color? accentIndigo60,
     Color? accentOnIndigo60,
     Color? accentTeal60,
@@ -241,6 +269,9 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
       brandTone60: brandTone60 ?? this.brandTone60,
       brandOn60: brandOn60 ?? this.brandOn60,
       brandOn90: brandOn90 ?? this.brandOn90,
+      accentText: accentText ?? this.accentText,
+      accentTextOnTint: accentTextOnTint ?? this.accentTextOnTint,
+      accentGraphic: accentGraphic ?? this.accentGraphic,
       accentIndigo60: accentIndigo60 ?? this.accentIndigo60,
       accentOnIndigo60: accentOnIndigo60 ?? this.accentOnIndigo60,
       accentTeal60: accentTeal60 ?? this.accentTeal60,
@@ -299,6 +330,13 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
       brandTone60: Color.lerp(brandTone60, other.brandTone60, t)!,
       brandOn60: Color.lerp(brandOn60, other.brandOn60, t)!,
       brandOn90: Color.lerp(brandOn90, other.brandOn90, t)!,
+      accentText: Color.lerp(accentText, other.accentText, t)!,
+      accentTextOnTint: Color.lerp(
+        accentTextOnTint,
+        other.accentTextOnTint,
+        t,
+      )!,
+      accentGraphic: Color.lerp(accentGraphic, other.accentGraphic, t)!,
       accentIndigo60: Color.lerp(accentIndigo60, other.accentIndigo60, t)!,
       accentOnIndigo60: Color.lerp(
         accentOnIndigo60,

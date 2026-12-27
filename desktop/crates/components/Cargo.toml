@@ -15,9 +15,9 @@ gpui-kit = { workspace = true, features = [
     "tree-sitter-javascript",
     "tree-sitter-bash",
 ] }
-ratex-gpui.workspace = true
 ratex-parser.workspace = true
 ratex-layout.workspace = true
+ratex-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

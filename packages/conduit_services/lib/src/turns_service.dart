@@ -1465,23 +1465,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
           scope.read(queueAwaitsCopyProvider)) {
         throw _alreadyGenerating;
       }
-      // The context shown beside the files, as [_takeShownTray] found it, or
-      // named with the message: refused now if the model takes none.
-      final namedContext = tray == null
-          ? null
-          : request.shownTray!.toSet().difference(<String>{
-              for (final file in tray.files) composerTrayFileKey(file),
-            });
+      // What the turn is handed: the app's picker can be on another by now.
+      final handedOn = turnModelNow(scope, null, appAsked?.model);
+      final namedContext = _contextShown(request, tray);
       if ((namedContext?.isNotEmpty ??
               request.context.isNotEmpty || request.knowledge.isNotEmpty) &&
-          !chatSendTakesContext(chatSendRouteFactsFor(scope, chat: target()))) {
+          !_takesContext(scope, target(), handedOn)) {
         throw _contextNotOffered;
       }
       // Where this message's files go is the core's: files held on this
       // computer go only where it keeps them. Beside them the core takes
       // what it takes for this model on the phone: a picture inline, or an
       // Open WebUI upload it reads as a picture.
-      final route = attachmentRouteForChat(scope, chat: target());
+      final route = attachmentRouteForChat(
+        scope,
+        chat: target(),
+        model: handedOn,
+      );
       if (directHeld.isNotEmpty &&
           route.destination != AttachmentDestination.device) {
         throw _directFilesElsewhere;
@@ -6877,8 +6877,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return _notAgreed(error.earlier);
     }
     if (error is TemporaryChatNeedsConnectionException) {
-      return const RpcError(
+      return RpcError(
         code: ConduitErrorCodes.offline,
+        args: {if (error.httpsOnly) 'reason': 'httpsOnly'},
         debugMessage: 'a temporary chat needs a live connection to its server',
       );
     }
@@ -6919,8 +6920,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     if (error is ContinueAnswerNeedsConnection) {
-      return const RpcError(
+      return RpcError(
         code: ConduitErrorCodes.offline,
+        args: {if (error.httpsOnly) 'reason': 'httpsOnly'},
         debugMessage: 'continuing an answer needs a live connection',
       );
     }

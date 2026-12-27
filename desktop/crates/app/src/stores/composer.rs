@@ -4504,6 +4504,20 @@ impl ComposerStore {
         }
     }
 
+    /// The options of a message that is not the composer's own, as a suggested
+    /// follow-up is: the chat's model, tools and switches, with nothing of what
+    /// the composer holds for its next message.
+    pub fn words_alone(&self) -> TurnOptions {
+        TurnOptions {
+            model: self.selected_model().map(|m| m.id.clone()),
+            knowledge: vec![],
+            context: vec![],
+            file_ids: vec![],
+            compare_models: vec![],
+            ..self.turn_options(vec![])
+        }
+    }
+
     /// Compare Models: the models the next message goes to, the one it goes
     /// to first, each once; none unless at least two answer. Never beside a
     /// coding agent, which answers alone.

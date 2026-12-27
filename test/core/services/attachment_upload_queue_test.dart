@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 
 /// Lifecycle tests for the per-server [AttachmentUploadQueue]. Each test builds
@@ -368,7 +369,7 @@ void main() {
           check(item.status).equals(QueuedAttachmentStatus.failed);
           check(item.retryCount).equals(0);
           check(item.nextRetryAt).isNull();
-          check(item.lastError).isNotNull().contains('indeterminate');
+          check(item.lastError).equals(kUploadOutcomeUnknownError);
           await queue.processQueue();
           check(uploadCalls).equals(1);
         },
@@ -524,8 +525,7 @@ void main() {
         check(restored.queue.single.status)
             .equals(QueuedAttachmentStatus.failed);
         check(restored.queue.single.lastError)
-            .isNotNull()
-            .contains('outcome is unknown');
+            .equals(kUploadOutcomeUnknownError);
       },
     );
 

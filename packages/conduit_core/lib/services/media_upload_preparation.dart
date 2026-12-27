@@ -245,9 +245,14 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       // A file larger than the server takes is refused before it is read
       // into memory to go up.
       final length = await File(uploadPath).length();
-      if (length > await _libreChatServerFileSizeLimit(api)) {
-        throw const LibreChatApiException(
-          message: 'This file is larger than the LibreChat server accepts.',
+      final limit = await _libreChatServerFileSizeLimit(api);
+      if (length > limit) {
+        throw FileTooLargeForServerException(
+          FileRefusal.over(
+            FileRefusalReason.fileTooLarge,
+            limit,
+            name: fileName,
+          ),
         );
       }
       final bytes = await File(uploadPath).readAsBytes();

@@ -319,6 +319,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   InAppWebViewController? _controller;
   String? _purifier;
   bool _documentLoaded = false;
+  bool _frameLoaded = false;
   bool _connected = false;
   bool _ready = false;
   String? _submittedKey;
@@ -425,7 +426,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         text: theme.textPrimary.toARGB32(),
         muted: theme.textSecondary.toARGB32(),
         border: theme.cardBorder.toARGB32(),
-        accent: theme.buttonPrimary.toARGB32(),
+        accent: theme.accentText.toARGB32(),
       ),
     );
   }
@@ -509,6 +510,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _page = page;
       _controller = null;
       _documentLoaded = false;
+      _frameLoaded = false;
       _connected = false;
       _ready = false;
       _pageInitialized = false;
@@ -892,10 +894,13 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             }
             return NavigationActionPolicy.CANCEL;
           }
-          // The sandboxed frame's own srcdoc document; it may go nowhere.
-          return url?.scheme == 'about'
-              ? NavigationActionPolicy.ALLOW
-              : NavigationActionPolicy.CANCEL;
+          // The sandboxed frame's own srcdoc document, once. It may go nowhere
+          // after that, not to an empty page either.
+          if (page == _page && '$url' == 'about:srcdoc' && !_frameLoaded) {
+            _frameLoaded = true;
+            return NavigationActionPolicy.ALLOW;
+          }
+          return NavigationActionPolicy.CANCEL;
         },
         shouldInterceptRequest: (_, request) async {
           final url = request.url.uriValue;

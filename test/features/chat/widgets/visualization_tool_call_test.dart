@@ -600,6 +600,38 @@ void main() {
       );
     });
 
+    testWidgets('goes nowhere once it is there', (tester) async {
+      final webViews = _installWebViews();
+      await tester.pumpWidget(
+        _harness(
+          fetched: <String>[],
+          child: _visualization(
+            arguments: _arguments('<p>High</p>'),
+            result: _accepted,
+            status: 'completed',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final frame = _Frame(webViews.built.single);
+      for (final (url, policy) in [
+        ('https://example.com/', NavigationActionPolicy.CANCEL),
+        ('about:srcdoc', NavigationActionPolicy.ALLOW),
+        ('about:srcdoc', NavigationActionPolicy.CANCEL),
+        ('about:blank', NavigationActionPolicy.CANCEL),
+      ]) {
+        final answer = await frame.view.shouldOverrideUrlLoading!(
+          InAppWebViewController.fromPlatform(platform: frame.page),
+          NavigationAction(
+            request: URLRequest(url: WebUri(url)),
+            isForMainFrame: false,
+          ),
+        );
+        expect(answer, policy, reason: url);
+      }
+    });
+
     testWidgets('redraws a streaming preview at most every interval', (
       tester,
     ) async {

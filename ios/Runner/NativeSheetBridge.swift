@@ -3063,7 +3063,10 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         // Told once the sheet has gone, so Dart can present what comes next
         // (a sign-out question) rather than over a sheet still leaving --
         // unless Settings has opened again since.
-        controller?.dismiss(animated: true) { [weak self] in
+        // With a source's web page over it, only that page would go.
+        let covered = controller?.presentedViewController is SFSafariViewController
+        let top = covered ? controller?.presentingViewController : controller
+        (top ?? controller)?.dismiss(animated: true) { [weak self] in
             completion?()
             if notifyDismiss, let self, self.settingsPresentations == presentation {
                 self.flutterApi?.onDismissed { _ in }

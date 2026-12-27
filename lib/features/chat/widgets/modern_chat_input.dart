@@ -4294,9 +4294,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final Brightness brightness = Theme.of(context).brightness;
 
     // Keep mention highlight colors in sync with the theme.
-    final mentionColor = context.conduitTheme.buttonPrimary;
-    _controller.mentionColor = mentionColor;
-    _controller.mentionBackground = mentionColor.withValues(alpha: 0.12);
+    final theme = context.conduitTheme;
+    _controller.mentionColor = theme.mentionText;
+    _controller.mentionBackground = theme.mentionBackground;
 
     final bool hasComposerFocus = _hasComposerFocus;
     final bool isActive = hasComposerFocus || _hasText || _isRecording;
@@ -5732,7 +5732,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         : theme.textSecondary.withValues(alpha: enabled ? 1.0 : Alpha.disabled);
 
     final Color glyphColor =
-        iconColor ?? (isActive ? theme.buttonPrimary : textColor);
+        iconColor ?? (isActive ? theme.accentText : textColor);
 
     return Semantics(
       key: key,
@@ -6046,10 +6046,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }) {
     final theme = context.conduitTheme;
     final recordingBorderColor = theme.buttonPrimary.withValues(alpha: 0.56);
-    final recordingSurfaceColor = Color.alphaBlend(
-      theme.buttonPrimary.withValues(alpha: 0.045),
-      theme.surfaceContainerHighest,
-    );
 
     if (conduitSupportsNativeGlass() && _isRouteVisible) {
       return Stack(
@@ -6089,8 +6085,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: isRecording
-            ? recordingSurfaceColor
-            : theme.surfaceContainerHighest,
+            ? theme.composerRecordingSurface
+            : theme.composerSurface,
         borderRadius: borderRadius,
       ),
       // Paint the state border over the surface instead of letting

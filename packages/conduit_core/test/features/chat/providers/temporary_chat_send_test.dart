@@ -27,6 +27,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -41,6 +42,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ContinueAnswerNeedsConnection;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -353,6 +356,10 @@ void main() {
     check(server.completions).length.equals(1);
     check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
   });
+
+  _withoutLiveUpdatesCases(
+    (server, more) => signedInTo(server, overrides: more),
+  );
 
   // Switched while the message waits, the switch is the next message's.
   for (final temporary in [true, false]) {
@@ -1163,6 +1170,8 @@ void main() {
       check(earlierMessagesNotSent(container)!.agreement)
           .not((it) => it.equals(earlier.agreement));
     });
+
+    _connectionYesCases((more) => opened(_Server(), more: more));
 
     // What starts after a yes, and what the server is told then.
     final starts =

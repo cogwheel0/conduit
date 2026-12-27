@@ -9,6 +9,7 @@ import 'package:conduit/shared/widgets/markdown/renderer/block_pieces.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/inline_renderer.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/markdown_style.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
 import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
 import 'package:conduit_core/models/interface_settings.dart';
@@ -25,10 +26,11 @@ Future<void> _show(
   WidgetTester tester,
   Widget child, {
   ChatTextDirection direction = ChatTextDirection.auto,
+  ThemeData? theme,
 }) => tester.pumpWidget(
   ProviderScope(
     child: MaterialApp(
-      theme: AppTheme.light(TweakcnThemes.t3Chat),
+      theme: theme ?? AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
@@ -50,12 +52,14 @@ Future<void> _answer(
   WidgetTester tester,
   String markdown, {
   ChatTextDirection direction = ChatTextDirection.auto,
+  ThemeData? theme,
 }) => _show(
   tester,
   ConduitMarkdownWidget(
     compiledDocument: compilePreparedMarkdownSync(markdown),
   ),
   direction: direction,
+  theme: theme,
 );
 
 /// Whether the paragraph that holds [text] reads right to left, and whether
@@ -224,6 +228,63 @@ void main() {
         expect(_of(tester, 'الرصيف').rightToLeft, isTrue);
       }
     }
+  });
+
+  testWidgets('a link at the head of a right-to-left column begins where the '
+      'column does, in the colour links have there', (tester) async {
+    await _answer(
+      tester,
+      '| [Pier](https://pier.example.test) | الوقت |\n| --- | --- |\n'
+      '| الرصيف | [الظهر](https://noon.example.test) |\n',
+      direction: ChatTextDirection.rightToLeft,
+      // Its two link colours differ.
+      theme: AppTheme.light(TweakcnThemes.catppuccin),
+    );
+    Rect line(String text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == text,
+        ),
+      );
+      return paragraph
+          .getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: text.length),
+          )
+          .map((box) => box.toRect())
+          .reduce((all, box) => all.expandToInclude(box))
+          .shift(paragraph.localToGlobal(Offset.zero));
+    }
+
+    Color? color(String text) {
+      Color? found;
+      tester
+          .widget<RichText>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is RichText && widget.text.toPlainText() == text,
+            ),
+          )
+          .text
+          .visitChildren((span) {
+            if (span is TextSpan && span.text == text) {
+              found = span.style?.color;
+            }
+            return found == null;
+          });
+      return found;
+    }
+
+    expect(
+      line('Pier').right,
+      moreOrLessEquals(line('الرصيف').right, epsilon: 1),
+    );
+    expect(line('Pier').center.dx, greaterThan(line('الوقت').center.dx));
+    final style = ConduitMarkdownStyle.fromTheme(
+      tester.element(find.byType(ConduitMarkdownWidget)),
+    );
+    expect(style.tableHeaderLinkColor, isNot(style.linkColor));
+    expect(color('Pier'), style.tableHeaderLinkColor);
+    expect(color('الظهر'), style.linkColor);
   });
 
   testWidgets('a table opened to its end stays open when the setting changes', (

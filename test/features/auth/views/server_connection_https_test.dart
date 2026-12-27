@@ -162,17 +162,21 @@ void main() {
     await harness.unmount(tester);
   });
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  for (final (platform, at) in [
+    (TargetPlatform.android, 'chat.example'),
+    (TargetPlatform.iOS, 'chat.example'),
+    (TargetPlatform.android, 'chat.example:8080'),
+  ]) {
     testWidgets('on ${platform.name} the sign-in page has no fields for a '
         'password that http would only send on, and goes on at '
-        'https', (tester) async {
+        'https: $at', (tester) async {
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = _RedirectsToHttps();
       addTearDown(() => HttpOverrides.global = previousOverrides);
-      const server = ServerConfig(
+      final server = ServerConfig(
         id: 'server-1',
         name: 'Harbour',
-        url: 'http://chat.example',
+        url: 'http://$at',
       );
       final harness = AdaptiveAuthHarness(server: server, platform: platform);
       addTearDown(harness.dispose);
@@ -183,7 +187,7 @@ void main() {
       await settle(tester);
 
       final password = find.byKey(const ValueKey('credentials_form'));
-      final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+      final notice = find.text(l10n.signInHttpsNeeded('https://$at'));
       expect(notice, findsOneWidget);
       expect(password, findsNothing);
 
@@ -198,7 +202,7 @@ void main() {
       await settle(tester);
       expect(notice, findsNothing);
       expect(password, findsOneWidget);
-      expect(find.textContaining('http://chat.example'), findsNothing);
+      expect(find.textContaining('http://$at'), findsNothing);
 
       // Rebuilt by its route, which still has the address it was opened with.
       harness.router.refresh();

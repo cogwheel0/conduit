@@ -81,16 +81,42 @@ void main() {
         await check(send(api)).throws<Object>((error) {
           // Nothing was sent, so nothing was changed either.
           if (what.contains('sign-in')) return;
-          error.has(
-            (error) =>
-                error is PasswordNeedsHttps ||
-                error is OpenWebUiAdminException &&
-                    error.failure == OpenWebUiAdminFailure.notSent,
-            'told as not done',
-          ).isTrue();
+          error
+              .has(
+                (error) =>
+                    error is PasswordNeedsHttps ||
+                    error is OpenWebUiAdminException &&
+                        error.failure == OpenWebUiAdminFailure.notSent,
+                'told as not done',
+              )
+              .isTrue();
         });
         check(network.asked).single.startsWith('GET http://chat.example/api/');
         check(network.withSession).isEmpty();
+      }
+    });
+
+    test('$what stays here when a port leads to the same at https on '
+        'another', () async {
+      for (final (from, to) in [
+        ('http://chat.example:8080', 'https://chat.example:8443'),
+        ('http://chat.example:8080', 'https://chat.example'),
+        ('http://chat.example', 'https://chat.example:8443'),
+      ]) {
+        final (api, network) = server(from, redirect: to);
+        await check(send(api)).throws<Object>();
+        check(network.asked).single.startsWith('GET $from/api/');
+        check(network.withSession).isEmpty();
+      }
+    });
+
+    test('$what goes to a port of its own whose server answers there, or '
+        'leads elsewhere on the host', () async {
+      for (final to in [null, 'https://chat.example:8443/other']) {
+        final (api, network) = server('http://chat.example:3000', redirect: to);
+        await send(api);
+        check(network.asked).length.equals(2);
+        check(network.asked.last).startsWith('POST http://chat.example:3000/');
       }
     });
 
@@ -125,13 +151,15 @@ void main() {
       final (api, network) = server('http://chat.example');
       network.fails = true;
       await check(send(api)).throws<Object>((error) {
-        error.has(
-          (error) =>
-              error is PasswordNotSent ||
-              error is OpenWebUiAdminException &&
-                  error.failure == OpenWebUiAdminFailure.notSent,
-          'told as not sent',
-        ).isTrue();
+        error
+            .has(
+              (error) =>
+                  error is PasswordNotSent ||
+                  error is OpenWebUiAdminException &&
+                      error.failure == OpenWebUiAdminFailure.notSent,
+              'told as not sent',
+            )
+            .isTrue();
       });
       check(network.asked).single.startsWith('GET ');
     });
@@ -209,29 +237,41 @@ void main() {
     check(api.httpsOfPassword(ldap: false)).isNull();
   });
 
-  test('the refusal reads as a server that redirects', () async {
-    final (api, _) = server(
-      'http://chat.example',
-      redirect: 'https://chat.example',
-    );
-    try {
-      await login(api);
-      fail('sent');
-    } catch (error) {
-      check(
-        classifySignInFailure(
-          safeLoginFailureMessage(error, credentialRequest: true),
-        ),
-      ).equals(SignInFailure.serverRedirect);
+  test('the refusal reads as a server that redirects, and names the '
+      'port', () async {
+    for (final to in ['https://chat.example', 'https://chat.example:8443']) {
+      final (api, _) = server('http://chat.example/owui', redirect: to);
+      try {
+        await login(api);
+        fail('sent');
+      } catch (error) {
+        check(
+          classifySignInFailure(
+            safeLoginFailureMessage(error, credentialRequest: true),
+          ),
+        ).equals(SignInFailure.serverRedirect);
+      }
+      check(api.httpsOfPassword(ldap: false)).equals('$to/owui');
     }
   });
 
+  test('with a header of the server, nothing is asked at another port, where '
+      'its certificate would be shown', () async {
+    final (api, network) = server(
+      'http://chat.example:8080',
+      headers: const {'X-Gate': 'synthetic'},
+    );
+    const first = '/api/v1/auths/signin';
+    network.hops = {first: '/one', '/one': 'https://chat.example:8443/one'};
+    await login(api);
+    check(network.asked).not((it) => it.any((asked) => asked.contains('8443')));
+  });
+
   test('nothing is asked where no redirect is one to take', () async {
-    for (final url in ['https://chat.example', 'http://chat.example:3000']) {
-      final (api, network) = server(url);
-      await login(api);
-      check(network.asked).deepEquals(['POST $url/api/v1/auths/signin']);
-    }
+    const url = 'https://chat.example';
+    final (api, network) = server(url);
+    await login(api);
+    check(network.asked).deepEquals(['POST $url/api/v1/auths/signin']);
   });
 
   test("a proxy's own page is no reason where the server has a header to pass "
