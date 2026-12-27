@@ -110,6 +110,8 @@ void main() {
   setUpAll(loadTestFonts);
 
   setUp(() {
+    // Another file's router, closed since, can still be attached.
+    NavigationService.detachRouter();
     db = AppDatabase(NativeDatabase.memory());
   });
 

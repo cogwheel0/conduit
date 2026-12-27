@@ -193,6 +193,8 @@ void main() {
   late bool sessionTaken;
 
   setUp(() {
+    // Another file's router, closed since, can still be attached.
+    NavigationService.detachRouter();
     sessionTaken = true;
     temp = Directory.systemTemp.createTempSync('linked-file-test');
     shared = [];
@@ -588,7 +590,7 @@ void main() {
       });
     }
 
-    for (final chat in ['s/share-1', 'c/chat-1'])
+    for (final chat in ['s/share-1', 'c/chat-1']) {
       testWidgets('tapped while the chat of /$chat is being opened is what '
           'opens', (tester) async {
         final api = _Api()..holdsFirstRead = true;
@@ -612,6 +614,7 @@ void main() {
         expect(await share.opening.future, SharedLinkOpening.canceled);
         expect(opened(), ('c-1', null));
       });
+    }
 
     testWidgets("opens from an app card's title and its button", (
       tester,

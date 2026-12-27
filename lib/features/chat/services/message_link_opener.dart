@@ -27,7 +27,8 @@ import 'shared_link_opener.dart';
 /// account's own server opens as that file does when attached: an image in
 /// the viewer, any other shared, read as the account in use at the tap
 /// ([sendAuthorizedInOpenWebUiSession]). One to a channel there, or a thread in
-/// it, opens in the app, as does a link to a chat on a server of the user's. Any other link goes to [launchExternalLink].
+/// it, opens in the app, as does a link to a chat on a server of the user's.
+/// Any other link goes to [launchExternalLink].
 Future<void> openMessageLink(
   BuildContext context,
   WidgetRef ref,
