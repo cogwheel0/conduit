@@ -308,9 +308,6 @@ class AttachmentUploadQueue {
        assert(maxRetries > 0);
 
   static const int _defaultMaxRetries = kUploadMaxRetries;
-  static const String _interruptedUploadError =
-      'Upload was interrupted after it started; automatic retry is disabled '
-      'because the server outcome is unknown.';
 
   /// Resolves the active server's Drift database. Re-supplied on each
   /// [initialize] (the owning provider re-runs on server switch), so the queue
@@ -518,6 +515,21 @@ class AttachmentUploadQueue {
     return (item: item, inserted: true);
   }
 
+  final _serverReasons = <String, String?>{};
+
+  /// Whether the server refused the file of row [id] for good
+  /// ([refusedForGood]).
+  bool wasRefused(String id) => _refusalOf(id) != null;
+
+  /// What the server said of row [id] when it failed last
+  /// ([uploadServerReason]): after a restart only where it refused it for good.
+  String? serverReason(String id) =>
+      _serverReasons[id] ?? _refusalOf(id)?.reason;
+
+  ({String? reason})? _refusalOf(String id) => uploadRefusalIn(
+    _queue.where((item) => item.id == id).firstOrNull?.lastError,
+  );
+
   /// Releases an enqueue held while its caller installs cancellation and UI
   /// ownership. Held rows are durable but cannot start network I/O.
   void releaseOwnerHold(String id) {
@@ -633,6 +645,7 @@ class AttachmentUploadQueue {
         return;
       }
       if (!_isCurrent(uploading)) return;
+      _serverReasons[item.id] = uploadServerReason(e);
 
       if (classifyUploadFailure(e) == UploadFailureKind.needsHttps) {
         _consecutiveTransportFailures.remove(item.id);
@@ -659,9 +672,7 @@ class AttachmentUploadQueue {
         final failed = item.copyWith(
           status: QueuedAttachmentStatus.failed,
           nextRetryAt: null,
-          lastError:
-              'Upload outcome is indeterminate; automatic retry '
-              'disabled: $e',
+          lastError: kUploadOutcomeUnknownError,
         );
         _update(item.id, failed);
         await _persistTransitionAndNotify(
@@ -672,6 +683,7 @@ class AttachmentUploadQueue {
           'Attachment ${item.id} may already exist on the server; automatic '
           'retry disabled',
           scope: 'attachments/queue',
+          data: {'error': '${e.runtimeType}'},
         );
         return;
       }
@@ -705,12 +717,15 @@ class AttachmentUploadQueue {
 
       _consecutiveTransportFailures.remove(item.id);
       final retries = item.retryCount + 1;
-      if (retries >= _maxRetries) {
+      final refused = refusedForGood(e);
+      if (refused || retries >= _maxRetries) {
         final failed = item.copyWith(
           status: QueuedAttachmentStatus.failed,
           retryCount: retries,
           nextRetryAt: null,
-          lastError: e.toString(),
+          lastError: refused
+              ? uploadRefusedError(uploadServerReason(e))
+              : e.toString(),
         );
         _update(item.id, failed);
         await _persistTransitionAndNotify(
@@ -718,7 +733,7 @@ class AttachmentUploadQueue {
           failureEvent: 'attachment-failed-persistence-failed',
         );
         DebugLogger.log(
-          'WARNING: Attachment ${item.id} failed after $_maxRetries attempts',
+          'WARNING: Attachment ${item.id} failed after $retries attempts',
           scope: 'attachments/queue',
         );
         return;
@@ -1079,7 +1094,7 @@ class AttachmentUploadQueue {
               ? item.copyWith(
                   status: QueuedAttachmentStatus.failed,
                   nextRetryAt: null,
-                  lastError: _interruptedUploadError,
+                  lastError: kUploadOutcomeUnknownError,
                 )
               : item,
         )

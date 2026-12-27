@@ -30,6 +30,7 @@ mod library_chip;
 pub mod link_question;
 pub mod live_connection;
 pub mod made_artifact_chip;
+mod made_item_chip;
 pub mod markdown;
 pub mod pace;
 pub mod page_holes;

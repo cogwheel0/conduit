@@ -60,6 +60,14 @@ void main() {
         }
       }
     });
+
+    test('leaves what is no letter with accents as it is', () {
+      final stays = (shared['stays'] as Map).cast<String, String>();
+      check(stays).isNotEmpty();
+      for (final sign in stays.values) {
+        check(foldForSearch(sign)).equals(sign);
+      }
+    });
   });
 
   final models = List<Model>.generate(

@@ -8771,11 +8771,21 @@
   "accountsAddressName": "Nazwa (opcjonalnie)",
   "accountsAddressNameHint": "Sieć domowa, Tailscale…",
   "accountsAddressDifferentServer": "Ten adres prowadzi do innego serwera lub do innego konta na nim.",
+  "accountsAddressSavedAs": "Ten adres jest już zapisany jako {server}. Aby go używać, przełącz się na swoje konto na tym serwerze w Ustawienia › Konta.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Najpierw zaloguj się na konto na tym serwerze, aby można było sprawdzić adres.",
   "accountsRemoveAddress": "Usuń adres",
   "accountsRemoveAddressMessage": "Conduit przestanie próbować tego adresu. Twoje konta będą nadal zalogowane.",
   "accountsAddressConfirmTitle": "Sprawdzić ten adres?",
-  "accountsAddressConfirmMessage": "Aby upewnić się, że {host} to ten serwer, Conduit wyśle tam sesję konta zapisanego na tym urządzeniu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
+  "accountsAddressConfirmMessage": "Aby sprawdzić, czy {host} to ten serwer, Conduit wyśle tam to z poniższych, co jest tu zapisane dla serwera: sesję konta oraz własne nagłówki i certyfikat klienta jego adresu. Kontynuuj tylko wtedy, gdy ufasz temu adresowi.",
   "@accountsAddressConfirmMessage": {
     "placeholders": {
       "host": {
@@ -11178,6 +11188,7 @@
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
   },
+  "fileMayHaveArrived": "Przesyłanie zostało przerwane. Plik może już być na serwerze.",
   "mermaidPreviewTitle": "Podgląd Mermaid",
   "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
   "mermaidPreviewClose": "Zamknij podgląd Mermaid",

@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
+        chatMessagesProvider,
         chatSessionRegistryProvider,
         isChatStreamingProvider,
         openWebUiReplyStreamingProvider,
@@ -114,6 +115,17 @@ final addressChangeReplyGuardProvider = Provider<bool Function()>((ref) {
     } catch (_) {
       return false;
     }
+  };
+});
+
+/// The open chat's replies that [addressChangeReplyGuardProvider] reports, by
+/// their answers' ids. Those in a [ChatSessionScope] are known by their runs, to
+/// what opened it.
+final addressChangeRepliesProvider = Provider<Set<String> Function()>((ref) {
+  return () => {
+    if (conversationUsesOpenWebUiStorage(ref.read(activeConversationProvider)))
+      for (final message in ref.read(chatMessagesProvider))
+        if (message.role == 'assistant' && message.isStreaming) message.id,
   };
 });
 

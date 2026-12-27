@@ -177,6 +177,8 @@ final class _Models extends Models {
     await server.hold(_Wait.model);
     return [model];
   }
+
+  void list(Model model) => state = AsyncData([model]);
 }
 
 final class _Folders extends Folders {
@@ -1243,4 +1245,58 @@ final class _Input implements ComposerDraftInput {
 
   @override
   void removeListener(void Function() listener) => _listeners.remove(listener);
+}
+
+/// A yes to a model of a Direct connection kept in the account, in a temporary
+/// chat [opened] with it.
+void _connectionYesCases(
+  Future<ProviderContainer> Function(List<Override> more) opened,
+) {
+  for (final (elsewhere, what) in [
+    (true, 'is asked for again once that is pointed elsewhere'),
+    (false, 'still holds once its models were read again'),
+  ]) {
+    test('a yes to a model of a connection in the account $what', () async {
+      final registry = DirectModelRegistry();
+      Model listed(String host) => registry
+          .replaceProfileModels(
+            DirectConnectionProfile(
+              id: 'cove',
+              name: 'Cove',
+              adapterKey: 'ollama',
+              baseUrl: 'https://$host.example.test',
+            ),
+            [DirectRemoteModel(id: 'cove')],
+            source: DirectModelSource.openWebUi,
+            openWebUiUrlIndex: 0,
+          )
+          .single;
+      final container = await opened([
+        directModelRegistryProvider.overrideWithValue(registry),
+      ]);
+      final chatId = container.read(activeConversationProvider)!.id;
+      final models = container.read(modelsProvider.notifier) as _Models;
+      final model = listed('cove');
+      await container.read(modelsProvider.future);
+      models.list(model);
+      container.read(selectedModelProvider.notifier).set(model);
+      final earlier = earlierMessagesNotSent(container)!;
+
+      models.list(listed(elsewhere ? 'gull' : 'cove'));
+      final yes = EarlierMessagesYes(earlier);
+      await readyToTakeEarlierMessages(container, yes);
+      if (elsewhere) {
+        check(() => takeAgreedEarlierMessages(container, yes))
+            .throws<EarlierMessagesNotSent>();
+      } else {
+        check(takeAgreedEarlierMessages(container, yes)).isTrue();
+        // Nobody is asked again on its way: it goes nowhere else.
+        models.list(listed('gull'));
+        check(turnModelNow(container, yes)?.metadata?['directBaseHost'])
+            .equals('cove.example.test');
+      }
+      check(container.read(activeConversationProvider)?.id == chatId)
+          .equals(elsewhere);
+    });
+  }
 }

@@ -74,8 +74,10 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// with none, once another client is in use, which was refused nothing, or
   /// when it is the session that the server refuses: the next sign-in may do
   /// it. Where [ask] would not ask, only that last counts against it, and a
-  /// failure that is not [refused] says nothing of it.
-  Future<bool> serverAnswers({bool refused = true}) async {
+  /// failure that is not [refused] says nothing of it. A question that was sent
+  /// on to https at another port counts only for a request that was [sentOn]
+  /// too: a proxy may have refused any other.
+  Future<bool> serverAnswers({bool refused = true, bool sentOn = false}) async {
     final api = _askable();
     if (api == null) return !refused || await _takesTheSession(ref.read(apiServiceProvider));
     // One already out may have been answered before the refusal.
@@ -90,9 +92,9 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _seen = true;
     }
-    // Sent on, no proxy of its own is known to ask there: the refusal stands.
     return switch (await _putQuestion(api)) {
-      _Answer.server || _Answer.sentOn => true,
+      _Answer.server => true,
+      _Answer.sentOn => sentOn,
       _ => false,
     };
   }

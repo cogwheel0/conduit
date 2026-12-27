@@ -98,13 +98,15 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
     final chat = ref.read(activeConversationProvider);
     final owner = captureChatMutationOwner(ref, chat);
+    final turn = TurnModel.chosenNow(ref, chat);
     final hermesQuestion = HermesHistoryQuestion();
     if (offerHermesConnectionForChat(ref, question: hermesQuestion)
         case final offered?) {
       await offered;
       _requireChatStillOpen(ref, owner);
+      turn.afterHermesOffer(ref);
     }
-    final asked = chatTurnModel(ref, chat, askedAs: owner);
+    final asked = turn.find(ref, askedAs: owner);
     if (asked is Future<Model?>) {
       await asked;
       _requireChatStillOpen(ref, owner);
@@ -158,6 +160,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           question.attachmentIds,
           forceImageGeneration: lastAssistantHadImages,
           hermesQuestion: hermesQuestion,
+          model: turn,
         );
       } finally {
         if (hidden != null &&

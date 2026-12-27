@@ -215,7 +215,7 @@ ServerAddressFailure classifyServerConnectionError(
     ServerAddressProblem.unreachable,
   );
   if (error is ServerAddressInputException) {
-    return ServerAddressProblemFailure(error.problem);
+    return ServerAddressProblemFailure(error.problem, savedAs: error.savedAs);
   }
   if (whenAlwaysRefused(
         error,
@@ -818,7 +818,10 @@ String formatServerAddressInput(String input, {String? saved}) {
 
 /// [input] as the address to check: [formatServerAddressInput], then what its
 /// server redirects it to when no scheme was typed
-/// ([upgradeSchemeLessServerUrl]).
+/// ([upgradeSchemeLessServerUrl]). Only to where the check may send what the
+/// address has, its headers and certificate, without asking
+/// ([isCredentialSafeRedirectTarget]): any other is offered
+/// (`httpsAddressToOffer`).
 Future<String> resolveServerAddressInput(
   String input, {
   required AddressCheckRoute Function(String url) routeAt,
@@ -827,11 +830,14 @@ Future<String> resolveServerAddressInput(
   final url = formatServerAddressInput(input, saved: saved);
   if (hasExplicitHttpScheme(input)) return url;
   final route = routeAt(url);
-  return upgradeSchemeLessServerUrl(
+  final secure = await upgradeSchemeLessServerUrl(
     url,
     routing: route.routing,
     routerFor: route.routerFor,
   );
+  return isCredentialSafeRedirectTarget(Uri.parse(url), Uri.parse(secure))
+      ? secure
+      : url;
 }
 
 /// What is wrong with [input] as a server address, or null.
@@ -1181,30 +1187,6 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   }
 }
 
-/// What saving a checked address came to.
-sealed class ServerAddressSave {
-  const ServerAddressSave();
-}
-
-/// Saved, and the server's accounts reach it now.
-final class ServerAddressSaved extends ServerAddressSave {
-  const ServerAddressSaved();
-}
-
-/// Not saved, for [problem]; with none, the user chose not to go on.
-/// Thrown by [saveVerifiedServerAddress] when, as its write runs, a reply
-/// arrives through the address in use that the edit would move: nothing was
-/// saved, and the caller asks about the reply again.
-final class ServerAddressReplyArriving implements Exception {
-  const ServerAddressReplyArriving();
-}
-
-final class ServerAddressNotSaved extends ServerAddressSave {
-  const ServerAddressNotSaved([this.problem]);
-
-  final ServerAddressProblem? problem;
-}
-
 /// Saves [verified] -- an address that answered as an Open WebUI server --
 /// as an address of the saved server [serverId]: in place of the one of
 /// [endpointId], or as a new one under [addedEndpointId], called [label].
@@ -1441,10 +1423,8 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         ],
         accounts: stored.accounts,
       );
-      if (saved.connectionTakenSince(stored) != null) {
-        return const ServerAddressNotSaved(
-          ServerAddressProblem.differentServer,
-        );
+      if (saved.connectionTakenSince(stored) case final other?) {
+        return ServerAddressNotSaved.savedOn(stored, other);
       }
     }
     if (changesInUseConnection(
@@ -1480,10 +1460,13 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     );
   } on _AddressGone {
     return const ServerAddressNotSaved(ServerAddressProblem.serverMissing);
-  } on ServerConnectionTaken {
+  } on ServerConnectionTaken catch (taken) {
     // Another saved server is reached exactly so: the address is that
     // server's, and saved here too it would make the two one.
-    return const ServerAddressNotSaved(ServerAddressProblem.differentServer);
+    return ServerAddressNotSaved.savedOn(
+      await storage.getOpenWebUiRegistryStrict(),
+      taken.serverId,
+    );
   }
   // Not saved: the proxy sign-in that lets requests through was revoked;
   // signing in through the proxy again captures a new one.

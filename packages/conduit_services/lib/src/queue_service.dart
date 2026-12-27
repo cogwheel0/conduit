@@ -461,8 +461,7 @@ extension TurnsQueue on TurnsService {
                   scope.read(selectedModelProvider),
                 ) =>
           _cannotGoOn.args,
-        _ when unsaid != null =>
-          _notAgreed(unsaid).args,
+        _ when unsaid != null => _notAgreed(unsaid).args,
         ChatDraftQueue(admissionFailed: false) => null,
         ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
@@ -664,7 +663,16 @@ extension TurnsQueue on TurnsService {
       text,
       fileIds,
       agreed: agreed,
-      askedBy: askedBy,
+      // The window's model may have been set since the queue asked.
+      askedBy: askedBy == null
+          ? null
+          : askedOnModel(
+              askedBy,
+              TurnModel.chosenNow(
+                scope,
+                scope.read(activeConversationProvider),
+              ),
+            ),
       attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,

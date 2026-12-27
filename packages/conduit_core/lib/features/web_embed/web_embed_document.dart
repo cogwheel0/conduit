@@ -310,7 +310,7 @@ final String webEmbedLinksScriptForAndroid =
     (navigator.userActivation?.isActive ?? event.isTrusted) &&
     leavesPage(address);
   ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes,
-    $_tellPart);
+    $webEmbedTellPartScript);
 })();
 ''';
 
@@ -481,7 +481,7 @@ const String kWebEmbedPartHandler = 'conduitEmbedPart';
 
 /// Tells the page around the frame where a part of it stands, once the frame has
 /// done its own scrolling, which may take a while.
-const String _tellPart = '''
+const String webEmbedTellPartScript = '''
 (part) => {
       let last, looks = 0;
       const look = () => {
@@ -546,7 +546,7 @@ String _withFirstScript(String source, String script) {
 /// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
   final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  final script = '($pageLinksFunction)(null, undefined, undefined, $_tellPart);'
+  final script = '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);'
       .replaceAll('</', r'<\/');
   return source.replaceRange(start, start, '<script>$script</script>');
 }

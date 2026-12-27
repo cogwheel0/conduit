@@ -117,6 +117,7 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
   // Converted, and refused, before its chat is opened.
   final ready = [for (final photo in photos) await compressPickedImage(photo)];
   var fits = ready.isNotEmpty;
+  var added = false;
   for (final photo in ready) {
     fits = fits && await photo.file.length() <= maxPickedImageBytes;
   }
@@ -162,10 +163,14 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
         fileName: attachment.displayName,
         fileSize: size,
       ),
+      // It may be asked again.
+      discardStaged: null,
     );
     // Refused where it belongs, it is not asked again.
+    added = attached;
     if (attached || pick.isShown(ref.read)) break;
   }
+  if (!added) await discardPicks(ready);
   if (ref.mounted) await pick.drop();
 }
 

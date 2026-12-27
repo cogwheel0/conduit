@@ -599,6 +599,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
     private val assistantLaunches = AssistantLaunchQueue()
+    private val conduitLinks = ConduitLinks()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
         get() = PendingShareImportRuntime.isImportInProgress
@@ -668,6 +669,7 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        conduitLinks.attach(flutterEngine.dartExecutor.binaryMessenger)
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARE_TEXT_CHANNEL
@@ -813,22 +815,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sanitizeLaunchIntent(intent: Intent?, isRecreated: Boolean): Intent? {
-        val launch = conduitLinkIntent(intent, isRecreated)
+        val launch = conduitLinks.keep(intent, isRecreated)
         return sanitizeShareIntent(sanitizeHistoryHomeWidgetIntent(launch))
-    }
-
-    private fun sanitizeHistoryHomeWidgetIntent(intent: Intent?): Intent? {
-        if (intent == null || intent.action != HOME_WIDGET_LAUNCH_ACTION) {
-            return intent
-        }
-        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
-            return intent
-        }
-
-        return Intent(intent).apply {
-            action = Intent.ACTION_MAIN
-            data = null
-        }
     }
 
     private fun sanitizeShareIntent(intent: Intent?): Intent? {

@@ -266,6 +266,36 @@ void main() {
     expect(registry.revision, removedRevision);
   });
 
+  test('a model listed before its connection was changed resolves only while '
+      'the connection is asked the same way', () {
+    DirectConnectionProfile connection({
+      String name = 'Reed bed',
+      String baseUrl = 'http://localhost:11434',
+      List<String> tags = const [],
+    }) => DirectConnectionProfile(
+      id: 'reed-bed',
+      name: name,
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: baseUrl,
+      tags: tags,
+    );
+    final registry = DirectModelRegistry();
+    final models = [DirectRemoteModel(id: 'heron')];
+    final sentTo = registry.replaceProfileModels(connection(), models).single;
+
+    registry.replaceProfileModels(
+      connection(name: 'Marsh', tags: const ['quiet']),
+      models,
+    );
+    expect(registry.resolve(sentTo)?.remoteModelId, 'heron');
+
+    registry.replaceProfileModels(
+      connection(baseUrl: 'http://localhost:11999'),
+      models,
+    );
+    expect(registry.resolve(sentTo), isNull);
+  });
+
   test(
     'profile prefixes and tags decorate models without changing routing',
     () {

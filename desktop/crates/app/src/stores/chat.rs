@@ -321,10 +321,9 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps
-        | MessageBlockKind::MadeItems
-        | MessageBlockKind::Unknown => false,
+        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+            false
+        }
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -344,12 +343,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
 pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
     blocks
         .iter()
-        .filter(|b| {
-            !matches!(
-                b.kind,
-                MessageBlockKind::MadeItems | MessageBlockKind::Unknown
-            )
-        })
+        .filter(|b| b.kind != MessageBlockKind::Unknown)
         .cloned()
         .collect()
 }
@@ -643,8 +637,11 @@ pub enum ChatStoreEvent {
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
-    /// A page or an app in an answer was opened, and grows from here down.
+    /// A page or an app in an answer is shown, and grows from here down.
     EmbedOpened,
+    /// A clicked link in a page of an answer leads to a part of it, now at `y`
+    /// in the window.
+    PagePart { y: gpui_kit::Pixels },
     /// An answer this chat waited for completed, with its final text, as
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.
@@ -7589,6 +7586,9 @@ mod tests {
         };
         assert!(shows_anything(&[status]));
         assert!(shows_anything(&[empty_block(MessageBlockKind::Reasoning)]));
+        // The chips of notes and canvases, also of an answer that is stored.
+        let made = [empty_block(MessageBlockKind::MadeItems)];
+        assert!(shows_anything(&known_blocks(&made)));
     }
 
     #[gpui_kit::test]

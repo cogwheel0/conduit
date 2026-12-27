@@ -18,6 +18,7 @@ import '../../../platform/share_receiver_service.dart';
 import '../../../core/services/media_upload_controller.dart';
 import '../../../shared/services/raster_media_policy.dart';
 
+import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/widgets/conduit_loading.dart';
@@ -164,20 +165,75 @@ class _FileAttachmentCard extends ConsumerWidget {
               constraints: const BoxConstraints(
                 maxHeight: _fileAttachmentFailureMaxHeight,
               ),
-              child: SingleChildScrollView(
-                child: Text(
-                  failedFileText(AppLocalizations.of(context)!, fileState),
-                  style: AppTypography.labelSmallStyle.copyWith(
-                    color: context.conduitTheme.error,
-                  ),
-                ),
-              ),
+              child: SingleChildScrollView(child: _buildFailure(context)),
             ),
+            if (offersUploadRetry(ref.watch, fileState))
+              _buildRetryButton(context, ref),
           ],
         ],
       ),
     );
   }
+
+  Widget _buildFailure(BuildContext context) {
+    final (:words, :reason) = failedFileWords(
+      AppLocalizations.of(context)!,
+      fileState,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          words,
+          style: AppTypography.labelSmallStyle.copyWith(
+            color: context.conduitTheme.error,
+          ),
+        ),
+        if (reason != null)
+          Text(
+            reason,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.labelSmallStyle.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRetryButton(BuildContext context, WidgetRef ref) {
+    final retry = AppLocalizations.of(context)!.retry;
+    return SizedBox(
+      width: double.infinity,
+      child: AdaptiveButton.child(
+        key: ValueKey('attachment-retry-${fileState.file.path}'),
+        onPressed: () => _retryUpload(ref),
+        style: AdaptiveButtonStyle.plain,
+        minSize: const Size(TouchTarget.minimum, TouchTarget.minimum),
+        padding: EdgeInsets.zero,
+        // Several files can have failed.
+        semanticLabel: '$retry, ${fileState.fileName}',
+        child: Text(
+          retry,
+          textAlign: TextAlign.center,
+          style: AppTypography.labelMediumStyle.copyWith(
+            color: context.conduitTheme.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Uploads the file again. A failure leaves it failed and in sight, so the
+  /// error is not told a second time here.
+  void _retryUpload(WidgetRef ref) => unawaited(
+    ref
+        .read(mediaUploadControllerProvider)
+        .retryTrayAttachment(fileState)
+        .catchError((Object _) {}),
+  );
 
   Widget _buildStatusIcon(BuildContext context) {
     switch (fileState.status) {

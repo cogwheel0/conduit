@@ -402,7 +402,7 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(asked[1]["endpointId"], "e2");
 
     daemon.on::<methods::ServersHttpsOffer>(|asked| {
-        let there = asked["url"] == "http://chat.example";
+        let there = asked["url"] == "http://chat.example" || asked["url"] == "chat.example:80";
         Ok(json!({"address": there.then_some("https://chat.example")}))
     });
     for _ in 0..2 {
@@ -412,13 +412,29 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
         });
         vcx.run_until_parked();
     }
-    let asked = daemon.calls::<methods::ServersHttpsOffer>();
-    let of = |id: &str| asked.iter().filter(|a| a["endpointId"] == id).count();
+    let of = |id: &str| {
+        let asked = daemon.calls::<methods::ServersHttpsOffer>();
+        asked.iter().filter(|a| a["endpointId"] == id).count()
+    };
     assert_eq!(
         (of("e1"), of("e2")),
         (3, 2),
         "what is known isn't asked again"
     );
+
+    // The connection comes back while it is asked: once more after a no.
+    let out = daemon.hold::<methods::ServersHttpsOffer>();
+    for _ in 0..2 {
+        stores.connection.update(vcx, |c, cx| {
+            c.set_online(false, cx);
+            c.set_online(true, cx);
+        });
+        vcx.run_until_parked();
+    }
+    assert_eq!(of("e1"), 4, "asked while it is still out");
+    out.release();
+    vcx.run_until_parked();
+    assert_eq!((of("e1"), of("e2")), (5, 2), "asked once more, and no more");
     let checked = || -> Vec<String> {
         let calls = daemon.calls::<methods::ServersAddressesCheck>();
         let url = |c: &serde_json::Value| c["form"]["url"].as_str().unwrap().to_string();
@@ -434,21 +450,94 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(checked(), ["https://chat.example"]);
 
     // Typed in the editor.
-    for (yes, url) in [
-        (false, "http://chat.example"),
-        (true, "https://chat.example"),
+    for (typed, yes, url) in [
+        ("http://chat.example", false, "http://chat.example"),
+        ("http://chat.example", true, "https://chat.example"),
+        ("chat.example:80", true, "https://chat.example"),
     ] {
+        let before = checked().len();
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(yes))));
         on_sheet::<ServerSheet>(vcx, |s, w, cx| {
             s.edit(None, w, cx);
             let editor = s.editor.clone().unwrap();
             editor.update(cx, |e, cx| {
-                e.url
-                    .update(cx, |i, cx| i.set_value("http://chat.example", w, cx));
+                e.url.update(cx, |i, cx| i.set_value(typed, w, cx));
                 e.save(w, cx);
             });
         });
         vcx.run_until_parked();
-        assert_eq!(checked().last().map(String::as_str), Some(url));
+        assert_eq!(checked()[before..], [url], "{typed}, {yes}");
     }
+}
+
+/// The connection comes back while the first question is still out, which then
+/// fails: it is asked once more, and what that gives is offered.
+#[gpui_kit::test]
+fn https_is_asked_once_more_when_the_connection_came_back_meanwhile(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.returns::<methods::ServersAddressesList>(seed_lab());
+    daemon.once::<methods::ServersHttpsOffer>(Err(conduit_daemon::protocol::error(
+        "rpc.internal",
+        "no answer",
+    )));
+    daemon.on::<methods::ServersHttpsOffer>(|_| Ok(json!({"address": "https://chat.example"})));
+    daemon.on::<methods::ServersAddressesCheck>(|_| {
+        Ok(json!({"outcome": "unusable", "problem": "unreachable"}))
+    });
+    let out = daemon.hold::<methods::ServersHttpsOffer>();
+    open_seed_lab(&stores, vcx);
+    stores.connection.update(vcx, |c, cx| {
+        c.set_online(false, cx);
+        c.set_online(true, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::ServersHttpsOffer>().len(), 2);
+    out.release();
+    vcx.run_until_parked();
+    let asked: Vec<_> = daemon.calls::<methods::ServersHttpsOffer>();
+    let asked: Vec<_> = asked.iter().map(|a| a["endpointId"].as_str()).collect();
+    assert_eq!(asked, [Some("e1"), Some("e2"), Some("e1")]);
+    on_sheet::<ServerSheet>(vcx, |s, w, cx| s.use_https("e1", w, cx));
+    vcx.run_until_parked();
+    let checked = daemon.calls::<methods::ServersAddressesCheck>();
+    assert_eq!(checked[0]["form"]["url"], "https://chat.example");
+}
+
+/// A reply runs through the address, and another one by the time of the yes:
+/// the removal asks for each, and the address is gone after.
+#[gpui_kit::test]
+fn a_removal_asks_again_for_a_reply_that_began_meanwhile(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.returns::<methods::ServersAddressesList>(seed_lab());
+    let asks: ServerAddressEditResult = serde_json::from_value(json!({
+        "outcome": "needsConfirmation",
+        "confirmation": "replyInProgress",
+        "addresses": seed_lab(),
+    }))
+    .unwrap();
+    for _ in 0..2 {
+        daemon.once::<methods::ServersAddressesRemove>(Ok(asks.clone()));
+    }
+    let mut left = seed_lab();
+    left.addresses.remove(0);
+    daemon.returns::<methods::ServersAddressesRemove>(
+        serde_json::from_value(json!({"outcome": "done", "addresses": left})).unwrap(),
+    );
+    open_seed_lab(&stores, vcx);
+    vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+    on_sheet::<ServerSheet>(vcx, |s, w, cx| s.remove("e1", w, cx));
+    vcx.run_until_parked();
+    let agreed: Vec<bool> = daemon
+        .calls::<methods::ServersAddressesRemove>()
+        .iter()
+        .map(|call| call["stopReplies"] == true)
+        .collect();
+    assert_eq!(agreed, [false, true, true]);
+    on_sheet::<ServerSheet>(vcx, |s, _, _| {
+        let ids: Vec<_> = s.addresses.iter().flat_map(|a| &a.addresses).collect();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids[0].id, "e2");
+    });
 }

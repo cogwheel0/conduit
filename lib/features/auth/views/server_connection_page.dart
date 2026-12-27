@@ -408,10 +408,14 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           context.pop();
         }
         return true;
-      case ServerAddressNotSaved(:final problem):
+      case ServerAddressNotSaved(:final problem, :final savedAs):
         if (problem != null && mounted) {
           setState(
-            () => _connectionError = serverAddressProblemText(problem, l10n),
+            () => _connectionError = serverAddressProblemText(
+              problem,
+              l10n,
+              savedAs: savedAs,
+            ),
           );
         }
         return false;

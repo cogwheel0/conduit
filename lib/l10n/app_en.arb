@@ -10491,6 +10491,16 @@
   "@accountsAddressDifferentServer": {
     "description": "Error shown when a new address of an Open WebUI server answers as another server: the signed-in account is not recognized there."
   },
+  "accountsAddressSavedAs": "This address is already saved, as {server}. To use it, switch to your account there in Settings › Accounts.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Sign in to an account on this server first, so the address can be checked.",
   "@accountsAddressNeedsSignIn": {
     "description": "Error shown when a new address of an Open WebUI server cannot be checked: the server's accounts keep a saved sign-in but are not signed in."
@@ -10505,11 +10515,11 @@
   },
   "accountsAddressConfirmTitle": "Check this address?",
   "@accountsAddressConfirmTitle": {
-    "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked by sending it a saved account's session."
+    "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked with what is saved for the server."
   },
-  "accountsAddressConfirmMessage": "To make sure {host} is this server, Conduit sends it the session of an account saved here. Continue only if you trust this address.",
+  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it whatever of this is saved here for the server: an account's session, and its address's custom headers and client certificate. Continue only if you trust this address.",
   "@accountsAddressConfirmMessage": {
-    "description": "Body of the confirmation shown before a saved account's session is sent to a new address to check that it reaches the same Open WebUI server. {host} is the new address's host name, with its port when it has one.",
+    "description": "Body of the confirmation shown before a new address of a saved Open WebUI server gets a saved account's session, or the custom headers or client certificate of the server's address, to check that it reaches the same server. It is shown for each of them alone, too. {host} is the new address's host name, with its port when it has one.",
     "placeholders": {
       "host": {
         "type": "String",
@@ -10519,7 +10529,7 @@
   },
   "accountsAddressConfirmAction": "Check Address",
   "@accountsAddressConfirmAction": {
-    "description": "Confirms sending a saved account's session to a new address of an Open WebUI server, to check that it reaches the same server."
+    "description": "Confirms sending what is saved for an Open WebUI server to a new address of it, to check that it reaches the same server."
   },
   "serverHttpsOfferTitle": "Use https?",
   "@serverHttpsOfferTitle": {
@@ -14657,6 +14667,10 @@
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "fileMayHaveArrived": "The upload broke off. The file may already be on the server.",
+  "@fileMayHaveArrived": {
+    "description": "Under a file in the message box whose upload ended without an answer, beside a button retry: the connection broke off, or the app was closed, after the file may have arrived. Uploading it again can leave it on the server twice."
   },
   "mermaidPreviewTitle": "Mermaid Preview",
   "@mermaidPreviewTitle": {

@@ -2,6 +2,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
 import 'markdown_code_regions.dart' show offsetsInCode;
+import 'reference_definitions.dart';
 
 final _start = RegExp(
   r'!\[|</?(?:img|image|picture|source)(?=[\s/>])',
@@ -25,7 +26,7 @@ final _attribute = RegExp(
 String picturesByName(String markdown, {bool hidesUnused = false}) {
   final used = <String>{};
   // Without one of them, what follows may be code no longer.
-  var text = markdown;
+  var text = markdown.replaceAll('\r\n', '\n');
   while (true) {
     final named = _named(text, used);
     if (named == text) break;
@@ -48,7 +49,7 @@ final _definition = RegExp(
 String _withoutReferences(String text, Set<String> used, {required bool all}) {
   if (!text.contains(']:')) return text;
   final lines = [
-    for (final match in _definition.allMatches(text))
+    for (final match in definitionsToHide(text, _definition.allMatches(text)))
       if (all || used.contains(_label(match[2]!))) match,
   ];
   final inCode = offsetsInCode(text, [
