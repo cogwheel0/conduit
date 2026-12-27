@@ -209,8 +209,14 @@ void main() {
             _ => null,
           },
         );
-        check({'title': card.title.name, 'line': card.line.name})
-            .deepEquals(testCase['expected'] as Map<String, dynamic>);
+        check({
+          'title': card.title.name,
+          'line': card.line.name,
+          'button': card.button.name,
+        }).deepEquals({
+          'button': waits['parentGone'] == true ? 'none' : 'retry',
+          ...testCase['expected'] as Map<String, dynamic>,
+        });
       });
     }
   });
