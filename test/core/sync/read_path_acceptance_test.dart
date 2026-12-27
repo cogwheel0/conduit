@@ -43,6 +43,9 @@ class _AirplaneModeSyncApiClient implements SyncApiClient {
       _offline();
 
   @override
+  bool get pagesChatsAsKnown => false;
+
+  @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) async =>
       _offline();
 

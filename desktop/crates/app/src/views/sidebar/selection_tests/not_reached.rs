@@ -1,0 +1,108 @@
+//! What a change that failed says in the sidebar.
+
+use conduit_protocol::methods;
+
+use super::*;
+
+/// A change to a chat or a folder that never reached the server says so; one
+/// the server refused says only that it failed. Try Again stays on either, and
+/// a link that was not made keeps its own words.
+#[gpui_kit::test]
+fn a_failed_change_says_whether_the_server_was_reached(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let (stores, view, vcx) = hermes_body(daemon.clone(), cx);
+    let l10n = L10n::new("en");
+    let last = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        stores.toasts.read_with(vcx, |t, _| {
+            let toast = t.toasts.last().expect("a toast");
+            (toast.message.clone(), toast.retry.is_some())
+        })
+    };
+    let unread: conduit_protocol::HermesSessions = serde_json::from_value(serde_json::json!({
+        "sessions": [{"id": "t1", "chatId": "local:hermes_t1", "title": "Ferry times",
+                      "unread": true}],
+    }))
+    .unwrap();
+    for (code, said) in [
+        ("net.connectionFailed", l10n.desktop_couldnt_reach_server()),
+        ("net.serverError", l10n.desktop_chat_change_failed()),
+    ] {
+        let error = conduit_daemon::protocol::error(code, "x");
+        for (action, said) in [
+            (ChatAction::Pin, &said),
+            (ChatAction::Move, &said),
+            (ChatAction::NewFolder, &said),
+            (ChatAction::Share, &l10n.desktop_share_failed()),
+        ] {
+            for retry in [None, Some(crate::stores::toasts::Retry::new(|_| {}))] {
+                let offered = retry.is_some();
+                let failed = ChatListEvent::Failed {
+                    action: action.clone(),
+                    error: error.clone(),
+                    retry,
+                };
+                stores.toasts.update(vcx, |t, _| t.toasts.clear());
+                stores.chat_list.update(vcx, |_, cx| cx.emit(failed));
+                assert_eq!(last(vcx), (said.clone(), offered), "{code} {action:?}");
+            }
+        }
+        // Hermes's Mark All as Read.
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        daemon.once::<methods::HermesMarkAllRead>(Err(error));
+        stores
+            .areas
+            .update(vcx, |a, cx| a.adopt_hermes(unread.clone(), cx));
+        view.update(vcx, |s, cx| s.mark_all_hermes_read(cx));
+        assert_eq!(last(vcx), (said, false), "{code}, Hermes");
+    }
+}
+
+/// Duplicate says so too, for a chat of either server. A copy held back because
+/// a change of the chat was refused (`net.offline`) blames no connection.
+#[gpui_kit::test]
+fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+    let l10n = L10n::new("en");
+    for (code, reason, said) in [
+        (
+            "net.connectionFailed",
+            "forkFailed",
+            l10n.desktop_couldnt_reach_server(),
+        ),
+        (
+            "net.connectionFailed",
+            "offline",
+            l10n.desktop_couldnt_reach_server(),
+        ),
+        (
+            "net.connectionFailed",
+            "",
+            l10n.desktop_couldnt_reach_server(),
+        ),
+        ("net.offline", "offline", l10n.libre_chat_copy_failed()),
+        ("net.serverError", "", l10n.libre_chat_copy_failed()),
+        (
+            "resource.conflict",
+            "responseRunning",
+            l10n.chat_branch_wait_for_response(),
+        ),
+    ] {
+        let mut error = conduit_daemon::protocol::error(code, "x");
+        if !reason.is_empty() {
+            error.args.insert("reason".into(), reason.into());
+        }
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        daemon.once::<methods::ChatsClone>(Err(error));
+        view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+        vcx.run_until_parked();
+        let toasts = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts
+                .iter()
+                .map(|t| t.message.clone())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(toasts, [said], "{code} {reason}");
+    }
+}

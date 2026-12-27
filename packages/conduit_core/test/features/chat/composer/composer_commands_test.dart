@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/openwebui_session_check.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/models/model.dart';
@@ -221,18 +222,34 @@ void main() {
       when(() => api.searchKnowledgeBases(query: any(named: 'query')))
           .thenAnswer((_) async => const []);
       await check(found()).throws<StateError>();
+      DioException refusal(int status) {
+        final request = RequestOptions(path: '/api/v1/knowledge/search/files');
+        return DioException(
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: status,
+            data: const {'detail': '401 Unauthorized'},
+          ),
+        );
+      }
+
+      var sessionEnded = false;
+      final session = OpenWebUiSessionCheck(
+        () async => sessionEnded ? throw refusal(401) : null,
+      );
+      addTearDown(session.close);
+      when(() => api.sessionCheck).thenReturn(session);
       // The account may not search files, or the server is too old to.
       for (final status in [401, 403, 404]) {
-        final request = RequestOptions(path: '/api/v1/knowledge/search/files');
         when(() => api.searchKnowledgeFiles(query: any(named: 'query')))
-            .thenThrow(
-              DioException(
-                requestOptions: request,
-                response: Response(requestOptions: request, statusCode: status),
-              ),
-            );
+            .thenThrow(refusal(status));
         check(await found()).equals(0);
       }
+      sessionEnded = true;
+      when(() => api.searchKnowledgeFiles(query: any(named: 'query')))
+          .thenThrow(refusal(401));
+      await check(found()).throws<DioException>();
     });
 
     test('reports notes answering 403', () async {
@@ -242,6 +259,7 @@ void main() {
           response: Response(
             requestOptions: RequestOptions(path: '/api/v1/notes/search'),
             statusCode: 403,
+            data: const {'detail': 'Feature is disabled'},
           ),
         ),
       );
@@ -266,6 +284,7 @@ void main() {
           response: Response(
             requestOptions: RequestOptions(path: '/api/v1/notes/search'),
             statusCode: 401,
+            data: const {'detail': 'You do not have permission'},
           ),
         ),
       );

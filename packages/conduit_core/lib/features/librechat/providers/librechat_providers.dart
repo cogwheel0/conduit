@@ -270,7 +270,31 @@ final libreChatSessionProvider =
 class LibreChatSessionController extends AsyncNotifier<LibreChatSessionState> {
   @override
   Future<LibreChatSessionState> build() async {
-    final account = ref.watch(activeLibreChatAccountProvider);
+    // Read again only for another account. One saved with other settings (how
+    // its server is reached, its name) keeps its session: loading it again
+    // would tell everything that listens that nobody is signed in.
+    ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+    var account = ref.read(activeLibreChatAccountProvider);
+    final accountId = account?.id;
+    ref.listen(activeLibreChatAccountProvider, (_, next) {
+      if (next == null || next.id != accountId) return;
+      account = next;
+      switch (state) {
+        case AsyncData(value: LibreChatSignedInState(:final handle)):
+          state = AsyncData(LibreChatSignedInState(next, handle));
+        case AsyncData(value: LibreChatNeedsSignIn()):
+          state = AsyncData(LibreChatNeedsSignIn(next));
+        case _:
+      }
+    });
+    return _open(account, () => account!);
+  }
+
+  /// The session of [account], whose settings as saved now [current] gives.
+  Future<LibreChatSessionState> _open(
+    LibreChatAccount? account,
+    LibreChatAccount Function() current,
+  ) async {
     if (account == null) {
       // A registry still loading has not said there is no account. Read as
       // none, a slow start would send a returning user to set up or sign
@@ -285,33 +309,41 @@ class LibreChatSessionController extends AsyncNotifier<LibreChatSessionState> {
       account.id,
     );
     final saved = await store.read();
-    if (saved == null) return LibreChatNeedsSignIn(account);
+    if (saved == null) return LibreChatNeedsSignIn(current());
     if (saved.user.id != account.userId) {
       // A session that belongs to someone else never opens this account.
       DebugLogger.warning('session-user-mismatch', scope: 'librechat/session');
       await store.clear();
-      return LibreChatNeedsSignIn(account);
+      return LibreChatNeedsSignIn(current());
     }
-    final auth = LibreChatAuthService(
-      account.server,
-      adapter: ref.read(libreChatHttpAdapterProvider),
-    );
+    final adapter = ref.read(libreChatHttpAdapterProvider);
+    LibreChatAuthService? renewing;
     final handle = LibreChatSessionHandle(
       session: saved,
       store: store,
-      renew: auth.renew,
+      renew: (session) async {
+        final auth = renewing = LibreChatAuthService(
+          current().server,
+          adapter: adapter,
+        );
+        try {
+          return await auth.renew(session);
+        } finally {
+          auth.close();
+        }
+      },
     );
     final ended = handle.changes.where((session) => session == null).listen((
       _,
     ) {
-      if (ref.mounted) state = AsyncData(LibreChatNeedsSignIn(account));
+      if (ref.mounted) state = AsyncData(LibreChatNeedsSignIn(current()));
     });
     ref.onDispose(() {
       unawaited(ended.cancel());
       unawaited(handle.dispose());
-      auth.close();
+      renewing?.close();
     });
-    return LibreChatSignedInState(account, handle);
+    return LibreChatSignedInState(current(), handle);
   }
 }
 
@@ -552,6 +584,10 @@ final class LibreChatAccounts {
         rethrow;
       }
     });
+    // Read for the account in use before another takes over. While nothing
+    // listens the session held stays as it was: this account, signed out of and
+    // in again, would have the ended one's.
+    _ref.read(libreChatSessionProvider);
     // A session saved again for the account in use must reload -- in use
     // now: one switched to while this waited has read no session yet.
     final activeNow = _ref.read(libreChatRegistryProvider).value?.activeId;

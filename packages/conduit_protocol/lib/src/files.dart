@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'chats.dart';
+
 part 'files.freezed.dart';
 part 'files.g.dart';
 
@@ -35,4 +37,32 @@ abstract class HeldFileIds with _$HeldFileIds {
 
   factory HeldFileIds.fromJson(Map<String, dynamic> json) =>
       _$HeldFileIdsFromJson(json);
+}
+
+/// Params for `files.resolveLink`: a link as the message holds it.
+@freezed
+abstract class FileLinkRef with _$FileLinkRef {
+  const factory FileLinkRef({
+    required String url,
+
+    /// The account the message is shown for, whose server the link can name:
+    /// no other account in charge is asked.
+    required String accountId,
+  }) = _FileLinkRef;
+
+  factory FileLinkRef.fromJson(Map<String, dynamic> json) =>
+      _$FileLinkRefFromJson(json);
+}
+
+/// Reply to `files.resolveLink`.
+@freezed
+abstract class FileLinkTarget with _$FileLinkTarget {
+  const factory FileLinkTarget({
+    /// The file to open, as one attached to a message; null for a link that
+    /// opens as any other.
+    ChatFileDto? file,
+  }) = _FileLinkTarget;
+
+  factory FileLinkTarget.fromJson(Map<String, dynamic> json) =>
+      _$FileLinkTargetFromJson(json);
 }

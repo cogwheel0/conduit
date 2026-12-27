@@ -1054,6 +1054,11 @@
       "result": "OkResult"
     },
     {
+      "name": "files.resolveLink",
+      "params": "FileLinkRef",
+      "result": "FileLinkTarget"
+    },
+    {
       "name": "prompts.list",
       "params": null,
       "result": "PromptList"

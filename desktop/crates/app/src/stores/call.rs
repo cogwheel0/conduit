@@ -643,7 +643,7 @@ impl CallStore {
             chat_id: self.state.chat_id.clone(),
             folder_id: None,
             model_id: listen.model_id.clone(),
-            keeps_recordings: false,
+            ..Target::default()
         };
         self.take_input(cx);
         self.ears.update(cx, |e, cx| {

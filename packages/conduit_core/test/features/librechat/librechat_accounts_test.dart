@@ -395,6 +395,42 @@ void main() {
       check((await api.currentUser()).id).equals(session.user.id);
     });
 
+    for (final another in [false, true]) {
+      test('an account signed out of and in again while nothing shows it, '
+          '${another ? 'with another saved' : 'the only one'}, is signed in '
+          'once it is used', () async {
+        const elsewhere = LibreChatServer(baseUrl: 'https://other.example.com');
+        final accounts = container.read(libreChatAccountsProvider);
+        if (another) {
+          await accounts.saveSignedIn(
+            server: elsewhere,
+            session: await signIn(elsewhere),
+          );
+        }
+        final account = await accounts.saveSignedIn(
+          server: server,
+          session: await signIn(),
+        );
+        await container.read(libreChatSessionProvider.future);
+        await accounts.signOut(account.id);
+
+        final again = await accounts.saveSignedIn(
+          server: server,
+          session: await signIn(),
+          activate: false,
+        );
+        check(again.id).equals(account.id);
+        await container
+            .read(libreChatRegistryProvider.notifier)
+            .setActive(again.id);
+
+        check(await container.read(libreChatSessionProvider.future))
+            .isA<LibreChatSignedInState>()
+            .has((it) => it.handle.current, 'session')
+            .isNotNull();
+      });
+    }
+
     test('a saved session waits for the accounts to load', () async {
       await container
           .read(libreChatAccountsProvider)

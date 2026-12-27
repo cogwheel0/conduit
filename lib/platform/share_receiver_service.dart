@@ -507,7 +507,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           return;
         }
         final link = imports.linkToOpen(pending);
-        if (link != null && await _openSharedChat(link)) {
+        if (link != null && await _openLinkedChat(link)) {
           result = SharedPayloadProcessResult.consumed;
         } else {
           if (link != null) imports.leaveAsText(pending);
@@ -810,13 +810,13 @@ String? _normalizeSharedFilePath(String? value) {
   return trimmed;
 }
 
-/// Opens [link]'s shared chat, or says why it does not open. False when none
+/// Opens [link]'s chat, or says why it does not open. False when none
 /// of the user's servers has it: it is then text for a message, as any share,
 /// and no server was asked.
-Future<bool> _openSharedChat(SharedChatLink link) async {
+Future<bool> _openLinkedChat(ChatLink link) async {
   final context = NavigationService.context;
   return context != null &&
-      await openSharedChat(context, link, scope: 'share/receiver');
+      await openLinkedChat(context, link, scope: 'share/receiver');
 }
 
 /// Says which shared files were left out of a new temporary chat the account

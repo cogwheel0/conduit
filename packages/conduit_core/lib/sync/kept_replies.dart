@@ -5,6 +5,13 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart';
 
+/// What the server did to a chat's messages: those [gone], and the new parents
+/// of those [moved].
+typedef OnServerChanged = void Function(
+  Set<String> gone,
+  Map<String, String?> moved,
+);
+
 /// [deleteKeepingReplies] of chat [chatId] with the app's own requests, all as
 /// one session. [delete] makes the delete of one message.
 Future<void> deleteKeepingRepliesWith(
@@ -12,12 +19,14 @@ Future<void> deleteKeepingRepliesWith(
   String chatId,
   List<String> ids, {
   required Future<void> Function(String id) delete,
+  OnServerChanged? onChanged,
   ApiAuthSnapshot? authSnapshot,
 }) => deleteKeepingReplies(
   ids,
   read: () => api.getChatRaw(chatId, authSnapshot: authSnapshot),
   write: (chat) => api.updateChatRaw(chatId, chat, authSnapshot: authSnapshot),
   delete: delete,
+  onChanged: onChanged,
   keepsMessages: () => api.keepsMessagesLeftOut(authSnapshot: authSnapshot),
   mergesFields: () => api.mergesMessageFields(authSnapshot: authSnapshot),
 );
@@ -38,6 +47,10 @@ Future<void> deleteKeepingRepliesWith(
 /// delete of one message: [delete] writes the chat without it then, and keeps
 /// its replies itself. A move before that would only be one more write that
 /// another device's change can be lost in.
+///
+/// [onChanged] is told what the server did with each move and each [delete] it
+/// took: all there is to go by when a later one fails. A delete can take less
+/// than the message's own tool rows and answers, where they go one by one.
 Future<void> deleteKeepingReplies(
   List<String> ids, {
   required Future<Map<String, dynamic>?> Function() read,
@@ -45,26 +58,60 @@ Future<void> deleteKeepingReplies(
   required Future<void> Function(String id) delete,
   required Future<bool?> Function() keepsMessages,
   required Future<bool> Function() mergesFields,
+  OnServerChanged? onChanged,
 }) async {
   var sent = const <String, Map<String, dynamic>>{};
   var alone = false;
+  bool? kept;
+  Future<bool?> keeps() async => kept ??= await keepsMessages();
   for (var attempt = 0; ; attempt++) {
     final (:history, :messages, :end) = _historyOf(await read());
+    Future<void> deleteWhole() async {
+      for (final (id, _) in _asked(messages, ids)) {
+        await delete(id);
+        final plan = rawDeletePlan(messages, id);
+        onChanged?.call(plan?.deletedIds ?? {id}, {
+          for (final moved in plan?.movedIds ?? const <String>[])
+            moved: plan?.deletedParentId,
+        });
+        deleteOpenWebUiMessageFromRawMessages(messages, id);
+      }
+    }
+
+    if (sent.isNotEmpty) {
+      onChanged?.call(const {}, {
+        for (final id in sent.keys)
+          if (messages[id] case final message?) id: rawMessageParentId(message),
+      });
+    }
     if (alone) {
       for (final MapEntry(key: id, value: before) in sent.entries) {
         if (_madeAnew(messages, id, before)) {
           await delete(id);
+          onChanged?.call({id}, const {});
           messages.remove(id);
         }
       }
     }
-    final (:moved, :left) = _plan(messages, ids);
+    final (:moved, :deletes) = _plan(messages, ids);
     if (moved.isEmpty) {
-      for (final id in [...ids, ...left]) {
-        await delete(id);
+      // One that replaces a history takes the tool rows along by itself. It is
+      // sent no move, so after one this isn't asked.
+      if (attempt == 0 && deletes.length > 1 && await keeps() == false) {
+        return deleteWhole();
       }
-      if (end != null) {
-        await _reopen(end, messages, ids, read, write, keepsMessages);
+      var begun = false;
+      try {
+        for (final (:id, :gone) in deletes) {
+          await delete(id);
+          begun = true;
+          onChanged?.call(gone, const {});
+        }
+      } finally {
+        // One that fails halfway has had the server open another branch, too.
+        if (begun && end != null) {
+          await _reopen(end, messages, ids, read, write, keeps);
+        }
       }
       return;
     }
@@ -79,15 +126,12 @@ Future<void> deleteKeepingReplies(
     }
     sent = {for (final id in moved.keys) id: messages[id]!};
     alone = await mergesFields();
-    final keeps = alone ? true : await keepsMessages();
-    if (keeps == false) {
-      for (final id in ids) {
-        await delete(id);
-      }
-      return;
+    if (alone) kept = true;
+    if (await keeps() == false) {
+      return deleteWhole();
     }
     // One that doesn't tell may replace the history: it is sent all of it.
-    final all = keeps == null;
+    final all = kept == null;
     await write({
       'history': {
         if (all) ...history,
@@ -103,6 +147,7 @@ Future<void> deleteKeepingReplies(
         },
       },
     });
+    onChanged?.call(const {}, moved);
   }
 }
 
@@ -178,7 +223,7 @@ bool _madeAnew(
 }
 
 /// Opens the branch that ended in [end] again, if deleting [ids] from
-/// [messages] had the server go on to its last one. The delete is done by then:
+/// [messages] had the server go on to its last one. The delete is over by then:
 /// a failure here is none of it, and the chat only shows the other branch.
 Future<void> _reopen(
   String end,
@@ -186,19 +231,22 @@ Future<void> _reopen(
   List<String> ids,
   Future<Map<String, dynamic>?> Function() read,
   Future<Object?> Function(Map<String, dynamic> chat) write,
-  Future<bool?> Function() keepsMessages,
+  Future<bool?> Function() keeps,
 ) async {
   final gone = _goneWith(messages, ids);
   if (gone.isEmpty || gone.contains(end)) return;
   try {
+    // Asked first: nothing is to come between the read and the write.
+    if (await keeps() != true) return;
     final after = _historyOf(await read());
     if (after.end == end ||
+        // New since the delete was planned: another device opened that.
+        after.end != null && !messages.containsKey(after.end) ||
         !after.messages.containsKey(end) ||
         // Someone went on from there: the server knows its end better.
         after.messages.values.any(
           (other) => rawMessageParentId(other) == end,
-        ) ||
-        await keepsMessages() != true) {
+        )) {
       return;
     }
     await write({
@@ -242,10 +290,53 @@ Set<String> _goneWith(
   List<String> ids,
 ) => {for (final id in ids) ...?rawDeletePlan(messages, id)?.deletedIds};
 
+/// [ids] with those further up in [messages] first.
+List<String> _topFirst(
+  Map<String, Map<String, dynamic>> messages,
+  Iterable<String> ids,
+) {
+  int depth(String id) {
+    final seen = <String>{};
+    for (String? at = id; at != null && seen.add(at);) {
+      at = switch (messages[at]) {
+        final message? => rawMessageParentId(message),
+        null => null,
+      };
+    }
+    return seen.length;
+  }
+
+  final byDepth = <int, List<String>>{};
+  for (final id in ids) {
+    (byDepth[depth(id)] ??= []).add(id);
+  }
+  return [for (final at in byDepth.keys.toList()..sort()) ...byDepth[at]!];
+}
+
+/// The messages of [ids] that go with no other of them, the lowest first, and
+/// all that goes with each.
+List<(String, Set<String>)> _asked(
+  Map<String, Map<String, dynamic>> messages,
+  List<String> ids,
+) {
+  final taken = <String>{};
+  return [
+    for (final id in _topFirst(messages, ids))
+      if (!taken.contains(id))
+        if (rawDeletePlan(messages, id)?.deletedIds ?? {id} case final goes)
+          (id, goes.where(taken.add).toSet()),
+  ].reversed.toList();
+}
+
+typedef _Delete = ({String id, Set<String> gone});
+
 /// What the server would do deleting [ids] from [messages] one by one. The new
 /// parents of what would go and is to stay, and of all else that follows: empty
-/// when nothing would. And what is [left] that is to go as well.
-({Map<String, String?> moved, List<String> left}) _plan(
+/// when nothing would. And the [deletes] to ask for, each with all that is gone
+/// with it: the lowest first, in whatever order [ids] are, and none that has
+/// gone with another. What one that fails leaves then still hangs on its
+/// question or answer, and is found from there the next time.
+({Map<String, String?> moved, List<_Delete> deletes}) _plan(
   Map<String, Map<String, dynamic>> messages,
   List<String> ids,
 ) {
@@ -259,29 +350,40 @@ Set<String> _goneWith(
     for (final id in gone) id: rawMessageChildrenIds(messages[id]!),
   };
 
-  final left = {...parents};
-  final others = <String>[];
-  var takesMore = false;
-  void delete(String id) {
-    if (!left.containsKey(id)) return;
-    final taken = {
-      for (final MapEntry(:key, value: parent) in left.entries)
-        if (parent == id || (listed[id]?.contains(key) ?? false)) key,
-    };
-    if (!gone.containsAll(taken)) takesMore = true;
-    final above = left[id];
-    left
-      ..removeWhere((key, _) => key == id || taken.contains(key))
-      ..updateAll((_, parent) => taken.contains(parent) ? above : parent);
+  /// The deletes of [order], but for what one before took, and whether one
+  /// takes more than is to go.
+  ({List<_Delete> deletes, bool takesMore}) after(Iterable<String> order) {
+    final left = {...parents};
+    final deletes = <_Delete>[];
+    var takesMore = false;
+    for (final id in order) {
+      if (!left.containsKey(id)) continue;
+      final taken = {
+        for (final MapEntry(:key, value: parent) in left.entries)
+          if (parent == id || (listed[id]?.contains(key) ?? false)) key,
+      };
+      deletes.add((id: id, gone: {id, ...taken}));
+      if (!gone.containsAll(taken)) takesMore = true;
+      final above = left[id];
+      left
+        ..removeWhere((key, _) => key == id || taken.contains(key))
+        ..updateAll((_, parent) => taken.contains(parent) ? above : parent);
+    }
+    return (deletes: deletes, takesMore: takesMore);
   }
 
-  ids.forEach(delete);
-  for (final id in gone) {
-    if (!left.containsKey(id)) continue;
-    others.add(id);
-    delete(id);
+  final (:deletes, :takesMore) = after([
+    for (final (_, taken) in _asked(messages, ids))
+      for (final (:id, gone: _) in after(
+        _topFirst(messages, taken),
+      ).deletes.reversed)
+        id,
+  ]);
+  for (final id in ids) {
+    // Not in the chat as read: the server says whether it is gone.
+    if (!messages.containsKey(id)) deletes.add((id: id, gone: {id}));
   }
-  if (!takesMore) return (moved: const {}, left: others);
+  if (!takesMore) return (moved: const {}, deletes: deletes);
 
   String? keptBefore(String? id) {
     final seen = <String>{};
@@ -299,6 +401,6 @@ Set<String> _goneWith(
                 listed.values.any((replies) => replies.contains(key))))
           key: keptBefore(parent),
     },
-    left: others,
+    deletes: deletes,
   );
 }

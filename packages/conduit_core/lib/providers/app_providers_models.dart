@@ -69,6 +69,9 @@ class Models extends _$Models {
     return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
   }
 
+  /// The server's list, hidden models too; null before it gave one.
+  List<Model>? get allModels => openWebUiHasAnswered ? _answered!.models : null;
+
   /// The server's list, hidden models too, where it was read less than a
   /// minute ago or is being read now: nobody needs to ask for it again. Null
   /// where it was not.
@@ -78,12 +81,9 @@ class Models extends _$Models {
     if (_loads.started > _loads.ended && _loadSession == _listSession) {
       await _loads.settled();
     }
-    final last = _answered;
-    return last != null &&
-            openWebUiCacheOwnershipIsCurrent(ref, last.owner) &&
-            clock.now().difference(last.at) < _listFreshFor
-        ? last.models
-        : null;
+    if (allModels == null) return null;
+    final age = clock.now().difference(_answered!.at);
+    return age < _listFreshFor ? allModels : null;
   }
 
   /// When the server last gave its list: a newer one has another time.

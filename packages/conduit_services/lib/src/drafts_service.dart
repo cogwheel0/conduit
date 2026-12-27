@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show accountStoreForRead, kAccountRightsWait;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -10,6 +16,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'hermes_service.dart';
+import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
 
@@ -21,14 +28,23 @@ import 'temporary_chats.dart';
 /// under its connection, in the database its messages use. A temporary or
 /// read-only chat keeps none.
 final class DraftsService {
-  DraftsService(this._container, {required TemporaryChats temporary})
-    : _temporary = temporary;
+  DraftsService(
+    this._container, {
+    required TemporaryChats temporary,
+    bool windowsPickModels = false,
+  }) : _temporary = temporary,
+       _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
 
+  /// Whether each window shows a model of its own. The app's selected one is
+  /// then no window's, and a new chat has one draft, whatever model it is for;
+  /// else that is where the app's own composer keeps it.
+  final bool _windowsPickModels;
+
   Future<Draft> get(DraftRef ref) async {
-    final context = await _context(ref.chatId, ref.folderId);
+    final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
     return Draft(text: await store.read(context.scope, context.chatId) ?? '');
@@ -54,23 +70,129 @@ final class DraftsService {
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what
   /// else is kept with it: its recordings (`recordings.*`).
-  Future<ComposerDraftContext> contextFor(String? chatId, String? folderId) =>
-      _context(chatId, folderId);
+  Future<ComposerDraftContext> contextFor(
+    String? chatId,
+    String? folderId,
+  ) async {
+    if (!_windowsPickModels || chatId != null) {
+      return _context(chatId, folderId);
+    }
+    final draft = await _newChat(folderId);
+    void sameAccount() => _checkAccount(draft.owner.session);
+    try {
+      await bringHermesNewChatDrafts(draft, atWrite: sameAccount);
+    } on Object catch (error) {
+      sameAccount();
+      // They stay where they are, and are looked for again next time.
+      DebugLogger.warning(
+        'hermes-drafts-not-moved',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    return draft;
+  }
+
+  /// How long a read waits for the account: nobody can type in its box
+  /// meanwhile. As long as a new chat waits for the account's rights.
+  static const Duration _settling = kAccountRightsWait;
+
+  /// With [settled], once the account in use is known and its storage open.
+  /// Before that a draft would be taken for empty, and written over: where it
+  /// takes longer than [_settling], this fails.
+  Future<ComposerDraftContext> _newChat(
+    String? folderId, {
+    bool settled = true,
+  }) async {
+    final late = Completer<void>();
+    late.future.ignore();
+    final limit = Timer(
+      _settling,
+      () => late.completeError(TimeoutException('the account is not settled')),
+    );
+    Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
+    try {
+      if (settled) await _signInSettled(inTime);
+      final epoch = _container.read(openWebUiAuthSessionEpochProvider);
+      if (settled) {
+        await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      } else {
+        await _serverKnown();
+      }
+      _checkAccount(epoch);
+      final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
+      if (settled &&
+          draft.store == null &&
+          _container.read(openWebUiAccountAvailableProvider) &&
+          _container.read(openWebUiDatabaseAccessProvider) !=
+              OpenWebUiDatabaseAccessPhase.closed) {
+        throw TimeoutException("the account's storage is not open yet");
+      }
+      return draft;
+    } on TimeoutException {
+      throw const RpcError(
+        code: ConduitErrorCodes.timeout,
+        debugMessage: "the account's drafts cannot be read yet",
+      );
+    } finally {
+      limit.cancel();
+    }
+  }
+
+  Future<void> _serverKnown() async {
+    try {
+      await readSettled(_container, activeServerProvider.future);
+    } on Object {
+      // None can be read: as without one.
+    }
+  }
+
+  Future<void> _signInSettled(
+    Future<void> Function(Future<void> wait) inTime,
+  ) async {
+    await inTime(_serverKnown());
+    if (_container.read(activeServerProvider).value == null ||
+        _container.read(primaryAccountKindProvider) ==
+            PrimaryAccountKind.libreChat) {
+      return;
+    }
+    final settled = Completer<void>();
+    final watch = _container.listen(authNavigationStateProvider, (_, state) {
+      if (state != AuthNavigationState.loading && !settled.isCompleted) {
+        settled.complete();
+      }
+    }, fireImmediately: true);
+    try {
+      await inTime(settled.future);
+    } finally {
+      watch.close();
+    }
+  }
+
+  /// Throws once another account is in use than at [epoch].
+  void _checkAccount(Object? epoch) {
+    if (identical(epoch, _container.read(openWebUiAuthSessionEpochProvider))) {
+      return;
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.sessionExpired,
+      debugMessage: 'the account changed',
+    );
+  }
 
   Future<ComposerDraftContext> _context(
     String? chatId,
     String? folderId,
   ) async {
+    if (_windowsPickModels && chatId == null) {
+      // Not waiting for another account: these words are not its own.
+      return _newChat(folderId, settled: false);
+    }
     // Placed for the account in use when asked: once another one is, the
     // chat id may name one of its chats, whose draft is not this one's.
     final account = _container.read(openWebUiAuthSessionEpochProvider);
     final active = chatId == null ? null : await _conversation(chatId);
-    if (!identical(account, _container.read(openWebUiAuthSessionEpochProvider))) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed',
-      );
-    }
+    _checkAccount(account);
     return resolveComposerDraftContext(
       _container.read,
       active: active,
