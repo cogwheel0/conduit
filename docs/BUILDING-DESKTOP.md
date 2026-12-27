@@ -588,7 +588,7 @@ it.
 
 ## Local speech recognition (Whisper)
 
-conduitd transcribes on the Mac with whisper.cpp when Settings › Audio
+conduitd transcribes on the Mac with whisper.cpp when Settings › Voice
 chooses a local Whisper model: `apps/daemon/native/whisper` builds
 `libconduit_whisper.dylib` (CMake, the whisper.cpp tag pinned in its
 `CMakeLists.txt`), which the bundle carries in `Resources/conduitd/lib`.
