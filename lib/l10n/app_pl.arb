@@ -1342,6 +1342,14 @@
   "sharedLinkUnavailable": "Nie można otworzyć tego udostępnionego czatu. Mógł zostać usunięty lub nie został Ci udostępniony.",
   "sharedLinkOtherAccountTitle": "Udostępniony czat na innym koncie",
   "sharedLinkOtherAccountMessage": "Ten czat jest na {server}, gdzie używasz innego konta. Przełącz się na nie w Ustawienia › Konta, aby otworzyć czat tutaj, albo otwórz go w przeglądarce.",
+  "openLink": "Otwórz link",
+  "chatLinkUnavailable": "Nie można otworzyć tego czatu. Mógł zostać usunięty lub Twoje konto nie ma do niego dostępu.",
+  "chatLinkOtherAccountTitle": "Czat na innym koncie",
+  "chatLinkNotOnDevice": "Tego czatu nie ma na tym urządzeniu, a z {server} nie można się połączyć. Sprawdź połączenie i spróbuj ponownie.",
+  "@chatLinkNotOnDevice": {
+    "description": "Message when the link to a chat was opened without a connection and the chat is not stored on the device. {server} is the link's server.",
+    "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
+  },
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Udostępniony",
   "@sharedBadge": {
