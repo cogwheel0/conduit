@@ -3806,6 +3806,7 @@ impl ChatComposer {
                     div()
                         .id("composer-menu-empty")
                         .role(Role::Status)
+                        .aria_label(SharedString::from(empty.clone()))
                         .px(px(8.))
                         .py(px(6.))
                         .text_size(px(m.control))
