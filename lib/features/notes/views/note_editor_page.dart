@@ -153,9 +153,19 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
       style: base,
       spacing: const VerticalSpacing(top: 0, bottom: 6),
     ),
+    // Fleather builds this one on the style around the page, where Flutter's
+    // own for text without a style applies.
     heading1: themedBlock(
       fallback.heading1,
-      style: heading(blockStyle(fallback.heading1.style)),
+      style: heading(
+        blockStyle(
+          TextStyle(
+            fontSize: fallback.heading1.style.fontSize,
+            height: fallback.heading1.style.height,
+            fontWeight: fallback.heading1.style.fontWeight,
+          ),
+        ),
+      ),
     ),
     heading2: themedBlock(
       fallback.heading2,
