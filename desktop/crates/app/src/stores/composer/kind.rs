@@ -72,4 +72,91 @@ impl ComposerStore {
         }
         cx.notify();
     }
+
+    /// Save Chat was asked for `chat`, shown with `words` in its box: they are
+    /// the saved chat's, whatever is shown once it is made. Left before that,
+    /// the words as they were then ([`Self::left_while_saved`]).
+    pub(crate) fn saving(&mut self, chat: &str, words: &str) {
+        self.owed.saving = Some((chat.to_string(), words.to_string()));
+    }
+
+    /// Whether `chat`'s Save Chat is on its way from here.
+    pub(crate) fn is_saving(&self, chat: &str) -> bool {
+        matches!(&self.owed.saving, Some((saving, _)) if saving == chat)
+    }
+
+    /// `chat` was not saved. It is temporary still: nothing of it is stored.
+    pub(crate) fn not_saved(&mut self, chat: &str) {
+        self.owed.saving.take_if(|(saving, _)| saving == chat);
+    }
+
+    /// The chat shown is left with `words` in its box.
+    pub(super) fn left_while_saved(&mut self, words: &str) {
+        // A box still waiting for its draft says nothing.
+        if self.draft_reading.is_some() {
+            return;
+        }
+        let shown = self.chat_id();
+        if let Some((chat, kept)) = &mut self.owed.saving
+            && shown.as_deref() == Some(chat)
+        {
+            *kept = words.to_string();
+        }
+    }
+
+    /// Save Chat stored the temporary chat shown, `from`, as `to`. The box
+    /// keeps all it holds; its `words` are stored from now on (none were).
+    pub(crate) fn saved_as(&mut self, from: &str, to: &str, words: &str, cx: &mut Context<Self>) {
+        let key = |id: &str| DraftKey {
+            chat_id: Some(id.to_string()),
+            folder_id: None,
+        };
+        // The event and the answer both say it.
+        if self.draft.as_ref() == Some(&key(to)) {
+            return;
+        }
+        let kept = self.owed.saving.take_if(|(chat, _)| chat == from);
+        // Opened again just now, the box takes nothing until its draft is read.
+        let reading = self.draft_reading.is_some();
+        let words = match kept {
+            Some((_, kept)) if reading => kept,
+            _ => words.to_string(),
+        };
+        self.temporary = false;
+        self.draft_unknown = false;
+        // One opened as temporary has had no key.
+        self.draft.get_or_insert_with(|| key(from));
+        self.followed_chat = None;
+        self._draft = None;
+        if !words.is_empty() {
+            self.save_now(&key(to), &words, cx);
+        }
+        self.draft_saved = words;
+        self.rekey_chat(from, to, cx);
+        if reading {
+            self.read_draft(key(to), cx);
+        }
+    }
+
+    /// [`Self::saved_as`] for a chat that is not shown any more.
+    pub(super) fn saved_aside(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let Some((_, words)) = self.owed.saving.take_if(|(chat, _)| chat == from) else {
+            return;
+        };
+        if !words.is_empty() {
+            let key = DraftKey {
+                chat_id: Some(to.to_string()),
+                folder_id: None,
+            };
+            self.save_now(&key, &words, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+impl ComposerStore {
+    /// Sends files with `uploader` from now on.
+    pub(crate) fn upload_with_for_test(&mut self, uploader: super::Uploader) {
+        self.uploader = Some(uploader);
+    }
 }

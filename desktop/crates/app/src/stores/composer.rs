@@ -1612,9 +1612,9 @@ impl ComposerStore {
         self.refresh_model_controls(cx);
     }
 
-    /// The open chat (None for a new or temporary chat): a reasoning pick
-    /// is saved on it. A composer that keeps no draft (Quick Ask) has the
-    /// chat it follows ([`Self::follow_chat`]).
+    /// The open chat (None for a new chat): a reasoning pick
+    /// is saved on it. A composer that keeps no draft (Quick Ask, a chat
+    /// opened as temporary) has the chat it follows ([`Self::follow_chat`]).
     pub(crate) fn chat_id(&self) -> Option<String> {
         match &self.draft {
             Some(key) => key.chat_id.clone(),
@@ -1622,7 +1622,7 @@ impl ComposerStore {
         }
     }
 
-    /// A composer that keeps no draft (Quick Ask) follows `chat_id`, the
+    /// A composer that keeps no draft follows `chat_id`, the
     /// chat its first message made (None: a new one again): its lists,
     /// options and next turns are that chat's, never New Chat's.
     pub fn follow_chat(&mut self, chat_id: Option<String>, cx: &mut Context<Self>) {
@@ -4627,15 +4627,14 @@ impl ComposerStore {
         self.attachments.push(a);
     }
 
-    /// A chat's `local:` id became the server's: its draft follows, with
-    /// nothing re-read.
     /// A first send made a new chat: what the composer holds (`text`, typed
     /// while the send waited) becomes that chat's draft. A save still
     /// pending goes under the new key, and one already made under the New
     /// Chat key is taken back from there.
     pub fn adopt_draft(&mut self, key: DraftKey, text: &str, cx: &mut Context<Self>) {
         let Some(old) = self.draft.take() else {
-            return;
+            // Opened as temporary: it keeps no draft, but is its own chat now.
+            return self.follow_chat(key.chat_id, cx);
         };
         self._draft = None;
         self._draft_read = None;
@@ -4666,6 +4665,7 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4808,6 +4808,7 @@ impl ComposerStore {
         if same {
             return;
         }
+        self.left_while_saved(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         // Left while its read is on its way: the stored draft stays as it was
@@ -4829,6 +4830,7 @@ impl ComposerStore {
         self.draft_saved = String::new();
         self.draft_unknown = false;
         self.draft = key.clone();
+        self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
         self.new_chat_folder = folder.clone();
         (self.asked_temporary, self.temporary) = (asked, temporary);
