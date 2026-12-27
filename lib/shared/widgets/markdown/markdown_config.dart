@@ -12,8 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:highlight/highlight.dart' show Node, highlight;
-import 'package:mermaid_core/mermaid_core.dart' as mermaid_core;
-import 'package:mermaid_flutter/mermaid_flutter.dart' as mermaid_flutter;
 
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -28,6 +26,7 @@ import '../../theme/color_tokens.dart';
 import '../../theme/theme_extensions.dart';
 import 'renderer/code_syntax_theme.dart';
 import 'renderer/horizontal_overflow_fade.dart';
+import 'mermaid_picture.dart';
 import 'renderer/markdown_style.dart';
 
 import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
@@ -802,6 +801,7 @@ class ConduitMarkdown {
     return ThemedSheets.showRoundedPage<void>(
       context: context,
       builder: (sheetContext) {
+        final l10n = AppLocalizations.of(sheetContext);
         final conduitTheme = sheetContext.conduitTheme;
         final markdownStyle = ConduitMarkdownStyle.fromTheme(sheetContext);
         final diagram = Theme.of(sheetContext).brightness == Brightness.dark
@@ -818,10 +818,11 @@ class ConduitMarkdown {
                     size: 18,
                     color: conduitTheme.textSecondary,
                   ),
-                  title: 'Mermaid Preview',
+                  title: l10n?.mermaidPreviewTitle ?? 'Mermaid Preview',
                   titleStyle: markdownStyle.sheetTitle,
                   onClose: () => Navigator.of(sheetContext).pop(),
-                  closeTooltip: 'Close Mermaid preview',
+                  closeTooltip:
+                      l10n?.mermaidPreviewClose ?? 'Close Mermaid Preview',
                   onVerticalDragEnd: (details) {
                     if ((details.primaryVelocity ?? 0) > 500) {
                       Navigator.of(sheetContext).pop();
@@ -2479,10 +2480,12 @@ class ChartJsDiagram extends StatefulWidget {
   static String buildPreviewHtmlForTesting({
     required String htmlContent,
     String script = '/* chartjs */',
+    String failure = "Couldn't draw this chart: {error}",
   }) {
     return const _ChartJsDocumentComposer().build(
       htmlContent: htmlContent,
       script: script,
+      failure: failure,
     );
   }
 
@@ -2682,9 +2685,12 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   Future<void> _loadHtml() async {
     final controller = _controller;
     final script = _script;
-    if (controller == null || script == null) {
+    if (!mounted || controller == null || script == null) {
       return;
     }
+    final failure =
+        AppLocalizations.of(context)?.chartRenderFailed('{error}') ??
+        "Couldn't draw this chart: {error}";
     final requestId = ++_loadRequestId;
     _touches.parts = const [];
     if (mounted) {
@@ -2696,7 +2702,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
     final baseUrl = WebUri('https://chart-preview.conduit.local/');
     try {
       await controller.loadData(
-        data: _buildHtml(widget.htmlContent, script),
+        data: _buildHtml(widget.htmlContent, script, failure),
         baseUrl: baseUrl,
         historyUrl: baseUrl,
       );
@@ -2759,10 +2765,11 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
     } catch (_) {}
   }
 
-  String _buildHtml(String htmlContent, String script) {
+  String _buildHtml(String htmlContent, String script, String failure) {
     return const _ChartJsDocumentComposer().build(
       htmlContent: htmlContent,
       script: script,
+      failure: failure,
     );
   }
 }
@@ -2770,7 +2777,13 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
 class _ChartJsDocumentComposer {
   const _ChartJsDocumentComposer();
 
-  String build({required String htmlContent, required String script}) {
+  /// [failure] is shown for a chart whose code fails, with what the code
+  /// reported in place of `{error}`.
+  String build({
+    required String htmlContent,
+    required String script,
+    required String failure,
+  }) {
     final chart = chartMarkup(htmlContent);
     final fallbackCanvasMarkup = !chart.needsCanvas
         ? ''
@@ -2782,6 +2795,7 @@ class _ChartJsDocumentComposer {
     final runtimeScript = _buildChartRuntimeScript(
       inlineScripts: chart.scripts,
       useCanvasFallback: chart.needsCanvas,
+      failure: failure,
     );
     final headInjection =
         '''
@@ -2826,7 +2840,9 @@ class _ChartJsDocumentComposer {
   String _buildChartRuntimeScript({
     required List<String> inlineScripts,
     required bool useCanvasFallback,
+    required String failure,
   }) {
+    final encodedFailure = jsonEncode(failure).replaceAll('</', r'<\/');
     final userScript = inlineScripts.join('\n').trim();
     final encodedScript = jsonEncode(userScript).replaceAll('</', r'<\/');
     final fallbackShim = useCanvasFallback
@@ -2854,7 +2870,7 @@ $fallbackShim
     const p = document.createElement('p');
     p.style.color = 'red';
     p.style.padding = '16px';
-    p.textContent = 'Error rendering chart: ' + (e && e.message ? e.message : 'unknown error');
+    p.textContent = $encodedFailure.split('{error}').join(e && e.message ? e.message : String(e));
     container.appendChild(p);
   }
 })();
@@ -3010,12 +3026,9 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
 
     try {
       if (widget.brightness == Brightness.dark) {
-        _darkRender = _render(widget.code, mermaid_core.MermaidTheme.darkTheme);
+        _darkRender = _render(widget.code, dark: true);
       } else {
-        _lightRender = _render(
-          widget.code,
-          mermaid_core.MermaidTheme.defaultTheme,
-        );
+        _lightRender = _render(widget.code, dark: false);
       }
       _renderError = null;
     } catch (error) {
@@ -3023,15 +3036,9 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
     }
   }
 
-  MermaidRenderResult _render(String code, mermaid_core.MermaidTheme theme) {
-    final scene = mermaid_core.Mermaid(
-      measurer: const mermaid_flutter.FlutterTextMeasurer(),
-      theme: theme,
-    ).render(code);
-    return MermaidRenderResult(
-      svg: mermaid_core.renderSceneToSvg(scene),
-      sceneSize: Size(scene.size.width, scene.size.height),
-    );
+  MermaidRenderResult _render(String code, {required bool dark}) {
+    final picture = mermaidPicture(code, dark: dark);
+    return MermaidRenderResult(svg: picture.svg, sceneSize: picture.size);
   }
 
   Future<void> _openFullscreen() async {
@@ -3050,11 +3057,8 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
       MermaidRenderResult light;
       MermaidRenderResult dark;
       try {
-        light =
-            _lightRender ??
-            _render(code, mermaid_core.MermaidTheme.defaultTheme);
-        dark =
-            _darkRender ?? _render(code, mermaid_core.MermaidTheme.darkTheme);
+        light = _lightRender ?? _render(code, dark: false);
+        dark = _darkRender ?? _render(code, dark: true);
         _lightRender = light;
         _darkRender = dark;
         _renderError = null;
@@ -3079,6 +3083,7 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     _renderIfNeeded();
     final render = widget.brightness == Brightness.dark
         ? _darkRender
@@ -3100,7 +3105,7 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
           )
         : _buildError(
             context,
-            _renderError ?? 'Unable to render Mermaid diagram.',
+            l10n?.mermaidRenderFailed ?? "Couldn't draw this Mermaid diagram.",
           );
 
     if (widget.allowFullscreen && widget.onRequestFullscreen != null) {
@@ -3112,7 +3117,7 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
             right: 8,
             child: Semantics(
               button: true,
-              label: 'Open Mermaid preview',
+              label: l10n?.mermaidPreviewOpen ?? 'Open Mermaid Preview',
               child: Material(
                 color: Theme.of(context).colorScheme.surface,
                 elevation: 1,
@@ -3146,12 +3151,14 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
     );
   }
 
-  Widget _buildError(BuildContext context, Object error) {
+  /// [sentence], and what the parser said: it names the line that is wrong.
+  Widget _buildError(BuildContext context, String sentence) {
+    final said = _renderError;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(Spacing.md),
         child: SelectableText(
-          '$error',
+          said == null ? sentence : '$sentence\n$said',
           magnifierConfiguration: nativeIosTextMagnifierConfiguration,
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: Theme.of(context).colorScheme.error),
@@ -3266,9 +3273,10 @@ class _MermaidSheetCanvasState extends State<_MermaidSheetCanvas> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final safePadding = MediaQuery.viewPaddingOf(context);
+    final l10n = AppLocalizations.of(context);
     final lockLabel = _interactive
-        ? 'Lock pan and zoom'
-        : 'Enable pan and zoom';
+        ? l10n?.mermaidPanZoomLock ?? 'Lock Pan and Zoom'
+        : l10n?.mermaidPanZoomEnable ?? 'Enable Pan and Zoom';
 
     return ColoredBox(
       color: colorScheme.surface,
@@ -3284,7 +3292,9 @@ class _MermaidSheetCanvasState extends State<_MermaidSheetCanvas> {
             children: [
               Positioned.fill(
                 child: Semantics(
-                  label: 'Interactive Mermaid diagram',
+                  label:
+                      l10n?.mermaidDiagramInteractive ??
+                      'Interactive Mermaid diagram',
                   child: InteractiveViewer(
                     key: const ValueKey<String>(
                       'mermaid-sheet-interactive-viewer',
@@ -3336,13 +3346,13 @@ class _MermaidSheetCanvasState extends State<_MermaidSheetCanvas> {
                         const SizedBox.square(dimension: _controlSize),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Pan Up',
+                          label: l10n?.mermaidPanUp ?? 'Pan Up',
                           icon: Icons.arrow_upward_rounded,
                           onPressed: () => _pan(const Offset(0, -64)),
                         ),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Zoom In',
+                          label: l10n?.computerZoom ?? 'Zoom In',
                           icon: Icons.add_rounded,
                           onPressed: () => _zoom(1.25),
                         ),
@@ -3353,19 +3363,21 @@ class _MermaidSheetCanvasState extends State<_MermaidSheetCanvas> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _MermaidCanvasControlButton(
-                          label: 'Pan Left',
+                          label: l10n?.mermaidPanLeft ?? 'Pan Left',
                           icon: Icons.arrow_back_rounded,
                           onPressed: () => _pan(const Offset(-64, 0)),
                         ),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Reset Diagram Position',
+                          label:
+                              l10n?.mermaidResetPosition ??
+                              'Reset Diagram Position',
                           icon: Icons.center_focus_strong_rounded,
                           onPressed: _reset,
                         ),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Pan Right',
+                          label: l10n?.mermaidPanRight ?? 'Pan Right',
                           icon: Icons.arrow_forward_rounded,
                           onPressed: () => _pan(const Offset(64, 0)),
                         ),
@@ -3378,13 +3390,13 @@ class _MermaidSheetCanvasState extends State<_MermaidSheetCanvas> {
                         const SizedBox.square(dimension: _controlSize),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Pan Down',
+                          label: l10n?.mermaidPanDown ?? 'Pan Down',
                           icon: Icons.arrow_downward_rounded,
                           onPressed: () => _pan(const Offset(0, 64)),
                         ),
                         const SizedBox(width: _controlGap),
                         _MermaidCanvasControlButton(
-                          label: 'Zoom Out',
+                          label: l10n?.mermaidZoomOut ?? 'Zoom Out',
                           icon: Icons.remove_rounded,
                           onPressed: () => _zoom(0.8),
                         ),

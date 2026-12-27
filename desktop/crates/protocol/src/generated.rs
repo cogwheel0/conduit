@@ -4299,6 +4299,10 @@ pub enum CallCommandKind {
     /// Stop listen `CallCommand.listen` and drop what it heard.
     #[serde(rename = "stopListen")]
     StopListen,
+    /// Stop listen `CallCommand.listen` at a mute, and still report the words
+    /// said in it, then its end. Another listen may begin before they come.
+    #[serde(rename = "finishListen")]
+    FinishListen,
     /// Open the realtime audio: the microphone and the speaker on one
     /// echo-cancelled engine, over `WS` `CallCommand.path`. Answered once
     /// the audio runs, or with why it cannot.
@@ -8128,9 +8132,9 @@ pub enum MentionKind {
     Unknown,
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerMentionDto {
@@ -16076,7 +16080,8 @@ fn default_draft_stored() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     pub text: String,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
@@ -19750,7 +19755,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
     /// `@` users and channels and `$` skills in `text`, which the daemon
-    /// writes in Open WebUI's wire format.
+    /// writes in Open WebUI's wire format for a model on its server. Any other
+    /// is sent `text` as it is.
     #[serde(default)]
     pub mentions: Vec<ComposerMentionDto>,
     /// Open WebUI toggle filters chosen in the + menu.
@@ -35089,7 +35095,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd28f4463ed6b, // enum ArtifactKindDto
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
-    0x663c207125f9, // enum CallCommandKind
+    0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode

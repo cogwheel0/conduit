@@ -98,10 +98,22 @@
       "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
-      "name": "a file still uploading holds Return on a Hermes turn",
+      "name": "words with a file still uploading on a Hermes turn: they wait, with no Steer",
       "facts": { "answering": true, "stop": true, "hermes": "steer" },
       "inputs": { "typed": true, "files": true, "uploading": true },
-      "expected": { "stop": true, "queue": false, "steer": true, "returnKey": "nothing", "voiceCall": false }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "words with a file on a Hermes turn: no words go without their file",
+      "facts": { "answering": true, "stop": true, "hermes": "steer" },
+      "inputs": { "typed": true, "files": true },
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "words with a file on a gateway that reports no running turn: they wait too",
+      "facts": { "answering": true, "stop": true, "hermes": "nextOnly" },
+      "inputs": { "typed": true, "files": true },
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "a gateway that reports no running turn: Return sends next, with no Steer",

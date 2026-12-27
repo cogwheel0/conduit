@@ -40,6 +40,13 @@ class SyncTerminalException implements Exception {
   String toString() => 'SyncTerminalException($statusCode): $message';
 }
 
+/// A chat is gone as far as the app could work it out behind a proxy that
+/// hides Open WebUI's own word for it ([SyncApiClient.probeChatExists]).
+/// Nothing unsent is given up for that.
+final class ChatSeemsGone implements Exception {
+  const ChatSeemsGone();
+}
+
 /// Open WebUI took a chat's body and refused its move, pin or archive.
 final class ChatBodyTakenRefusal extends SyncTerminalException {
   ChatBodyTakenRefusal(SyncTerminalException refused)
@@ -147,6 +154,8 @@ abstract interface class SyncApiClient {
   ///     pagination page; do NOT purge).
   ///   * `false` — confirmed gone (HTTP 404 OR the vendored normal-user
   ///     not-ours 401 `ERROR_MESSAGES.NOT_FOUND`, `routers/chats.py`).
+  ///   * throws [ChatSeemsGone] — gone as far as the app could work it out
+  ///     behind a proxy; the caller keeps what was not sent.
   ///   * throws — any OTHER error (network/5xx); the caller skips this
   ///     candidate this run (best-effort, re-runs).
   ///
@@ -410,15 +419,18 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
 
   @override
   Future<bool> probeChatExists(String id) async {
-    // §7.5 reconcile-only: 404 (getChatRaw -> null) AND the vendored
-    // normal-user 401 NOT_FOUND both mean "gone". Any other failure rethrows
-    // so the reconcile loop skips (does NOT purge) this candidate this run.
+    // §7.5 reconcile-only: 404 AND the vendored normal-user 401 NOT_FOUND both
+    // mean "gone". Any other failure rethrows so the reconcile loop skips
+    // (does NOT purge) this candidate this run.
     try {
-      final resp = await api.getChatRaw(id, authSnapshot: _session);
-      return resp != null;
+      await api.readChatRaw(id, authSnapshot: _session);
+      return true;
     } on DioException catch (e) {
-      if (saysChatIsGone(e.response)) return false;
-      rethrow;
+      final notFound =
+          e.response?.statusCode == 404 && isOpenWebUiError(e.response);
+      if (!notFound && !saysChatIsGone(e.response)) rethrow;
+      if (onlySeemsGone(e.response)) throw const ChatSeemsGone();
+      return false;
     }
   }
 
@@ -523,12 +535,13 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
         authSnapshot: authSnapshot,
         delete: (id) async {
           try {
-            await api.sureOf404(
+            await api.writeOnce(
               () => api.deleteConversationMessage(
                 chatId,
                 id,
                 authSnapshot: authSnapshot,
               ),
+              isGone: () => _messageIsGone(chatId, id, authSnapshot),
             );
           } on DioException catch (e) {
             if (e.response?.statusCode != 404 ||
@@ -567,6 +580,24 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       message: 'deleteChatMessages forbidden',
       mayRecover: ownership == ChatOwnership.unknown,
     );
+  }
+
+  /// Whether a read of the chat says that it, or its message, is gone.
+  Future<bool> _messageIsGone(
+    String chatId,
+    String messageId,
+    ApiAuthSnapshot authSnapshot,
+  ) async {
+    try {
+      return switch (await api.getChatRaw(chatId, authSnapshot: authSnapshot)) {
+        null => true,
+        {'chat': {'history': {'messages': final Map<dynamic, dynamic> them}}} =>
+          !them.containsKey(messageId),
+        _ => false,
+      };
+    } on DioException catch (error) {
+      return saysChatIsGone(error.response);
+    }
   }
 
   @override
@@ -653,7 +684,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     Map<String, dynamic>? meta,
   }) async {
     try {
-      final resp = await api.sureOf404(
+      final resp = await api.writeOnce(
         () => api.updateFolderForSession(
           id,
           authSnapshot: _session,
@@ -661,6 +692,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
           data: data,
           meta: meta,
         ),
+        isGone: () => api.folderIsGone(id, _session),
       );
       // A genuine 404 throws a DioException (Dio rejects status >= 400), so it
       // is handled in the catch below. Reaching here means a 2xx success. When
@@ -692,8 +724,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderParent(String id, String? parentId) async {
     try {
-      await api.sureOf404(
+      await api.writeOnce(
         () => api.updateFolderParent(id, parentId, authSnapshot: _session),
+        isGone: () => api.folderIsGone(id, _session),
       );
       return true;
     } on DioException catch (e) {
@@ -712,8 +745,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderExpanded(String id, bool isExpanded) async {
     try {
-      await api.sureOf404(
+      await api.writeOnce(
         () => api.updateFolderExpanded(id, isExpanded, authSnapshot: _session),
+        isGone: () => api.folderIsGone(id, _session),
       );
       return true;
     } on DioException catch (e) {
@@ -797,6 +831,7 @@ SyncApiClient? syncApiClient(Ref ref) {
 /// for want of a session.
 bool saysChatIsGone(Response<dynamic>? response) =>
     response?.statusCode == 401 &&
+    isOpenWebUiError(response) &&
     _responseErrorStrings(response!.data).any(_looksLikeNotFound);
 
 Iterable<String> _responseErrorStrings(Object? data) sync* {

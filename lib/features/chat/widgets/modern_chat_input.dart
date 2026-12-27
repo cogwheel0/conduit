@@ -22,6 +22,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -842,6 +843,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ref.read,
             previousId: previous.chatId,
             nextId: next.chatId,
+            saved: previous.temporary && !next.temporary,
           );
       unawaited(
         _draftBinding!.bind(
@@ -1258,16 +1260,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
-  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
-  /// none, the text as shown -- a mention made before switching to it would
-  /// reach LibreChat as markup.
-  String _outgoingText() {
-    final model = ref.read(selectedModelProvider);
-    return (model != null && isLibreChatModel(model)
-            ? _controller.text
-            : _controller.toWireFormat())
-        .trim();
-  }
+  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
+  /// backend does not read it ([mentionsGoAsMarkup]).
+  String _outgoingText() =>
+      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+              ? _controller.toWireFormat()
+              : _controller.text)
+          .trim();
 
   void _sendMessage() {
     if (_startingVoice || _isTranscribing || _isRecoveringRecording) return;
@@ -1327,15 +1326,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
 
-    final wireText = _outgoingText();
-
     final post = widget.onPostDraft;
     if (post != null) {
-      unawaited(_postDraft(wireText, post));
+      // A channel is Open WebUI's, whichever model is selected.
+      unawaited(_postDraft(_controller.toWireFormat().trim(), post));
       return;
     }
 
-    widget.onSendMessage(wireText);
+    widget.onSendMessage(_outgoingText());
     _controller.clearMentions();
     _controller.clear();
     _focusNode.unfocus();
@@ -1930,6 +1928,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
+    final edits = _draftBinding?.draftEdits;
     final recordings = _savedRecordingIds(originDraft);
     final committed = await send(
       wireText,
@@ -1937,7 +1936,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       (handle) => _draftSendOwner = handle,
     );
     if (committed != null) {
-      await _draftBinding?.markSent(originDraft, sentSnapshot);
+      await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
       unawaited(_discardSentRecordings(originDraft, recordings));
     }
     // Clear only the composer that sent the turn: same account, showing the
@@ -4197,7 +4196,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     final isGenerating = busy.answering;
     final canStop = busy.stop;
-    final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
     // Watched: what the account may add, and what a Hermes server takes, can
     // change while the panel is open.
@@ -4481,12 +4479,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       sendingDraft: _sendingDraft,
       voiceCall: voiceCallOffered,
     );
+    final keptForFiles =
+        hasFiles && busy.hermes != ComposerBusyHermes.none && !_sendingDraft;
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
             _maxCompactComposerControlScale &&
         quickPills.isEmpty &&
         !_isMultiline &&
         !busyActions.queue &&
+        !keptForFiles &&
         !(busy.hermes != ComposerBusyHermes.none && _hasText);
     final bool showInlineMicAction =
         !_isRecording && !_hasText && voiceAvailable && !isGenerating;
@@ -4526,7 +4527,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       sendOnEnter: sendOnEnter,
                       voiceAvailable: voiceAvailable,
                       isGenerating: isGenerating,
-                      desktopTurnRunning: desktopTurnRunning,
                       allUploadsComplete: allUploadsComplete,
                       placeholderBase: placeholderBase,
                       placeholderFocused: placeholderFocused,
@@ -4548,6 +4548,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ),
           ),
         ),
+        if (keptForFiles) _buildKeptForFiles(l10n),
         Padding(
           key: const ValueKey('composer-expanded-buttons'),
           padding: const EdgeInsets.fromLTRB(
@@ -4672,7 +4673,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                     sendOnEnter: sendOnEnter,
                     voiceAvailable: voiceAvailable,
                     isGenerating: isGenerating,
-                    desktopTurnRunning: desktopTurnRunning,
                     allUploadsComplete: allUploadsComplete,
                     placeholderBase: placeholderBase,
                     placeholderFocused: placeholderFocused,
@@ -5030,7 +5030,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required bool sendOnEnter,
     required bool voiceAvailable,
     required bool isGenerating,
-    required bool desktopTurnRunning,
     required bool allUploadsComplete,
     required Color placeholderBase,
     required Color placeholderFocused,
@@ -5087,13 +5086,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   _confirmPromptSelection();
                   return null;
                 }
-                if (desktopTurnRunning) {
-                  unawaited(
-                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
-                  );
-                } else {
-                  _sendMessage();
-                }
+                _sendMessage();
                 return null;
               },
             ),
@@ -6338,6 +6331,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         return;
       }
       // Centralized permission + start
+      final speech = ref.read(composerSpeechProvider)();
       final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
         await _voiceInputService.endComposer(recording.sink);
@@ -6373,7 +6367,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             },
             onError: (Object error) async {
               run.noteFailure();
-              final saved = await recording.noteFailure(error);
+              final saved = await recording.noteFailure(error, server: speech);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;

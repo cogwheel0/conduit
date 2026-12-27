@@ -705,20 +705,17 @@ impl ChatComposer {
         self.sync_placeholder(window, cx);
     }
 
-    /// What the empty field says: with Settings › Chats › Show Model Name
-    /// in Message Box on, "Ask" and the selected model's name (mobile's
-    /// `chatComposerPlaceholder`); else the app's own words.
+    /// What the empty field says: "Ask" and the model's name
+    /// ([`ComposerStore::placeholder_name`]); else the app's own words.
     fn placeholder_now(&self, cx: &App) -> String {
         if let Some(chosen) = &self.placeholder {
             return chosen.clone();
         }
-        let store = self.composer.read(cx);
-        let named = store.prefs.show_model_name && !self.channel_mode;
-        store
-            .selected_model()
-            .filter(|_| named)
-            .and_then(|m| crate::stores::composer::placeholder_model_name(&m.name))
-            .map(|name| cx.l10n().message_hint_text_for_model(&name))
+        self.composer
+            .read(cx)
+            .placeholder_name()
+            .filter(|_| !self.channel_mode)
+            .map(|name| cx.l10n().message_hint_text_for_model(name))
             .unwrap_or_else(|| cx.l10n().message_hint_text())
     }
 
@@ -5242,6 +5239,7 @@ mod tests {
     mod code_interpreter;
     mod comparison;
     mod menu_keys;
+    mod placeholder;
     mod waiting_answer;
 
     use std::cell::RefCell;

@@ -220,19 +220,22 @@ class SocketService {
 
   String _messageBufferAlias(String messageId) => 'message:$messageId';
 
+  /// What names one send's scope. Every chat shares the session: it names one
+  /// only where neither a chat nor a message does.
   Set<String> _bufferAliases({
     String? conversationId,
     String? sessionId,
     String? messageId,
   }) {
-    return <String>{
+    final own = <String>{
       if (conversationId != null && conversationId.isNotEmpty)
         _conversationBufferAlias(conversationId),
-      if (sessionId != null && sessionId.isNotEmpty)
-        _sessionBufferAlias(sessionId),
       if (messageId != null && messageId.isNotEmpty)
         _messageBufferAlias(messageId),
     };
+    return own.isEmpty && sessionId != null && sessionId.isNotEmpty
+        ? <String>{_sessionBufferAlias(sessionId)}
+        : own;
   }
 
   _BufferedChatEventScope? _findBufferScope({
@@ -320,7 +323,10 @@ class SocketService {
       aliases: Set<String>.unmodifiable(scope.aliases),
       reason: reason,
     );
-    _removeReplayGapsForAliases(scope.aliases);
+    _removeReplayGapsForAliases({
+      for (final alias in scope.aliases)
+        if (!alias.startsWith('session:')) alias,
+    });
     _replayGapTombstones.add(tombstone);
     for (final alias in tombstone.aliases) {
       _replayGapByAlias[alias] = tombstone;
@@ -406,7 +412,11 @@ class SocketService {
 
     final scope = _BufferedChatEventScope(createdAt: _now());
     _bufferScopes.add(scope);
-    for (final alias in aliases) {
+    for (final alias in {
+      ...aliases,
+      if (sessionId != null && sessionId.isNotEmpty)
+        _sessionBufferAlias(sessionId),
+    }) {
       scope.aliases.add(alias);
       _eventBuffer[alias] = scope;
     }

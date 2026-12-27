@@ -9547,6 +9547,9 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
   case listen
   /// Stop listen [CallCommand.listen] and drop what it heard.
   case stopListen
+  /// Stop listen [CallCommand.listen] at a mute, and still report the words
+  /// said in it, then its end. Another listen may begin before they come.
+  case finishListen
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.
@@ -9566,6 +9569,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case "permission": self = .permission
     case "listen": self = .listen
     case "stopListen": self = .stopListen
+    case "finishListen": self = .finishListen
     case "audioStart": self = .audioStart
     case "audioStop": self = .audioStop
     case "webRtcStart": self = .webRtcStart
@@ -9579,6 +9583,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case .permission: return "permission"
     case .listen: return "listen"
     case .stopListen: return "stopListen"
+    case .finishListen: return "finishListen"
     case .audioStart: return "audioStart"
     case .audioStop: return "audioStop"
     case .webRtcStart: return "webRtcStart"
@@ -18654,9 +18659,9 @@ public enum MentionKind: Codable, Hashable, Sendable {
   }
 }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 public struct ComposerMentionDto: Codable, Equatable, Sendable {
   /// UTF-16 offsets into the message text, [end] exclusive.
   public var start: Int
@@ -38273,7 +38278,8 @@ public struct Draft: Codable, Equatable, Sendable {
 /// One message queued behind a running answer.
 public struct QueuedDraftDto: Codable, Equatable, Sendable {
   public var id: String
-  /// The text as it will be sent (mentions in Open WebUI's wire format).
+  /// The text as it will be sent (mentions in Open WebUI's wire format, for
+  /// a model on its server).
   public var text: String
   public var files: [ChatFileDto]
   public var context: [ContextAttachmentDto]
@@ -46472,7 +46478,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// Refused as [knowledge] is for a model that takes none.
   public var context: [ContextAttachmentDto]
   /// `@` users and channels and `$` skills in [text], which the daemon
-  /// writes in Open WebUI's wire format.
+  /// writes in Open WebUI's wire format for a model on its server. Any other
+  /// is sent [text] as it is.
   public var mentions: [ComposerMentionDto]
   /// Open WebUI toggle filters chosen in the + menu.
   public var filterIds: [String]
@@ -60774,7 +60781,7 @@ let wireEntries: [UInt64] = [
   0xd28f4463ed6b, // enum ArtifactKindDto
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
-  0x663c207125f9, // enum CallCommandKind
+  0x6a4daabd1943, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
   0x062555aec0f6, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode

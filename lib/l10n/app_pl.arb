@@ -11177,5 +11177,84 @@
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "mermaidPreviewTitle": "Podgląd Mermaid",
+  "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
+  "mermaidPreviewClose": "Zamknij podgląd Mermaid",
+  "mermaidDiagramInteractive": "Interaktywny diagram Mermaid",
+  "mermaidRenderFailed": "Nie udało się narysować tego diagramu Mermaid.",
+  "mermaidPanZoomLock": "Zablokuj przesuwanie i powiększanie",
+  "mermaidPanZoomEnable": "Włącz przesuwanie i powiększanie",
+  "mermaidPanUp": "Przesuń w górę",
+  "mermaidPanDown": "Przesuń w dół",
+  "mermaidPanLeft": "Przesuń w lewo",
+  "mermaidPanRight": "Przesuń w prawo",
+  "mermaidZoomOut": "Pomniejsz",
+  "mermaidResetPosition": "Przywróć położenie diagramu",
+  "chartRenderFailed": "Nie udało się narysować tego wykresu: {error}",
+  "@chartRenderFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfFirstPagePreview": "Podgląd pierwszej strony: {title}",
+  "@pdfFirstPagePreview": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfOpen": "Otwórz PDF: {title}",
+  "@pdfOpen": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoadFailed": "Nie udało się wczytać PDF: {title}",
+  "@pdfLoadFailed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfLoading": "Wczytywanie PDF: {title}",
+  "@pdfLoading": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPagePosition": "Strona {page} z {count}",
+  "@pdfPagePosition": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pdfNoPages": "Brak stron do wyświetlenia.",
+  "hermesDashboardHeadersUnsupported": "Logowanie do panelu nie może wysyłać własnych nagłówków na tym urządzeniu. Użyj natywnego PKCE lub usuń nagłówki.",
+  "ttsVoicePersonal": "Głos osobisty",
+  "ttsVoiceNovelty": "Zabawny",
+  "applePccNeedsNewerIos": "Apple Private Cloud Compute wymaga systemu iOS 27 i obsługiwanego urządzenia.",
+  "applePccNotInBuild": "Apple Private Cloud Compute nie jest dostępne w tej wersji Conduit.",
+  "applePccNotReady": "Usługa Apple Private Cloud Compute nie jest jeszcze gotowa na tym urządzeniu.",
+  "appleOnDeviceNeedsNewerIos": "Apple On-Device wymaga systemu iOS 26 i urządzenia z Apple Intelligence.",
+  "appleIntelligenceUnsupported": "To urządzenie nie obsługuje Apple Intelligence.",
+  "appleIntelligenceOff": "Włącz Apple Intelligence, aby używać Apple On-Device.",
+  "appleOnDeviceNotReady": "Model Apple na urządzeniu wciąż się pobiera lub nie jest jeszcze gotowy.",
+  "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
+  "@serverTakesFilesHttpsOnly": {
+    "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
   }
 }

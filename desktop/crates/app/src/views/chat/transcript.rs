@@ -2112,6 +2112,7 @@ impl Render for Transcript {
 mod tests {
     mod auto_scroll;
     mod follow;
+    mod ran_out;
     mod time_lines;
     use std::rc::Rc;
 
