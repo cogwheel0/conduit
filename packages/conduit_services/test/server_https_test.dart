@@ -308,22 +308,42 @@ void main() {
 
   for (final from in ['$http:8080', http]) {
     test('a server at $from that sends on to port 8443 moves there, and its '
-        'session only goes after a yes', () async {
+        'headers, certificate and session only go after a yes', () async {
       network.redirects = false;
       final account = await add(from);
       await auth.loginWithPassword(
         const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
       );
+      final (:certificate, :key) = await _clientCertificate();
+      await runtime.container
+          .read(optimizedStorageServiceProvider)
+          .editServerEndpoints(
+            account.serverId,
+            (endpoints) => [
+              OpenWebUiEndpoint(
+                id: endpoints.single.id,
+                url: from,
+                customHeaders: const {'X-API-Key': 'synthetic'},
+                mtlsCertificateChainPem: certificate,
+                mtlsPrivateKeyPem: key,
+              ),
+            ],
+          );
+      await runtime.container
+          .read(openWebUiRouteResolverProvider.notifier)
+          .resolve();
       network
         ..redirects = true
-        ..securePort = 8443;
+        ..securePort = 8443
+        ..certificatesTo.clear();
       network.server
         ..requests.clear()
         ..headersSeen.clear();
-      Iterable<String?> sentTo() => [
+      Set<String?> sentTo(String header) => {
         for (final headers in network.server.headersSeen)
-          if (headers['authorization'] != null) headers['host'],
-      ];
+          if (headers[header] != null) headers['host'],
+      };
+      const there = 'chat.example:8443';
 
       final asked = await servers.useHttps(
         ServerUseHttpsRequest(accountId: account.id),
@@ -332,8 +352,9 @@ void main() {
           .equals(ServerAddressChangeOutcome.needsConfirmation);
       check(asked.confirmation)
           .equals(ServerAddressConfirmation.sendSession);
-      check(asked.host).equals('chat.example:8443');
-      check(sentTo()).isEmpty();
+      check(asked.host).equals(there);
+      check(sentTo('host')).not((it) => it.contains(there));
+      check(network.certificatesTo).not((it) => it.contains(there));
       check(await addresses(account)).deepEquals([from]);
 
       final moved = await servers.useHttps(
@@ -345,7 +366,22 @@ void main() {
       );
       check(moved.outcome).equals(ServerAddressChangeOutcome.done);
       check(await addresses(account)).deepEquals(['$https:8443']);
-      check(sentTo().toSet()).deepEquals({'chat.example:8443'});
+      for (final header in ['authorization', 'x-api-key']) {
+        check(because: header, sentTo(header)).contains(there);
+      }
+      check(network.certificatesTo).contains(there);
+    });
+
+    test('a server at $from uses the https address on another port saved '
+        'beside it, though http sends nobody on any more', () async {
+      network.redirects = false;
+      final account = await add(from);
+      await save(account, OpenWebUiEndpoint(id: 'far', url: '$https:8443'));
+      final moved = await servers.useHttps(
+        ServerUseHttpsRequest(accountId: account.id),
+      );
+      check(moved.outcome).equals(ServerAddressChangeOutcome.done);
+      check(await addresses(account)).deepEquals(['$https:8443', from]);
     });
   }
 
@@ -429,6 +465,22 @@ final class _Replies implements AddressReplies {
   Future<void> stopAddressAnswers() async => stopped++;
 }
 
+/// A client certificate, a real one: an invalid one is shown to nobody.
+Future<({String certificate, String key})> _clientCertificate() async {
+  final folder = Directory.systemTemp.createTempSync('server-https-tls');
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final made = await Process.run('openssl', [
+    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1'],
+    ...['-subj', '/CN=ada', '-keyout', '${folder.path}/key.pem'],
+    ...['-out', '${folder.path}/certificate.pem'],
+  ]);
+  check(because: '${made.stderr}', made.exitCode).equals(0);
+  return (
+    certificate: File('${folder.path}/certificate.pem').readAsStringSync(),
+    key: File('${folder.path}/key.pem').readAsStringSync(),
+  );
+}
+
 /// Any host, on loopback: http is sent on to https, which is an Open WebUI
 /// server.
 final class _RedirectsToHttps extends HttpOverrides {
@@ -467,6 +519,9 @@ final class _RedirectsToHttps extends HttpOverrides {
   final int _http;
   var redirects = true;
 
+  /// Where connections were made with a client certificate to show.
+  final certificatesTo = <String>[];
+
   /// The port it sends on to; null for the one asked.
   int? securePort;
 
@@ -476,13 +531,16 @@ final class _RedirectsToHttps extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) =>
       super.createHttpClient(context)
-        ..connectionFactory = (url, _, _) async => ConnectionTask.fromSocket(
-          Socket.connect(
-            InternetAddress.loopbackIPv4,
-            url.isScheme('http') && redirects
-                ? _http
-                : Uri.parse(server.url).port,
-          ),
-          () {},
-        );
+        ..connectionFactory = (url, _, _) async {
+          if (context != null) certificatesTo.add(url.authority);
+          return ConnectionTask.fromSocket(
+            Socket.connect(
+              InternetAddress.loopbackIPv4,
+              url.isScheme('http') && redirects
+                  ? _http
+                  : Uri.parse(server.url).port,
+            ),
+            () {},
+          );
+        };
 }

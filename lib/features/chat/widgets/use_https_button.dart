@@ -56,6 +56,7 @@ class _UseHttpsButtonState extends ConsumerState<UseHttpsButton> {
       );
       // Its https address may be at another port.
       final to =
+          await savedHttpsAddress(container, move) ??
           await httpsAddressSentOnTo(container, move) ??
           httpsOfHttpAddress(server.url);
       if (to == null) return l10n.errorMessage;
