@@ -440,6 +440,18 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       check(because: '$name', webEmbedShownHeight(height.toDouble()))
           .equals(shown.toDouble());
     }
+    // A chart's page, by its own limits.
+    for (final (height, shown) in [
+      (200.0, 320.0),
+      (1247.0, 1247.0),
+      (1500.0, 1500.0),
+      (1501.0, 1200.0),
+    ]) {
+      check(
+        because: 'a chart $height high',
+        webEmbedShownHeight(height, min: 320, max: 1200),
+      ).equals(shown);
+    }
   });
 
   test("the Mac app's copies of the scripts are the core's", () {

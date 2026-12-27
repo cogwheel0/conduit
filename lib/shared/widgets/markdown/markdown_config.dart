@@ -34,6 +34,8 @@ import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
 import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/web_embed/chart_markup.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show webEmbedShownHeight;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
@@ -2746,11 +2748,12 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
         return;
       }
 
-      final clampedHeight = measuredHeight
-          .clamp(_chartPreviewMinHeight, _embeddedPreviewMaxHeight)
-          .toDouble();
       setState(() {
-        _height = clampedHeight;
+        _height = webEmbedShownHeight(
+          measuredHeight,
+          min: _chartPreviewMinHeight,
+          max: _embeddedPreviewMaxHeight,
+        );
         _isLoading = false;
       });
     } catch (_) {}

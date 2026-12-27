@@ -36,12 +36,17 @@ const double kWebEmbedMaxHeight = 900.0;
 
 /// Up to this a page is shown whole: what a cut hides, which only scrolling
 /// inside the page brings up, is worth it then.
-const double kWebEmbedWholeHeight = kWebEmbedMaxHeight * 1.25;
+const double kWebEmbedWholeHeight = kWebEmbedMaxHeight * _wholeUpTo;
 
-/// How high a page is shown that says it is [height] high.
-double webEmbedShownHeight(double height) => height > kWebEmbedWholeHeight
-    ? kWebEmbedMaxHeight
-    : math.max(height, kWebEmbedMinHeight);
+const double _wholeUpTo = 1.25;
+
+/// How high a page is shown that says it is [height] high. A page of another
+/// kind has its own [min] and [max], and the same rule.
+double webEmbedShownHeight(
+  double height, {
+  double min = kWebEmbedMinHeight,
+  double max = kWebEmbedMaxHeight,
+}) => height > max * _wholeUpTo ? max : math.max(height, min);
 
 // ---------------------------------------------------------------------------
 // Sources.
