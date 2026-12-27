@@ -5,9 +5,11 @@ library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
     show
+        MarkupBlock,
         comparableAssistantBody,
         containsRenderedSemanticDetails,
-        serverBodyDropsLocalReasoningTiming;
+        serverBodyDropsLocalReasoningTiming,
+        withoutBlocks;
 
 import 'package:conduit_core/services/direct_replay_output.dart'
     show parseConduitDirectReplayOutput;
@@ -42,17 +44,21 @@ bool answerHoldsMoreThan(
       serverBodyDropsLocalReasoningTiming(content, otherContent);
 }
 
-final RegExp _detailsMarkup = RegExp(
-  r'<details\b[^>]*>|</details>|<summary\b[^>]*>[\s\S]*?</summary>',
-  caseSensitive: false,
-);
+final _detailsMarkup = [
+  MarkupBlock(RegExp(r'<details\b', caseSensitive: false)),
+  MarkupBlock(RegExp('</details>', caseSensitive: false), hasAttributes: false),
+  MarkupBlock(
+    RegExp(r'<summary\b', caseSensitive: false),
+    closing: RegExp('</summary>', caseSensitive: false),
+  ),
+];
 final RegExp _whitespace = RegExp(r'\s+');
 
 /// How much text [content]'s reasoning and tool blocks hold, without their
 /// tags and summaries, which carry the duration and so differ between two
 /// renders of one block.
 int answerBlockTextLength(String content) =>
-    content.replaceAll(_detailsMarkup, '').replaceAll(_whitespace, '').length -
+    withoutBlocks(content, _detailsMarkup).replaceAll(_whitespace, '').length -
     comparableAssistantBody(content).replaceAll(_whitespace, '').length;
 
 /// What [output] shows of itself, rendered as the chat's parser and Open

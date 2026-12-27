@@ -17,6 +17,7 @@ export 'src/markdown_alerts.dart';
 export 'src/markdown_preprocessor.dart';
 export 'src/math_spans.dart'
     show MathDelimiter, MathSpan, MathTokenizer, tokenizeMathOutsideDetailsTags;
+export 'src/markup_blocks.dart';
 export 'src/mention_inline_syntax.dart';
 export 'src/message_blocks.dart';
 export 'src/message_segmenter.dart'

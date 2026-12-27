@@ -30,11 +30,6 @@ import 'tts_manager.dart';
 /// and moves from sentence to sentence. Server speech is clips either way.
 final readAloudLiveDeviceSpeechProvider = Provider<bool>((ref) => false);
 
-final _ttsDetailsPattern = RegExp(
-  r'<details[^>]*>[\s\S]*?<\/details>',
-  caseSensitive: false,
-);
-
 /// What reading [raw] (a reply's markdown) aloud says: the text without
 /// markup, folded sections (thoughts, tool calls) or code fences' syntax.
 String readAloudTextOf(String raw) {
@@ -43,7 +38,7 @@ String readAloudTextOf(String raw) {
   }
 
   final sanitized = ConduitMarkdownPreprocessor.sanitize(raw);
-  final withoutDetails = sanitized.replaceAll(_ttsDetailsPattern, '');
+  final withoutDetails = withoutBlocks(sanitized, detailsBlocks);
   return ConduitMarkdownPreprocessor.cleanText(withoutDetails).trim();
 }
 

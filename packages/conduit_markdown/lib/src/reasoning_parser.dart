@@ -9,6 +9,8 @@ library;
 
 import 'package:html_unescape/html_unescape.dart';
 
+import 'next_in_text.dart';
+
 final _htmlUnescape = HtmlUnescape();
 
 /// Unescape HTML entities in reasoning content.
@@ -168,6 +170,17 @@ class ReasoningParser {
       tagPairs.addAll(defaultReasoningTagPairs);
     }
 
+    // Each opening tag needs a `>` after it.
+    final tagEnd = NextInText(content, '>');
+    final details = NextInText(content, RegExp(r'<details(?:\s|>)'));
+    final openings = [
+      for (final (startTag, _) in tagPairs)
+        NextInText(
+          content,
+          _isXmlTag(startTag) ? _tagNamePattern(startTag) : startTag,
+        ),
+    ];
+
     final segments = <ReasoningSegment>[];
     int index = 0;
 
@@ -178,33 +191,19 @@ class ReasoningParser {
       (String, String)? matchedRawPair;
 
       // Check for any <details tag (we'll determine if it's reasoning later)
-      final detailsMatch = RegExp(r'<details(?:\s|>)')
-          .firstMatch(content.substring(index));
-      if (detailsMatch != null) {
-        nextDetailsIdx = index + detailsMatch.start;
-      }
+      final nextDetails = details.from(index);
+      if (nextDetails < content.length) nextDetailsIdx = nextDetails;
 
       // Check for raw tag pairs
       // Supports tags with optional attributes like <think foo="bar">
       // Reference: openwebui-src/backend/open_webui/utils/middleware.py
-      for (final pair in tagPairs) {
-        final startTag = pair.$1;
-        int idx = -1;
-
-        // For XML-like tags (e.g., <think>), match with optional attributes
-        if (startTag.startsWith('<') && startTag.endsWith('>')) {
-          final tagName = startTag.substring(1, startTag.length - 1);
-          final pattern = RegExp('<${RegExp.escape(tagName)}(\\s[^>]*)?>');
-          final match = pattern.firstMatch(content.substring(index));
-          if (match != null) {
-            idx = index + match.start;
-          }
-        } else {
-          // For non-XML tags (e.g., ◁think▷), use exact matching
-          idx = content.indexOf(startTag, index);
+      for (final (pairIndex, pair) in tagPairs.indexed) {
+        final idx = openings[pairIndex].from(index);
+        if (idx == content.length ||
+            (_isXmlTag(pair.$1) && tagEnd.from(idx) == content.length)) {
+          continue;
         }
-
-        if (idx != -1 && (nextRawIdx == -1 || idx < nextRawIdx)) {
+        if (nextRawIdx == -1 || idx < nextRawIdx) {
           nextRawIdx = idx;
           matchedRawPair = pair;
         }
@@ -642,6 +641,14 @@ class _SummaryResult {
   const _SummaryResult({required this.summary, required this.remaining});
 }
 
+bool _isXmlTag(String tag) => tag.startsWith('<') && tag.endsWith('>');
+
+/// The name of the XML-like [startTag] where a tag opens with it: attributes
+/// or the tag's end must follow.
+RegExp _tagNamePattern(String startTag) => RegExp(
+  '<${RegExp.escape(startTag.substring(1, startTag.length - 1))}(?=[\\s>])',
+);
+
 /// One ordered piece of a streamed chunk after raw reasoning-tag splitting.
 sealed class RawReasoningTagEvent {
   const RawReasoningTagEvent();
@@ -695,31 +702,25 @@ class StreamingReasoningTagSplitter {
   String _pending = '';
   (String, String)? _open;
 
-  static bool _isXmlTag(String tag) => tag.startsWith('<') && tag.endsWith('>');
-
   // Compiled once per tag: [feed] runs on every streamed chunk.
-  static final Map<String, RegExp> _openPatterns = {};
-  static final Map<String, RegExp> _unclosedOpenPatterns = {};
+  static final Map<String, RegExp> _tagNamePatterns = {};
 
-  /// Same opening-tag grammar as the server (`_start_tag_pattern`) and
-  /// [ReasoningParser.segments]: XML-like tags may carry attributes.
-  static RegExp _openPattern(String startTag) =>
-      _openPatterns[startTag] ??= () {
-        if (_isXmlTag(startTag)) {
-          final name = RegExp.escape(
-            startTag.substring(1, startTag.length - 1),
-          );
-          return RegExp('<$name(?:\\s[^>]*)?>');
-        }
-        return RegExp(RegExp.escape(startTag));
-      }();
+  /// The first opening tag [startTag] in [buffer]. Same grammar as the server
+  /// (`_start_tag_pattern`) and [ReasoningParser.segments]: XML-like tags may
+  /// carry attributes.
+  static ({int start, int end})? _openingTag(String startTag, String buffer) {
+    if (!_isXmlTag(startTag)) {
+      final start = buffer.indexOf(startTag);
+      return start < 0 ? null : (start: start, end: start + startTag.length);
+    }
+    final name = _namePattern(startTag).firstMatch(buffer);
+    if (name == null) return null;
+    final end = buffer.indexOf('>', name.end);
+    return end < 0 ? null : (start: name.start, end: end + 1);
+  }
 
-  /// An attributed XML opening tag that has started but not yet closed.
-  static RegExp _unclosedOpenPattern(String startTag) =>
-      _unclosedOpenPatterns[startTag] ??= RegExp(
-        '<${RegExp.escape(startTag.substring(1, startTag.length - 1))}'
-        '\\s[^>]*\$',
-      );
+  static RegExp _namePattern(String startTag) =>
+      _tagNamePatterns[startTag] ??= _tagNamePattern(startTag);
 
   /// Whether the last consumed tag opened a reasoning block.
   bool get isInsideReasoning => _open != null;
@@ -732,10 +733,10 @@ class StreamingReasoningTagSplitter {
     while (buffer.isNotEmpty) {
       final open = _open;
       if (open == null) {
-        RegExpMatch? match;
+        ({int start, int end})? match;
         (String, String)? matched;
         for (final pair in _tagPairs) {
-          final candidate = _openPattern(pair.$1).firstMatch(buffer);
+          final candidate = _openingTag(pair.$1, buffer);
           if (candidate != null &&
               (match == null || candidate.start < match.start)) {
             match = candidate;
@@ -812,9 +813,14 @@ class StreamingReasoningTagSplitter {
   /// the latter capped at [maxHeldLength].
   int _openingHoldLength(String buffer) {
     var hold = _partialTagSuffixLength(buffer, _tagPairs.map((p) => p.$1));
+    // Only a tag after the last `>` still waits for its own.
+    final tagsFrom = buffer.lastIndexOf('>') + 1;
+    if (!buffer.contains('<', tagsFrom)) return hold;
     for (final pair in _tagPairs) {
       if (!_isXmlTag(pair.$1)) continue;
-      final unclosed = _unclosedOpenPattern(pair.$1).firstMatch(buffer);
+      final unclosed = _namePattern(pair.$1)
+          .allMatches(buffer, tagsFrom)
+          .firstOrNull;
       if (unclosed == null) continue;
       final length = buffer.length - unclosed.start;
       if (length <= maxHeldLength && length > hold) hold = length;
