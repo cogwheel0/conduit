@@ -306,6 +306,49 @@ void main() {
   });
   }
 
+  for (final from in ['$http:8080', http]) {
+    test('a server at $from that sends on to port 8443 moves there, and its '
+        'session only goes after a yes', () async {
+      network.redirects = false;
+      final account = await add(from);
+      await auth.loginWithPassword(
+        const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+      );
+      network
+        ..redirects = true
+        ..securePort = 8443;
+      network.server
+        ..requests.clear()
+        ..headersSeen.clear();
+      Iterable<String?> sentTo() => [
+        for (final headers in network.server.headersSeen)
+          if (headers['authorization'] != null) headers['host'],
+      ];
+
+      final asked = await servers.useHttps(
+        ServerUseHttpsRequest(accountId: account.id),
+      );
+      check(asked.outcome)
+          .equals(ServerAddressChangeOutcome.needsConfirmation);
+      check(asked.confirmation)
+          .equals(ServerAddressConfirmation.sendSession);
+      check(asked.host).equals('chat.example:8443');
+      check(sentTo()).isEmpty();
+      check(await addresses(account)).deepEquals([from]);
+
+      final moved = await servers.useHttps(
+        ServerUseHttpsRequest(
+          accountId: account.id,
+          confirmationId: asked.confirmationId,
+          sendSessionConfirmed: true,
+        ),
+      );
+      check(moved.outcome).equals(ServerAddressChangeOutcome.done);
+      check(await addresses(account)).deepEquals(['$https:8443']);
+      check(sentTo().toSet()).deepEquals({'chat.example:8443'});
+    });
+  }
+
   test('a server being added moves to the https address saved beside its http '
       'one, though http sends nobody on any more', () async {
     network.redirects = false;
@@ -405,11 +448,13 @@ final class _RedirectsToHttps extends HttpOverrides {
       final first = network.beforeRedirect;
       network.beforeRedirect = null;
       await first?.call();
+      final host = request.headers.value(HttpHeaders.hostHeader)!;
+      final port = network.securePort;
       request.response
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(
           HttpHeaders.locationHeader,
-          'https://${request.headers.value(HttpHeaders.hostHeader)}'
+          'https://${port == null ? host : '${host.split(':').first}:$port'}'
           '${request.uri}',
         )
         ..close().ignore();
@@ -421,6 +466,9 @@ final class _RedirectsToHttps extends HttpOverrides {
   final FakeOwuiAuthServer server;
   final int _http;
   var redirects = true;
+
+  /// The port it sends on to; null for the one asked.
+  int? securePort;
 
   /// Done before the next answer at http.
   Future<void> Function()? beforeRedirect;

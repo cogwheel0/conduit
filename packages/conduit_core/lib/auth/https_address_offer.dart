@@ -321,6 +321,33 @@ Future<String?> savedHttpsAddress(
   )?.$2.url;
 }
 
+/// Where the http address [move] began with sends its requests on, at https on
+/// its host and whatever port; null when it doesn't, or can't be asked. Asked
+/// now, with nothing of the user's. [moveSavedAddressToHttps] asks before a
+/// session goes to another port.
+Future<String?> httpsAddressSentOnTo(
+  ProviderContainer container,
+  HttpsMove move,
+) async {
+  final HttpsMove(:server, :from) = move;
+  if (from == null || !Uri.parse(server.url).isScheme('http')) return null;
+  final url = server.url.split(RegExp('[?#]')).first;
+  final (:routing, :routerFor) = addressCheckRoute(
+    container,
+    url,
+    serverId: from.serverId,
+    endpointId: from.endpoint.id,
+    editedFrom: from.endpoint,
+    routing: server.tailscaleRouting,
+  );
+  final to = await upgradeSchemeLessServerUrl(
+    url,
+    routing: routing,
+    routerFor: routerFor,
+  );
+  return to == url ? null : to;
+}
+
 /// Uses the server of [start] at its address [there] from now on, and puts that
 /// first. False, with nothing changed, when either is another by now.
 Future<bool> _useInstead(
