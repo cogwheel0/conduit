@@ -17,7 +17,7 @@ use super::*;
 pub(super) struct Aside {
     /// Its words; None while the stored draft is read.
     text: Option<String>,
-    used: OneShot,
+    pub(super) used: OneShot,
     model: Option<String>,
     /// Its own settings.
     settings: new_chat::NewChatSettings,

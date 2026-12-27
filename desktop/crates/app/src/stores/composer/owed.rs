@@ -180,6 +180,7 @@ impl ComposerStore {
                         s.draft_unknown = false;
                         s.draft_saved = text.clone();
                         cx.emit(ComposerEvent::DraftLoaded { key, text });
+                        s.put_unsent_back(cx);
                     });
                     return;
                 }
@@ -239,15 +240,32 @@ impl ComposerStore {
         self.save_below(key, text, cx);
     }
 
-    /// The draft shown is open: what is held for it is back. Not while something
-    /// from outside has the box.
+    /// The draft shown is open: what is held for it is back, with its words
+    /// and not before them, which come as the draft is read. Not while
+    /// something from outside has the box.
     pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
-        if self.from_outside() {
+        if self.from_outside() || self.draft_reading.is_some() || self.draft_unknown {
             return;
         }
         let held = (self.draft.as_ref()).and_then(|key| self.owed.unsent.remove(key));
         if let Some(held) = held {
             self.put_draft(held, cx);
+        }
+    }
+
+    /// `held`, a file of an unsent message that is not in the box, is gone from
+    /// where the daemon held it: once it is back, only Try Again sends it.
+    pub(super) fn gone_from_unsent(&mut self, held: &str, error: &str) {
+        let aside = self.aside.as_mut().map(|aside| &mut aside.used);
+        let unsent = self.owed.unsent.values_mut().chain(aside);
+        for file in unsent.flat_map(|used| &mut used.attachments) {
+            if file.held_id().as_deref() != Some(held) {
+                continue;
+            }
+            file.state = UploadState::Failed {
+                error: error.to_string(),
+                retry: file.bytes.is_some(),
+            };
         }
     }
 

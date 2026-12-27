@@ -266,6 +266,79 @@ fn what_went_with_refused_words_is_back_with_their_chat(cx: &mut TestAppContext)
     assert_eq!(knowledge(&pane, vcx), ["k1"]);
 }
 
+/// Its chat's draft can't be read at first: what went with the words is back
+/// only with them.
+#[gpui_kit::test]
+fn what_went_with_refused_words_waits_for_a_draft_that_cannot_be_read(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    refuse_the_queue(&daemon);
+    waits_with_knowledge(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    held.release();
+    vcx.run_until_parked();
+    daemon.on::<methods::DraftsGet>(|_| {
+        Err(conduit_daemon::protocol::error("internal", "unreadable"))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let shown = |vcx: &mut VisualTestContext| (typed(&pane, vcx), knowledge(&pane, vcx));
+    let nothing = (String::new(), Vec::<String>::new());
+    assert_eq!(shown(vcx), nothing);
+    let wait = |vcx: &mut VisualTestContext| {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(10));
+        vcx.run_until_parked();
+    };
+    wait(vcx);
+    assert_eq!(shown(vcx), nothing, "after another try");
+    daemon.returns::<methods::DraftsGet>(Default::default());
+    wait(vcx);
+    assert_eq!(shown(vcx), ("And egrets?".into(), vec!["k1".into()]));
+}
+
+/// A first message refused because the daemon no longer holds its file, with
+/// another chat open: the file is back in New Chat as one that failed, not as
+/// one the next Send takes along.
+#[gpui_kit::test]
+fn a_file_gone_at_send_is_back_as_failed_from_elsewhere(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    refuse_the_queue(&daemon);
+    held.release();
+    vcx.run_until_parked();
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    daemon.on::<methods::TurnsSend>(|_| {
+        let mut gone = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound);
+        gone.args.insert("reason".into(), "heldFileGone".into());
+        gone.args
+            .insert("fileId".into(), "direct-local:held-7".into());
+        Err(gone)
+    });
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.hold_for_test(7, "Heron.png", "direct-local:held-7");
+            c.refresh_options(cx)
+        })
+    });
+    vcx.run_until_parked();
+    let sending = daemon.hold::<methods::TurnsSend>();
+    type_and_send("Which heron?", &pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    sending.release();
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "Which heron?");
+    pane.read_with(vcx, |p, cx| {
+        let files = &p.composer_store.read(cx).attachments;
+        assert_eq!(files.len(), 1);
+        assert!(files[0].failed(), "{:?}", files[0].state);
+    });
+}
+
 /// Several refused ones are back in the order they were sent, a new chat's as
 /// those queued in an open one.
 #[gpui_kit::test]
@@ -570,7 +643,8 @@ fn a_stop_goes_to_the_id_the_new_chat_has_by_then(cx: &mut TestAppContext) {
 
 /// The daemon refuses what the last account sent as it changes the account, so
 /// before the window hears of the new one: a first message with one waiting
-/// behind it, a message on its way into the queue, or one sent in an open chat.
+/// behind it, a message on its way into the queue, one sent in an open chat, or
+/// a suggested follow-up there.
 /// No box gets the words, and the one notice says that they weren't sent. A
 /// switch that comes to nothing gives them back.
 #[gpui_kit::test]
@@ -581,8 +655,10 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
         ("first", true),
         ("queued", true),
         ("open", true),
+        ("suggested", true),
         ("first", false),
         ("open", false),
+        ("suggested", false),
     ] {
         let (daemon, stores, pane, held, vcx) = sent(what == "first", cx);
         refuse_the_queue(&daemon);
@@ -600,7 +676,8 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
         });
         let mut held = Some(held);
         let adding = daemon.hold::<methods::QueueAdd>();
-        if what == "open" {
+        let there = ["open", "suggested"].contains(&what);
+        if there {
             held.take().unwrap().release();
             stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
             vcx.run_until_parked();
@@ -609,7 +686,15 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
             });
             held = Some(daemon.hold::<methods::TurnsSend>());
         }
-        type_and_send("And egrets?", &pane, vcx);
+        if what == "suggested" {
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_suggestion("And egrets?".into(), window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
+        } else {
+            type_and_send("And egrets?", &pane, vcx);
+        }
         if what == "queued" {
             held.take().unwrap().release();
             vcx.run_until_parked();
@@ -639,7 +724,7 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
         );
         assert_eq!(vague, usize::from(!switched), "{case}: {told:?}");
         let words = match (switched, what) {
-            (true, _) => "",
+            (true, _) | (false, "suggested") => "",
             (false, "first") => "Any herons?\n\nAnd egrets?",
             (false, _) => "And egrets?",
         };

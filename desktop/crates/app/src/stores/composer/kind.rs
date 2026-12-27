@@ -68,7 +68,6 @@ impl ComposerStore {
             self.draft = Some(key.clone());
             if !self.from_outside() {
                 self.read_draft(key, cx);
-                self.put_unsent_back(cx);
             }
         }
         cx.notify();

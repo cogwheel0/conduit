@@ -5026,6 +5026,7 @@ impl ComposerStore {
                         _ => s.draft_unknown = true,
                     }
                     s.end_draft_read(cx);
+                    s.put_unsent_back(cx);
                 });
             },
         ));
@@ -5216,6 +5217,10 @@ impl ComposerStore {
             .find(|a| a.held_id().as_ref() == Some(held))
             .map(|a| a.local_id)
         else {
+            let refusal = UploadError::from_rpc(e);
+            if refusal.reason.as_deref() == Some("heldFileGone") {
+                self.gone_from_unsent(held, &refusal.message);
+            }
             return false;
         };
         let mut refusal = UploadError::from_rpc(e);
