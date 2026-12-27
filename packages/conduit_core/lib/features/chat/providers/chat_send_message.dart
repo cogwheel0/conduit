@@ -259,9 +259,10 @@ Future<void> _sendMessageInternal(
   }
   final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
   if (ownContext == null) onContextTaken?.call(contextAttachments);
-  // They leave the box of the chat they were in, whichever is open by then.
+  // They leave the box of the chat they were in, whichever is open by then. A
+  // caller's own are in none.
   void removeSentContextAttachments() {
-    if (ownContext != null) return;
+    if (contextAttachments.isEmpty) return;
     ref
         .read(contextAttachmentsProvider.notifier)
         .removeTaken(contextAttachments);

@@ -81,6 +81,7 @@ void main() {
 
   late ProviderContainer container;
   late _Boxes boxes;
+  var connection = () => 'agent';
 
   _Box box() => container.read(attachedFilesProvider.notifier) as _Box;
   List<String> shown() => [
@@ -115,7 +116,7 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(null),
         hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
-        hermesActiveConnectionIdProvider.overrideWithValue('agent'),
+        hermesActiveConnectionIdProvider.overrideWith((ref) => connection()),
         messageBoxesProvider.overrideWithValue(boxes),
         attachedFilesProvider.overrideWith(_Box.new),
         selectedModelProvider.overrideWith(() => _Selected(selected)),
@@ -215,6 +216,39 @@ void main() {
     });
   }
 
+  test('a chat once opened is told apart from one that is made', () {
+    start(_serverModel);
+    open('a');
+    newChat();
+    attach('next.png');
+    note('next');
+    container.read(activeConversationProvider.notifier).set(_chat('a'));
+    check(shown()).deepEquals(['next.png']);
+    check(notes()).deepEquals(['next']);
+  });
+
+  // The boxes' notifiers are kept as their provider is worked out anew.
+  test('a message from elsewhere is sent once, and ends its state, though a '
+      'box cannot be worked out', () async {
+    start(_serverModel);
+    attach('new.png');
+    container.invalidate(attachedFilesProvider);
+    container.invalidate(contextAttachmentsProvider);
+    connection = () => throw StateError('No connection.');
+    addTearDown(() => connection = () => 'agent');
+    var sent = 0;
+    await container.read(draftBoxesProvider).apart(() async {
+      sent++;
+      pick(hermesSyntheticModel());
+    });
+    check(sent).equals(1);
+
+    pick(_serverModel);
+    check(shown()).deepEquals(['new.png']);
+    container.read(activeConversationProvider.notifier).set(_chat('typed'));
+    check(shown()).deepEquals(['new.png']);
+  });
+
   test('files follow a chat that gets its id while another is open', () {
     start(_serverModel);
     open('local-1');
@@ -290,6 +324,28 @@ void main() {
     check(shown()).deepEquals(['quiet.png', 'open.png']);
   });
 
+  // New Chat pressed again turns the switch back, which nobody asked for these.
+  test('nothing goes from a temporary new chat to one that is stored unless '
+      'the person turns the switch', () {
+    start(_serverModel);
+    final temporary = container.read(temporaryChatEnabledProvider.notifier);
+    temporary.set(true);
+    attach('quiet.png');
+    note('quiet');
+
+    newChat();
+    check(container.read(temporaryChatEnabledProvider)).isFalse();
+    check(shown()).isEmpty();
+    check(notes()).isEmpty();
+
+    temporary.set(true);
+    check(shown()).deepEquals(['quiet.png']);
+    check(notes()).deepEquals(['quiet']);
+    temporary.set(false);
+    check(shown()).deepEquals(['quiet.png']);
+    check(notes()).deepEquals(['quiet']);
+  });
+
   // The words have a draft of their own for a new chat with a Hermes model.
   test('files leave with the words when a Hermes model is picked, and come '
       'back with the other', () {
@@ -344,6 +400,7 @@ void main() {
     var emptied = 0;
     files.whenEmpty(() => emptied++);
     attach('a.png');
+    note('a');
     check(files.heldInNewChat).isTrue();
     open('a');
     check(shown()).isEmpty();
@@ -351,7 +408,10 @@ void main() {
     check(emptied).equals(0);
     newChat();
     check(shown()).deepEquals(['a.png']);
+    check(notes()).deepEquals(['a']);
     box().removeFile('/synthetic/tray/a.png');
+    check(emptied).equals(0);
+    beside().remove('a');
     check(emptied).equals(1);
   });
 
@@ -403,17 +463,5 @@ void main() {
     check(notes()).isEmpty();
     pick(_serverModel);
     check(notes()).deepEquals(['packing']);
-  });
-
-  test('the temporary switch waits for both files and notes to go', () {
-    start(_serverModel);
-    var emptied = 0;
-    container.read(draftBoxesProvider).whenEmpty(() => emptied++);
-    attach('a.png');
-    note('a');
-    box().removeFile('/synthetic/tray/a.png');
-    check(emptied).equals(0);
-    beside().remove('a');
-    check(emptied).equals(1);
   });
 }

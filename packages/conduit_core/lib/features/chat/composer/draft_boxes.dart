@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -32,8 +33,6 @@ class DraftBoxes {
   final _boxes = <DraftBox<Object>>{};
   final _whenEmpty = <void Function()>{};
 
-  /// The chat about to be opened.
-  String? _opening;
   bool _apart = false;
 
   /// Whether a new chat's boxes hold something. Asked by the temporary switch
@@ -56,7 +55,11 @@ class DraftBoxes {
 
   /// [chat] is about to be opened. Without this word a chat that follows a new
   /// one is the one its send made, and keeps what the boxes hold.
-  void opening(Conversation chat) => _opening = conversationScopedId(chat);
+  void opening(Conversation chat) {
+    for (final box in _boxes) {
+      box._opening = conversationScopedId(chat);
+    }
+  }
 
   /// Runs [send], whose message was not written in the box: the chat that it
   /// makes over New Chat leaves what the boxes hold there, as it leaves the
@@ -69,11 +72,30 @@ class DraftBoxes {
       // A box nobody shows has not taken note of that chat yet.
       if (_ref.mounted) {
         for (final box in [..._boxes]) {
-          box._takeNote();
+          try {
+            box._takeNote();
+          } catch (error, stackTrace) {
+            // The message is sent all the same.
+            DebugLogger.error(
+              'box-not-worked-out',
+              scope: 'chat/draft-boxes',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }
         }
       }
       _apart = false;
     }
+  }
+
+  /// The account goes, and with it what the boxes of type [B] hold for any
+  /// chat. A box outlives the invalidation of its provider, with all it holds.
+  void discard<B extends DraftBox<Object>>() {
+    for (final box in _boxes.whereType<B>()) {
+      box._discard();
+    }
+    _emptied();
   }
 
   /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
@@ -118,6 +140,9 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   _Draft? _shown;
   String? _chatId;
 
+  /// The chat about to be opened, until the box shows a chat.
+  String? _opening;
+
   /// The state, for who asks while it is worked out.
   List<T> _items = const [];
 
@@ -147,14 +172,22 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       temporary: scopedId == null && ref.watch(temporaryChatEnabledProvider),
     );
     if (left == next) return _items;
-    final told = ref.read(draftBoxesProvider);
-    final opened = scopedId != null && told._opening == scopedId;
+    final opened = scopedId != null && _opening == scopedId;
+    if (scopedId != null) _opening = null;
     _shown = next;
     final items = _items;
     if (left == null) return items;
 
     final bool Function(T) goesAlong;
-    if (left.chat == null && scopedId == null && left.newChat == newChat) {
+    if (scopedId == null &&
+        left.temporary &&
+        !next.temporary &&
+        !ref.read(temporaryChatEnabledProvider.notifier).setByHand) {
+      // Another new chat, which is stored: not what was put in a temporary one.
+      goesAlong = (_) => false;
+    } else if (left.chat == null &&
+        scopedId == null &&
+        left.newChat == newChat) {
       // Its temporary switch was turned: what is shown stays, as the words do.
       goesAlong = (_) => true;
     } else if (scopedId == null) {
@@ -171,7 +204,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       // The new chat a send just made, or the same chat under another id.
       final same =
           !opened &&
-          (left.chat == null && !told._apart ||
+          (left.chat == null && !ref.read(draftBoxesProvider)._apart ||
               leftId == _chatId ||
               (ref
                       .read(activeConversationInPlaceRemapProvider)
@@ -215,6 +248,12 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
 
   /// Works the box out for the chat open now.
   void _takeNote() => state;
+
+  void _discard() {
+    _aside.clear();
+    _items = const [];
+    _cameBack = Set.identity();
+  }
 
   void _moved(String from, String to) {
     if (_shown?.chat == from) _shown = _draftOf(to);

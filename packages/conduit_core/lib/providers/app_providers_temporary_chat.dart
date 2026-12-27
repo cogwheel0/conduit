@@ -70,6 +70,9 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
   /// The switch is the user's own in this new chat: it follows nothing.
   bool _moved = false;
 
+  /// Whether the user turned the switch of this new chat themselves.
+  bool get setByHand => _moved;
+
   /// A new chat starts: what the switch showed is the last one's.
   bool _fresh = false;
 
