@@ -1942,7 +1942,7 @@ impl ChatPane {
                                 models.as_ref(),
                                 &l10n,
                             );
-                            this.toast(NoticeLevel::Warning, text, cx);
+                            this.tell_failure(text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
                         // held go with it, and what was said of them.
@@ -2232,9 +2232,16 @@ impl ChatPane {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
+            let account = self.account.clone();
             cx.spawn_in(window, async move |this, cx| {
                 let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
                 if let Err(e) = sent {
+                    Self::accounts_settled(&this, cx).await;
+                    let ours = this.update(cx, |p, _| p.account == account);
+                    if !ours.unwrap_or(false) {
+                        let _ = this.update(cx, |p, cx| p.not_sent(vec![used], cx));
+                        return;
+                    }
                     // One notice: on the file's chip, else the send's own.
                     let marked = composer
                         .update_in(cx, |c, window, cx| {
@@ -2304,6 +2311,9 @@ impl ChatPane {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
+            if result.is_err() {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 // Another account since: this send is the last one's. It
                 // opens, rekeys and clears nothing here (the account change

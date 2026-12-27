@@ -4,7 +4,7 @@
 //! ([`ChatPane::goes_home`]).
 
 use conduit_protocol::{ChatFileDto, NoticeLevel, methods};
-use gpui_kit::{App, Context, Window};
+use gpui_kit::{App, AsyncApp, Context, WeakEntity, Window};
 
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
@@ -112,6 +112,9 @@ impl ChatPane {
         };
         cx.spawn_in(window, async move |this, cx| {
             let queued = queued.await;
+            if !queued {
+                Self::accounts_settled(&this, cx).await;
+            }
             let _ = this.update_in(cx, |this, window, cx| {
                 this.queue_answered(number, queued, window, cx)
             });
@@ -149,6 +152,36 @@ impl ChatPane {
         }
         if ours {
             self.queue_next(&chat_id, window, cx);
+        }
+    }
+
+    /// Says what failed in the open chat: not what a change of the account ends
+    /// with it.
+    pub(super) fn tell_failure(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.stores.accounts.read(cx).busy.is_none() {
+            return self.toast(NoticeLevel::Warning, text, cx);
+        }
+        let account = self.account.clone();
+        cx.spawn(async move |this, cx| {
+            Self::accounts_settled(&this, cx).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.account == account {
+                    this.toast(NoticeLevel::Warning, text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The daemon refuses what the last account sent as it changes the account,
+    /// before the window hears of the new one: whose a refused message was is
+    /// known once that change is over.
+    pub(super) async fn accounts_settled(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
+        let settled = this.update(cx, |this, cx| {
+            this.stores.accounts.update(cx, |a, _| a.settled())
+        });
+        if let Ok(Some(settled)) = settled {
+            let _ = settled.await;
         }
     }
 
@@ -212,7 +245,10 @@ impl ChatPane {
             self.composer_store.update(cx, |c, cx| c.let_go(used, cx));
         }
         let text = cx.l10n().desktop_channel_send_failed();
-        self.toast(NoticeLevel::Warning, text, cx);
+        // One notice, whatever comes to it of one switch.
+        self.stores.toasts.update(cx, |t, cx| {
+            t.show_about(NoticeLevel::Warning, "not-sent", text, cx)
+        });
     }
 
     /// Another account is in charge: what still waited in the last one goes

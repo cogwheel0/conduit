@@ -567,3 +567,82 @@ fn a_stop_goes_to_the_id_the_new_chat_has_by_then(cx: &mut TestAppContext) {
     assert_eq!(stops.len(), 1);
     assert_eq!(stops[0]["chatId"], "s1");
 }
+
+/// The daemon refuses what the last account sent as it changes the account, so
+/// before the window hears of the new one: a first message with one waiting
+/// behind it, a message on its way into the queue, or one sent in an open chat.
+/// No box gets the words, and the one notice says that they weren't sent. A
+/// switch that comes to nothing gives them back.
+#[gpui_kit::test]
+fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    for (what, switched) in [
+        ("first", true),
+        ("queued", true),
+        ("open", true),
+        ("first", false),
+        ("open", false),
+    ] {
+        let (daemon, stores, pane, held, vcx) = sent(what == "first", cx);
+        refuse_the_queue(&daemon);
+        let to = list(vec![
+            account("a", "Avery", !switched, true),
+            account("b", "Blake", switched, true),
+        ]);
+        daemon.returns::<methods::AccountsList>(to.clone());
+        daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
+            outcome: match switched {
+                true => conduit_protocol::AccountChangeOutcome::Done,
+                false => conduit_protocol::AccountChangeOutcome::BlockedByActiveReply,
+            },
+            accounts: to,
+        });
+        let mut held = Some(held);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        if what == "open" {
+            held.take().unwrap().release();
+            stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+            vcx.run_until_parked();
+            daemon.on::<methods::TurnsSend>(|_| {
+                Err(conduit_daemon::protocol::error("internal", "refused"))
+            });
+            held = Some(daemon.hold::<methods::TurnsSend>());
+        }
+        type_and_send("And egrets?", &pane, vcx);
+        if what == "queued" {
+            held.take().unwrap().release();
+            vcx.run_until_parked();
+        }
+        let switching = daemon.hold::<methods::AccountsSwitch>();
+        stores.accounts.update(vcx, |a, cx| {
+            let account_id = "b".to_string();
+            a.change(AccountChange::Switch { account_id }, false, cx)
+                .detach()
+        });
+        vcx.run_until_parked();
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        drop(held);
+        adding.release();
+        vcx.run_until_parked();
+        switching.release();
+        vcx.run_until_parked();
+        let case = format!("{what}, switched: {switched}");
+        let told: Vec<_> = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        let vague = told.iter().filter(|t| t.starts_with("That didn")).count();
+        assert_eq!(
+            notices(&stores, vcx),
+            usize::from(switched),
+            "{case}: {told:?}"
+        );
+        assert_eq!(vague, usize::from(!switched), "{case}: {told:?}");
+        let words = match (switched, what) {
+            (true, _) => "",
+            (false, "first") => "Any herons?\n\nAnd egrets?",
+            (false, _) => "And egrets?",
+        };
+        assert_eq!(typed(&pane, vcx), words, "{case}");
+    }
+}
