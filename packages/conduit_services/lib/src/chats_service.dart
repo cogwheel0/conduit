@@ -798,6 +798,14 @@ final class ChatsService {
       );
     }
     if (_moved(id) case final moved?) id = await moved;
+    // Read by an id it no longer has, as a window does that has not heard of
+    // the new one. No server ever had a temporary chat that is gone.
+    final now = _temporary.now(
+      id,
+      isOpen: (id) => _container.read(activeConversationProvider)?.id == id,
+    );
+    if (now is TemporaryChatEnded) return null;
+    id = now.chatId;
     // A Hermes session: its transcript is Hermes's, not the database's.
     if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
       final hermes = _hermes;

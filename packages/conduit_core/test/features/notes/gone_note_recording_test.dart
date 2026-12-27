@@ -24,7 +24,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart'
-    show HttpClientAdapter, RequestOptions, ResponseBody;
+    show Headers, HttpClientAdapter, RequestOptions, ResponseBody;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -176,6 +176,7 @@ void main() {
     late ProviderContainer container;
     late _Store store;
     late FakeSyncApiClient client;
+    late _Away server;
 
     setUp(() async {
       client = FakeSyncApiClient(FakeOpenWebUiServer())
@@ -191,8 +192,9 @@ void main() {
           url: 'https://marsh.example.test',
         ),
         workerManager: WorkerManager(),
+        authToken: 'token',
       );
-      api.dio.httpClientAdapter = _Away();
+      api.dio.httpClientAdapter = server = _Away();
       addTearDown(api.dispose);
       container = ProviderContainer(
         overrides: [
@@ -285,6 +287,20 @@ void main() {
       await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       await foundInTheCopy();
+    });
+
+    test('leaves a copy that shows its recording also when it is sent to the '
+        'server while it is opened', () async {
+      await recordedIn(Note.fromJson(_herons));
+      await checkForDeleted();
+      store.loading = () async {
+        store.loading = null;
+        await container.read(syncEngineProvider.notifier).drainNow();
+        final sent = (await db.select(db.notes).get()).single;
+        check(sent.id.startsWith('local:')).isFalse();
+      };
+      await foundInTheCopy();
+      check(store.loading).isNull();
     });
 
     test('leaves a copy whose recording an editor still open on it can '
@@ -452,6 +468,39 @@ void main() {
         await foundInTheCopy();
       });
 
+      for (final uploaded in [true, false]) {
+        test('is told as saved when the note goes while it is uploaded, '
+            '${uploaded ? 'which succeeds' : 'which fails'}', () async {
+          server.uploading = () async {
+            await checkForDeleted();
+            return uploaded;
+          };
+          final open = await finishedIn(note);
+          check(told).deepEquals([NoteAudioNotice.recordingSaved]);
+          check(open.pending).isEmpty();
+          await foundInTheCopy();
+        });
+      }
+
+      test('is told as saved, not as deleted, when the user deletes it while '
+          'it is uploaded and the note goes', () async {
+        final open = editor(note, told: told.add);
+        Future<void>? removed;
+        server.uploading = () async {
+          removed = open.removePending(open.pending.single.id);
+          await checkForDeleted();
+          return true;
+        };
+        await open.stage(await recorded());
+        while (open.isUploading) {
+          await pumpEventQueue();
+        }
+        await removed!;
+        check(told).deepEquals([NoteAudioNotice.recordingSaved]);
+        check(open.pending).isEmpty();
+        await foundInTheCopy();
+      });
+
       test('brings back no note that was deleted here', () async {
         for (final confirmed in [false, true]) {
           await deletedHere(confirmed: confirmed);
@@ -535,6 +584,18 @@ class _Store extends NoteAudioUploadStore {
   bool fails = false;
   Future<void> Function()? asked;
 
+  /// Runs once an editor has begun to look for its recordings.
+  Future<void> Function()? loading;
+
+  @override
+  Future<List<PendingNoteAudioUpload>> loadForAccount({
+    required String serverId,
+    String accountId = '',
+  }) async {
+    await loading?.call();
+    return super.loadForAccount(serverId: serverId, accountId: accountId);
+  }
+
   @override
   Future<bool> anyFiledUnder(
     Iterable<String> noteIds, {
@@ -552,14 +613,35 @@ class _Store extends NoteAudioUploadStore {
   }
 }
 
-/// A server that cannot be reached.
+/// A server that cannot be reached, but for an upload that [uploading] lets
+/// through.
 final class _Away implements HttpClientAdapter {
+  Future<bool> Function()? uploading;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => throw const SocketException('No route to host');
+  ) async {
+    final uploading = this.uploading;
+    if (uploading != null &&
+        options.method == 'POST' &&
+        options.path.startsWith('/api/v1/files')) {
+      this.uploading = null;
+      await requestStream?.drain<void>();
+      if (await uploading()) {
+        return ResponseBody.fromString(
+          jsonEncode({'id': 'file-1'}),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      }
+    }
+    throw const SocketException('No route to host');
+  }
 
   @override
   void close({bool force = false}) {}

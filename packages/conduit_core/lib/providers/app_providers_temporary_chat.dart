@@ -70,62 +70,62 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
   /// The switch is the user's own in this new chat: it follows nothing.
   bool _moved = false;
 
-  /// Whether anything of the user's is in the new chat now.
-  bool get _begun =>
-      ref.read(messageBoxesProvider).beginNewChat ||
-      ref.read(attachedFilesProvider).isNotEmpty ||
-      ref.read(contextAttachmentsProvider).isNotEmpty;
+  /// A new chat starts: what the switch showed is the last one's.
+  bool _fresh = false;
 
+  /// The chat that was open when this was last worked out.
+  String? _openId;
+
+  /// Worked out from what it follows, never set by a listener: the first to read
+  /// it after a change can be a widget that is being built.
   @override
   bool build() {
+    final openId = ref.watch(
+      activeConversationProvider.select((chat) => chat?.id),
+    );
+    final enforced = ref.watch(temporaryChatEnforcedProvider);
+    final hasFiles = ref.watch(
+      attachedFilesProvider.select((files) => files.isNotEmpty),
+    );
+    final hasContext = ref.watch(
+      contextAttachmentsProvider.select((items) => items.isNotEmpty),
+    );
+    final boxes = ref.read(messageBoxesProvider);
+    ref.onDispose(boxes.whenEmpty(ref.invalidateSelf));
+
+    // Another chat on show ends the new one.
+    if (openId != null && openId != _openId) _moved = false;
+    _openId = openId;
+
+    final shown = _fresh ? null : stateOrNull;
+    _fresh = false;
     // The account's permissions arrive after sign-in. Once they enforce
     // temporary chats, a chat not yet saved becomes temporary too, since the
     // server would refuse to create it.
-    ref.listen(temporaryChatEnforcedProvider, (_, enforced) {
-      final active = ref.read(activeConversationProvider);
-      if (enforced && (active == null || isTemporaryChat(active.id))) {
-        state = true;
-      }
-    });
+    if (enforced && (openId == null || isTemporaryChat(openId))) return true;
     // The model and the rights arrive after a new chat began, or change
     // before its first message. What is in it by then was written for the
     // switch as it shows, which stays: nothing begun as temporary is ever saved
     // unasked. Emptied, it follows them again.
-    void follow() {
-      if (!_moved && !_begun && ref.read(activeConversationProvider) == null) {
-        state = _newChatValue;
-      }
-    }
-
-    ref
-      // Another chat on show ends that one.
-      ..listen(activeConversationProvider, (_, chat) {
-        if (chat != null) _moved = false;
-      })
-      ..listen(temporaryChatAllowedProvider, (_, _) => follow())
-      ..listen(selectedModelProvider, (_, _) => follow())
-      ..listen(attachedFilesProvider, (_, _) => follow())
-      ..listen(contextAttachmentsProvider, (_, _) => follow())
-      ..onDispose(ref.read(messageBoxesProvider).whenEmpty(follow));
-    _moved = false;
-    return _newChatValue;
+    final begun = hasFiles || hasContext || boxes.beginNewChat;
+    if (shown != null && (openId != null || _moved || begun)) return shown;
+    // Read, not watched: a change of the setting is for the next new chat.
+    return ref.read(appSettingsProvider).temporaryChatByDefault &&
+        mayStartTemporaryChat(ref.watch, ref.watch(selectedModelProvider));
   }
-
-  // Use ref.read (not watch) so settings changes don't reset
-  // the ephemeral toggle state mid-conversation.
-  bool get _newChatValue =>
-      newChatStartsTemporary(ref.read, ref.read(selectedModelProvider));
 
   void set(bool value) {
     _moved = true;
+    _fresh = false;
     state = value;
   }
 
-  /// Sets the state a new chat starts in: temporary when the user's setting
-  /// asks for it or the server enforces it.
+  /// The switch as a new chat starts: temporary when the user's setting asks for
+  /// it or the server enforces it.
   void startNewChat() {
     _moved = false;
-    state = _newChatValue;
+    _fresh = true;
+    ref.invalidateSelf();
   }
 }
 

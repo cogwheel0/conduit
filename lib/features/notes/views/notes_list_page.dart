@@ -431,16 +431,17 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     final sidebarTheme = context.sidebarTheme;
     final l10n = AppLocalizations.of(context)!;
 
+    final locale = Localizations.localeOf(context).toLanguageTag();
     final timeFormat = MediaQuery.alwaysUse24HourFormatOf(context)
-        ? DateFormat.Hm()
-        : DateFormat.jm();
+        ? DateFormat.Hm(locale)
+        : DateFormat.jm(locale);
     final accountId = ref.watch(
       currentUserProvider2.select((user) => user?.id),
     );
     final ownerName = noteSharedOwner(note, accountId: accountId)?.name?.trim();
     final readOnly =
         noteWriteAccess(note, accountId: accountId) == NoteWriteAccess.denied;
-    final dateFormat = DateFormat.MMMd();
+    final dateFormat = DateFormat.MMMd(locale);
     final isToday = _isToday(note.updatedDateTime);
     final timeText = isToday
         ? timeFormat.format(note.updatedDateTime)
