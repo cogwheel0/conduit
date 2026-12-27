@@ -12,7 +12,6 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -44,15 +43,27 @@ void main() {
     Object Function(Ref ref)? session,
     User? Function(Ref ref)? user,
     AuthNavigationState Function(Ref ref)? signIn,
+    AppDatabase? Function(Ref ref)? libreChatStorage,
+    AuthNavigationState Function(Ref ref)? libreChatSignIn,
   }) {
     final epoch = Object();
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith(storage ?? (_) => accountDb),
         directLocalDatabaseProvider.overrideWithValue(deviceDb ?? database()),
-        libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+        libreChatDatabaseProvider.overrideWith(
+          libreChatStorage ?? (_) => libreChatDb,
+        ),
+        libreChatAuthNavigationStateProvider.overrideWith(
+          libreChatSignIn ?? (_) => AuthNavigationState.authenticated,
+        ),
         activeLibreChatAccountProvider.overrideWithValue(null),
-        openWebUiAccountAvailableProvider.overrideWithValue(accountDb != null),
+        openWebUiAccountAvailableProvider.overrideWith(
+          (ref) =>
+              accountDb != null &&
+              ref.watch(authNavigationStateProvider) ==
+                  AuthNavigationState.authenticated,
+        ),
         openWebUiAuthSessionEpochProvider.overrideWith(session ?? (_) => epoch),
         authNavigationStateProvider.overrideWith(
           signIn ??
@@ -231,8 +242,8 @@ void main() {
     await pumpEventQueue();
     check(read).isNull();
     // Written before that, words are another account's.
-    final early = await drafts.save(const DraftSave(text: 'Not for this one'));
-    check(early.stored).isFalse();
+    await check(drafts.save(const DraftSave(text: 'Not for this one')))
+        .throws<RpcError>();
 
     (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
     final signedIn = start(accountDb: db, storage: (_) => null).drafts;
@@ -249,6 +260,48 @@ void main() {
     await reading;
     check(read!.text).equals('Any herons?');
     check(read!.stored).isTrue();
+    // What could not be saved then is, now that it is asked for again.
+    check((await drafts.save(const DraftSave(text: 'Two herons'))).stored)
+        .isTrue();
+    check(await words(drafts)).equals('Two herons');
+  });
+
+  test('of a LibreChat account is read once its storage is open, and nothing '
+      'is said to be saved before', () async {
+    final db = database();
+    await kept(db, 'new:', 'Any herons?');
+    AppDatabase? opened;
+    var signIn = AuthNavigationState.loading;
+    final (:container, :drafts) = start(
+      libreChatDb: db,
+      libreChatStorage: (_) => opened,
+      libreChatSignIn: (_) => signIn,
+    );
+    Draft? read;
+    final reading = drafts.get(const DraftRef()).then((draft) => read = draft);
+    for (final state in [signIn, AuthNavigationState.authenticated]) {
+      signIn = state;
+      container.invalidate(libreChatAuthNavigationStateProvider);
+      await pumpEventQueue();
+      check(read).isNull();
+      await check(drafts.save(const DraftSave(text: 'Too early')))
+          .throws<RpcError>();
+    }
+
+    opened = db;
+    container.invalidate(libreChatDatabaseProvider);
+    await reading;
+    check(read!.text).equals('Any herons?');
+  });
+
+  test('of a LibreChat account signed out of is not waited for', () async {
+    final (container: _, :drafts) = start(
+      libreChatDb: database(),
+      libreChatStorage: (_) => null,
+      libreChatSignIn: (_) => AuthNavigationState.needsLogin,
+    );
+    check((await drafts.get(const DraftRef())).stored).isFalse();
+    check((await drafts.save(const DraftSave(text: 'x'))).stored).isFalse();
   });
 
   test('is not waited for longer than three seconds, and then not said to be '
