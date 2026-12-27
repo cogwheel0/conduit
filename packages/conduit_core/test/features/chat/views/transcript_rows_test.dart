@@ -195,6 +195,7 @@ void main() {
     for (final testCase in [
       ..._cases('queued_card.json'),
       ..._list(_file('queued_card.json')['httpsOnlyCases']),
+      ..._list(_file('queued_card.json')['notAllowedCases']),
     ]) {
       test(testCase['name'] as String, () {
         final waits = testCase['waits'] as Map<String, dynamic>;
@@ -204,6 +205,7 @@ void main() {
           offline: waits['offline'] == true,
           settingsUnread: waits['settingsUnread'] == true,
           httpsOnly: waits['httpsOnly'] == true,
+          notAllowed: waits['notAllowed'] == true,
           alwaysRefused: switch (waits['alwaysRefused']) {
             final String reason => TailscaleRefusalReason.values.byName(reason),
             _ => null,

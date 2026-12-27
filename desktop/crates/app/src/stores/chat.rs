@@ -8627,11 +8627,13 @@ mod tests {
             *told.borrow(),
             [
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 },
                 QueuedState::Pending,
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 }
             ]
         );
@@ -8694,11 +8696,13 @@ mod tests {
             *told.borrow(),
             [
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 },
                 QueuedState::Pending,
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 }
             ],
             "the old failure said again during the retry, or the next one silent"
@@ -8724,7 +8728,8 @@ mod tests {
         assert_eq!(
             *told.borrow(),
             [QueuedState::Failed {
-                settings_unread: false
+                settings_unread: false,
+                not_allowed: false,
             }],
             "the old copy's failure said again before the retry's read"
         );
@@ -8734,10 +8739,12 @@ mod tests {
             *told.borrow(),
             [
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 },
                 QueuedState::Failed {
-                    settings_unread: false
+                    settings_unread: false,
+                    not_allowed: false,
                 }
             ],
             "the retry's failure went unheard"

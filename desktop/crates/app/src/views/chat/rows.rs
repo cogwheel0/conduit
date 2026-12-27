@@ -3497,7 +3497,10 @@ pub fn queued_words(
     use crate::stores::chat::QueuedState as Q;
     use crate::views::words::{queued_always as always_words, queued_failed};
     match state {
-        Q::Failed { settings_unread } => queued_failed(settings_unread, l10n),
+        Q::Failed {
+            settings_unread,
+            not_allowed,
+        } => queued_failed(settings_unread, not_allowed, l10n),
         // Its message names Retry, which is not offered: the title alone.
         Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
         Q::Offline => (
@@ -3654,6 +3657,7 @@ mod activity_tests {
         );
         let failed = Q::Failed {
             settings_unread: false,
+            not_allowed: false,
         };
         assert_eq!(
             queued_actions(failed, true),

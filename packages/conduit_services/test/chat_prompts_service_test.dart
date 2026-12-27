@@ -814,10 +814,12 @@ void main() {
           assistantMessageId: 'a',
           phase: QueuedCompletionPhase.failed,
           isOffline: false,
-          lastError: 'SyncTerminalException(null): The model is unavailable',
+          lastError:
+              'SyncTerminalException(503): Chat completion failed (503): '
+              'The model\nis unavailable',
         ),
       ).error,
-      'The model is unavailable',
+      'The model\nis unavailable',
     );
     // A refusal with no words leaves nothing to show.
     expect(
@@ -846,5 +848,36 @@ void main() {
       ).error,
       'offline',
     );
+  });
+
+  test('a queued answer never carries an error\'s text for developers', () {
+    for (final (lastError, errorType) in [
+      ('SyncTerminalException(403): createChat forbidden', 'notAllowed'),
+      ('SyncTerminalException(403): Chat completion failed (403): ', 'notAllowed'),
+      ('SyncTerminalException(401): createChat forbidden', null),
+      ('SyncTerminalException(401): updateChat c1 forbidden', null),
+      ('SyncTerminalException(500): settling it here failed: Bad state', null),
+      ('DioException [bad response]: status code of 422', null),
+    ]) {
+      for (final (phase, changeRefused) in [
+        (QueuedCompletionPhase.failed, false),
+        // The chat's own create or update was refused, and holds it up.
+        (QueuedCompletionPhase.pending, true),
+      ]) {
+        expect(
+          queuedCompletionDto(
+            QueuedCompletionDisplay(
+              assistantMessageId: 'a',
+              phase: phase,
+              isOffline: false,
+              lastError: lastError,
+              changeRefused: changeRefused,
+            ),
+          ),
+          QueuedCompletionDto(failed: true, errorType: errorType),
+          reason: lastError,
+        );
+      }
+    }
   });
 }

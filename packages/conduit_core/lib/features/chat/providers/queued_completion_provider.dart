@@ -104,7 +104,26 @@ extension QueuedCompletionReason on QueuedCompletionShown {
   /// It waits because its server takes messages at its https address only.
   bool get httpsOnly =>
       phase == QueuedCompletionPhase.pending && lastError == kHttpsOnlyError;
+
+  /// The server answered 403 with no words of its own to show.
+  bool get notAllowed =>
+      serverWords == null &&
+      (lastError?.trimLeft().startsWith('SyncTerminalException(403): ') ??
+          false);
+
+  /// What the server said when it refused the request, without the type and
+  /// status the outbox keeps before it. Null for every other failure: its text
+  /// is for developers, never for a screen.
+  String? get serverWords {
+    final words = _refusedByServer.firstMatch(lastError?.trim() ?? '')?[1];
+    return words == null || words.isEmpty ? null : words;
+  }
 }
+
+final RegExp _refusedByServer = RegExp(
+  r'^(?:SyncTerminalException\(\w*\): )?Chat completion failed \(\d+\):\s*(.*)$',
+  dotAll: true,
+);
 
 /// Whether queued answer [info], replayed through [model], offers Retry
 /// Without Reasoning Effort (issue #779): it failed, its parent is there, the
