@@ -1285,26 +1285,29 @@ void main() {
       }
     });
 
-    test('a file not taken is named, unless its sentence holds a limit', () {
-      for (final reason in [
-        FileRefusalReason.attachedElsewhere,
-        FileRefusalReason.notRegenerated,
-        FileRefusalReason.tooMuchText,
-        FileRefusalReason.tooMuchChatPdfText,
-        FileRefusalReason.fileUnreadable,
-        FileRefusalReason.tooManyImages,
+    test('a file not taken gives its reason, with the file and the limit its '
+        'sentence holds', () {
+      for (final refusal in const [
+        FileRefusal(FileRefusalReason.attachedElsewhere),
+        FileRefusal(FileRefusalReason.tooMuchChatPdfText),
+        FileRefusal(FileRefusalReason.fileUnreadable),
+        FileRefusal(FileRefusalReason.fileUnreadable, name: 'tides.pdf'),
+        FileRefusal(FileRefusalReason.tooManyImages, limit: 1),
+        FileRefusal(FileRefusalReason.tooManyImages, limit: 4),
+        FileRefusal(FileRefusalReason.fileTooLarge, name: 'a: b.txt', limit: 8),
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(
             error: ChatMessageError(
-              content: fileRefusalStoredText(FileRefusal(reason)),
+              content: fileRefusalStoredText(refusal),
             ),
           ),
         );
         final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
-        // A block has no place for the number: the text is said as it is.
-        final limited = reason == FileRefusalReason.tooManyImages;
-        expect(error.type, limited ? isNull : reason.name);
+        expect(
+          (error.type, error.errorName, error.errorLimit),
+          (refusal.reason.name, refusal.name, refusal.limit),
+        );
       }
     });
 

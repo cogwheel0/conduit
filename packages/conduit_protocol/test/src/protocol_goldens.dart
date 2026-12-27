@@ -8369,6 +8369,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "serverWords": "The model is still loading."
 }''',
 
+  'messageBlockFileRefused': r'''
+{
+  "kind": "error",
+  "error": "tides.pdf is larger than 8 MB. Attach a smaller file.",
+  "type": "fileTooLarge",
+  "errorName": "tides.pdf",
+  "errorLimit": 8
+}''',
+
   'chatDetail': r'''
 {
   "summary": {

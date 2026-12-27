@@ -331,12 +331,20 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
     /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
     /// code's sentence, naming [errorName], and [error] for a code they do
-    /// not know. Absent otherwise.
+    /// not know. Or a file the message's model did not take, as the core's
+    /// `FileRefusalReason`, with [errorName] and [errorLimit]. Absent
+    /// otherwise.
     String? type,
 
     /// `error` of a `failure.<code>` [type]: the connection or server it is
-    /// about, as the person named it, else its kind.
+    /// about, as the person named it, else its kind; absent for a provider of
+    /// no known kind, which hosts call by a word of their own. Of a refused
+    /// file: the file's name, absent where the reason is about no one file.
     String? errorName,
+
+    /// `error` of a refused file: how many files, images or pages, or how
+    /// many MB, where the reason has a limit.
+    int? errorLimit,
 
     /// `error` of a `failure.<code>` [type]: what the server said, for a
     /// second line. Untrusted: plain text, never markdown or a link.

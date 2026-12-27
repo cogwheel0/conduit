@@ -1982,7 +1982,7 @@ impl ChatPane {
                         // alert, which screen readers don't speak by itself.
                         ChatStoreEvent::AnswerFailed { error } => {
                             conduit_components::announce::announce(
-                                crate::views::chat::blocks::error_text(error, &l10n),
+                                crate::views::chat::error_words::error_text(error, &l10n),
                                 conduit_components::announce::Priority::High,
                                 cx,
                             );

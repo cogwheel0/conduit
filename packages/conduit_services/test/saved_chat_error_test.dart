@@ -3,13 +3,16 @@ library;
 
 import 'dart:io';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' show MessageBlockKind;
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/message_blocks.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -64,5 +67,30 @@ void main() {
     expect(block.errorName, 'Study');
     expect(block.serverWords, 'No model for [REDACTED].');
     expect(block.error, isNot(contains(key)));
+  });
+
+  test('a failed answer names its connection, but for a provider of no known '
+      'kind', () {
+    for (final (kind, name, shown) in const [
+      ('Ollama', 'Home Ollama', 'Home Ollama'),
+      ('Ollama', null, 'Ollama'),
+      (AnswerSource.genericKind, null, null),
+    ]) {
+      final block = MessageBlocks()
+          .forMessage(
+            ChatMessage(
+              id: 'a1',
+              role: 'assistant',
+              content: '',
+              timestamp: DateTime(2026),
+              error: answerErrorFor(
+                AnswerErrorCode.unreachable,
+                AnswerSource(kind, name: name),
+              ),
+            ),
+          )
+          .firstWhere((b) => b.kind == MessageBlockKind.error);
+      expect((block.type, block.errorName), ('failure.unreachable', shown));
+    }
   });
 }

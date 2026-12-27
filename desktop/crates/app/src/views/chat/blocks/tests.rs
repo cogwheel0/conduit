@@ -1,5 +1,6 @@
 use super::*;
 use crate::stores::chat::empty_block;
+use crate::views::words::apple_error_text;
 
 /// A finished answer whose paced text is still being released has no
 /// Run: the drain crosses the chunk threshold, after which the same
@@ -121,7 +122,6 @@ fn the_core_shared_error_wording_cases() {
                 ),
                 "savedServersUnread" => (Some("savedServersUnread"), l10n.saved_servers_unread()),
                 // Read back by its English sentence, so that is held here too.
-                // Only one that names no file and no number has a type.
                 "fileRefused" => [
                     (
                         "attachedElsewhere",
@@ -133,18 +133,33 @@ fn the_core_shared_error_wording_cases() {
                         english.file_refusal_not_regenerated(),
                         l10n.file_refusal_not_regenerated(),
                     ),
+                    (
+                        "tooManyImages",
+                        english.file_refusal_too_many_images(4),
+                        l10n.file_refusal_too_many_images(4),
+                    ),
+                    (
+                        "fileTooLarge",
+                        english.file_refusal_file_too_large("tides.pdf", 8),
+                        l10n.file_refusal_file_too_large("tides.pdf", 8),
+                    ),
                 ]
                 .into_iter()
                 .find(|(_, stored, _)| content == Some(stored))
-                .map_or(
-                    (None, "its German sentence".to_string()),
-                    |(kind, _, words)| (Some(kind), words),
+                .map(|(kind, _, words)| (Some(kind), words))
+                .unwrap_or_else(|| panic!("{} is new: give its reason", case.name)),
+                "directModelTooManyImages" => (
+                    Some("directTooManyImages"),
+                    l10n.direct_model_too_many_images(),
                 ),
-                "directModelTooManyImages" => (None, l10n.direct_model_too_many_images()),
-                "directToolLoopNoAnswer" => (None, l10n.direct_tool_loop_no_answer()),
-                "chatDataControlsResponseRunning" => {
-                    (None, l10n.chat_data_controls_response_running())
-                }
+                "directToolLoopNoAnswer" => (
+                    Some("directToolLoopNoAnswer"),
+                    l10n.direct_tool_loop_no_answer(),
+                ),
+                "chatDataControlsResponseRunning" => (
+                    Some("replyStillRunning"),
+                    l10n.chat_data_controls_response_running(),
+                ),
                 "serverText" => (None, content.unwrap().to_string()),
                 "generic" => (None, l10n.desktop_something_went_wrong()),
                 other => panic!("{other} is new: say what the Mac shows for it"),
@@ -152,6 +167,14 @@ fn the_core_shared_error_wording_cases() {
             let mut block = empty_block(MessageBlockKind::Error);
             block.error = content.map(str::to_string);
             block.r#type = kind.map(str::to_string);
+            match kind {
+                Some("tooManyImages") => block.error_limit = Some(4),
+                Some("fileTooLarge") => {
+                    block.error_name = Some("tides.pdf".into());
+                    block.error_limit = Some(8);
+                }
+                _ => {}
+            }
             (case.name.clone(), same(error_text(&block, &l10n), words))
         })
         .collect();
@@ -160,29 +183,74 @@ fn the_core_shared_error_wording_cases() {
 
 /// Cases on which the desktop differs from the core; their row is in
 /// docs/parity/desktop.md.
-const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[
-    (
-        "Direct: a provider that refuses too many images",
-        STORED_TEXT,
-    ),
-    (
-        "Apple: a refusal for too many images, as a Direct binding",
-        STORED_TEXT,
-    ),
-    ("Direct: a model that kept calling tools", STORED_TEXT),
-    ("Direct: more images than a message takes", STORED_TEXT),
-    ("Direct: a file named in the sentence", STORED_TEXT),
-    (
-        "Open WebUI: a held regeneration while a reply still runs",
-        STORED_TEXT,
-    ),
-    (
-        "kept odd case: whitespace content is shown as it is, not as the generic sentence",
-        "the desktop says the plain sentence for an error of spaces alone",
-    ),
-];
+const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[(
+    "kept odd case: whitespace content is shown as it is, not as the generic sentence",
+    "the desktop says the plain sentence for an error of spaces alone",
+)];
 
-const STORED_TEXT: &str = "the services name no type for it, so the desktop shows the stored text";
+/// The core's sentence for each code an answer's error stores, from the
+/// German strings, with what the server said on a line of its own; the stored
+/// words for a code this window does not know.
+#[test]
+fn the_core_shared_failure_cases() {
+    use crate::shared_cases::{file, same, str_at, verdict};
+    const FILE: &str = "transcript/error_wording.json";
+    const NAME: &str = "home Ollama";
+    let l10n = L10n::new("de");
+    let strings: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lib/l10n/app_de.arb"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let said = |key: &str, words: &str| {
+        let line = strings[key].as_str().unwrap();
+        let named = line.replace("{words}", words).replace("{name}", NAME);
+        named.replacen(
+            "home",
+            if named.starts_with("home") {
+                "Home"
+            } else {
+                "home"
+            },
+            1,
+        )
+    };
+    let cases = file(FILE);
+    let results = cases["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| {
+            let case = case.as_object().unwrap();
+            let code = str_at(case, "code").unwrap();
+            let mut block = empty_block(MessageBlockKind::Error);
+            block.error = Some("The stored English.".into());
+            block.r#type = Some(format!("failure.{code}"));
+            block.error_name = Some(NAME.into());
+            block.server_words = str_at(case, "words").map(str::to_string);
+            let mut want = said(str_at(case, "key").unwrap(), "");
+            if let Some(words) = str_at(case, "words") {
+                want = format!("{want}\n{}", said("answerErrorServerSays", words));
+            }
+            (code.to_string(), same(error_text(&block, &l10n), want))
+        })
+        .collect();
+    verdict(FILE, results, &[]);
+    // A provider of no known kind, without a name.
+    let mut unnamed = empty_block(MessageBlockKind::Error);
+    unnamed.r#type = Some("failure.unreachable".into());
+    for (language, start) in [("en", "The provider "), ("de", "„Anbieter“ ")] {
+        let said = error_text(&unnamed, &L10n::new(language));
+        assert!(said.starts_with(start), "{said}");
+    }
+    let newer = cases["unknownFailure"].as_object().unwrap();
+    let mut block = empty_block(MessageBlockKind::Error);
+    block.error = str_at(newer, "content").map(str::to_string);
+    block.r#type = Some(format!("failure.{}", str_at(newer, "code").unwrap()));
+    assert_eq!(Some(error_text(&block, &l10n)), block.error);
+}
 
 #[test]
 fn a_file_an_answer_was_refused_for_is_worded_here() {
