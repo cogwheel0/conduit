@@ -753,6 +753,10 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
     is_hermes_agent_id(&model.id)
 }
 
+/// The agent a Hermes connection answers with unless another is picked
+/// (`kHermesDefaultModelId`): offered while Hermes is set up, reachable or not.
+pub const HERMES_DEFAULT_AGENT: &str = "hermes:agent:default";
+
 pub fn is_hermes_agent_id(id: &str) -> bool {
     id.starts_with("hermes:agent:")
 }

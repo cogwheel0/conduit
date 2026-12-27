@@ -835,6 +835,8 @@ pub struct SidebarFrame {
     /// Opens the account menu.
     on_account: Option<ClickHandler>,
     on_compose: Option<ClickHandler>,
+    /// New Chat's keys do what the button does, so its tooltip names them.
+    compose_keys: bool,
     /// What the account button is, for its tooltip and description, when
     /// it is not an account (Hermes alone: the connection switcher).
     account_role: Option<SharedString>,
@@ -862,6 +864,7 @@ impl SidebarFrame {
             on_clear_search: None,
             on_account: None,
             on_compose: None,
+            compose_keys: true,
             account_role: None,
             width: None,
             head_focus: None,
@@ -915,6 +918,10 @@ impl SidebarFrame {
     }
     pub fn on_compose(mut self, h: ClickHandler) -> Self {
         self.on_compose = Some(h);
+        self
+    }
+    pub fn compose_keys(mut self, same: bool) -> Self {
+        self.compose_keys = same;
         self
     }
 }
@@ -1176,7 +1183,7 @@ impl RenderOnce for SidebarFrame {
         });
         let compose_size = m.glass_button;
         let compose = GlassButton::new("sidebar-compose", IconName::SquarePen, st.new_chat.clone())
-            .shortcut(keys.new_chat.clone())
+            .shortcut(keys.new_chat.clone().filter(|_| self.compose_keys))
             .on_click(
                 self.on_compose
                     .unwrap_or_else(|| std::rc::Rc::new(|_, _, _| {})),
@@ -1248,7 +1255,12 @@ impl RenderOnce for SidebarFrame {
                             .when(!has_switcher, |d| d.overflow_hidden())
                             .children(leading),
                     )
-                    .child(compose),
+                    .child(
+                        div()
+                            .debug_selector(|| "sidebar-compose".into())
+                            .flex_none()
+                            .child(compose),
+                    ),
             )
     }
 }
