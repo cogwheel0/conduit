@@ -45,6 +45,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 
 import '../../notes/providers/notes_providers.dart';
+import '../../notes/utils/note_from_chat.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
@@ -86,7 +87,6 @@ import 'package:conduit_core/models/toggle_filter.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
-import '../../../shared/services/navigation_service.dart';
 import '../../../core/services/media_upload_controller.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 
@@ -6629,7 +6629,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _controller.clear();
     _hidePromptOverlay();
     ConduitHaptics.success();
-    NavigationService.router.go('/notes/${note.id}');
+    openNoteFromChat(note.id);
   }
 }
 

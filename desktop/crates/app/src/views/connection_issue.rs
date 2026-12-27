@@ -1,9 +1,8 @@
 //! The phone's Connection Issue (`connection_issue_page.dart`), in the
 //! setup window: the active account kept its session, but its server turns
-//! it away. Most often a sign-in proxy in front of the server whose session
-//! expired, which Sign In to Proxy Again renews in place (the proxy's page
-//! in a browser window, `shell/sso.rs`, then `auth.renewProxy` into the same
-//! account). Try Again checks the kept session again (`auth.retry`); Sign
+//! it away. A sign-in proxy whose sign-in ended keeps the chats open instead
+//! (`proxy_sign_in_again.rs`); an account that is here all the same and has
+//! one can renew it from here too. Try Again checks the kept session again (`auth.retry`); Sign
 //! Out leaves the account, as everywhere else.
 //!
 //! Nothing here signs out by itself: the account, its chats and its sign-in
@@ -15,14 +14,15 @@ use std::rc::Rc;
 use conduit_components::views::kit::Button;
 use conduit_components::views::onboarding::title_block;
 use conduit_daemon::RpcError;
-use conduit_protocol::{AuthSnapshot, ExternalAuthCompletion, NoParams, methods};
+use conduit_protocol::{AuthSnapshot, NoParams, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, AsyncWindowContext, ClickEvent, Context, Role, WeakEntity, Window, div, px};
 
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sso::{SsoOutcome, run_proxy_sso};
+use crate::shell::sso::run_proxy_sso;
 use crate::stores::Stores;
 use crate::views::forms::{form_buttons, form_error, form_note};
+use crate::views::proxy_sign_in_again::{Renewal, renew};
 use crate::views::sign_in::server_chip;
 use crate::views::words;
 
@@ -252,48 +252,24 @@ impl ConnectionIssueView {
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let completion = match outcome.await {
-                    SsoOutcome::Captured {
-                        origin,
-                        cookies,
-                        token,
-                    } => ExternalAuthCompletion {
-                        origin,
-                        cookies,
-                        token,
-                        account,
-                    },
-                    SsoOutcome::Cancelled => {
-                        let _ = this.update(cx, |s, cx| {
-                            if s.answers(id) {
-                                s.busy = Busy::Idle;
-                                cx.notify();
-                            }
-                        });
-                        return;
-                    }
-                    _ => {
-                        let _ = this.update(cx, |s, cx| {
-                            if s.answers(id) {
-                                s.busy = Busy::Idle;
-                                s.tries += 1;
-                                s.failed_here(false, cx);
-                                cx.notify();
-                            }
-                        });
-                        return;
-                    }
-                };
-                // The browser flow can take minutes: what it captured is
-                // never sent once the page has moved on to another account.
-                if !this.update(cx, |s, _| s.answers(id)).unwrap_or(false) {
-                    return;
-                }
-                let result = rpc.call::<methods::AuthRenewProxy>(&completion).await;
+                let renewal = renew(outcome, account, rpc, || {
+                    this.update(cx, |s, _| s.answers(id)).unwrap_or(false)
+                })
+                .await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.answers(id) {
-                        s.settle(result, cx)
+                    if !s.answers(id) {
+                        return;
                     }
+                    match renewal {
+                        Renewal::Answered(result) => s.settle(*result, cx),
+                        Renewal::Cancelled => s.busy = Busy::Idle,
+                        Renewal::Failed => {
+                            s.busy = Busy::Idle;
+                            s.tries += 1;
+                            s.failed_here(false, cx);
+                        }
+                    }
+                    cx.notify();
                 });
             },
         )

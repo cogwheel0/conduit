@@ -272,6 +272,8 @@ console.log(JSON.stringify([
       'no such part': 'hash #nowhere',
       'outside': 'open https://harbour.example/tides _blank',
       'two slashes': 'open https://harbour.example/tides _blank',
+      'a part, in full':
+          'open https://tides.example/boards/today.html#end _blank',
       'mail':
           'open mailto:harbour@example.test?subject=Tides%20%26%20wind _blank',
       'drawing': 'open https://harbour.example/svg _blank',
@@ -349,6 +351,70 @@ console.log(JSON.stringify([
       'kept by cancelBubble': 'hash #end, scroll end',
       'not bubbling': 'hash #end, scroll end',
       'another made while handled': 'left, hash #end, scroll end',
+    });
+  });
+
+  group('on Android, in a page with the network,', () {
+    /// The page's links under both its scripts, at [address], in a browser that
+    /// counts a tap just now or not.
+    Map<String, dynamic>? tapped({
+      required bool active,
+      String address = 'about:srcdoc',
+    }) {
+      final page = webEmbedPage('<p>x</p>', network: WebEmbedNetwork.allowed)!;
+      final own = RegExp('<script>(.*?)</script>', dotAll: true)
+          .firstMatch(ComposedPage(page).frame)![1]!;
+      return _tapped('''
+const at = new URL(${jsonEncode(address)});
+location.href = at.href;
+location.protocol = at.protocol;
+document.baseURI = at.protocol === 'about:' ? '$kWebEmbedBaseUrl' : at.href;
+Object.defineProperty(navigator, 'userActivation',
+  {value: {isActive: $active}, configurable: true});
+$webEmbedLinksScriptForAndroid
+$own''');
+    }
+
+    test('a tapped link asks for a window, and the page stays', () {
+      final did = tapped(active: true);
+      if (did == null) return;
+      check(did.values.where((what) => what == 'left')).length.equals(4);
+      for (final (name, wanted) in [
+        ('outside', 'open https://harbour.example/tides _blank'),
+        ('two slashes', 'open https://harbour.example/tides _blank'),
+        ('drawing', 'open https://harbour.example/svg _blank'),
+        ('in a closed one', 'open https://harbour.example/tides _blank'),
+        // Scrolled to once, though two scripts hear of it.
+        ('part', 'hash #end, scroll end'),
+        // The app's page has nothing beside it.
+        ('beside', ''),
+        ('no link', 'left'),
+        ('cancelled', ''),
+      ]) {
+        check(because: name, did[name]).equals(wanted);
+      }
+      check(webEmbedWindowLink((did['mail'] as String).split(' ')[1]))
+          .equals('mailto:harbour@example.test?subject=Tides%20%26%20wind');
+    });
+
+    test('a link that a script follows by itself is left to the browser', () {
+      final did = tapped(active: false);
+      if (did == null) return;
+      check(did.values.where((what) => '$what'.contains('open'))).isEmpty();
+      check(did['outside']).equals('left');
+      check(did['part']).equals('hash #end, scroll end');
+    });
+
+    test('a site leads on by its own addresses too', () {
+      final did = tapped(
+        active: true,
+        address: 'https://tides.example/boards/today.html',
+      );
+      if (did == null) return;
+      check(did['beside'])
+          .equals('open https://tides.example/boards/other.html _blank');
+      // Its own page, where the browser scrolls.
+      check(did['a part, in full']).equals('left');
     });
   });
 

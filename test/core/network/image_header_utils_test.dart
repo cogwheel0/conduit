@@ -150,13 +150,15 @@ void main() {
           customHeaders: customHeaders,
         ),
         workerManager: workerManager,
+        authToken: token,
         suppressCookieCustomHeader: suppressCookieCustomHeader,
       );
       addTearDown(api.dispose);
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(api),
-          authTokenProvider3.overrideWithValue(token),
+          // Another account's, as in the moment of a switch.
+          authTokenProvider3.overrideWithValue('another-account'),
         ],
       );
       addTearDown(container.dispose);
@@ -477,6 +479,7 @@ void main() {
           url: 'https://openwebui.example.com',
         ),
         workerManager: workerManager,
+        authToken: 'account-token',
       );
       final container = ProviderContainer(
         overrides: [
@@ -563,6 +566,7 @@ void main() {
         url: 'https://openwebui.example.com',
       ),
       workerManager: workerManager,
+      authToken: 'account-token',
     );
     final container = ProviderContainer(
       overrides: [

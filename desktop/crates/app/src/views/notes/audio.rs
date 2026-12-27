@@ -13,6 +13,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use conduit_components::announce::Says as _;
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_daemon::http::HttpClient;
 use gpui_kit::prelude::*;
@@ -357,7 +358,7 @@ pub fn progress(
                 .role(Role::Status)
                 .text_size(px(m.small))
                 .text_color(r.danger)
-                .child(words.failed.clone())
+                .says(words.failed.clone())
                 .into_any_element();
         }
         Phase::Loading => {
@@ -366,7 +367,7 @@ pub fn progress(
                 .role(Role::Status)
                 .text_size(px(m.small))
                 .text_color(r.text_subtle)
-                .child(words.loading.clone())
+                .says(words.loading.clone())
                 .into_any_element();
         }
         Phase::Ready => {}

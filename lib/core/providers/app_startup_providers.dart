@@ -875,15 +875,6 @@ class AppStartupFlow extends _$AppStartupFlow {
         .clearQueuedForcedRefresh();
   }
 
-  void _applyCurrentAuthTokenToApi(ApiService api) {
-    final authToken = ref.read(authTokenProvider3);
-    if (authToken == null || authToken.isEmpty) {
-      return;
-    }
-    api.updateAuthToken(authToken);
-    DebugLogger.auth('StartupFlow: Applied auth token to API');
-  }
-
   Duration _defaultModelPreloadDelay() {
     final latency = ref.read(connectivityServiceProvider).lastLatencyMs;
     final delayMs = latency < 0
@@ -1161,7 +1152,6 @@ class AppStartupFlow extends _$AppStartupFlow {
     }
 
     _ensureSocketAttached();
-    _applyCurrentAuthTokenToApi(api);
     _warmApiConnection(api);
     // Activate the active-chats sync (global chat:active handler + initial bulk
     // fetch) so the sidebar generating spinner is correct app-wide, including

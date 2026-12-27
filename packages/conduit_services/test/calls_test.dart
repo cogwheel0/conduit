@@ -613,6 +613,29 @@ void main() {
     await window.until(asked);
   });
 
+  test('words the window had not finished when the call is muted are sent, '
+      'and the call stays muted', () async {
+    await calls.start(CallStart(model: model));
+    await window.until(() => window.last?.phase == CallPhase.listening);
+    calls.report(
+      CallReport(
+        kind: CallReportKind.words,
+        listen: window.listens.single.listen,
+        text: 'when does the heron nest',
+      ),
+    );
+    await calls.mute();
+    await window.until(
+      () => provider.requests.any(
+        (messages) => messages.any(
+          (m) => '${m['content']}'.contains('when does the heron nest'),
+        ),
+      ),
+    );
+    expect(window.last?.muted, isTrue);
+    expect(window.listens, hasLength(1));
+  });
+
   test('with barge-in the user talks over the answer', () async {
     await runtime.container
         .read(appSettingsProvider.notifier)

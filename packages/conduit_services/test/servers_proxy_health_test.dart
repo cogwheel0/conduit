@@ -46,29 +46,6 @@ void main() {
     await container.read(authStateManagerProvider.future);
   });
 
-  test(
-    'a proxy refusal for the account in charge is its session expiring',
-    () async {
-      final status = ServersService(container).status();
-      await api.asked.future;
-      api.health.complete(HealthCheckResult.proxyAuthRequired);
-      await status;
-      check(manager.issues).equals(1);
-    },
-  );
-
-  test('a proxy refusal that comes back after another account took over is '
-      'not that account\'s', () async {
-    final status = ServersService(container).status();
-    await api.asked.future;
-    // Another account signs in while the check is out.
-    epoch = Object();
-    container.invalidate(openWebUiAuthSessionEpochProvider);
-    api.health.complete(HealthCheckResult.proxyAuthRequired);
-    await status;
-    check(manager.issues).equals(0);
-  });
-
   // #1860: the probe's client refused it before it left the device; the
   // status says so rather than "could not connect".
   test('a server Tailscale refused is told as such in the status', () async {
