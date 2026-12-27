@@ -999,8 +999,44 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     if (projections.isEmpty) return messages;
 
-    final restored = List<ChatMessage>.from(messages);
+    var restored = List<ChatMessage>.from(messages);
     final matched = <_HermesRunProjection>{};
+    // Hermes's own transcript has a row for each step of a turn, so there the
+    // turn is what a kept answer is joined to, not one message.
+    if (isNativeHermesConversation(conversation)) {
+      final turns = <HermesKeptTurn, _HermesRunProjection>{};
+      for (final projection in projections) {
+        final transportId = _hermesMessageTransportId(projection.message);
+        final at = messages.indexWhere(
+          (message) =>
+              message.role == 'assistant' &&
+              (message.id == projection.message.id ||
+                  transportId != null &&
+                      _hermesMessageTransportId(message) == transportId),
+        );
+        turns[projection.keptTurn(
+          at: at < 0 ? null : at,
+          takenOff: removedIds.contains(projection.message.id),
+        )] = projection;
+      }
+      final joined = joinHermesKeptTurns(messages, [...turns.keys]);
+      restored = [...joined.messages];
+      joined.found.forEach((turn, there) {
+        final projection = turns[turn]!;
+        matched.add(projection);
+        if (there.whole) {
+          if (projection.dispatchSettled) {
+            store.markRecoveryDelivered(projection);
+          }
+        } else if (!identical(there.answer, turn.answer)) {
+          store.update(
+            projection,
+            (answer) =>
+                answer.copyWith(statusHistory: there.answer.statusHistory),
+          );
+        }
+      });
+    }
     for (var index = 0; index < restored.length; index++) {
       final message = restored[index];
       if (message.role != 'assistant') continue;

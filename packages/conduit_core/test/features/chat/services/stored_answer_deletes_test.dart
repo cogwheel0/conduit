@@ -299,7 +299,7 @@ void main() {
     check(await delete(0)).equals(2);
     await sync();
     check(onServer()).deepEquals(['And egrets?']);
-    check(client.asked).deepEquals(['delete', 'delete', 'delete']);
+    check(client.asked).deepEquals(['delete', 'delete']);
   });
 
   test('the server deletes nothing before the question has its new place, also '

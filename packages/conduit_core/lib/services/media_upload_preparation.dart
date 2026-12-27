@@ -277,11 +277,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       // Removing the attachment stops its request, so the next file is not
       // held behind it.
       final cancelToken = CancelToken();
-      inflight.abortRequest = () {
-        if (!cancelToken.isCancelled) cancelToken.cancel('removed');
-      };
-      if (inflight.isCancelled) inflight.abortRequest!();
-      final record = await api.uploadFile(
+      var sentWhole = false;
+      final answered = api.uploadFile(
         bytes: bytes,
         filename: uploadName,
         fileId: fileId,
@@ -291,23 +288,42 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         imageSize: size,
         agentId: target.agentId,
         onProgress: (sent, total) {
+          if (total > 0) sentWhole = sent >= total;
           if (total > 0 && _isOperationActive(filePath, inflight)) {
             progress((sent / total).clamp(0, 0.99).toDouble());
           }
         },
         cancelToken: cancelToken,
       );
+      final leftBehind = Completer<Never>();
+      inflight.abortRequest = () {
+        if (sentWhole && inflight.givenUp) {
+          // The server may keep it by now: its answer says what to delete, and
+          // nothing here waits for that.
+          answered.then(
+            (record) => _deleteGivenUpUpload(record, accountId),
+            onError: (Object _) {},
+          );
+          if (!leftBehind.isCompleted) {
+            leftBehind.completeError(const MediaUploadCancelledException());
+          }
+        } else if (!cancelToken.isCancelled) {
+          cancelToken.cancel('removed');
+        }
+      };
+      if (inflight.isCancelled) inflight.abortRequest!();
+      final record = await Future.any([answered, leftBehind.future]);
+      inflight.abortRequest = null;
       _throwIfOperationNotActive(filePath, inflight);
       // The record is the uploading account's; another account in use
       // never gets it.
       _throwIfLibreChatAccountChanged(accountId);
-      final serverId = record['file_id'] is String
-          ? record['file_id'] as String
-          : fileId;
-      _ref.read(libreChatUploadedFilesProvider.notifier).record({
-        ...record,
-        'file_id': serverId,
-      });
+      final givenId = record['file_id'];
+      final serverId = givenId is String ? givenId : fileId;
+      final uploads = _ref.read(libreChatUploadedFilesProvider.notifier);
+      givenId is String
+          ? uploads.recordUpload(record)
+          : uploads.record({...record, 'file_id': serverId});
       _updatePreparedState(
         filePath: filePath,
         fileName: uploadName,
@@ -322,6 +338,21 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         await cleanupTerminalAttachmentFile(convertedPath);
       }
     }
+  }
+
+  void _deleteGivenUpUpload(Map<String, dynamic> record, String? accountId) {
+    // Another file can be attached from the same path by now: it has an id of
+    // its own.
+    if (!_ref.mounted ||
+        record['file_id'] is! String ||
+        _heldFileIds.contains(record['file_id'])) {
+      return;
+    }
+    unawaited(
+      _ref
+          .read(libreChatUnsentFilesProvider)
+          .deleteUpload(record, account: accountId),
+    );
   }
 
   Future<void> _prepareHermesAttachment({

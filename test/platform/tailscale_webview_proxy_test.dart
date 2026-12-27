@@ -632,6 +632,38 @@ void main() {
         }
       });
 
+      test('one that is refused while an embed waits for it holds nothing '
+          'shut', () {
+        for (final (first, mayLoad) in [(false, true), (null, false)]) {
+          for (final then in [no, unknown, never]) {
+            fakeAsync((time) {
+              final refusal = Completer<bool?>();
+              final answers = [() => refusal.future, then];
+              final (router, rules) = embeds(
+                takes: WebViewRules.everyHost,
+                apply: () => answers.length > 1
+                    ? answers.removeAt(0)()
+                    : answers.single(),
+              );
+              void read({required bool switchRead}) => router.updateState(
+                config: const TailscaleConfig(),
+                status: const TailscaleStatus(),
+                configLoaded: switchRead,
+              );
+              read(switchRead: false);
+              final own = ask(time);
+              expect(rules, hasLength(1));
+              read(switchRead: true);
+              time.flushMicrotasks();
+              expect(own(), isNull);
+              refusal.complete(first);
+              time.elapse(kTailscaleNodeWait * 3);
+              expect(own(), mayLoad, reason: 'first answered $first');
+            });
+          }
+        }
+      });
+
       test('one that was set, or may be, does until it is taken back', () {
         for (final first in [yes, unknown, never]) {
           expect(opens(first, no), isFalse);

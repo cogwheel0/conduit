@@ -50,6 +50,7 @@ import 'package:uuid/uuid.dart';
 import 'account_scope.dart';
 import 'accounts_service.dart';
 import 'event_bus.dart';
+import 'librechat_copy_error.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
 
@@ -726,12 +727,7 @@ final class LibreChatService {
       final copy = await copyLibreChatConversation(_container, request.id);
       return ChatForked(chatId: copy.id);
     } on LibreChatApiException catch (error) {
-      throw RpcError(
-        code: ConduitErrorCodes.serverError,
-        args: <String, String>{'detail': libreChatRefusalText(error)},
-        debugMessage:
-            'the chat could not be duplicated: ${libreChatRefusalText(error)}',
-      );
+      throw libreChatCopyError(error);
     }
   }
 }

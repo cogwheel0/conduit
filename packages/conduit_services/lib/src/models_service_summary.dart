@@ -99,6 +99,7 @@ ModelSummary Function(core.Model) _summarizer(
             ),
       device: tetherModelDeviceTag(model),
       logo: _logo(model),
+      comparable: comparisonOffers(container.read, model),
       agent: terminalAgentDto(
         model.id,
         // The server's metadata, copied as sent: only text names a terminal.

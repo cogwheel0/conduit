@@ -2972,7 +2972,7 @@ pub struct AutomationDraftState {
 ///    `reasoning`, `toolCalls`, `codeInterpreter` and `details`, any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group (`MessageBlockDto.group`);
-/// 5. `madeArtifacts` -- at most one;
+/// 5. `madeArtifacts`, then `madeItems` -- at most one of each;
 /// 6. `error` -- at most one;
 /// 7. `codeExecution` -- one per execution;
 /// 8. `sources` -- at most one;
@@ -3072,10 +3072,49 @@ pub enum MessageBlockKind {
     /// into the answer's text.
     #[serde(rename = "madeArtifacts")]
     MadeArtifacts,
+    /// The notes and canvases the answer made or changed with Open WebUI's
+    /// `manage_note` and `manage_canvas` tools, which its server keeps
+    /// (`MessageBlockDto.madeItems`): one chip each, under those of
+    /// `madeArtifacts`.
+    #[serde(rename = "madeItems")]
+    MadeItems,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// What a `MadeItemDto` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MadeItemKindDto {
+    #[serde(rename = "note")]
+    Note,
+    #[serde(rename = "canvas")]
+    Canvas,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A note or a canvas Open WebUI's server keeps, as an answer names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MadeItemDto {
+    pub kind: MadeItemKindDto,
+    pub id: String,
+    /// The model's words: plain text on one line, never markdown. May be
+    /// empty.
+    pub title: String,
+    /// Whether a click opens it: a note in the app's own Notes, by `id`; a
+    /// canvas in the browser, at `webAddress`. Otherwise the chip is its title
+    /// alone, and not a button.
+    #[serde(default)]
+    pub opens: bool,
+    /// The canvas in the server's web client, which asks for a sign-in; null
+    /// for a note, and where no browser can reach the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_address: Option<String>,
 }
 
 /// An artifact Open WebUI's server keeps, as an answer names it.
@@ -3290,6 +3329,9 @@ pub struct MessageBlockDto {
     /// `madeArtifacts`: in the order the answer last changed them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_artifacts: Option<Vec<MadeArtifactDto>>,
+    /// `madeItems`: in the order the answer last changed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_items: Option<Vec<MadeItemDto>>,
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6279,21 +6321,12 @@ pub struct ChatMessageDto {
     /// own answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regenerate_from: Option<String>,
-}
-
-/// One model's column of a Compare Models answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComparisonSlotDto {
-    /// Open WebUI's `modelIdx`.
-    pub index: i64,
-    /// The column's answers, oldest first: regenerating one column adds to
-    /// its own. The last is the one it shows.
-    #[serde(default)]
-    pub answer_ids: Vec<String>,
-    /// The model that answered, by id.
+    /// When this message was written, where a line saying so stands above it:
+    /// the chat's first message, the first of a day, and one after a pause.
+    /// Null for every other message, and for one whose time isn't known. The
+    /// host words it, so that "Today" stays right after midnight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub time_line_ms: Option<i64>,
 }
 
 /// One source an answer cites.
@@ -7708,6 +7741,21 @@ pub struct ShownChat {
     pub chat_id: Option<String>,
 }
 
+/// One model's column of a Compare Models answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonSlotDto {
+    /// Open WebUI's `modelIdx`.
+    pub index: i64,
+    /// The column's answers, oldest first: regenerating one column adds to
+    /// its own. The last is the one it shows.
+    #[serde(default)]
+    pub answer_ids: Vec<String>,
+    /// The model that answered, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
 /// A tool the server offers for a turn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -8839,12 +8887,16 @@ pub struct DiagramGradientDto {
 #[serde(rename_all = "camelCase")]
 pub struct DictationTarget {
     /// The chat's model, or null for the one stored chat `chatId` was saved
-    /// with, else the account's default.
+    /// with. Named neither, and no `note`, no server is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     /// The stored chat, for a window that shows no model in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+    /// Dictation into a note, which only its account's Open WebUI server may
+    /// write down, whatever else is named.
+    #[serde(default)]
+    pub note: bool,
 }
 
 /// Why transcribing on the device cannot run here now
@@ -14644,6 +14696,10 @@ pub struct ModelSummary {
     /// for every other model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Compare Models offers it (the core's `comparisonOffers`): one of the
+    /// account's own that the pickers show, which a comparison can hold.
+    #[serde(default)]
+    pub comparable: bool,
 }
 
 /// Reply to `models.list`.
@@ -32805,6 +32861,7 @@ pub mod conformance {
         "LocationCommand",
         "LocationReport",
         "MadeArtifactDto",
+        "MadeItemDto",
         "MarkUnread",
         "McpAppContext",
         "McpAppDto",
@@ -33703,6 +33760,7 @@ pub mod conformance {
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
             "MadeArtifactDto" => roundtrip::<super::MadeArtifactDto>(json),
+            "MadeItemDto" => roundtrip::<super::MadeItemDto>(json),
             "MarkUnread" => roundtrip::<super::MarkUnread>(json),
             "McpAppContext" => roundtrip::<super::McpAppContext>(json),
             "McpAppDto" => roundtrip::<super::McpAppDto>(json),
@@ -34288,7 +34346,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x9814f10d4214, // dto ChatMessageDto
+    0x494600030f61, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
@@ -34361,7 +34419,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xefda541974e2, // dto DiagramQuery
     0x2d33ee41b8f6, // dto DiagramSceneDto
     0x26a13bf65f1b, // dto DictationStatus
-    0x785606d4823a, // dto DictationTarget
+    0xc187bddf1cbb, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0x3dde62c49084, // dto DirectConnectionEdit
@@ -34601,6 +34659,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
     0xc0098bb9f996, // dto MadeArtifactDto
+    0x9cf38f2ccc85, // dto MadeItemDto
     0x1563b49db164, // dto MarkUnread
     0x82b2b1d2e12b, // dto McpAppContext
     0x88e0fcae1bda, // dto McpAppDto
@@ -34635,7 +34694,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0x3e6d7abefb12, // dto MessageBlockDto
+    0xcd1447670715, // dto MessageBlockDto
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -34653,7 +34712,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xfc0bb9255144, // dto ModelSummary
+    0x9fe0856786d3, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport
@@ -35045,10 +35104,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
     0x46e870e9663d, // enum LocationPermission
+    0xcfb09fb3dddd, // enum MadeItemKindDto
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0xcec97d8544ac, // enum MessageBlockKind
+    0x2894e1398b93, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'unicode_prefix.dart';
 
 /// Budgets for the configured secrets one provider error is checked against.
@@ -210,6 +212,17 @@ bool _sameLetter(int a, int b) {
   final lower = a | 0x20;
   return lower == (b | 0x20) && lower >= 0x61 && lower <= 0x7A;
 }
+
+/// [secrets], and each as JSON spells it where that needs escapes.
+Set<String> secretsAsSpelled(Iterable<String> secrets) => {
+  for (final secret in secrets) ...[
+    secret,
+    jsonEncode(secret).replaceAll(_quotes, ''),
+  ],
+};
+
+/// The quotes around a JSON string.
+final RegExp _quotes = RegExp(r'^"|"$');
 
 /// Whether [sensitiveValues] exceed the budgets above. A redaction given
 /// them must fail closed rather than drop any: a secret left out is shown.

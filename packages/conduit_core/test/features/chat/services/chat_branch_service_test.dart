@@ -1027,7 +1027,8 @@ void main() {
     );
     var calls = 0;
 
-    // It waits for the server, then is one the server refused.
+    // It waits for the server, then is one the server refused, whatever else
+    // of the chat still waits.
     for (final notReached in [true, false]) {
       await expectLater(
         service().cloneWhole(
@@ -1047,6 +1048,13 @@ void main() {
       if (change != null) {
         await db.outboxDao.markParked(change.seq, error: 'refused');
       }
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.deleteMessages,
+        chatId: 'c1',
+        payload: const {
+          kDeleteMessagesIdsKey: ['a2'],
+        },
+      );
     }
     check(calls).equals(0);
   });

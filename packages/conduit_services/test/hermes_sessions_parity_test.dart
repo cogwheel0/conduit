@@ -335,6 +335,26 @@ void main() {
     );
 
     test(
+      'Mark All as Read tells a proxy that found no server from a server that '
+      'failed',
+      () async {
+        for (final (status, code) in [
+          (502, ConduitErrorCodes.connectionFailed),
+          (503, ConduitErrorCodes.connectionFailed),
+          (504, ConduitErrorCodes.connectionFailed),
+          (500, ConduitErrorCodes.serverError),
+        ]) {
+          gateway.rest['GET /api/sessions'] = (_, _) =>
+              (status, {'detail': 'away'});
+          await expectLater(
+            hermes.markAllRead(),
+            throwsA(isA<RpcError>().having((e) => e.code, '$status', code)),
+          );
+        }
+      },
+    );
+
+    test(
       'Mark All as Read begun under another connection asks nothing',
       () async {
         listing([

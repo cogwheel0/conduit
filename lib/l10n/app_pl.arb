@@ -790,6 +790,7 @@
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
   "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceNeedsNewerAndroid": "Wymaga systemu Android 12 lub nowszego",
   "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
   "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
@@ -10798,7 +10799,7 @@
       }
     }
   },
-  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Może to też odczytać model, gdy ktoś użyje strony w czacie. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -11096,6 +11097,9 @@
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
+  "tailscaleAlwaysNotSavedNotConnected": "Nie zmieniono: opcja Zawsze wymaga Tailscale, a Tailscale nie jest połączony.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Nie zmieniono: opcja Zawsze wymaga Tailscale, który nie jest dołączony do tej kompilacji.",
+  "tailscaleAlwaysNotSavedNoRoute": "Nie zmieniono: opcja Zawsze wymaga Tailscale, ale Tailscale nie ma trasy do tego serwera.",
   "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale. Niektóre transmisje wideo na żywo na jego stronach internetowych nie działają.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",

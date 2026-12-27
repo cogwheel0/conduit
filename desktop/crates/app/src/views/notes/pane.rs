@@ -70,7 +70,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
-use crate::stores::dictation::{DictationEvent, DictationStore, Phase as DictationPhase, Target};
+use crate::stores::dictation::{DictationEvent, DictationStore, Phase as DictationPhase};
 use crate::stores::files::{FileRef, OpenWith, open_attachment, stage_file};
 use crate::stores::rpc::Rpc;
 use crate::voice::InputOverride;
@@ -308,13 +308,6 @@ impl NotePane {
                 let mut d = DictationStore::for_connection(connection, cx);
                 d.silence_about = Some(about);
                 d.set_input(InputOverride::current());
-                d.set_target(
-                    Target {
-                        keeps_recordings: false,
-                        ..Target::default()
-                    },
-                    cx,
-                );
                 d
             })
         };

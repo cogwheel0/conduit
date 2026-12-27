@@ -127,6 +127,7 @@ impl NotePane {
             page: self.page_asked,
         };
         self.ai = None;
+        let account = self.account_of_note(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result: Result<String, String> = async {
                 let path = staged.await?;
@@ -134,8 +135,11 @@ impl NotePane {
                 let http = http.ok_or("the daemon is not running")?;
                 let (tx, rx) = futures::channel::oneshot::channel();
                 conduit_daemon::runtime::shared().spawn(async move {
+                    let whose = TranscribeFor::Note {
+                        account: account.as_deref(),
+                    };
                     let result = http
-                        .transcribe(bytes.into(), Some("server"), TranscribeFor::Note)
+                        .transcribe(bytes.into(), Some("server"), whose)
                         .await
                         .map_err(|e| e.to_string());
                     let _ = tx.send(result);

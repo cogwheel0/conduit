@@ -11,11 +11,15 @@ part 'dictation.g.dart';
 abstract class DictationTarget with _$DictationTarget {
   const factory DictationTarget({
     /// The chat's model, or null for the one stored chat [chatId] was saved
-    /// with, else the account's default.
+    /// with. Named neither, and no [note], no server is offered.
     String? modelId,
 
     /// The stored chat, for a window that shows no model in it.
     String? chatId,
+
+    /// Dictation into a note, which only its account's Open WebUI server may
+    /// write down, whatever else is named.
+    @Default(false) bool note,
   }) = _DictationTarget;
 
   factory DictationTarget.fromJson(Map<String, dynamic> json) =>

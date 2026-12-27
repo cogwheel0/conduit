@@ -1421,7 +1421,7 @@ final class HermesService {
               connectionIdentity: identity,
               sessionId: sessionId,
             ),
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     // Hermes's rows carry no ids of their own, so each read names them
     // anew: what a window or a chat's scope already calls a message keeps
@@ -1558,7 +1558,7 @@ final class HermesService {
           paging.loadedRaw,
           modelId: kHermesDefaultModelId,
           trustedLocalDocumentKeys: trustedKeys,
-          sensitiveValues: service.config.sensitiveValues,
+          sensitiveValues: hermesSentSecrets(service),
         ),
       );
       return (
@@ -1622,7 +1622,7 @@ final class HermesService {
       prepended.raw,
       modelId: kHermesDefaultModelId,
       trustedLocalDocumentKeys: trustedKeys,
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     if (prepended.reset || !prepended.hasOlder) {
       // Nothing older remains (or the server reset its rows): the answer is
@@ -1875,18 +1875,24 @@ final class HermesService {
         debugMessage: error.message,
       );
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      throw RpcError(
-        code: switch (status) {
-          401 || 403 => ConduitErrorCodes.unauthorized,
-          404 => ConduitErrorCodes.notFound,
-          null => ConduitErrorCodes.connectionFailed,
-          _ => ConduitErrorCodes.serverError,
-        },
-        args: <String, String>{'status': '${status ?? ''}'},
-        debugMessage: 'Hermes request failed ($status)',
-        retryable: status == null || status >= 500,
-      );
+      throw _failed(error.response?.statusCode);
+    } on HermesDesktopHttpException catch (error) {
+      throw _failed(error.status);
     }
   }
+
+  /// A request answered with [status], or with nothing.
+  static RpcError _failed(int? status) => RpcError(
+    code: switch (status) {
+      401 || 403 => ConduitErrorCodes.unauthorized,
+      404 => ConduitErrorCodes.notFound,
+      // The last three: a proxy that can't reach the server behind it, or a
+      // gateway that is starting.
+      null || 502 || 503 || 504 => ConduitErrorCodes.connectionFailed,
+      _ => ConduitErrorCodes.serverError,
+    },
+    args: <String, String>{'status': '${status ?? ''}'},
+    debugMessage: 'Hermes request failed ($status)',
+    retryable: status == null || status >= 500,
+  );
 }

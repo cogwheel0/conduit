@@ -1723,6 +1723,7 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             .map(|n| n.authorization())
         else {
             log::info!("notification skipped: notifications are unavailable");
+            alerts::refused(&n.id, cx);
             return;
         };
         cx.spawn(async move |cx| {
@@ -1744,6 +1745,7 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             }
             if !auth.allows() {
                 log::info!("notification skipped: not allowed ({auth:?})");
+                cx.update(|cx| alerts::refused(&n.id, cx));
                 return;
             }
             let (accounts, asked) = raised_for;
