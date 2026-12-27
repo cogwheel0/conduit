@@ -394,8 +394,8 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     gone?.complete();
   }
 
-  /// Closes the drawer and completes once it has gone.
-  Future<void> _closeAndWait() {
+  @override
+  Future<void> closeAndWait() {
     if (!_shown) return Future.value();
     final gone = _gone ??= Completer<void>();
     close();
@@ -520,7 +520,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   /// was gone to meanwhile (a notification, a link), which stays uncovered.
   Future<bool> _goneFirst(NativeDrawerHandOffs handOffs) async {
     final shownAsked = handOffs.whereShown?.call();
-    await _closeAndWait();
+    await closeAndWait();
     return handOffs.whereShown?.call() == shownAsked;
   }
 
