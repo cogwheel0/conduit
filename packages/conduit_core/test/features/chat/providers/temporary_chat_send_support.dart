@@ -576,7 +576,17 @@ void _whatWasAgreedToCases(
         });
         addTearDown(watch.close);
       }
-      await regenerateMessage(container, asked.first.content, null);
+      await container.read(
+        effectiveDirectConnectionProfilesFutureProvider.future,
+      );
+      final onReef = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+      takeAgreedEarlierMessages(container, onReef);
+      await regenerateMessage(
+        container,
+        asked.first.content,
+        null,
+        agreed: onReef,
+      );
       await pumpEventQueue();
       if (stopped) {
         check(provider.asked).equals(0);

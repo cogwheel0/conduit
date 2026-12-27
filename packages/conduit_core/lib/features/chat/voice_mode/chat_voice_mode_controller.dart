@@ -581,7 +581,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             return;
           }
-          _resetRuntime();
+          _resetRuntime(firstTurn: agreed);
           _account?.close();
           _account = account;
           keepsAccount = true;
@@ -740,8 +740,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
               cancelIfRequested();
               if (startNewConversation) {
                 startNewChat(ref, modelForNewConversation: model);
-              } else if (takeAgreedEarlierMessages(ref, agreed)) {
-                _firstTurn = agreed;
+              } else {
+                takeAgreedEarlierMessages(ref, agreed);
               }
             },
           );
@@ -2474,8 +2474,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
   }
 
-  void _resetRuntime() {
-    _firstTurn = null;
+  void _resetRuntime({EarlierMessagesYes? firstTurn}) {
+    _firstTurn = firstTurn;
     _bargeInSettingSub?.close();
     _bargeInSettingSub = null;
     _selectedModelSub?.close();

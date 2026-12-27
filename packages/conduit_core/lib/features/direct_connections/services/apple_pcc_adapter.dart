@@ -176,6 +176,7 @@ final class ApplePccAdapter
         cancelToken.cancel('listener cancelled');
       }
     };
+    request.leaving(cancelToken);
     unawaited(
       _hostApi
           .start(
