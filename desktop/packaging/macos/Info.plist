@@ -70,7 +70,7 @@
 	<true/>
 
 	<!-- Dictation (the composer's mic, ⇧⌘L): the microphone, and this
-	     Mac's own speech recognition when Settings › Audio chooses it.
+	     Mac's own speech recognition when Settings › Voice chooses it.
 	     Asked for on first use; the audio stays on this Mac unless the
 	     server's engine is chosen. -->
 	<key>NSLocalNetworkUsageDescription</key>
@@ -78,7 +78,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Conduit listens when you dictate a message or talk in a voice call. A dictation's recording stays with your draft until you send it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Conduit turns what you dictate into text on this Mac when you choose On This Mac in Settings › Audio.</string>
+	<string>Conduit turns what you dictate into text on this Mac when you choose On This Mac in Settings › Voice.</string>
 
 	<!-- {{USER_LOCATION}}: asked only for a prompt that names it, while the
 	     Open WebUI account's location setting is on; translated in each

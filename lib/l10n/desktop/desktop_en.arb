@@ -3063,11 +3063,11 @@
   "@desktopRecordingActions": {
     "description": "Accessible name and tooltip of the button that opens a saved recording's menu. Title Case."
   },
-  "desktopSpeechRecognitionOff": "Speech Recognition is off for Conduit. Turn it on in System Settings, or choose another engine in Settings › Audio.",
+  "desktopSpeechRecognitionOff": "Speech Recognition is off for Conduit. Turn it on in System Settings, or choose another engine in Settings › Voice.",
   "@desktopSpeechRecognitionOff": {
     "description": "Shown when dictation on this Mac cannot start because speech recognition is turned off for the app in macOS."
   },
-  "desktopSpeechNotOnThisMac": "This Mac can’t recognize {language} on its own. Choose another language or engine in Settings › Audio.",
+  "desktopSpeechNotOnThisMac": "This Mac can’t recognize {language} on its own. Choose another language or engine in Settings › Voice.",
   "@desktopSpeechNotOnThisMac": {
     "description": "Shown when this Mac's own speech recognition cannot recognize the chosen transcription language without a network; language is a locale code, e.g. ko-KR.",
     "placeholders": {
@@ -3076,11 +3076,11 @@
       }
     }
   },
-  "desktopServerDoesNotTranscribe": "This chat’s server doesn’t transcribe speech. Choose another engine in Settings › Audio.",
+  "desktopServerDoesNotTranscribe": "This chat’s server doesn’t transcribe speech. Choose another engine in Settings › Voice.",
   "@desktopServerDoesNotTranscribe": {
     "description": "Shown when the server engine is chosen but the chat's backend does not transcribe speech."
   },
-  "desktopWhisperNeedsModel": "To transcribe with Whisper on this Mac, download a model in Settings › Audio first.",
+  "desktopWhisperNeedsModel": "To transcribe with Whisper on this Mac, download a model in Settings › Voice first.",
   "@desktopWhisperNeedsModel": {
     "description": "Shown when Whisper on this Mac is the chosen engine but no model has been downloaded yet."
   },
@@ -3088,9 +3088,9 @@
   "@desktopRecordingSaveFailed": {
     "description": "Shown when a dictation's audio could not be saved as it was recorded; a Try Again button follows."
   },
-  "desktopAudioSettingsButton": "Audio Settings…",
+  "desktopAudioSettingsButton": "Voice Settings…",
   "@desktopAudioSettingsButton": {
-    "description": "Button that opens Settings at its Audio pane. Title Case; the ellipsis says a window opens."
+    "description": "Button that opens Settings at its Voice page. Title Case; the ellipsis says a window opens."
   },
   "desktopMilliseconds": "{ms} ms",
   "@desktopMilliseconds": {
@@ -5898,7 +5898,7 @@
   },
   "desktopCallRealtimeUnavailable": "Realtime isn’t available for this chat, so this call takes turns.",
   "@desktopCallRealtimeUnavailable": {
-    "description": "A note in the voice call's strip when Settings › Audio chose Realtime calls but this chat cannot have one (its model's backend has no realtime voice, the chat is temporary, …): the call listens, sends and speaks in turn. Sentence case."
+    "description": "A note in the voice call's strip when Settings › Voice chose Realtime calls but this chat cannot have one (its model's backend has no realtime voice, the chat is temporary, …): the call listens, sends and speaks in turn. Sentence case."
   },
   "desktopCallElsewhere": "Voice call in another chat",
   "@desktopCallElsewhere": {
@@ -6032,7 +6032,7 @@
   },
   "desktopOnThisMac": "On This Mac",
   "@desktopOnThisMac": {
-    "description": "Settings › Audio: the speech engine that runs on this Mac (the phone's \"On Device\"); Settings › Direct Connections: the section of connections kept on this Mac. Title Case."
+    "description": "Settings › Voice: the speech engine that runs on this Mac (the phone's \"On Device\"); Settings › Direct Connections: the section of connections kept on this Mac. Title Case."
   },
   "desktopOnThisMacPc": "On This Computer",
   "@desktopOnThisMacPc": {
@@ -6040,7 +6040,7 @@
   },
   "desktopSttEngineWhisper": "Whisper on This Mac",
   "@desktopSttEngineWhisper": {
-    "description": "Settings › Audio › Speech Recognition: the choice that transcribes with a downloaded Whisper model on this Mac. Whisper is a product name."
+    "description": "Settings › Voice › Speech Recognition: the choice that transcribes with a downloaded Whisper model on this Mac. Whisper is a product name."
   },
   "desktopSttEngineWhisperPc": "Whisper on This Computer",
   "@desktopSttEngineWhisperPc": {
@@ -6048,19 +6048,19 @@
   },
   "desktopSpeechRecognition": "Speech Recognition",
   "@desktopSpeechRecognition": {
-    "description": "Settings › Audio › Speech to Text: the row with the pop-up that chooses the engine. Title Case."
+    "description": "Settings › Voice › Speech to Text: the row with the pop-up that chooses the engine. Title Case."
   },
   "desktopSilenceDuration": "Pause Length",
   "@desktopSilenceDuration": {
-    "description": "Settings › Audio › Speech to Text: the row with the stepper for how long a pause ends dictation. Title Case."
+    "description": "Settings › Voice › Speech to Text: the row with the stepper for how long a pause ends dictation. Title Case."
   },
   "desktopSilenceDurationDescription": "How long a pause ends dictation.",
   "@desktopSilenceDurationDescription": {
-    "description": "Settings › Audio, under Pause Length."
+    "description": "Settings › Voice, under Pause Length."
   },
   "desktopSecondsValue": "{seconds} s",
   "@desktopSecondsValue": {
-    "description": "Settings › Audio: a length in seconds beside a stepper, like 2.0 s.",
+    "description": "Settings › Voice: a length in seconds beside a stepper, like 2.0 s.",
     "placeholders": {
       "seconds": {
         "type": "double",
@@ -6070,15 +6070,15 @@
   },
   "desktopSpeechEngine": "Speech Engine",
   "@desktopSpeechEngine": {
-    "description": "Settings › Audio › Text to Speech: the row with the choice between this Mac's voices and the server's. Title Case."
+    "description": "Settings › Voice › Text to Speech: the row with the choice between this Mac's voices and the server's. Title Case."
   },
   "desktopServerSpeechUnavailable": "This server doesn’t speak text. Choose On This Mac to hear answers.",
   "@desktopServerSpeechUnavailable": {
-    "description": "Settings › Audio, under Text to Speech when Server is chosen but the server does not speak."
+    "description": "Settings › Voice, under Text to Speech when Server is chosen but the server does not speak."
   },
   "desktopNoSpeechHere": "Conduit can’t speak on this computer yet.",
   "@desktopNoSpeechHere": {
-    "description": "Settings › Audio, under Text to Speech on Windows and Linux, in place of its choices: Conduit has no way to speak there yet, neither with a voice of the computer's nor by playing the server's."
+    "description": "Settings › Voice, under Text to Speech on Windows and Linux, in place of its choices: Conduit has no way to speak there yet, neither with a voice of the computer's nor by playing the server's."
   },
   "desktopServerDoesNotSpeak": "This server doesn’t speak text.",
   "@desktopServerDoesNotSpeak": {
@@ -6086,7 +6086,7 @@
   },
   "desktopRealtimeVoice": "Realtime Voice",
   "@desktopRealtimeVoice": {
-    "description": "Settings › Audio › Voice Provider: the field for the voice the realtime model speaks with. Title Case."
+    "description": "Settings › Voice › Voice Provider: the field for the voice the realtime model speaks with. Title Case."
   },
   "desktopImportEllipsis": "Import…",
   "@desktopImportEllipsis": {
@@ -6747,9 +6747,9 @@
   "@desktopUsageMicrophone": {
     "description": "macOS privacy prompt text (Info.plist NSMicrophoneUsageDescription), shown by the system when Conduit first asks for the microphone: dictation into the message box, and voice calls. A dictation's recording is kept with the unsent draft. Sentence case, full sentences."
   },
-  "desktopUsageSpeechRecognition": "Conduit turns what you dictate into text on this Mac when you choose On This Mac in Settings › Audio.",
+  "desktopUsageSpeechRecognition": "Conduit turns what you dictate into text on this Mac when you choose On This Mac in Settings › Voice.",
   "@desktopUsageSpeechRecognition": {
-    "description": "macOS privacy prompt text (Info.plist NSSpeechRecognitionUsageDescription), shown by the system when Conduit first uses the Mac's own speech recognizer. 'On This Mac' is the speech-to-text choice in Settings › Audio; use the same words as that setting. Sentence case."
+    "description": "macOS privacy prompt text (Info.plist NSSpeechRecognitionUsageDescription), shown by the system when Conduit first uses the Mac's own speech recognizer. 'On This Mac' is the speech-to-text choice in Settings › Voice; use the same words as that setting. Sentence case."
   },
   "desktopUsageLocalNetwork": "Conduit connects to servers on your local network that you add, such as Open WebUI, model providers and MCP tool servers.",
   "@desktopUsageLocalNetwork": {
@@ -7381,7 +7381,7 @@
   },
   "desktopAutoPlaybackResponse": "Auto-Playback Response",
   "@desktopAutoPlaybackResponse": {
-    "description": "Settings › Audio switch (Open WebUI's Auto-Playback Response): finished answers are read aloud. Title Case."
+    "description": "Settings › Voice switch (Open WebUI's Auto-Playback Response): finished answers are read aloud. Title Case."
   },
   "desktopAutoPlaybackResponseDescription": "Read each answer aloud when it's finished.",
   "@desktopAutoPlaybackResponseDescription": {
@@ -7389,7 +7389,7 @@
   },
   "desktopSpeechAutoSendDescription": "Send your message as soon as dictation ends.",
   "@desktopSpeechAutoSendDescription": {
-    "description": "Description under the Auto-Send switch in Settings › Audio (Open WebUI's Instant Auto-Send After Voice Transcription)."
+    "description": "Description under the Auto-Send switch in Settings › Voice (Open WebUI's Instant Auto-Send After Voice Transcription)."
   },
   "desktopFolderAutomationBy": "By {name}",
   "@desktopFolderAutomationBy": {
