@@ -1754,7 +1754,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final errorColor = Theme.of(context).colorScheme.error;
     final accentColor = info.showsFailed
         ? errorColor
-        : conduitTheme.buttonPrimary;
+        : conduitTheme.accentTextOnTint;
+    final tint = info.showsFailed ? errorColor : conduitTheme.buttonPrimary;
     final card = queuedCard(
       failed: info.showsFailed,
       parentGone: info.parentGone,
@@ -1794,8 +1795,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       constraints: const BoxConstraints(maxWidth: 560),
       padding: const EdgeInsets.all(Spacing.md),
       decoration: BoxDecoration(
-        color: accentColor.withValues(alpha: 0.08),
-        border: Border.all(color: accentColor.withValues(alpha: 0.22)),
+        color: tint.withValues(alpha: 0.08),
+        border: Border.all(color: tint.withValues(alpha: 0.22)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -2664,7 +2665,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         ? CupertinoIcons.arrow_turn_down_right
                         : Icons.subdirectory_arrow_right,
                     size: IconSize.chip,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                   ),
                   const SizedBox(width: Spacing.xs),
                   Flexible(

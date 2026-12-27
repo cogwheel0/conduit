@@ -128,6 +128,113 @@ void main() {
     }
   });
 
+  test('colours, and what else KaTeX draws, are drawn', () {
+    const formulas = {
+      r'\color{red}{\text{✖ DANGER}}': 'fill="red"',
+      r'\textcolor{orange}{\text{WAIT}}': 'fill="orange"',
+      r'\color{#1fab54}x': 'fill="#1fab54"',
+      // As written, on a dark page too.
+      r'\color{black}{x}': 'fill="black"',
+      r'\redD{x}': 'fill="#e84d39"',
+      r'\colorbox{yellow}{$x$}': 'fill="yellow"',
+      r'\boldsymbol{\alpha}': 'NCM-BI-1D736',
+      r'\cancel{x}': 'menclose',
+      r'\bra{x}\ket{y}': 'data-mml-node="mo"',
+      r'\ce{H2O}': 'data-mml-node="msub"',
+      r'\begin{CD}A @>a>> B\end{CD}': 'mtable',
+      r'x \coloneqq y': 'data-mml-node="mo"',
+      r'\bm{x}\in\R': 'data-c="211D"',
+      r'\argmax_x f': 'data-mml-node="mo"',
+      r'\verb|a_b|': 'mtext',
+      r'\text{stra\ss e}': 'ß',
+    };
+    final drawn = _draw([...formulas.keys]);
+    if (drawn == null) return;
+    for (final (index, MapEntry(key: tex, value: part))
+        in formulas.entries.indexed) {
+      expect(drawn[index].svg, isNot(contains('merror')), reason: tex);
+      expect(drawn[index].svg, contains(part), reason: tex);
+    }
+  });
+
+  test('what a formula defines holds for it alone', () {
+    const alone = [r'\alpha', r'\color{red}x', r'x \label{a}', r'a := b'];
+    final drawn = _draw([
+      ...alone,
+      r'\renewcommand{\alpha}{y}\alpha',
+      r'\definecolor{red}{rgb}{0,0,1}\color{red}x',
+      r'\gdef\foo{x}\foo',
+      r'\newcommand{\R}{r}\R',
+      r'\mathtoolsset{centercolon=true}a := b',
+      r'\Newextarrow{\xfoo}{5,10}{0x21AA}\xfoo{a}',
+      ...alone,
+      r'\foo',
+      r'\xfoo{a}',
+    ]);
+    if (drawn == null) return;
+    String shapes(int index) =>
+        drawn[index].svg.replaceAll(RegExp(r'MJX-\d+-'), '');
+    expect(shapes(4), isNot(shapes(0)));
+    expect(shapes(5), contains('fill="#0000ff"'));
+    expect(shapes(6), isNot(contains('merror')));
+    expect(shapes(7), isNot(contains('merror')));
+    expect(shapes(9), isNot(contains('merror')));
+    for (final (index, tex) in alone.indexed) {
+      expect(shapes(10 + index), shapes(index), reason: tex);
+      expect(shapes(index), isNot(contains('merror')), reason: tex);
+    }
+    expect(shapes(14), contains('merror'));
+    expect(shapes(15), contains('merror'));
+  });
+
+  test('no picture holds a link, an address or a style of the formula', () {
+    const formulas = [
+      r'\href{https://a.test}{x}',
+      r'\url{https://a.test}',
+      r'\includegraphics{https://a.test/a.png}',
+      r'\require{html}\href{https://a.test}{x}',
+      r'\style{background:url(https://a.test)}{x}',
+      r'\htmlStyle{background:url(https://a.test)}{x}',
+      r'\class{a}{x}',
+      r'\unicode[url(https://a.test)]{x41}',
+      r'\bbox[url(https://a.test)]{x}',
+      r'\color{url(https://a.test)}{x}',
+      r'\colorbox{url(https://a.test)}{x}',
+      r'\fcolorbox{url(https://a.test)}{red}{x}',
+      r'\definecolor{q}{named}{url(https://a.test)}\color{q}x',
+      r'\mmlToken{mi}[href="https://a.test"]{x}',
+      r'\mmlToken{mi}[style="background:url(https://a.test)"]{x}',
+      r'\mmlToken{mi}[mathcolor="url(https://a.test)"]{x}',
+      r'\mmlToken{mglyph}[src="https://a.test/a.png"]{x}',
+      r'\mmlToken{mi}[fontfamily="url(https://a.test)"]{中}',
+    ];
+    final drawn = _draw(formulas);
+    if (drawn == null) return;
+    for (final (index, tex) in formulas.indexed) {
+      final (:svg, :asked) = drawn[index];
+      expect(svg, anyOf(isEmpty, contains('merror')), reason: tex);
+      expect(asked, isEmpty, reason: tex);
+    }
+  });
+
+  test('a command that calls itself ends, and the next formula is drawn', () {
+    const formulas = [
+      r'\newcommand{\a}{\a\a}\a',
+      r'\def\b#1{\b{#1#1}}\b{x}',
+      r'\newenvironment{e}{\begin{e}}{\end{e}}\begin{e}x\end{e}',
+      r'\def\d{\frac{\d}{x}}\d',
+      r'\def\d{\text{$\d$}}\d',
+    ];
+    // The page gives up on one after ten seconds, and the test with it.
+    final drawn = _draw([...formulas, r'\frac{x}{y}']);
+    if (drawn == null) return;
+    for (final (index, tex) in formulas.indexed) {
+      expect(drawn[index].svg, anyOf(isEmpty, contains('merror')), reason: tex);
+    }
+    expect(drawn.last.svg, startsWith('<svg'));
+    expect(drawn.last.svg, isNot(contains('merror')));
+  });
+
   test('the font parts are the pinned ones, and all of them ship', () {
     final folder = Directory('assets/mathjax_font');
     final readme = File('${folder.path}/README.md').readAsStringSync();

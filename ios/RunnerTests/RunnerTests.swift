@@ -795,7 +795,7 @@ class RunnerTests: XCTestCase {
       iconArgb: 0xFFB3B3B8,
       borderArgb: 0xFF3A3A3C,
       accentArgb: 0xFFF2F2F2,
-      onAccentArgb: 0xFF111111,
+      accentFillArgb: 0xFFF2F2F2,
       destructiveArgb: 0xFFFF453A
     ))
     let control = UISegmentedControl(items: ["System", "Dark"])
@@ -4264,9 +4264,7 @@ class RunnerTests: XCTestCase {
   func testAppIntentInvocationInterruptionIsExactlyOnceAndMarksDispatchedOwnershipIndeterminate() async {
     let completion = AppIntentInvocationCompletion()
     let responseTask = Task { () -> [String: Any] in
-      await withCheckedContinuation { continuation in
-        completion.install(continuation)
-      }
+      await withCheckedContinuation { completion.install($0) }
     }
 
     XCTAssertTrue(completion.beginDispatch())
@@ -4276,6 +4274,8 @@ class RunnerTests: XCTestCase {
 
     let response = await responseTask.value
     XCTAssertEqual(response["success"] as? Bool, false)
+    let said = appLocalized("appIntent.failed", "")
+    XCTAssertEqual(response["error"] as? String, said)
     XCTAssertEqual(
       response[appIntentNativeDispatchStateKey] as? String,
       appIntentNativeDispatchIndeterminate

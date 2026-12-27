@@ -463,7 +463,7 @@ class _HermesBotActivityDotState extends State<_HermesBotActivityDot>
       child: DecoratedBox(
         key: const ValueKey('hermes-bot-activity-dot'),
         decoration: BoxDecoration(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
           shape: BoxShape.circle,
         ),
         child: const SizedBox.square(dimension: 6),

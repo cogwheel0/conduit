@@ -319,7 +319,7 @@ class _HermesContextUsageSheetState
             ? theme.error
             : fraction >= 0.7
             ? theme.warning
-            : theme.buttonPrimary,
+            : theme.accentGraphic,
       ),
       const SizedBox(height: Spacing.xs),
       Row(
@@ -690,7 +690,7 @@ class _GaugeRow extends StatelessWidget {
           const SizedBox(height: Spacing.xxs),
           _Bar(
             fraction: fraction,
-            color: fraction >= 0.9 ? theme.warning : theme.buttonPrimary,
+            color: fraction >= 0.9 ? theme.warning : theme.accentGraphic,
           ),
           if (detail.isNotEmpty) ...[
             const SizedBox(height: Spacing.xxs),
@@ -719,7 +719,7 @@ class _Breakdown extends StatelessWidget {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     final palette = [
-      theme.buttonPrimary,
+      theme.accentGraphic,
       theme.info,
       theme.warning,
       theme.success,

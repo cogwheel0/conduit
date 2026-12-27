@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:conduit/features/chat/widgets/follow_up_suggestions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/color_tokens.dart' show withMinContrast;
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -330,18 +331,12 @@ void main() {
 
     await pumpBar(isBusy: false);
     final theme = tester.element(row).conduitTheme;
-    expect(
-      textColor(),
-      theme.buttonPrimary.withValues(
-        alpha: theme.buttonPrimary.a * FollowUpSuggestionRow.textTone,
-      ),
-    );
-    expect(
-      glyphColor(),
-      theme.buttonPrimary.withValues(
-        alpha: theme.buttonPrimary.a * FollowUpSuggestionRow.glyphTone,
-      ),
-    );
+    final page = theme.surfaceBackground;
+    for (final (color, contrast) in [(textColor(), 4.5), (glyphColor(), 3.0)]) {
+      expect(color, isNot(theme.accentText));
+      final drawn = Color.alphaBlend(color, page);
+      expect(withMinContrast(drawn, page, contrast), drawn, reason: 'reads');
+    }
     expect(
       tester
           .widget<Text>(find.descendant(of: row, matching: find.byType(Text)))

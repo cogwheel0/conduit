@@ -717,7 +717,7 @@ void main() {
       ['assets/icons/open_webui_tab.png', 'assets/icons/hermes_agent.png'],
     );
     expect(tabBar().currentIndex, 0);
-    expect(tabBar().tint, theme.buttonPrimary);
+    expect(tabBar().tint, theme.accentTextOnTint);
     expect(tabBar().split, isFalse);
 
     final button = find.descendant(

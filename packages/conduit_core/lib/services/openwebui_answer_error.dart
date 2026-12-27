@@ -4,6 +4,10 @@ import 'package:conduit_core/models/chat_message.dart';
 
 const String _kind = 'Open WebUI';
 
+/// The error an answer is given here when the server is taken to have stopped
+/// in the middle of it.
+const String kAnswerCutOffMessage = 'Connection lost. Please retry.';
+
 /// The error an answer keeps when Open WebUI says [content] about it: the one
 /// reading of a server's error. Whoever needs it later is handed this record,
 /// never the text alone, which says less.

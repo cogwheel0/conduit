@@ -218,7 +218,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
         AdaptiveButton(
           onPressed: () => Navigator.of(context).pop(_answer()),
           label: widget.confirmLabel ?? l10n.openWebUiPromptSubmit,
-          textColor: context.conduitTheme.buttonPrimary,
+          textColor: context.conduitTheme.accentText,
           style: AdaptiveButtonStyle.plain,
         ),
       ],

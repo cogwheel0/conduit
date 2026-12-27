@@ -9,6 +9,7 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
@@ -53,21 +54,23 @@ void main() {
     });
   }
 
-  test('a failed file says its reason, or its error where the app has no words '
-      'of its own', () {
+  test('a failed file says its reason, or that it was not uploaded where the '
+      'app has no words of its own', () {
     final l10n = lookupAppLocalizations(const Locale('de'));
-    String said(String? error, [FileRefusal? refusal]) => failedFileText(
-      l10n,
-      FileUploadState(
-        file: File('/tides.txt'),
-        fileName: 'tides.txt',
-        fileSize: 1,
-        progress: 0,
-        status: FileUploadStatus.failed,
-        error: error,
-        refusal: refusal,
-      ),
-    );
+    String said(String? error, [FileRefusal? refusal, String? server]) =>
+        failedFileText(
+          l10n,
+          FileUploadState(
+            file: File('/tides.txt'),
+            fileName: 'tides.txt',
+            fileSize: 1,
+            progress: 0,
+            status: FileUploadStatus.failed,
+            error: error,
+            refusal: refusal,
+            serverReason: server,
+          ),
+        );
     expect(said(kHttpsOnlyError), l10n.serverTakesFilesHttpsOnly);
     expect(
       said('kept', const FileRefusal(FileRefusalReason.pdfNotTaken)),
@@ -107,7 +110,24 @@ void main() {
       said(kHermesFilesOnlyInHermesChatsMessage),
       l10n.hermesFilesOnlyInHermesChats,
     );
-    expect(said(' Disk full '), 'Disk full');
-    expect(said(null), 'Upload failed');
+    for (final unsure in [
+      kUploadOutcomeUnknownError,
+      // As an earlier version stored it.
+      'Upload outcome is indeterminate; automatic retry disabled: '
+          'DioException [connection error]: null',
+      'Upload was interrupted after it started; automatic retry is disabled '
+          'because the server outcome is unknown.',
+    ]) {
+      expect(said(unsure), l10n.fileMayHaveArrived);
+    }
+    final sentence = l10n.workspaceKnowledgeUploadFailed;
+    expect(said('StateError: tides'), sentence);
+    expect(said(null), sentence);
+    expect(said('kept', null, 'Disk full'), '$sentence\nDisk full');
+    // One the app has words for keeps them alone.
+    expect(
+      said(kHttpsOnlyError, null, 'Disk full'),
+      l10n.serverTakesFilesHttpsOnly,
+    );
   });
 }

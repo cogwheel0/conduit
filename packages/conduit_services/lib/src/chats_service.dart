@@ -164,6 +164,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'answer_names.dart';
 import 'answer_presentations.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
@@ -267,6 +268,9 @@ abstract interface class ChatTurns {
 
   /// Messages of [chatId]'s open scope or app chat, or null if not open.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// The names of [chatId]'s answers being written, by id.
+  Map<String, String> writtenNames(String chatId);
 
   /// The live container open for [chatId], if any.
   ProviderContainer? scopeOf(String chatId);
@@ -711,6 +715,23 @@ final class ChatsService {
       }
     }
     return _listed();
+  }
+
+  /// The names the answers a window shows go by now. A Hermes bot's, and
+  /// those of a chat on another connection, are the chat's own: no model's
+  /// name changes them.
+  Future<AnswerNames> answerNames(AnswerNamesQuery query) async {
+    var id = query.chatId;
+    if (_moved(id) case final moved?) id = await moved;
+    final sessionId = _hermes == null ? null : hermesSessionOf(id);
+    final own =
+        sessionId != null &&
+        (_hermes!.chatState(sessionId).bot?.title != null ||
+            await _hermes.elsewhere(sessionId) != null);
+    return AnswerNames(
+      names: own ? const [] : answerNamesOf(_container, query.answers),
+      written: turns?.writtenNames(id) ?? const {},
+    );
   }
 
   /// Fetches the next older page of messages for a remotely paged chat.

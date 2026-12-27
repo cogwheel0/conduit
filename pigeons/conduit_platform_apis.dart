@@ -370,7 +370,7 @@ class PlatformNativeSheetTheme {
     required this.iconArgb,
     required this.borderArgb,
     required this.accentArgb,
-    required this.onAccentArgb,
+    required this.accentFillArgb,
     required this.destructiveArgb,
   });
 
@@ -384,7 +384,7 @@ class PlatformNativeSheetTheme {
   int iconArgb;
   int borderArgb;
   int accentArgb;
-  int onAccentArgb;
+  int accentFillArgb;
   int destructiveArgb;
 }
 

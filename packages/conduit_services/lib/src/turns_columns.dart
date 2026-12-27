@@ -109,7 +109,25 @@ extension _TurnColumns on TurnsService {
                   _endsAlone(turn, answer))
             id,
     ],
+    displayNames: _answerNames(session, turn),
   );
+
+  Map<String, String> _writtenNames(_ChatSession? session) =>
+      switch ((session, session?.turn)) {
+        (final session?, final turn?) => _answerNames(session, turn),
+        _ => const <String, String>{},
+      };
+
+  Map<String, String> _answerNames(_ChatSession session, _Turn turn) =>
+      writtenAnswerNames(_container, session.scope.conversation, {
+        for (final id in turn.answers)
+          if (TurnsService._answerOf(session, turn, id) case final answer?)
+            // Its placeholder may not name it yet; another column's never
+            // goes by this one.
+            id: answer.model == null && id == turn.messageId
+                ? answer.copyWith(model: turn.model)
+                : answer,
+      });
 
   /// The first column is over while others run on: it says so as each of them
   /// will, and `turn.finished` still waits for the last.
@@ -312,3 +330,7 @@ String? _liveWords(String? written, _Turn turn) {
           streaming: true,
         );
 }
+
+/// The metadata of a message with the name an answer's version was kept under.
+Map<String, dynamic>? _keptName(String? modelName) =>
+    modelName == null ? null : <String, dynamic>{'modelName': modelName};

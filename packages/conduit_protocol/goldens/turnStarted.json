@@ -3,5 +3,6 @@
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
   "companionIds": [],
-  "over": []
+  "over": [],
+  "displayNames": {}
 }

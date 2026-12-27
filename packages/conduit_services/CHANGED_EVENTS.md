@@ -89,6 +89,7 @@ can omit events. A dependency does not require both events to be delivered.
 | `channels.changed` | Refetch | No other signal |
 | `capabilities.changed` | Refetch | No other signal |
 | `models.changed` | Refetch | No other signal |
+| `models.renamed` | Refetch | No other signal |
 | `socket.health` | Refetch | No other signal |
 | `notifications.changed` | Refetch | No other signal |
 | `calendar.changed` | Refetch | No other signal |

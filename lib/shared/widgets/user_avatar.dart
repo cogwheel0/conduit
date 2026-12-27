@@ -138,7 +138,7 @@ class AvatarImage extends ConsumerWidget {
         height: size * 0.35,
         child: AdaptiveProgressIndicator(
           strokeWidth: 2,
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
         ),
       ),
     );

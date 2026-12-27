@@ -10517,7 +10517,7 @@
   "@accountsAddressConfirmTitle": {
     "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked with what is saved for the server."
   },
-  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it what is saved here for the server: an account's session, and its address's custom headers and client certificate, if there are any. Continue only if you trust this address.",
+  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it whatever of this is saved here for the server: an account's session, and its address's custom headers and client certificate. Continue only if you trust this address.",
   "@accountsAddressConfirmMessage": {
     "description": "Body of the confirmation shown before a new address of a saved Open WebUI server gets a saved account's session, or the custom headers or client certificate of the server's address, to check that it reaches the same server. It is shown for each of them alone, too. {host} is the new address's host name, with its port when it has one.",
     "placeholders": {
@@ -12481,6 +12481,189 @@
   "appIntentUnableSendImage": "Unable to send image",
   "@appIntentUnableSendImage": {
     "description": "iPhone: a shortcut could not send the image."
+  },
+  "appIntentSentPage": "Webpage attached in Conduit",
+  "@appIntentSentPage": {
+    "description": "Shortcuts and Siri, iPhone and Mac: what Send Link to Conduit gives back when the page was attached."
+  },
+  "appIntentSentVideo": "YouTube video attached in Conduit",
+  "@appIntentSentVideo": {
+    "description": "As appIntentSentPage, when a YouTube video's transcript was attached."
+  },
+  "appIntentSentLinkUnread": "Opening Conduit with the link (its content couldn't be read)",
+  "@appIntentSentLinkUnread": {
+    "description": "As appIntentSentPage, when the page's words were not attached: the link is in the message instead."
+  },
+  "appIntentImageAttached": "Image attached in Conduit",
+  "@appIntentImageAttached": {
+    "description": "Shortcuts and Siri, iPhone and Mac: what Send Image to Conduit gives back."
+  },
+  "appIntentNoText": "No text provided.",
+  "@appIntentNoText": {
+    "description": "Shortcuts and Siri, iPhone and Mac: Send to Conduit was given no text."
+  },
+  "appIntentNoLink": "No link provided.",
+  "@appIntentNoLink": {
+    "description": "Shortcuts and Siri, iPhone and Mac: Send Link to Conduit was given no link."
+  },
+  "appIntentLinkPromptPage": "Please summarize or analyze this page:",
+  "@appIntentLinkPromptPage": {
+    "description": "Put in the message box of the new chat that Send Link to Conduit opens for a web page; the page's words are attached, or the link follows."
+  },
+  "appIntentLinkPromptVideo": "Please summarize or analyze this video:",
+  "@appIntentLinkPromptVideo": {
+    "description": "As appIntentLinkPromptPage, for a YouTube video."
+  },
+  "appIntentFailed": "Conduit couldn't do that. Try again.",
+  "@appIntentFailed": {
+    "description": "Shortcuts and Siri on the iPhone: the request failed, with no more to say about why."
+  },
+  "appIntentBusy": "Conduit is still working on earlier requests. Try again.",
+  "@appIntentBusy": {
+    "description": "Shortcuts and Siri on the iPhone: too many earlier requests are still running."
+  },
+  "appIntentAlreadyDone": "Conduit has already done this.",
+  "@appIntentAlreadyDone": {
+    "description": "Shortcuts and Siri on the iPhone: the same request arrived twice and was done the first time."
+  },
+  "appIntentEarlierUnsure": "Conduit may not have finished this. Check Conduit, then try again.",
+  "@appIntentEarlierUnsure": {
+    "description": "Shortcuts and Siri on the iPhone: the same request arrived again after the app was closed in the middle of the first one, so it may or may not have been done."
+  },
+  "appIntentPhraseAsk": "Ask with {applicationName}",
+  "@appIntentPhraseAsk": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartChat": "Start chat in {applicationName}",
+  "@appIntentPhraseStartChat": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseOpenComposer": "Open composer in {applicationName}",
+  "@appIntentPhraseOpenComposer": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartVoiceCall": "Start voice call in {applicationName}",
+  "@appIntentPhraseStartVoiceCall": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseCall": "Call with {applicationName}",
+  "@appIntentPhraseCall": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseVoiceChat": "Begin voice chat in {applicationName}",
+  "@appIntentPhraseVoiceChat": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendText": "Send text to {applicationName}",
+  "@appIntentPhraseSendText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseShareText": "Share text with {applicationName}",
+  "@appIntentPhraseShareText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeText": "Summarize this in {applicationName}",
+  "@appIntentPhraseSummarizeText": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeLink": "Summarize link in {applicationName}",
+  "@appIntentPhraseSummarizeLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeLink": "Analyze link with {applicationName}",
+  "@appIntentPhraseAnalyzeLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendLink": "Send URL to {applicationName}",
+  "@appIntentPhraseSendLink": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendImage": "Send image to {applicationName}",
+  "@appIntentPhraseSendImage": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeImage": "Analyze image with {applicationName}",
+  "@appIntentPhraseAnalyzeImage": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSharePhoto": "Share photo to {applicationName}",
+  "@appIntentPhraseSharePhoto": {
+    "description": "What someone says to Siri on the iPhone for this shortcut. Names the app exactly once.",
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
   },
   "iosProfileAvatar": "Avatar",
   "@iosProfileAvatar": {
@@ -14667,6 +14850,10 @@
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  },
+  "fileMayHaveArrived": "The upload broke off. The file may already be on the server.",
+  "@fileMayHaveArrived": {
+    "description": "Under a file in the message box whose upload ended without an answer, beside a button retry: the connection broke off, or the app was closed, after the file may have arrived. Uploading it again can leave it on the server twice."
   },
   "mermaidPreviewTitle": "Mermaid Preview",
   "@mermaidPreviewTitle": {

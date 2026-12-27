@@ -50,7 +50,7 @@ void main() {
           timestamp: now,
           content: 'Part',
           isStreaming: true,
-          model: 'model-$slot',
+          model: 'lab/model-$slot',
           metadata: {
             'parentId': question.id,
             kMessageModelIdxMetadataKey: slot,
@@ -68,6 +68,13 @@ void main() {
         final notifier = runtime.container.read(chatMessagesProvider.notifier);
         notifier.setMessages([question, answer(0), answer(1)]);
         expect(turns.isRunning(chat.id), isTrue);
+        // Each column by the core's rule, as it is named once it is stored.
+        expect(
+          heard
+              .firstWhere((e) => e.event == ConduitEvents.turnStarted)
+              .payload['displayNames'],
+          {'slot-0': 'model-0', 'slot-1': 'model-1'},
+        );
         final other = 1 - shown;
         void reload({required bool writing, bool shownWriting = false}) {
           notifier.setMessages([
@@ -88,6 +95,8 @@ void main() {
                   id: 'slot-$other',
                   timestamp: now,
                   modelIdx: other,
+                  model: 'lab/retired',
+                  modelName: 'Old Helper',
                   content: writing ? 'Part' : 'Tree $other',
                 ),
               ],
@@ -103,6 +112,11 @@ void main() {
         // The column that ended says so by itself, the chat still answering.
         reload(writing: true);
         expect(turns.isRunning(chat.id), isTrue);
+        // Folded into a version, the other column goes by the name it stored.
+        expect(turns.writtenNames(chat.id), {
+          'slot-$shown': 'model-$shown',
+          'slot-$other': 'Old Helper',
+        });
         List<Object?> ids(List<EventEnvelope> to, String event) => [
           for (final e in to)
             if (e.event == event) e.payload['messageId'],

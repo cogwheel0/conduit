@@ -772,8 +772,10 @@ impl ChannelPane {
             let Ok(Ok(Some(path))) = rx.await else {
                 return;
             };
-            if let Err(e) = crate::stores::files::save_bytes_marked(reply.content.as_bytes(), &path)
-            {
+            let saved = cx.background_spawn(async move {
+                crate::stores::files::save_bytes_marked(reply.content.as_bytes(), &path)
+            });
+            if let Err(e) = saved.await {
                 log::warn!("app report not saved: {e}");
                 cx.update(|cx| {
                     let text = cx.l10n().desktop_channel_download_failed();

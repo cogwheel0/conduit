@@ -143,7 +143,7 @@
             </intent-filter>
 
             <!-- conduit://chat/{id} and conduit://new?q={text}, from any page
-                 or app (ConduitLinkIntent.kt). -->
+                 or app (ConduitLinks.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

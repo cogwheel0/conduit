@@ -170,7 +170,9 @@ Future<void> continueOpenWebUiAnswer(
   final socketSessionId = await _ensureConnectedSocketSessionId(socketService);
   requireOwner();
   if (socketSessionId == null) {
-    throw const ContinueAnswerNeedsConnection();
+    final httpsOnly = await api.leadsToHttps();
+    requireOwner();
+    throw ContinueAnswerNeedsConnection(httpsOnly: httpsOnly);
   }
 
   final admittedToolServers = <PersonalToolAdmission>[];

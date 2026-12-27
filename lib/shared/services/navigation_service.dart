@@ -135,6 +135,15 @@ class NavigationService {
         path.startsWith('/hermes-room/');
   }
 
+  /// Whether a page of the main pane other than the chat is shown, which only
+  /// somebody using the app opens.
+  static bool get showsPageBesideChat {
+    final route = currentRoute;
+    return route != null &&
+        _isMainPaneLocation(route) &&
+        Uri.tryParse(route)?.path != Routes.chat;
+  }
+
   /// Goes back to the main-pane page shown before the current one, or to
   /// [fallback] when there was none, such as after a link opened the app.
   static void returnToPreviousPage({required String fallback}) {

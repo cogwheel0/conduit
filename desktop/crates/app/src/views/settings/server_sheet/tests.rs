@@ -455,6 +455,7 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
         ("http://chat.example", true, "https://chat.example"),
         ("chat.example:80", true, "https://chat.example"),
     ] {
+        let before = checked().len();
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(yes))));
         on_sheet::<ServerSheet>(vcx, |s, w, cx| {
             s.edit(None, w, cx);
@@ -465,7 +466,7 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
             });
         });
         vcx.run_until_parked();
-        assert_eq!(checked().last().map(String::as_str), Some(url));
+        assert_eq!(checked()[before..], [url], "{typed}, {yes}");
     }
 }
 

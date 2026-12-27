@@ -339,7 +339,7 @@ class UtilitySelectionRow extends StatelessWidget {
                               ? CupertinoIcons.check_mark_circled_solid
                               : Icons.check_circle,
                           key: const ValueKey<String>('selected'),
-                          color: theme.buttonPrimary,
+                          color: theme.accentText,
                           size: IconSize.medium,
                         )
                       : const SizedBox.square(
