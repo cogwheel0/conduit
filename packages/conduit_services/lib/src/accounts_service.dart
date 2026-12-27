@@ -388,13 +388,14 @@ final class AccountsService {
   }
 
   /// Whether the LibreChat account in charge, [accountId], has a session, as
-  /// the one in use says: a credential store that can't be read ends none.
+  /// the one in use says: a credential store that can't be read ends none, and
+  /// one read again, as after a sign-in, isn't known to have none.
   bool? _hasLibreChatSession(String? accountId) =>
       switch (_container.read(libreChatSessionProvider)) {
         AsyncData(value: LibreChatSignedInState(:final account))
             when account.id == accountId =>
           true,
-        AsyncData(value: LibreChatNeedsSignIn(:final account))
+        AsyncData(value: LibreChatNeedsSignIn(:final account), isLoading: false)
             when account.id == accountId =>
           false,
         _ => null,
@@ -476,9 +477,12 @@ final class AccountsService {
       switch (_container.read(libreChatSessionProvider)) {
         AsyncData(value: LibreChatSignedInState()) =>
           LibreChatSessionPhase.signedIn,
-        AsyncData(value: LibreChatNeedsSignIn()) ||
-        AsyncError() => LibreChatSessionPhase.needsSignIn,
-        AsyncData(value: LibreChatNoAccount()) => LibreChatSessionPhase.none,
+        // Not while it is read again, as after a sign-in: the router waits
+        // too (`libreChatAuthNavigationStateProvider`).
+        AsyncData(value: LibreChatNeedsSignIn(), isLoading: false) ||
+        AsyncError(isLoading: false) => LibreChatSessionPhase.needsSignIn,
+        AsyncData(value: LibreChatNoAccount(), isLoading: false) =>
+          LibreChatSessionPhase.none,
         _ => LibreChatSessionPhase.loading,
       };
 
@@ -655,7 +659,7 @@ final class AccountsService {
     bool Function()? stillAdding;
     void Function()? endAddition;
     if (activeId != null) {
-      addition.begin(activeId);
+      addition.begin(PrimaryAccountRef.openWebUi(activeId));
       stillAdding = addition.stillInProgress();
       endAddition = addition.endLater();
     }
@@ -937,7 +941,7 @@ final class AccountsService {
     final origin = _container.read(accountAdditionOriginProvider);
     if (origin == null) return;
     final active = _container.read(settledActiveAccountIdProvider);
-    if (active != null && active != origin) {
+    if (active != null && origin != PrimaryAccountRef.openWebUi(active)) {
       _container.read(accountAdditionOriginProvider.notifier).end(origin);
     }
   }

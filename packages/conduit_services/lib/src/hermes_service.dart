@@ -58,14 +58,6 @@ String? hermesSessionOf(String chatId) =>
     ? chatId.substring('local:hermes_'.length)
     : null;
 
-/// A chat of another connection than the one in use, as it was last here.
-typedef HermesChatElsewhere = ({
-  String connection,
-  List<ChatMessage> messages,
-  String title,
-  Map<String, Object> metadata,
-});
-
 /// Implements `hermes.*` over the core's Hermes providers.
 ///
 /// The connection, its secrets and every session action go through the
@@ -81,7 +73,10 @@ final class HermesService {
     _connectionWatch = _container.listen<HermesBackendService?>(
       hermesApiServiceProvider,
       (previous, next) {
-        if (!identical(previous, next)) _forgetServer();
+        if (identical(previous, next)) return;
+        _forgetServer();
+        // What names the client in use names another now.
+        _announce();
       },
     );
     _serverWatch = _container.listen<String?>(
@@ -487,10 +482,10 @@ final class HermesService {
       }
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
-      final generation = _serverGeneration;
+      final generation = _generationNow;
       final began = _listBegins();
       final read = await _readLists();
-      if (generation == _serverGeneration) return _listed(read, began);
+      if (generation == _generationNow) return _listed(read, began);
       if (attempt == 2) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
@@ -613,6 +608,7 @@ final class HermesService {
         unread: session.unread == null
             ? null
             : session.unread! && !_readOnScreen(session),
+        connection: connection.row,
       );
 
   // ---------------------------------------------------------------------------
@@ -891,25 +887,6 @@ final class HermesService {
     _announce();
     return _sessionsAfterChange(generation);
   }
-
-  /// The sessions hidden from every list, newest first: Hidden Chats.
-  Future<HermesSessions> hidden() => _guard(() async {
-    if (_container.read(hermesApiServiceProvider) == null) {
-      return const HermesSessions();
-    }
-    _container.invalidate(hermesHiddenSessionsProvider);
-    final hidden = await readSettled(
-      _container,
-      hermesHiddenSessionsProvider.future,
-    );
-    return HermesSessions(
-      sessions: <HermesSessionDto>[
-        for (final session in hidden)
-          if (!_deleted.contains(session.id))
-            _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
-      ],
-    );
-  });
 
   /// Refuses what was asked under [generation] once another connection or
   /// server is in use: nothing it read is kept for the new one.
@@ -1303,7 +1280,11 @@ final class HermesService {
     final all = await _sessionsAfterChange(generation);
     return all.sessions.firstWhere(
       (s) => s.id == forked,
-      orElse: () => HermesSessionDto(id: forked, chatId: hermesChatId(forked)),
+      orElse: () => HermesSessionDto(
+        id: forked,
+        chatId: hermesChatId(forked),
+        connection: connection.row,
+      ),
     );
   });
 
@@ -1342,6 +1323,9 @@ final class HermesService {
     if (messages == null) throw HermesConnectionKey.otherGateway();
     return (
       connection: other.connection,
+      connectionName:
+          connection.nameOf(other.connection) ??
+          other.transcript.connectionName,
       messages: List<ChatMessage>.of(messages),
       title: transcript.title,
       metadata: transcript.metadata,

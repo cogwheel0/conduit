@@ -983,31 +983,31 @@
   "@system": {
     "description": "Option indicating the device/system default."
   },
-  "english": "Angličtina",
+  "english": "English",
   "@english": {
     "description": "Language name: English."
   },
-  "deutsch": "Němčina",
+  "deutsch": "Deutsch",
   "@deutsch": {
     "description": "Language name: German."
   },
-  "francais": "Francouzština",
+  "francais": "Français",
   "@francais": {
     "description": "Language name: French."
   },
-  "italiano": "Italština",
+  "italiano": "Italiano",
   "@italiano": {
     "description": "Language name: Italian."
   },
-  "espanol": "Španělština",
+  "espanol": "Español",
   "@espanol": {
     "description": "Language name: Spanish."
   },
-  "nederlands": "Nizozemština",
+  "nederlands": "Nederlands",
   "@nederlands": {
     "description": "Language name: Dutch."
   },
-  "russian": "Ruština",
+  "russian": "Русский",
   "@russian": {
     "description": "Language name: Russian."
   },
@@ -1015,19 +1015,19 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Čínština (zjednodušená)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Čínština (tradiční)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
-  "korean": "Korejština",
+  "korean": "한국어",
   "@korean": {
     "description": "Language name: Korean."
   },
-  "japanese": "Japonština",
+  "japanese": "日本語",
   "@japanese": {
     "description": "Language name: Japanese."
   },
@@ -1035,11 +1035,11 @@
   "@czech": {
     "description": "Language name: Czech."
   },
-  "slovak": "Slovenština",
+  "slovak": "Slovenčina",
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "Polština",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -1204,6 +1204,10 @@
   "usageLoadDuration": "Čas načtení modelu",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Rychlost podle Hermesu (poslední volání modelu)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "Některé kroky nehlásily využití, takže tyto údaje mohou být nižší.",
   "@usageIncomplete": {
@@ -3211,6 +3215,8 @@
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
   },
+  "channelReplies": "{count, plural, =1{1 odpověď} few{{count} odpovědi} other{{count} odpovědí}}",
+  "channelNoReplies": "Zatím žádné odpovědi",
   "channelMessageReact": "Reagovat",
   "@channelMessageReact": {
     "description": "Context menu option to add a reaction"
@@ -7688,6 +7694,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Zpráva ve složce {folderName}",
   "showModelNameInComposer": "Zobrazovat název modelu v poli zprávy",
   "showModelNameInComposerDescription": "Prázdné pole zprávy uvádí název vybraného modelu místo Conduitu.",
   "workspaceEditorAccountChanged": "Přihlášený účet se změnil, takže vaše změna nebyla uložena.",
@@ -8011,6 +8018,7 @@
   "answerErrorCallCutOff": "Hovor byl přerušen. Chcete-li pokračovat, začněte nový.",
   "answerErrorCallRefused": "Hlasová služba hovor nepřijala. Zkontrolujte její modely a hlas v nastavení.",
   "answerErrorServerSays": "{name} hlásí: „{words}“",
+  "answerErrorProvider": "„Poskytovatel“",
   "labsTitle": "Laboratoř",
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",

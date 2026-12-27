@@ -106,16 +106,21 @@ final class _LibreChatDb extends Notifier<AppDatabase?> {
   void open(AppDatabase db) => state = db;
 }
 
-/// A LibreChat session that stays loading, unless it is [state].
+/// A LibreChat session that stays loading, unless it is [state0] when it is
+/// first read.
 final class _LibreChatSession extends LibreChatSessionController {
   _LibreChatSession(this.state0);
 
-  final LibreChatSessionState? state0;
+  LibreChatSessionState? state0;
 
   @override
-  Future<LibreChatSessionState> build() => state0 == null
-      ? Completer<LibreChatSessionState>().future
-      : Future.value(state0!);
+  Future<LibreChatSessionState> build() {
+    final first = state0;
+    state0 = null;
+    return first == null
+        ? Completer<LibreChatSessionState>().future
+        : Future.value(first);
+  }
 }
 
 LibreChatAccount _libreChat(String id) => LibreChatAccount(
@@ -1028,14 +1033,23 @@ void main() {
       check(navigator.calls).deepEquals(['confirm']);
     });
 
+    for (final signedInAgain in [false, true]) {
     fakeTimeTest(
-      'a tap whose chats are still opening waits for them',
+      'a tap whose chats are still opening waits for them'
+      '${signedInAgain ? ', also after signing in again' : ''}',
       () async {
         final router = build(
           libreChat: true,
           activeLibreChatId: 'lc-1',
           libreChatChatsOpen: false,
+          libreChatSession: signedInAgain
+              ? LibreChatNeedsSignIn(_libreChat('lc-1'))
+              : null,
         );
+        if (signedInAgain) {
+          await container.read(libreChatSessionProvider.future);
+          container.invalidate(libreChatSessionProvider);
+        }
         final opening = router.openTap(
           tap(
             NotificationKind.chatCompletion,
@@ -1051,6 +1065,7 @@ void main() {
         check(navigator.calls).deepEquals(['librechat:conv-1']);
       },
     );
+    }
 
     fakeTimeTest('an account that needs a sign-in, or chats that never open, '
         'open nothing', () async {

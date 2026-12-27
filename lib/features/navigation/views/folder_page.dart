@@ -633,12 +633,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       stillSends: stillSends,
     );
     // The page over this one may have been the picker.
-    if (model == ModelForSend.none &&
+    if ((model == ModelForSend.none || model == ModelForSend.unread) &&
         await _isBack() &&
         mounted &&
         chat.chatSendOwnerIsCurrent(container, owner) &&
         container.read(selectedModelProvider) == null) {
-      showNoModelToSendWith(context);
+      showNoModelToSendWith(context, unread: model == ModelForSend.unread);
     }
     return model == ModelForSend.taken;
   }
@@ -1633,7 +1633,9 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Widget _buildComposerOverlay(BuildContext context, Folder folder) {
     final folderName = folder.name.trim();
-    final placeholder = folderName.isEmpty ? null : 'Message $folderName';
+    final placeholder = folderName.isEmpty
+        ? null
+        : AppLocalizations.of(context)!.messageHintTextForFolder(folderName);
 
     return RepaintBoundary(
       child: MeasureSize(

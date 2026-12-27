@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/theme_extensions.dart';
-import '../widgets/themed_dialogs.dart';
 import '../widgets/themed_sheets.dart';
 
 /// Service for platform-specific features and polish
@@ -101,25 +100,6 @@ class PlatformService {
         ),
       );
     }
-  }
-
-  /// Show platform-appropriate alert dialog
-  static Future<bool?> showPlatformAlert({
-    required BuildContext context,
-    required String title,
-    required String content,
-    String confirmText = 'OK',
-    String? cancelText,
-    bool isDestructive = false,
-  }) {
-    return ThemedDialogs.confirm(
-      context,
-      title: title,
-      message: content,
-      confirmText: confirmText,
-      cancelText: cancelText,
-      isDestructive: isDestructive,
-    );
   }
 
   /// Get platform-appropriate loading indicator

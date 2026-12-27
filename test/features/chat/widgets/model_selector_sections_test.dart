@@ -3,6 +3,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/model_list_tile.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -127,6 +128,43 @@ void main() {
       isSemantics(hasExpandedState: true, isExpanded: false),
     );
     semantics.dispose();
+  });
+
+  testWidgets('its search finds the models of the first list too', (
+    tester,
+  ) async {
+    await openMoreModels(tester);
+    Finder row(String id) => find.descendant(
+      of: find.byType(ModelListTile),
+      matching: find.text(id),
+    );
+    expect(row('alpha-two'), findsNothing);
+
+    Future<void> search(String query) async {
+      await tester.enterText(find.byType(EditableText), query);
+      await tester.pump();
+    }
+
+    // One of the first list, whose whole section is there.
+    await search('alpha-two');
+    expect(row('alpha-two'), findsOneWidget);
+    expect(find.text('No results'), findsNothing);
+
+    // A section's name finds all of it, each model once.
+    await search('bravo');
+    for (final id in ['bravo-one', 'bravo-two', 'bravo-three']) {
+      expect(row(id), findsOneWidget);
+    }
+    expect(row('alpha-one'), findsNothing);
+
+    await search('gamma');
+    expect(find.text('No results'), findsOneWidget);
+
+    // Without a search the list is as it was.
+    await search('');
+    expect(row('alpha-two'), findsNothing);
+    expect(row('bravo-one'), findsNothing);
+    expect(row('bravo-two'), findsOneWidget);
   });
 
   testWidgets('a keyboard folds and opens a section', (tester) async {

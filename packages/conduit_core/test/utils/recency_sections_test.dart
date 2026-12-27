@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:test/test.dart';
@@ -261,72 +264,36 @@ void main() {
   });
 
   group('timelineDays', () {
-    final now = DateTime(2026, 11, 8, 0, 30);
-
-    List<(DateTime, TimelineDayKind, bool)?> at(List<DateTime?> timestamps) => [
-      for (final place in timelineDays(timestamps, now: now))
-        place == null
-            ? null
-            : (place.day.date, place.day.kind, place.startsDay),
-    ];
-
-    test('starts a day at local midnight, with a message on it', () {
-      check(
-        at([
-          DateTime(2026, 11, 6, 12),
-          DateTime(2026, 11, 7, 23, 59, 59),
-          DateTime(2026, 11, 8),
-          DateTime(2026, 11, 8, 0, 10),
-        ]),
-      ).deepEquals([
-        (DateTime(2026, 11, 6), TimelineDayKind.date, true),
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
-      ]);
-    });
-
-    test('a row without a time is in the day of the row before it', () {
-      check(
-        at([null, DateTime(2026, 11, 7, 9), null, DateTime(2026, 11, 8, 0, 1)]),
-      ).deepEquals([
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, false),
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, false),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
-      ]);
-      check(at([null, null])).deepEquals([null, null]);
-      check(at([])).isEmpty();
-    });
-
-    test('a row out of order never splits a day in two', () {
-      check(
-        at([
-          DateTime(2026, 11, 7, 9),
-          DateTime(2026, 11, 8, 0, 5),
-          DateTime(2026, 11, 7, 23),
-          DateTime(2026, 11, 9, 8),
-          DateTime(2026, 11, 8, 0, 20),
-        ]),
-      ).deepEquals([
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
-        // Later than now, from clock skew: still today.
-        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, false),
-      ]);
-    });
+    // `timeline_days.json` has the cases; the Mac runs them against its own
+    // copy.
+    final file = File('test/fixtures/timeline_days.json');
+    final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      test(row['name'], () {
+        final places = timelineDays([
+          for (final time in (row['times'] as List).cast<String?>())
+            time == null ? null : DateTime.parse(time),
+        ], now: DateTime.parse(row['now'] as String));
+        check([
+          for (final place in places)
+            place == null
+                ? null
+                : {
+                    'day': place.day.date.toIso8601String().substring(0, 10),
+                    'kind': place.day.kind.name,
+                    'starts': place.startsDay,
+                  },
+        ]).deepEquals(row['expected'] as List);
+      });
+    }
 
     test('reads UTC instants on the local calendar day', () {
-      final places = at([
+      final places = timelineDays([
         DateTime(2026, 11, 7, 23, 55).toUtc(),
         DateTime(2026, 11, 8, 0, 5).toUtc(),
-      ]);
-      check(places).deepEquals([
-        (DateTime(2026, 11, 7), TimelineDayKind.yesterday, true),
-        (DateTime(2026, 11, 8), TimelineDayKind.today, true),
-      ]);
+      ], now: DateTime(2026, 11, 8, 0, 30));
+      check(places.map((place) => place!.day.date).toList())
+          .deepEquals([DateTime(2026, 11, 7), DateTime(2026, 11, 8)]);
     });
 
     test('reads UTC days when now is UTC', () {

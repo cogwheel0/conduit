@@ -434,7 +434,7 @@ private enum NativeSheetURLFormatting {
     }
 }
 
-private struct NativeModelSelectorOption: Equatable {
+struct NativeModelSelectorOption: Equatable {
     let id: String
     let name: String
     let subtitle: String?
@@ -8055,6 +8055,7 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
                 searchPlaceholder: configuration.searchModelsTitle,
                 presentationId: configuration.presentationId,
                 models: moreModels,
+                allModels: models,
                 selectedModelId: configuration.selectedModelId,
                 pinnedModelIds: pinnedModelIdSet,
                 allowsPinning: configuration.allowsPinning,
@@ -8110,7 +8111,7 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
             pinnedModelIds.append(modelId)
         }
         refreshModelPartitions()
-        moreModelsController?.updateModels(moreModels)
+        moreModelsController?.updateModels(moreModels, all: models)
         tableView.reloadData()
     }
 
@@ -8122,7 +8123,7 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
         guard updated != models else { return }
         models = updated
         refreshModelPartitions()
-        moreModelsController?.updateModels(moreModels)
+        moreModelsController?.updateModels(moreModels, all: models)
         if isViewLoaded { tableView.reloadData() }
     }
 
@@ -8152,21 +8153,9 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
     }
 
     private func applySearch() {
-        guard isSearching else {
-            searchResults = []
-            return
-        }
-        func matches(_ text: String?) -> Bool {
-            guard let text else { return false }
-            return text.range(
-                of: searchQuery,
-                options: [.caseInsensitive, .diacriticInsensitive]
-            ) != nil
-        }
-        searchResults = models.filter { model in
-            matches(model.name) || matches(model.id) || matches(model.subtitle)
-                || model.tags.contains(where: matches)
-        }
+        searchResults = isSearching
+            ? nativeModelSelectorMatches(searchQuery, in: models)
+            : []
     }
 
     private func rebuildSections() {
@@ -8369,6 +8358,29 @@ func nativeModelSelectorFeaturedIds(
     return ids
 }
 
+/// The models whose name, id, subtitle or a tag has `query` in it.
+func nativeModelSelectorMatches(
+    _ query: String,
+    in models: [NativeModelSelectorOption]
+) -> [NativeModelSelectorOption] {
+    func matches(_ text: String) -> Bool {
+        text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+    return models.filter { model in
+        ([model.name, model.id, model.subtitle ?? ""] + model.tags).contains(where: matches)
+    }
+}
+
+/// What the "More models" page lists: the models past the featured ones, and
+/// for a search every match among all of them.
+func nativeMoreModels(
+    _ more: [NativeModelSelectorOption],
+    all: [NativeModelSelectorOption],
+    query: String
+) -> [NativeModelSelectorOption] {
+    query.isEmpty ? more : nativeModelSelectorMatches(query, in: all)
+}
+
 private final class NativeMoreModelsTableViewController: UITableViewController, UISearchResultsUpdating {
     private let searchPlaceholder: String
     private let presentationId: String
@@ -8380,6 +8392,7 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
     private let onSelect: (String) -> Void
     private let onTogglePin: (String) -> Void
     private var models: [NativeModelSelectorOption]
+    private var allModels: [NativeModelSelectorOption]
     private var filteredModels: [NativeModelSelectorOption]
     private var query = ""
 
@@ -8388,6 +8401,7 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
         searchPlaceholder: String,
         presentationId: String,
         models: [NativeModelSelectorOption],
+        allModels: [NativeModelSelectorOption],
         selectedModelId: String?,
         pinnedModelIds: Set<String>,
         allowsPinning: Bool,
@@ -8399,6 +8413,7 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
         self.searchPlaceholder = searchPlaceholder
         self.presentationId = presentationId
         self.models = models
+        self.allModels = allModels
         filteredModels = models
         self.selectedModelId = selectedModelId
         self.pinnedModelIds = pinnedModelIds
@@ -8471,26 +8486,21 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
         }
     }
 
-    func updateModels(_ updated: [NativeModelSelectorOption]) {
-        guard updated != models else { return }
+    func updateModels(_ updated: [NativeModelSelectorOption], all: [NativeModelSelectorOption]) {
+        guard updated != models || all != allModels else { return }
         models = updated
+        allModels = all
         applyFilter()
     }
 
     func updateSearchResults(for searchController: UISearchController) {
         query = searchController.searchBar.text?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased() ?? ""
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         applyFilter()
     }
 
     private func applyFilter() {
-        filteredModels = query.isEmpty ? models : models.filter { model in
-            model.name.lowercased().contains(query)
-                || model.id.lowercased().contains(query)
-                || (model.subtitle?.lowercased().contains(query) ?? false)
-                || model.tags.contains { $0.lowercased().contains(query) }
-        }
+        filteredModels = nativeMoreModels(models, all: allModels, query: query)
         if isViewLoaded { tableView.reloadData() }
     }
 }

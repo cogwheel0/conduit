@@ -3594,7 +3594,7 @@ void main() {
     ).isTrue();
 
     final addition = container.read(accountAdditionOriginProvider.notifier)
-      ..begin(previousConfig.id);
+      ..begin(PrimaryAccountRef.openWebUi(previousConfig.id));
     final adding = container
         .read(authActionsProvider)
         .commitPrevalidatedProxySession(
@@ -3605,7 +3605,7 @@ void main() {
         );
     await addedCommitEntered.future;
     // The user leaves the connection page, which ends the addition.
-    addition.end(previousConfig.id);
+    addition.end(PrimaryAccountRef.openWebUi(previousConfig.id));
     releaseAddedCommit.complete();
 
     check(await adding).isFalse();
@@ -3695,10 +3695,10 @@ void main() {
     ).isTrue();
 
     final addition = container.read(accountAdditionOriginProvider.notifier)
-      ..begin(previousConfig.id);
+      ..begin(PrimaryAccountRef.openWebUi(previousConfig.id));
     final stillAdding = addition.stillInProgress();
     // Left before the sign-in it began reaches auth.
-    addition.end(previousConfig.id);
+    addition.end(PrimaryAccountRef.openWebUi(previousConfig.id));
 
     check(
       await container

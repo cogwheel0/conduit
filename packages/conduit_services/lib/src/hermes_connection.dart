@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -61,6 +62,38 @@ final class HermesConnectionKey {
   String get gateway =>
       hermesConnectionIdentity(_container.read(hermesConfigProvider));
 
+  /// The gateways seen in this run, for [row].
+  static final List<String> _gateways = <String>[];
+
+  /// Names [gateway] to a window, for the rows read from it and the changes
+  /// asked on them. Not [current]: that is another after each client built
+  /// for the same connection (its secrets read after a start, its tokens
+  /// renewed elsewhere), and a row on screen would be refused for good. The
+  /// same again when its gateway is used again; never its address.
+  String get row {
+    final gateway = this.gateway;
+    var at = _gateways.indexOf(gateway);
+    if (at < 0) {
+      at = _gateways.length;
+      _gateways.add(gateway);
+    }
+    return '$_run:row:$at';
+  }
+
+  /// Refuses a change to a row of [asked] ([row]) once another gateway is in
+  /// use, which can have a session of the same id.
+  void requireRow(String? asked) {
+    if (asked == null) return;
+    final now = row;
+    if (asked == now) return;
+    DebugLogger.warning(
+      'row-of-another-gateway',
+      scope: 'hermes/sessions',
+      data: {'asked': asked, 'now': now},
+    );
+    throw stale(asked, now);
+  }
+
   /// What a chat of the connection in use carries, for the core to tell whose
   /// it is once another is (`kHermesConnectionIdentityMetadataKey`).
   String? get identity {
@@ -82,6 +115,20 @@ final class HermesConnectionKey {
     final owner = config.sessionOwners.ownerOf(identity, config.connections);
     return owner != null &&
         owner.id == _container.read(hermesConfigProvider).connectionId;
+  }
+
+  /// The name of the saved connection with [identity], null for the one in
+  /// use; null when it is not saved any more.
+  String? nameOf(String? identity) {
+    final config = _container.read(hermesConfigProvider.notifier);
+    if (identity != null) {
+      return config.sessionOwners.ownerOf(identity, config.connections)?.name;
+    }
+    final id = _container.read(hermesConfigProvider).connectionId;
+    for (final saved in config.connections) {
+      if (saved.id == id) return saved.name;
+    }
+    return null;
   }
 
   /// What is kept here of the sessions' transcripts, by connection.

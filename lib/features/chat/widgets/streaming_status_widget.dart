@@ -690,7 +690,7 @@ String _statusText(BuildContext context, ChatStatusUpdate update) {
     ChatStatusPhrase.querying => l10n.chatStatusQuerying,
     ChatStatusPhrase.sourcesRetrieved => l10n.chatStatusSources(update.count!),
     ChatStatusPhrase.processing => l10n.chatStatusProcessing,
-    ChatStatusPhrase.hermesSavedMessage ||
+    ChatStatusPhrase.hermesSavedMessage => l10n.answerErrorHermesSavedMessage,
     null => resolveStatusDescription(update),
   };
 }

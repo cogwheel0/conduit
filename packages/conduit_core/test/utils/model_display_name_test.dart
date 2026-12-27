@@ -328,6 +328,7 @@ void main() {
     expect(tagsFor('Pier models', tags: ['pier models']), ['pier models']);
     // Apple's connections are named as their models are.
     expect(tagsFor('Heron'), isEmpty);
+    expect(tagsFor('heron'), isEmpty);
     // A server can put the same words on its own model.
     expect(
       modelPickerTags(

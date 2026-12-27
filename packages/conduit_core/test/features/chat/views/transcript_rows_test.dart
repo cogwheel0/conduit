@@ -180,7 +180,10 @@ void main() {
         ),
       ).equals(AssistantErrorWording.serverText);
     });
-    for (final testCase in _list(file['looksLikeError'])) {
+    for (final testCase in [
+      ..._list(file['looksLikeError']),
+      ..._list(file['looksLikeErrorBesideTools']),
+    ]) {
       test('looks like an error: ${testCase['name']}', () {
         check(assistantContentLooksLikeError(testCase['content'] as String))
             .equals(testCase['expected'] as bool);

@@ -130,6 +130,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
         "chatBackendModelUnavailable": .text("Tento model už není k dispozici. Vyberte jiný model a zkuste to znovu."),
+        "unableToLoadModels": .text("Modely nelze načíst."),
         "chatBackendSignInRequired": .format("Přihlaste se k %1$@ a zkuste to znovu."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent není nastaven. Připojte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
@@ -254,6 +255,7 @@ extension ConduitStrings {
         "nextLabel": .text("Další"),
         "previousLabel": .text("Předchozí"),
         "file": .text("Soubor"),
+        "unableToConnectServer": .text("Nelze se připojit k serveru. Zkontrolujte připojení."),
         "unableToLoadImage": .text("Obrázek nelze načíst"),
         "imageFileType": .text("Obrázek"),
         "audioFileType": .text("Zvuk"),
@@ -770,6 +772,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Temporärer Chat"),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
         "chatBackendModelUnavailable": .text("Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut."),
+        "unableToLoadModels": .text("Modelle konnten nicht geladen werden."),
         "chatBackendSignInRequired": .format("Melde dich bei %1$@ an und versuche es dann erneut."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent ist nicht eingerichtet. Verbinde ihn unter Einstellungen → Hermes Agent und versuche es dann erneut."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut."),
@@ -894,6 +897,7 @@ extension ConduitStrings {
         "nextLabel": .text("Weiter"),
         "previousLabel": .text("Zurück"),
         "file": .text("Datei"),
+        "unableToConnectServer": .text("Verbindung zum Server nicht möglich. Bitte Verbindung prüfen."),
         "unableToLoadImage": .text("Bild kann nicht geladen werden"),
         "imageFileType": .text("Bild"),
         "audioFileType": .text("Audio"),
@@ -1410,6 +1414,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporal"),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
         "chatBackendModelUnavailable": .text("Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo."),
+        "unableToLoadModels": .text("No se pudieron cargar los modelos."),
         "chatBackendSignInRequired": .format("Inicia sesión en %1$@ y vuelve a intentarlo."),
         "chatBackendHermesNotSetUp": .text("El Agente Hermes no está configurado. Conéctalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
         "chatBackendHermesTurnedOff": .text("El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
@@ -1534,6 +1539,7 @@ extension ConduitStrings {
         "nextLabel": .text("Siguiente"),
         "previousLabel": .text("Anterior"),
         "file": .text("Archivo"),
+        "unableToConnectServer": .text("No se puede conectar al servidor. Por favor, verifica tu conexión."),
         "unableToLoadImage": .text("No se puede cargar la imagen"),
         "imageFileType": .text("Imagen"),
         "audioFileType": .text("Audio"),
@@ -2050,6 +2056,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporaire"),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
         "chatBackendModelUnavailable": .text("Ce modèle n'est plus disponible. Choisissez un autre modèle, puis réessayez."),
+        "unableToLoadModels": .text("Impossible de charger les modèles."),
         "chatBackendSignInRequired": .format("Connectez-vous à %1$@, puis réessayez."),
         "chatBackendHermesNotSetUp": .text("L'Agent Hermes n'est pas configuré. Connectez-le dans Réglages → Agent Hermes, puis réessayez."),
         "chatBackendHermesTurnedOff": .text("L'Agent Hermes est désactivé. Activez-le dans Réglages → Agent Hermes, puis réessayez."),
@@ -2174,6 +2181,7 @@ extension ConduitStrings {
         "nextLabel": .text("Suivant"),
         "previousLabel": .text("Précédent"),
         "file": .text("Fichier"),
+        "unableToConnectServer": .text("Impossible de se connecter au serveur. Vérifiez votre connexion."),
         "unableToLoadImage": .text("Impossible de charger l'image"),
         "imageFileType": .text("Image"),
         "audioFileType": .text("Audio"),
@@ -2690,6 +2698,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporanea"),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
         "chatBackendModelUnavailable": .text("Questo modello non è più disponibile. Scegli un altro modello, poi riprova."),
+        "unableToLoadModels": .text("Impossibile caricare i modelli."),
         "chatBackendSignInRequired": .format("Accedi a %1$@, poi riprova."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent non è configurato. Collegalo in Impostazioni → Hermes Agent, poi riprova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent è disattivato. Attivalo in Impostazioni → Hermes Agent, poi riprova."),
@@ -2814,6 +2823,7 @@ extension ConduitStrings {
         "nextLabel": .text("Successivo"),
         "previousLabel": .text("Precedente"),
         "file": .text("File"),
+        "unableToConnectServer": .text("Impossibile connettersi al server. Controlla la connessione."),
         "unableToLoadImage": .text("Impossibile caricare l'immagine"),
         "imageFileType": .text("Immagine"),
         "audioFileType": .text("Audio"),
@@ -3330,6 +3340,7 @@ extension ConduitStrings {
         "temporaryChat": .text("一時チャット"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
         "chatBackendModelUnavailable": .text("このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。"),
+        "unableToLoadModels": .text("モデルを読み込めません。"),
         "chatBackendSignInRequired": .format("%1$@ にサインインしてから、もう一度お試しください。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent が設定されていません。設定 → Hermes Agent で接続してから、もう一度お試しください。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。"),
@@ -3454,6 +3465,7 @@ extension ConduitStrings {
         "nextLabel": .text("次へ"),
         "previousLabel": .text("前へ"),
         "file": .text("ファイル"),
+        "unableToConnectServer": .text("サーバーに接続できません。接続を確認してください。"),
         "unableToLoadImage": .text("画像を読み込めません"),
         "imageFileType": .text("画像"),
         "audioFileType": .text("音声"),
@@ -3970,6 +3982,7 @@ extension ConduitStrings {
         "temporaryChat": .text("임시 채팅"),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
         "chatBackendModelUnavailable": .text("이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
+        "unableToLoadModels": .text("모델을 불러올 수 없습니다."),
         "chatBackendSignInRequired": .format("%1$@에 로그인한 후 다시 시도하세요."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent가 설정되지 않았습니다. 설정 → Hermes Agent에서 연결한 후 다시 시도하세요."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent가 꺼져 있습니다. 설정 → Hermes Agent에서 켠 후 다시 시도하세요."),
@@ -4094,6 +4107,7 @@ extension ConduitStrings {
         "nextLabel": .text("다음"),
         "previousLabel": .text("이전"),
         "file": .text("파일"),
+        "unableToConnectServer": .text("서버에 연결할 수 없습니다. 연결을 확인해주세요."),
         "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
         "imageFileType": .text("이미지"),
         "audioFileType": .text("오디오"),
@@ -4610,6 +4624,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Tijdelijke chat"),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
         "chatBackendModelUnavailable": .text("Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw."),
+        "unableToLoadModels": .text("Kan modellen niet laden."),
         "chatBackendSignInRequired": .format("Log in bij %1$@ en probeer het opnieuw."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent is niet ingesteld. Verbind hem in Instellingen → Hermes Agent en probeer het opnieuw."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw."),
@@ -4734,6 +4749,7 @@ extension ConduitStrings {
         "nextLabel": .text("Volgende"),
         "previousLabel": .text("Vorige"),
         "file": .text("Bestand"),
+        "unableToConnectServer": .text("Kan geen verbinding maken met server. Controleer je verbinding."),
         "unableToLoadImage": .text("Kan afbeelding niet laden"),
         "imageFileType": .text("Afbeelding"),
         "audioFileType": .text("Audio"),
@@ -5250,6 +5266,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Czat tymczasowy"),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
         "chatBackendModelUnavailable": .text("Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie."),
+        "unableToLoadModels": .text("Nie można wczytać modeli."),
         "chatBackendSignInRequired": .format("Zaloguj się do %1$@, a potem spróbuj ponownie."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie jest skonfigurowany. Połącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
@@ -5374,6 +5391,7 @@ extension ConduitStrings {
         "nextLabel": .text("Dalej"),
         "previousLabel": .text("Poprzednia"),
         "file": .text("Plik"),
+        "unableToConnectServer": .text("Nie można połączyć się z serwerem. Sprawdź połączenie."),
         "unableToLoadImage": .text("Nie można wczytać obrazu"),
         "imageFileType": .text("Obraz"),
         "audioFileType": .text("Audio"),
@@ -5890,6 +5908,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Временный чат"),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
         "chatBackendModelUnavailable": .text("Эта модель больше недоступна. Выберите другую модель и повторите попытку."),
+        "unableToLoadModels": .text("Не удалось загрузить модели."),
         "chatBackendSignInRequired": .format("Войдите в %1$@ и повторите попытку."),
         "chatBackendHermesNotSetUp": .text("Агент Hermes не настроен. Подключите его в разделе Настройки → Агент Hermes и повторите попытку."),
         "chatBackendHermesTurnedOff": .text("Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку."),
@@ -6014,6 +6033,7 @@ extension ConduitStrings {
         "nextLabel": .text("Далее"),
         "previousLabel": .text("Назад"),
         "file": .text("Файл"),
+        "unableToConnectServer": .text("Не удается подключиться к серверу. Пожалуйста, проверьте соединение."),
         "unableToLoadImage": .text("Не удалось загрузить изображение"),
         "imageFileType": .text("Изображение"),
         "audioFileType": .text("Аудио"),
@@ -6530,6 +6550,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
         "chatBackendModelUnavailable": .text("Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova."),
+        "unableToLoadModels": .text("Modely sa nedajú načítať."),
         "chatBackendSignInRequired": .format("Prihláste sa do %1$@ a skúste to znova."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie je nastavený. Pripojte ho v časti Nastavenia → Hermes Agent a skúste to znova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova."),
@@ -6654,6 +6675,7 @@ extension ConduitStrings {
         "nextLabel": .text("Ďalej"),
         "previousLabel": .text("Predchádzajúce"),
         "file": .text("Súbor"),
+        "unableToConnectServer": .text("Nedá sa pripojiť k serveru. Skontrolujte pripojenie."),
         "unableToLoadImage": .text("Obrázok sa nedá načítať"),
         "imageFileType": .text("Obrázok"),
         "audioFileType": .text("Zvuk"),
@@ -7170,6 +7192,7 @@ extension ConduitStrings {
         "temporaryChat": .text("临时聊天"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
         "chatBackendModelUnavailable": .text("此模型已不可用。请选择其他模型，然后重试。"),
+        "unableToLoadModels": .text("无法加载模型。"),
         "chatBackendSignInRequired": .format("请登录 %1$@，然后重试。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未设置。请在“设置 → Hermes Agent”中连接，然后重试。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。"),
@@ -7294,6 +7317,7 @@ extension ConduitStrings {
         "nextLabel": .text("下一步"),
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
+        "unableToConnectServer": .text("无法连接到服务器。请检查您的连接。"),
         "unableToLoadImage": .text("无法加载图像"),
         "imageFileType": .text("图片"),
         "audioFileType": .text("音频"),
@@ -7810,6 +7834,7 @@ extension ConduitStrings {
         "temporaryChat": .text("暫時聊天"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
         "chatBackendModelUnavailable": .text("此模型已無法使用。請選擇其他模型，然後再試一次。"),
+        "unableToLoadModels": .text("無法載入模型。"),
         "chatBackendSignInRequired": .format("請登入 %1$@，然後再試一次。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未設定。請在「設定 → Hermes Agent」中連線，然後再試一次。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。"),
@@ -7934,6 +7959,7 @@ extension ConduitStrings {
         "nextLabel": .text("下一步"),
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
+        "unableToConnectServer": .text("無法連接到服務器。請檢查您的連接。"),
         "unableToLoadImage": .text("無法加載圖像"),
         "imageFileType": .text("圖片"),
         "audioFileType": .text("音訊"),
@@ -8450,6 +8476,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Temporary Chat"),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
         "chatBackendModelUnavailable": .text("This model is no longer available. Pick another model, then try again."),
+        "unableToLoadModels": .text("Unable to load models."),
         "chatBackendSignInRequired": .format("Sign in to %1$@, then try again."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent isn't set up. Connect it in Settings → Hermes Agent, then try again."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again."),
@@ -8574,6 +8601,7 @@ extension ConduitStrings {
         "nextLabel": .text("Next"),
         "previousLabel": .text("Prev"),
         "file": .text("File"),
+        "unableToConnectServer": .text("Unable to connect to server. Please check your connection."),
         "unableToLoadImage": .text("Unable to load image"),
         "imageFileType": .text("Image"),
         "audioFileType": .text("Audio"),
@@ -9090,6 +9118,7 @@ extension ConduitStrings {
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
     ("chatBackendModelUnavailable", \.chatBackendModelUnavailable),
+    ("unableToLoadModels", \.unableToLoadModels),
     ("chatBackendHermesNotSetUp", \.chatBackendHermesNotSetUp),
     ("chatBackendHermesTurnedOff", \.chatBackendHermesTurnedOff),
     ("chatStaysOnDeviceNeedsDirectModel", \.chatStaysOnDeviceNeedsDirectModel),
@@ -9190,6 +9219,7 @@ extension ConduitStrings {
     ("nextLabel", \.nextLabel),
     ("previousLabel", \.previousLabel),
     ("file", \.file),
+    ("unableToConnectServer", \.unableToConnectServer),
     ("unableToLoadImage", \.unableToLoadImage),
     ("imageFileType", \.imageFileType),
     ("audioFileType", \.audioFileType),
@@ -10130,6 +10160,11 @@ extension ConduitStrings {
   /// Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays.
   public var chatBackendModelUnavailable: String { self.table.text("chatBackendModelUnavailable") }
 
+  /// Unable to load models.
+  ///
+  /// Error shown when server models cannot be loaded.
+  public var unableToLoadModels: String { self.table.text("unableToLoadModels") }
+
   /// Sign in to {backend}, then try again.
   ///
   /// Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.
@@ -10797,6 +10832,11 @@ extension ConduitStrings {
   ///
   /// A file item or attachment type label.
   public var file: String { self.table.text("file") }
+
+  /// Unable to connect to server. Please check your connection.
+  ///
+  /// Generic server connection failure message.
+  public var unableToConnectServer: String { self.table.text("unableToConnectServer") }
 
   /// Unable to load image
   ///

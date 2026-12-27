@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// Leaves embeds as a cold start does, the saved servers unread, until the
 /// returned function reads them: one, at `ai.internal.lan`, set to Always.
 /// [takesRules] is false for a system whose web views take no rule; one that
-/// does [fails] to set it.
+/// does fails to set it while [fails] says so.
 void Function() holdEmbedsAsAtStart({
   bool takesRules = true,
-  bool fails = false,
+  bool Function()? fails,
 }) {
   final router = TailscaleRouter()
     ..updateState(
@@ -20,12 +20,21 @@ void Function() holdEmbedsAsAtStart({
   TailscaleWebViewGate.debugEmbedRule = (
     router: router,
     sync: WebViewProxySync<TailscaleRouter>(
-      (_, _) async => takesRules && !fails,
+      (_, _) async => takesRules && !(fails?.call() ?? false),
     ),
-    takesRules: Future.value(takesRules),
+    takes: Future.value(
+      takesRules ? WebViewRules.someHosts : WebViewRules.none,
+    ),
   );
   addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
   return () => router.setServerOverrides(const [
     (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
   ]);
+}
+
+/// Asks for the rule of [holdEmbedsAsAtStart] again, as a change to the saved
+/// servers does.
+void askForEmbedRule() {
+  final rule = TailscaleWebViewGate.debugEmbedRule!;
+  rule.sync.request(rule.router);
 }

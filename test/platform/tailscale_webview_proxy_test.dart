@@ -369,7 +369,7 @@ void main() {
       TailscaleWebViewGate.debugEmbedRule = (
         router: router,
         sync: sync,
-        takesRules: Future.value(true),
+        takes: Future.value(WebViewRules.someHosts),
       );
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       bool? ready;
@@ -423,7 +423,7 @@ void main() {
     TailscaleWebViewGate.debugEmbedRule = (
       router: router,
       sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-      takesRules: Future.value(false),
+      takes: Future.value(WebViewRules.none),
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     expect(
@@ -452,6 +452,7 @@ void main() {
     /// it by a system that takes them or not.
     (TailscaleRouter, List<List<String>>) embeds({
       bool takesRules = true,
+      WebViewRules? takes,
       Future<bool> Function()? apply,
     }) {
       final router = TailscaleRouter()
@@ -466,7 +467,9 @@ void main() {
           rules.add(webViewRuleDomains(router).match);
           return apply?.call() ?? takesRules;
         }),
-        takesRules: Future.value(takesRules),
+        takes: Future.value(
+          takes ?? (takesRules ? WebViewRules.someHosts : WebViewRules.none),
+        ),
       );
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       return (router, rules);
@@ -522,6 +525,73 @@ void main() {
           ]);
         });
       }
+    });
+
+    test('keeps a page of its own shut when a rule its web view can take '
+        'was not set', () {
+      const connected = TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 41234,
+        proxyUsername: 'conduit',
+        proxyPassword: 'invented',
+        proxyTailnetUsername: 'conduit-tailnet',
+      );
+      for (final (takes, status, heldBack, mayLoad) in [
+        // Connected, a rule for every host goes through the node.
+        (WebViewRules.everyHost, connected, false, false),
+        // Not connected, it would refuse every site: never set.
+        (WebViewRules.everyHost, const TailscaleStatus(), false, true),
+        // Any server may be set to Always: every host is refused.
+        (WebViewRules.everyHost, const TailscaleStatus(), true, false),
+        (WebViewRules.none, connected, false, true),
+        (WebViewRules.someHosts, const TailscaleStatus(), false, false),
+      ]) {
+        fakeAsync((time) {
+          final (router, _) = embeds(takes: takes, apply: () async => false);
+          router
+            ..updateState(
+              config: TailscaleConfig(enabled: status == connected),
+              status: status,
+            )
+            ..setServerOverrides(always, heldBack: heldBack);
+          final own = ask(time);
+          time.elapse(kTailscaleNodeWait);
+          expect(own(), mayLoad, reason: '$takes, held back $heldBack');
+        });
+      }
+    });
+
+    test('needs no rule where none was ever set and no server asks for '
+        'one', () {
+      for (final apply in [
+        () async => false,
+        () => Completer<bool>().future,
+      ]) {
+        fakeAsync((time) {
+          embeds(takes: WebViewRules.everyHost, apply: apply);
+          expect(ask(time)(), isTrue);
+          time.elapse(kTailscaleNodeWait * 2);
+        });
+      }
+    });
+
+    test('stays shut while an earlier rule may still be in force, until it '
+        'is known to be gone', () {
+      fakeAsync((time) {
+        var works = true;
+        final (router, _) = embeds(apply: () async => works);
+        router.setServerOverrides(always);
+        expect(ask(time)(), isTrue);
+
+        works = false;
+        router.setServerOverrides(const []);
+        expect(ask(time)(), isFalse);
+
+        works = true;
+        expect(ask(time)(), isTrue);
+        works = false;
+        expect(ask(time)(), isTrue);
+      });
     });
 
     test('waits for a list that failed to read and is read again', () {
@@ -589,7 +659,8 @@ void main() {
         'none in force, and asks again for one that failed', () {
       fakeAsync((time) {
         var fails = true;
-        final (_, rules) = embeds(apply: () async => !fails);
+        final (router, rules) = embeds(apply: () async => !fails);
+        router.setServerOverrides(always);
         expect(ask(time)(), isFalse);
         final asked = rules.length;
         fails = false;

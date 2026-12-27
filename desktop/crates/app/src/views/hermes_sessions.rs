@@ -14,7 +14,7 @@
 //! and a failure is said in the phone's words.
 
 use conduit_protocol::{
-    ChatRef, HermesBranch, HermesContinue, HermesRef, HermesRename, HermesSessionDto,
+    ChatRef, HermesBranch, HermesContinue, HermesRename, HermesSessionDto, HermesSessionRef,
     HermesSessionUpdate, NoticeLevel, methods,
 };
 use gpui_kit::{Action, App, AsyncApp, Window};
@@ -81,12 +81,36 @@ impl HermesCommand {
     }
 }
 
-/// A Hermes session's menu command: `command` on session `session_id`.
+/// A Hermes session's menu command: `command` on `session`, of the
+/// connection its row was read from when the menu was made.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit_sidebar, no_json)]
 pub struct HermesMenu {
-    pub session_id: String,
+    pub session: HermesSessionRef,
     pub command: HermesCommand,
+}
+
+/// `session` and the connection it was read from: another gateway can have
+/// a session of the same id, and a change is never made to that one.
+pub fn of(session: &HermesSessionDto) -> HermesSessionRef {
+    HermesSessionRef {
+        id: session.id.clone(),
+        connection: session.connection.clone(),
+    }
+}
+
+/// Session `id` as it is listed, or as the search hit showing it was read.
+pub fn listed(stores: &Stores, id: &str, cx: &App) -> HermesSessionRef {
+    if let Some(session) = stores.areas.read(cx).hermes_session(id) {
+        return of(session);
+    }
+    HermesSessionRef {
+        id: id.to_string(),
+        connection: stores
+            .chat_list
+            .read(cx)
+            .hit_connection(&hermes_chat_id(id)),
+    }
 }
 
 /// What `session` offers, in the shared order: a hidden one only comes
@@ -158,7 +182,7 @@ pub fn native_menu(
         menu = menu.menu(
             command.label(l),
             Box::new(HermesMenu {
-                session_id: session.id.clone(),
+                session: of(session),
                 command,
             }),
         );
@@ -170,15 +194,23 @@ fn toast(stores: &Stores, level: NoticeLevel, text: String, cx: &mut App) {
     stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
 }
 
-/// Carries out `command` on session `id`, except Rename, which the
-/// sidebar does in place ([`rename`] saves it).
-pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Window, cx: &mut App) {
+/// Carries out `command` on `session`, except Rename, which the sidebar
+/// does in place ([`rename`] saves it).
+pub fn run(
+    stores: &Stores,
+    session: &HermesSessionRef,
+    command: HermesCommand,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let id = session.id.as_str();
     let update = |pinned, archived, hidden| HermesSessionUpdate {
         id: id.to_string(),
         pinned,
         archived,
         hidden,
         unread: None,
+        connection: session.connection.clone(),
     };
     let read = |unread| HermesSessionUpdate {
         unread: Some(unread),
@@ -199,8 +231,8 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
         HermesCommand::Unarchive => set_flags(stores, update(None, Some(false), None), cx),
         HermesCommand::Hide => set_flags(stores, update(None, None, Some(true)), cx),
         HermesCommand::Unhide => set_flags(stores, update(None, None, Some(false)), cx),
-        HermesCommand::Fork => fork(stores, id, cx),
-        HermesCommand::Delete => confirm_delete(stores, id, window, cx),
+        HermesCommand::Fork => fork(stores, session, cx),
+        HermesCommand::Delete => confirm_delete(stores, session, window, cx),
         // The sidebar's own: the name field in the row.
         HermesCommand::Rename => {}
     }
@@ -208,14 +240,16 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
 
 /// Marks session `id` read on the gateway (an open session opened again).
 pub fn mark_read(stores: &Stores, id: &str, cx: &mut App) {
+    let HermesSessionRef { id, connection } = listed(stores, id, cx);
     set_flags(
         stores,
         HermesSessionUpdate {
-            id: id.to_string(),
+            id,
             pinned: None,
             archived: None,
             hidden: None,
             unread: Some(false),
+            connection,
         },
         cx,
     );
@@ -262,15 +296,16 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
     .detach();
 }
 
-/// Saves session `id`'s new title.
-pub fn rename(stores: &Stores, id: &str, title: &str, cx: &mut App) {
+/// Saves `session`'s new title.
+pub fn rename(stores: &Stores, session: &HermesSessionRef, title: &str, cx: &mut App) {
     let call = stores
         .connection
         .read(cx)
         .rpc()
         .call::<methods::HermesRenameSession>(&HermesRename {
-            id: id.to_string(),
+            id: session.id.clone(),
             title: title.to_string(),
+            connection: session.connection.clone(),
         });
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -291,12 +326,12 @@ pub fn rename(stores: &Stores, id: &str, title: &str, cx: &mut App) {
 
 /// Fork: a copy of the session joins the list (the phone's Fork opens
 /// nothing either).
-fn fork(stores: &Stores, id: &str, cx: &mut App) {
+fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
     let call = stores
         .connection
         .read(cx)
         .rpc()
-        .call::<methods::HermesForkSession>(&HermesRef { id: id.to_string() });
+        .call::<methods::HermesForkSession>(session);
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -316,7 +351,7 @@ fn fork(stores: &Stores, id: &str, cx: &mut App) {
 
 /// Delete…: asked first (it cannot be undone); the open session's chat
 /// gives way to a new chat.
-fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
+fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Window, cx: &mut App) {
     let l = cx.l10n().clone();
     let spec = SheetSpec::new(
         l.hermes_session_delete_title(),
@@ -327,7 +362,7 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
     .destructive();
     let ask = present_sheet(window, spec, cx);
     let stores = stores.clone();
-    let id = id.to_string();
+    let session = session.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
             return;
@@ -337,13 +372,13 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
                 .connection
                 .read(cx)
                 .rpc()
-                .call::<methods::HermesDeleteSession>(&HermesRef { id: id.clone() })
+                .call::<methods::HermesDeleteSession>(&session)
         });
         let result = call.await;
         cx.update(|cx| match result {
             Ok(sessions) => {
                 stores.areas.update(cx, |a, cx| {
-                    a.forget_hermes_hidden(&id);
+                    a.forget_hermes_hidden(&session.id);
                     a.adopt_hermes(sessions, cx);
                     // Hidden Chats, when read, lists what is left.
                     if a.hermes_hidden.is_some() {
@@ -351,7 +386,7 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
                     }
                 });
                 let open = stores.navigation.read(cx).selected_item()
-                    == Some(&AreaItem::HermesSession(id.clone()));
+                    == Some(&AreaItem::HermesSession(session.id.clone()));
                 if open {
                     stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
                 }
@@ -504,6 +539,14 @@ mod tests {
             source: None,
             running: false,
             unread: None,
+            connection: Some("run1:2".into()),
+        }
+    }
+
+    fn named(id: &str) -> HermesSessionRef {
+        HermesSessionRef {
+            id: id.into(),
+            connection: Some("run1:2".into()),
         }
     }
 
@@ -576,7 +619,7 @@ mod tests {
             cx.notify();
         });
         let vcx = cx.add_empty_window();
-        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::Delete, window, cx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::Delete, window, cx));
         vcx.run_until_parked();
         assert!(daemon.calls::<methods::HermesDeleteSession>().len() == 1);
         stores.areas.read_with(vcx, |a, _| {
@@ -619,7 +662,7 @@ mod tests {
                 .read_with(cx, |a, _| a.hermes_session("s1").is_some())
         );
         let vcx = cx.add_empty_window();
-        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::Delete, window, cx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::Delete, window, cx));
         vcx.run_until_parked();
         assert!(
             stores
@@ -706,11 +749,11 @@ mod tests {
         daemon
             .returns::<methods::HermesSessionsUpdate>(conduit_protocol::HermesSessions::default());
         let vcx = cx.add_empty_window();
-        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkUnread, window, cx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkUnread, window, cx));
         vcx.run_until_parked();
         assert_eq!(
             daemon.calls::<methods::HermesSessionsUpdate>(),
-            vec![serde_json::json!({"id": "s1", "unread": true})]
+            vec![serde_json::json!({"id": "s1", "unread": true, "connection": "run1:2"})]
         );
         stores
             .areas
@@ -720,12 +763,12 @@ mod tests {
             "rpc.serverError",
             "refused",
         )));
-        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkRead, window, cx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkRead, window, cx));
         vcx.run_until_parked();
         stores
             .areas
             .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
-        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkRead, window, cx));
+        vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkRead, window, cx));
         vcx.run_until_parked();
         stores
             .areas
@@ -888,32 +931,32 @@ mod tests {
             (
                 "pin",
                 pinned,
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Pin, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Pin, w, cx)),
             ),
             (
                 "archive",
                 archived,
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Archive, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Archive, w, cx)),
             ),
             (
                 "rename",
                 renamed,
-                Box::new(|st, _, cx| rename(st, "s3", "Lily pads", cx)),
+                Box::new(|st, _, cx| rename(st, &named("s3"), "Lily pads", cx)),
             ),
             (
                 "delete",
                 deleted,
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Delete, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Delete, w, cx)),
             ),
             (
                 "hide",
                 hidden,
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Hide, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Hide, w, cx)),
             ),
             (
                 "mark read",
                 read,
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::MarkRead, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::MarkRead, w, cx)),
             ),
         ];
         for (name, answer, act) in &cases {
@@ -959,25 +1002,25 @@ mod tests {
                 "unhide, hidden after the last read",
                 without_s2,
                 before.clone(),
-                Box::new(|st, w, cx| run(st, "s2", HermesCommand::Unhide, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s2"), HermesCommand::Unhide, w, cx)),
             ),
             (
                 "unhide, hidden before the last read",
                 before.clone(),
                 shown_after,
-                Box::new(|st, w, cx| run(st, "h1", HermesCommand::Unhide, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("h1"), HermesCommand::Unhide, w, cx)),
             ),
             (
                 "unarchive",
                 before.clone(),
                 unarchived,
-                Box::new(|st, w, cx| run(st, "a1", HermesCommand::Unarchive, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("a1"), HermesCommand::Unarchive, w, cx)),
             ),
             (
                 "unarchive, pinned",
                 pinned_archived,
                 unarchived_pinned,
-                Box::new(|st, w, cx| run(st, "a1", HermesCommand::Unarchive, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("a1"), HermesCommand::Unarchive, w, cx)),
             ),
         ];
         for (name, start, answer, act) in &placed {
@@ -1026,17 +1069,17 @@ mod tests {
             (
                 "update",
                 l.hermes_session_update_failed(),
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Pin, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Pin, w, cx)),
             ),
             (
                 "rename",
                 l.hermes_session_rename_failed(),
-                Box::new(|st, _, cx| rename(st, "s3", "Lily pads", cx)),
+                Box::new(|st, _, cx| rename(st, &named("s3"), "Lily pads", cx)),
             ),
             (
                 "delete",
                 l.hermes_session_delete_failed(),
-                Box::new(|st, w, cx| run(st, "s3", HermesCommand::Delete, w, cx)),
+                Box::new(|st, w, cx| run(st, &named("s3"), HermesCommand::Delete, w, cx)),
             ),
         ];
         for (name, said, act) in &failures {

@@ -1247,11 +1247,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Chiński (uproszczony)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Chiński (tradycyjny)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1470,6 +1470,10 @@
   "usageLoadDuration": "Czas wczytywania modelu",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Szybkość według Hermesa (ostatnie wywołania modelu)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "Niektóre kroki nie zgłosiły użycia, więc te wartości mogą być zaniżone.",
   "@usageIncomplete": {
@@ -3613,6 +3617,19 @@
   "channelMessageReply": "Odpowiedz",
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
+  },
+  "channelReplies": "{count, plural, =1{1 odpowiedź} few{{count} odpowiedzi} many{{count} odpowiedzi} other{{count} odpowiedzi}}",
+  "@channelReplies": {
+    "description": "Link under a channel message that opens its thread, with how many replies it has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelNoReplies": "Brak odpowiedzi",
+  "@channelNoReplies": {
+    "description": "Shown in a channel message's thread while nobody has replied."
   },
   "channelMessageReact": "Zareaguj",
   "@channelMessageReact": {
@@ -10328,6 +10345,16 @@
       }
     }
   },
+  "messageHintTextForFolder": "Wiadomość w folderze {folderName}",
+  "@messageHintTextForFolder": {
+    "description": "Hint in the empty message box on a folder's page: a message starts a chat in the folder.",
+    "placeholders": {
+      "folderName": {
+        "type": "String",
+        "example": "Garden"
+      }
+    }
+  },
   "showModelNameInComposer": "Pokazuj nazwę modelu w polu wiadomości",
   "@showModelNameInComposer": {
     "description": "Switch in Settings > Chat, with the message box settings: whether the empty message box names the selected model instead of Conduit."
@@ -10903,6 +10930,7 @@
   "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
   "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
+  "answerErrorProvider": "„Dostawca”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
     "placeholders": {

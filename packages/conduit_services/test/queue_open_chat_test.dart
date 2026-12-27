@@ -70,6 +70,7 @@ void main() {
             onAssistantPlaceholderCreated,
             onCommitted,
             agreed,
+            askedBy,
           }) async {
             if (refuseQueue case final refusal?) throw refusal;
             await durableSend(

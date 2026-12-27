@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, annotateConversationStorage;
@@ -88,6 +89,40 @@ void main() {
     check(audioSession.listeningCalls).equals(1);
     check(container.read(chatVoiceModeControllerProvider).phase)
         .equals(ChatVoiceModePhase.listening);
+    await container.read(chatVoiceModeControllerProvider.notifier).stop();
+  });
+
+  // Widgets, quick actions, Siri, CarPlay and Android's assistant all start a
+  // call this way. It sends what it hears, with the pages and notes over the
+  // message box, while that is out of sight.
+  fakeTimeTest('a call from outside listens only once what was added to a '
+      'draft is gone', () async {
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        reviewerModeProvider.overrideWithValue(true),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_model)),
+        socketServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        voiceModeInputProvider.overrideWithValue(_FakeVoiceInput()),
+        voiceAudioSessionProvider.overrideWithValue(_FakeAudioSession()),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'packing', displayName: 'Packing list');
+
+    await container
+        .read(voiceCallLauncherProvider)
+        .launch(startNewConversation: true);
+
+    check(container.read(chatVoiceModeControllerProvider).phase)
+        .equals(ChatVoiceModePhase.listening);
+    check(container.read(contextAttachmentsProvider)).isEmpty();
     await container.read(chatVoiceModeControllerProvider.notifier).stop();
   });
 

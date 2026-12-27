@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "簡體中文",
+  "chineseSimplified": "简体中文",
   "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波蘭語",
+  "polish": "Polski",
   "deleteMessagesTitle": "刪除消息",
   "deleteMessagesMessage": "刪除 {count} 條消息？",
   "@deleteMessagesMessage": {
@@ -1129,6 +1129,7 @@
     }
   },
   "usageLoadDuration": "模型載入時間",
+  "usageHermesRecentSpeed": "Hermes 統計的速度（最近幾次模型呼叫）",
   "usageIncomplete": "部分步驟未回報用量，因此這些數值可能偏低。",
   "usageQueueTime": "排隊時間",
   "usageReasoningTokens": "推理 token",
@@ -1445,6 +1446,8 @@
   "channelTypingMany": "多人正在輸入…",
   "channelMembers": "{count} {count, plural, =1{位成員} other{位成員}}",
   "channelMessageReply": "回覆",
+  "channelReplies": "{count, plural, other{{count} 則回覆}}",
+  "channelNoReplies": "尚無回覆",
   "channelMessageReact": "表情回應",
   "channelMessageEdit": "編輯",
   "channelMessageDelete": "刪除",
@@ -5551,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中傳訊息",
   "showModelNameInComposer": "在訊息框中顯示模型名稱",
   "showModelNameInComposerDescription": "空白訊息框會顯示所選模型的名稱，而非 Conduit。",
   "workspaceEditorAccountChanged": "目前登入的帳戶已變更，因此未儲存你的變更。",
@@ -5874,6 +5878,7 @@
   "answerErrorCallCutOff": "通話已中斷。若要繼續，請開始新的通話。",
   "answerErrorCallRefused": "語音服務未接受通話。請在設定中檢查其各個模型和語音。",
   "answerErrorServerSays": "{name} 表示：「{words}」",
+  "answerErrorProvider": "提供商",
   "labsTitle": "實驗室",
   "labsArchivedChats": "原生已存檔聊天",
   "labsFooter": "試用部分畫面的原生版本。它們可能會變更或移除。Hermes 工作階段有自己的「已存檔」清單。",
