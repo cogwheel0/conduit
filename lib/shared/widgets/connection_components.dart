@@ -81,16 +81,18 @@ class ConnectionWebAuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final materialL10n = MaterialLocalizations.of(context);
+    final backName = backLabel ?? materialL10n.backButtonTooltip;
     final backButton = onBack == null
         ? null
         : AdaptiveTooltip(
-            message:
-                backLabel ??
-                MaterialLocalizations.of(context).backButtonTooltip,
+            message: backName,
+            excludeFromSemantics: true,
             child: ConduitAdaptiveAppBarIconButton(
               icon: context.usesCupertinoChrome
                   ? CupertinoIcons.chevron_back
                   : Icons.arrow_back,
+              semanticLabel: backName,
               onPressed: onBack,
             ),
           );
@@ -109,6 +111,7 @@ class ConnectionWebAuthScaffold extends StatelessWidget {
               icon: context.usesCupertinoChrome
                   ? CupertinoIcons.refresh
                   : Icons.refresh,
+              semanticLabel: materialL10n.refreshIndicatorSemanticLabel,
               onPressed: onRefresh!,
             ),
         ],

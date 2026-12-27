@@ -307,6 +307,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                           else
                             AdaptivePopupMenuButton.icon<String>(
                               icon: Icons.more_horiz,
+                              semanticLabel: l10n.more,
                               enabled: _busy == null && widget.activeId == null,
                               items: [
                                 AdaptivePopupMenuItem(

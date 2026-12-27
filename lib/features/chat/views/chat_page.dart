@@ -3542,7 +3542,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Builds a styled container with high-contrast background for app bar
   /// widgets, matching the floating chat input styling.
-  Widget _buildScrollToBottomButton(BuildContext context) {
+  Widget _buildScrollToBottomButton(BuildContext context, String name) {
     final icon = Platform.isIOS
         ? CupertinoIcons.chevron_down
         : Icons.keyboard_arrow_down;
@@ -3563,6 +3563,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           color: theme.textPrimary,
         ),
         dimension: buttonSize,
+        semanticLabel: name,
       );
     }
 
@@ -3577,7 +3578,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       padding: EdgeInsets.zero,
       borderRadius: BorderRadius.circular(buttonSize),
       useSmoothRectangleBorder: false,
-      child: Icon(icon, size: iconSize, color: theme.textPrimary),
+      child: Icon(
+        icon,
+        size: iconSize,
+        color: theme.textPrimary,
+        semanticLabel: name,
+      ),
     );
   }
 
@@ -5234,7 +5240,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         dimension: _kScrollToLatestButtonSize,
                         child: AdaptiveTooltip(
                           message: l10n.scrollToBottom,
-                          child: _buildScrollToBottomButton(context),
+                          excludeFromSemantics: true,
+                          child: _buildScrollToBottomButton(
+                            context,
+                            l10n.scrollToBottom,
+                          ),
                         ),
                       );
                     },
