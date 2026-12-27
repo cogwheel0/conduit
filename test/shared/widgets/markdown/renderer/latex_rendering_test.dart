@@ -5,9 +5,12 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
+import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_tex/flutter_tex.dart';
+import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
 
 void main() {
   Widget buildHarness(String content) {
@@ -27,6 +30,79 @@ void main() {
 
   setUp(LatexRenderingServer.debugReset);
   tearDown(LatexRenderingServer.debugReset);
+
+  /// What the app's MathJax answers for a command it does not know.
+  const undefinedCommand =
+      r'''<svg style="vertical-align: -0.452ex;" xmlns="http://www.w3.org/2000/svg" width="50.226ex" height="2.149ex" role="img" focusable="false" viewBox="0 -750 22200 950" xmlns:xlink="http://www.w3.org/1999/xlink"><defs></defs><g stroke="currentColor" fill="currentColor" stroke-width="0" transform="scale(1,-1)"><g data-mml-node="math" data-latex="\textcolor{red}{x}"><g data-mml-node="merror" data-mjx-error="Undefined control sequence \textcolor"><rect data-background="true" width="22200" height="950" y="-200"></rect><g data-mml-node="mtext" style="font-family: serif;"><text data-variant="-explicitFont" transform="scale(1,-1)" font-size="884px">Undefined control sequence \textcolor</text></g></g></g></g></svg>''';
+
+  /// And for `\\textcolor{red}{x}y`.
+  const redThenPlain =
+      r'''<svg style="vertical-align: -0.464ex;" xmlns="http://www.w3.org/2000/svg" width="2.403ex" height="1.464ex" role="img" focusable="false" viewBox="0 -442 1062 647" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><path id="MJX-1-NCM-I-1D465" d="M527 373C527 419 482 442 432 442C389 442 355 419 329 373C308 419 273 442 222 442C173 442 133 419 101 374C74 335 60 306 60 287C60 278 65 273 75 273C84 273 90 278 92 287C111 345 153 413 220 413C253 413 269 392 269 351C269 330 251 252 216 118C199 51 169 18 126 18C112 18 99 21 88 26C114 36 127 54 127 80C127 106 114 119 87 119C54 119 29 91 29 58C29 12 76-11 125-11C167-11 201 12 228 58C247 12 283-11 335-11C383-11 423 12 455 57C482 96 496 125 496 144C496 153 491 158 481 158C472 158 467 153 464 144C447 87 402 18 337 18C304 18 287 38 287 79C287 92 292 120 303 165L337 300C356 375 387 413 431 413C445 413 458 410 469 405C442 396 429 378 429 351C429 325 443 312 470 312C502 312 527 341 527 373Z"></path><path id="MJX-1-NCM-I-1D466" d="M163 442C118 442 83 417 58 367C39 328 29 301 29 286C29 277 34 272 45 272C59 272 60 278 64 293C87 372 119 412 160 412C173 412 180 403 180 385C180 369 175 346 164 317C126 214 107 145 107 108C107 32 154-13 231-13C264-13 295-1 323 23C288-109 233-175 158-175C124-175 101-164 89-142C129-140 149-121 149-85C149-60 136-47 109-47C72-47 50-78 50-115C50-170 100-205 158-205C273-205 367-99 392-1L486 377C489 388 490 396 490 401C490 421 479 431 458 431C442 431 429 423 420 408C414 387 409 369 406 354L342 97C332 61 279 16 234 16C196 16 177 41 177 92C177 134 194 198 227 284C240 319 247 343 247 357C247 406 212 442 163 442Z"></path></defs><g stroke="currentColor" fill="currentColor" stroke-width="0" transform="scale(1,-1)"><g data-mml-node="math" data-latex="\textcolor{red}{x}y"><g data-mml-node="mstyle" fill="red" stroke="red" data-latex="\textcolor{red}{x}"><g data-mml-node="mi" data-latex="x"><use data-c="1D465" xlink:href="#MJX-1-NCM-I-1D465"></use></g></g><g data-mml-node="mi" data-latex="y" transform="translate(572,0)"><use data-c="1D466" xlink:href="#MJX-1-NCM-I-1D466"></use></g></g></g></svg>''';
+
+  Future<void> draw(WidgetTester tester, String tex, String svg) async {
+    LatexRenderingServer.debugStartOverride = () async {};
+    await LatexRenderingServer.ensureStarted();
+    TexRenderingCache.updateCache('${MathInputType.teX.type}_$tex', svg);
+    await tester.pumpWidget(buildHarness('Status: \$$tex\$ today.'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a formula the renderer does not know shows its source', (
+    tester,
+  ) async {
+    const tex = r'\textcolor{red}{x}';
+    await draw(tester, tex, undefinedCommand);
+    expect(find.text(tex), findsOneWidget);
+    expect(find.byType(SvgPicture), findsNothing);
+  });
+
+  testWidgets('a formula keeps the colours it names, and takes the text\'s for '
+      'the rest', (tester) async {
+    await draw(tester, r'\textcolor{red}{x}y', redThenPlain);
+    final picture = tester.widget<SvgPicture>(find.byType(SvgPicture));
+    final loader = picture.bytesLoader as SvgStringLoader;
+    final ink = tester
+        .widget<RichText>(find.textContaining('Status:', findRichText: true))
+        .text
+        .style!
+        .color;
+    expect(loader.theme?.currentColor, ink);
+    expect(
+      find.ancestor(
+        of: find.byType(SvgPicture),
+        matching: find.byType(ColorFiltered),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('a formula still being written is plain text, and is drawn once '
+      'it is whole', (tester) async {
+    const tex = r'\textcolor{red}{x}y';
+    const answer = 'Status: \$$tex\$ today, and more.';
+    LatexRenderingServer.debugStartOverride = () async {};
+    await LatexRenderingServer.ensureStarted();
+    TexRenderingCache.updateCache(
+      '${MathInputType.teX.type}_$tex',
+      redThenPlain,
+    );
+    final whole = answer.indexOf(tex) + tex.length + 1;
+    for (var end = 1; end <= answer.length; end++) {
+      await tester.pumpWidget(
+        buildHarness(completeStreamingMarkdown(answer.substring(0, end))),
+      );
+      await tester.pump();
+      final shown = answer.substring(0, end);
+      expect(
+        find.byType(Math2SVG),
+        end < whole ? findsNothing : findsOneWidget,
+        reason: shown,
+      );
+      if (end < whole) continue;
+      expect(find.byType(SvgPicture), findsOneWidget, reason: shown);
+      expect(find.text(tex), findsNothing, reason: shown);
+    }
+  });
 
   testWidgets('visible markdown without latex does not start renderer', (
     tester,

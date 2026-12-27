@@ -293,7 +293,10 @@ impl NavigationStore {
     }
 
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        self.new_chat_folder = None;
+        // A new chat shown already is another one without its folder.
+        if self.new_chat_folder.take().is_some() {
+            cx.notify();
+        }
         self.set(Selection::New { temporary }, cx);
     }
 

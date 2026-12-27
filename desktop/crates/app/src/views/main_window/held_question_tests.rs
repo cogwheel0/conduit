@@ -403,3 +403,43 @@ fn an_alert_follows_a_chat_that_moves_while_it_is_routed(cx: &mut TestAppContext
         .read_with(vcx, |n, _| n.selection().chat_id());
     assert_eq!(shown.as_deref(), Some("c43"));
 }
+
+/// A new chat's first answer that fails at once is told before the answer to
+/// its send, which opens the chat: nothing is said over the chat on screen,
+/// and one the user is not in is told as ever.
+#[gpui_kit::test]
+fn a_new_chats_quick_failure_is_no_notice_over_it(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    daemon.on::<methods::NotificationsRoute>(|params| {
+        let surface = if params["viewing"] == true {
+            "suppressed"
+        } else {
+            "banner"
+        };
+        Ok(serde_json::json!({"surface": surface, "cue": false, "systemSound": false}))
+    });
+    let notices = |vcx: &mut VisualTestContext| {
+        stores.toasts.read_with(vcx, |t, _| {
+            let about = t.toasts.iter().filter_map(|t| t.about.clone());
+            about.filter(|a| a.starts_with("chat:")).collect::<Vec<_>>()
+        })
+    };
+    for (chat, opens, told) in [("n1", true, vec![]), ("n2", false, vec!["chat:n2"])] {
+        let routing = daemon.hold::<methods::NotificationsRoute>();
+        let failed: conduit_protocol::TurnFinished = serde_json::from_value(
+            serde_json::json!({"chatId": chat, "messageId": "a1", "ok": false}),
+        )
+        .unwrap();
+        vcx.update(|_, cx| {
+            let asked = crate::desktop::notification_scope(cx);
+            crate::desktop::notify_turn_finished(&failed, asked, cx)
+        });
+        vcx.run_until_parked();
+        if opens {
+            stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        }
+        drop(routing);
+        vcx.run_until_parked();
+        assert_eq!(notices(vcx), told, "{chat}");
+    }
+}

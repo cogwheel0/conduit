@@ -7892,6 +7892,37 @@ mod tests {
             );
         }
 
+        /// New Chat over a folder's new chat: the words stay with the folder,
+        /// and the message goes to none.
+        #[gpui_kit::test]
+        fn new_chat_leaves_the_folder_of_the_new_chat_shown(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"]})));
+            let navigation = stores.navigation.clone();
+            navigation.update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Pack the kite", window, cx))
+            });
+            navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "");
+            let saved = daemon.calls::<methods::DraftsSave>();
+            assert_eq!(saved.len(), 1);
+            assert_eq!(saved[0]["folderId"], "f1");
+            assert_eq!(saved[0]["text"], "Pack the kite");
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Any herons?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let sent = daemon.calls::<methods::TurnsSend>();
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0]["folderId"].is_null());
+        }
+
         #[gpui_kit::test]
         fn a_first_send_from_one_folder_leaves_anothers_draft_alone(cx: &mut TestAppContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
