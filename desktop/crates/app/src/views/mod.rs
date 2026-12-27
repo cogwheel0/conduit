@@ -92,6 +92,24 @@ pub(crate) fn test_globals(cx: &mut gpui_kit::App) {
     cx.set_global(crate::l10n::L10n::new("en"));
 }
 
+/// What a screen reader finds in the window, as roles with their labels: the
+/// second one drawn, once the window knows that somebody reads it.
+#[cfg(test)]
+pub(crate) fn test_nodes(vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, String)> {
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    for _ in 0..2 {
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+    }
+    let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value = serde_json::from_str(&tree.expect("a tree")).unwrap();
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    let nodes = tree["nodes"].as_object().expect("nodes").values();
+    nodes
+        .map(|n| (text(&n["aria"]["role"]), text(&n["aria"]["label"])))
+        .collect()
+}
+
 /// Whether a pane's list commands (the arrows, Return, ⌘⌫) take the keys
 /// now: the pane or anything in it has focus (a row Tab reached), but not
 /// one of its text `fields`, whose keys are typed.
