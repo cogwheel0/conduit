@@ -722,6 +722,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   // A share that waits for sign-in is stored on Android's side, and names its
   // files there: nothing goes then. Asked before anything here takes it.
   Future<void> sweepLeftBehind() async {
+    final runBegan = DateTime.now();
     final storedNames = ref.read(storedFileNamesProvider);
     try {
       if (Platform.isAndroid &&
@@ -734,7 +735,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     } on Exception {
       return;
     }
-    await sweepStagedFiles(queuedNames: storedNames);
+    await sweepStagedFiles(storedNames: storedNames, runBegan: runBegan);
   }
 
   unawaited(sweepLeftBehind());

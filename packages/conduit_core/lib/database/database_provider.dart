@@ -80,11 +80,16 @@ class OpenWebUiDatabaseAccessNotifier
   void open() => state = OpenWebUiDatabaseAccessPhase.open;
 }
 
+final _directLocalDatabaseFile = RegExp(
+  '^($kDirectLocalDatabaseFileName)\\.sqlite(-journal|-wal|-shm)?\$',
+);
+
 /// Independent lifecycle owner for the permanent local-direct database.
 final directLocalDatabaseManagerProvider = Provider<DatabaseManager>((ref) {
   final manager = DatabaseManager(
     opener: () => ref.read(databaseOpenerProvider),
     databaseFileName: (_) => kDirectLocalDatabaseFileName,
+    databaseFilePattern: _directLocalDatabaseFile,
   );
   // On dispose nobody can wait for the close: a failed one is logged, not
   // left to escape.

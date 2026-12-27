@@ -27,6 +27,11 @@ class PhoneShareStaging implements ShareStagingPort {
   Future<Directory?> cacheRoot() => getTemporaryDirectory();
 
   @override
+  Future<Directory?> keptRoot() async =>
+      // An iPhone's would go into the person's iCloud backup.
+      Platform.isAndroid ? await getApplicationSupportDirectory() : null;
+
+  @override
   Future<Directory?> nativeStagingRoot() async {
     if (!Platform.isIOS) return null;
     final cached = _cached;
