@@ -857,16 +857,19 @@ class MediaUploadCoordinator {
     return cancelUploadsForFile(filePath, givenUp: true);
   }
 
+  /// The uploaded files still in the tray or in a queued message.
+  Set<String?> get _heldFileIds => {
+    for (final file in _ref.read(attachedFilesProvider)) file.fileId,
+    for (final file in _ref.read(queuedDraftAttachmentsProvider))
+      file.upload.fileId,
+  };
+
   /// [removed] left the message for good: what a LibreChat server has of them
   /// goes, but for a file that is still in the tray or in a queued message.
   /// Only a file taken out by itself comes here. A tray that is emptied can be
   /// that of a message sent, queued or put aside.
   void _deleteUnsentCopies(Iterable<FileUploadState> removed) {
-    final held = {
-      for (final file in _ref.read(attachedFilesProvider)) file.fileId,
-      for (final file in _ref.read(queuedDraftAttachmentsProvider))
-        file.upload.fileId,
-    };
+    final held = _heldFileIds;
     for (final file in removed) {
       final id = file.fileId;
       if (id == null || file.isRemote || held.contains(id)) continue;

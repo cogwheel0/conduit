@@ -42,7 +42,8 @@ final class LibreChatUnsentFiles {
       if (wait > Duration.zero) await Future<void>.delayed(wait);
       if (!_ref.mounted || account == null || account != _account) return;
       final api = _ref.read(libreChatApiServiceProvider);
-      if (api == null) return;
+      // Its session is being loaded, as after a switch away and back.
+      if (api == null) continue;
       try {
         return await api.deleteFiles([record]);
       } catch (error) {
