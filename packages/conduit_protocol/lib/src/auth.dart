@@ -66,6 +66,11 @@ abstract class AuthSnapshot with _$AuthSnapshot {
     /// in to again in place (`auth.renewProxy`) rather than signed out of.
     @Default(false) bool canRenewProxy,
 
+    /// That proxy asks for its sign-in now. The account stays signed in
+    /// ([isAuthenticated]): what is stored here can be read, and nothing reaches
+    /// the server until `auth.renewProxy`. `auth.changed` tells of it.
+    @Default(false) bool proxyAsks,
+
     /// Shown on the sign-in page until the next sign-in begins: why the
     /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
     /// recovery codes may have been made, but could not be shown). Unknown
