@@ -884,6 +884,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Nové chaty do složky",
+  "newChatFolderDescription": "Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.",
+  "newChatFolderUse": "Použít pro nové chaty",
+  "newChatFolderOfChat": "Složka tohoto chatu",
   "more": "Více",
   "done": "Hotovo",
   "@more": {

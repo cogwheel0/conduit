@@ -1116,6 +1116,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Folder nowych czatów",
+  "newChatFolderDescription": "Nowe czaty zaczynają się w tym folderze, z jego domyślnym modelem. Czat tymczasowy trafia tam po zapisaniu. Czaty przechowywane na tym urządzeniu, czaty Hermes i czaty konta LibreChat nie mają folderu.",
+  "newChatFolderUse": "Użyj dla nowych czatów",
+  "newChatFolderOfChat": "Folder tego czatu",
   "more": "Więcej",
   "done": "Gotowe",
   "@more": {

@@ -13,6 +13,9 @@ loadingShort
 unableToLoadOpenWebuiSettings
 defaultModel
 autoSelect
+newChatFolder
+newChatFolderDescription
+noFolder
 defaultImageGenerationModel
 openRouterDefaultImageGenerationModel
 quickActionsDescription

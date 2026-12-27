@@ -884,6 +884,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "新しいチャットの保存先",
+  "newChatFolderDescription": "新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。",
+  "newChatFolderUse": "新しいチャットに使用",
+  "newChatFolderOfChat": "このチャットのフォルダー",
   "more": "その他",
   "done": "完了",
   "@more": {

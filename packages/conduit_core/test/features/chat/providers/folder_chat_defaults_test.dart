@@ -964,6 +964,25 @@ void main() {
       check(c.read(folderDraftComparisonModelsProvider)).isNull();
     });
 
+    test('gives a New Chat that picked its model the folder\'s, unless '
+        'another was picked since or the folder has none', () async {
+      for (final (saved, picked, takes) in [
+        (['retired', 'm-b'], null, _modelB),
+        (['m-b'], _modelA, _modelA),
+        (null, null, _fallback),
+      ]) {
+        modelsGate = Completer()..complete(_offered);
+        final c = await newChat(saved: saved);
+        startNewChat(c, modelForNewConversation: _fallback);
+        check(c.read(pendingFolderIdProvider)).equals('f-1');
+        final taking = takeNewChatFolderModel(c, over: _fallback);
+        if (picked != null) chooseModelByHand(c, picked);
+        await taking;
+        check(because: '$saved, $picked', c.read(selectedModelProvider))
+            .identicalTo(takes);
+      }
+    });
+
     test('takes the chat shown at launch once the folders are read, on the '
         "folder's model unless one was picked", () async {
       await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');

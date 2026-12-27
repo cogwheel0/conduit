@@ -122,6 +122,29 @@ Future<void> restoreNewChatModel(
       : restoreFolderDraftModel(ref, folderId);
 }
 
+/// Has the new chat just started on [over] take the saved default of the folder
+/// new chats go to, if it has one and nothing else was chosen meanwhile. For a
+/// New Chat that picks its model itself.
+Future<void> takeNewChatFolderModel(
+  ProviderContainer container, {
+  required Model over,
+}) async {
+  final folder = container.read(pendingFolderIdProvider.notifier);
+  final folderId = container.read(pendingFolderIdProvider);
+  if (folderId == null || !folder.followsChoice) return;
+  final saved = (await resolveFolderDefaultModels(
+    container,
+    folderId,
+  )).usable.firstOrNull;
+  if (saved == null ||
+      container.read(activeConversationProvider) != null ||
+      container.read(pendingFolderIdProvider) != folderId ||
+      !identical(container.read(selectedModelProvider), over)) {
+    return;
+  }
+  container.read(selectedModelProvider.notifier).set(saved);
+}
+
 /// Has the empty new chat take its model again when the folder it goes in
 /// changes under it: once the folders are read at launch, or by the setting.
 void _followNewChatFolder(Ref ref) {
