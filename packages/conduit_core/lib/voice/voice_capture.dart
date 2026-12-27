@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -167,7 +168,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// Ends a server listen that has heard no speech for
   /// [_serverNoSpeechTimeout]; see [_armNoSpeechTimer].
   Timer? _noSpeechTimer;
-  final Stopwatch _sinceServerSpeech = Stopwatch();
+  final Stopwatch _sinceServerSpeech = clock.stopwatch();
   StreamSubscription<List<double>>? _vadSpeechEndSub;
   StreamSubscription<({double isSpeech, double notSpeech, List<double> frame})>?
   _vadFrameSub;
@@ -1269,8 +1270,11 @@ abstract class VoiceCapture implements VoiceModeInput {
     _noSpeechTimer?.cancel();
     _noSpeechTimer = Timer(delay, () {
       final remaining = _serverNoSpeechTimeout - _sinceServerSpeech.elapsed;
-      if (remaining > Duration.zero) {
-        _scheduleNoSpeechCheck(remaining, listenGeneration);
+      if (remaining > Duration.zero || listensThroughPauses) {
+        _scheduleNoSpeechCheck(
+          remaining > Duration.zero ? remaining : _serverNoSpeechTimeout,
+          listenGeneration,
+        );
         return;
       }
       _noSpeechTimer = null;

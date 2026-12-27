@@ -5839,7 +5839,7 @@
   "voiceHoldRelease": "Uvoľnením dokončíte",
   "voiceHoldBeside": "Uvoľnením zahodíte",
   "voiceCallNoticeNothingHeard": "Neboli počuť žiadne slová, takže sa nič neodoslalo.",
-  "voiceCallNoticeHoldTooLong": "Dlhšie držať nemožno. To, čo ste povedali, bolo odoslané.",
+  "voiceCallNoticeHoldTooLong": "Dlhšie držať nemožno.",
   "voiceBargeIn": "Skákať do reči",
   "voiceBargeInDescription": "Počúva aj počas toho, ako asistent hovorí, takže ho môžete prerušiť.",
   "voiceBargeInDeviceOnlyDescription": "Vyžaduje rozpoznávanie reči v zariadení.",

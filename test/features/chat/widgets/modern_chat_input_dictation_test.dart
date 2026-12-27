@@ -333,6 +333,47 @@ void main() {
     });
   }
 
+  for (final (what, move, sent, box) in [
+    ('let go of', Offset.zero, true, ''),
+    ('let go of beside it', const Offset(0, -200), false, 'A small garden.'),
+  ]) {
+    testWidgets('a held dictation that ended by itself waits for the finger; '
+        '$what, it ${sent ? 'sends' : 'takes back'} the words', (tester) async {
+      await pump(tester, autoSend: true, holds: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic)),
+      );
+      await tester.pumpAndSettle();
+      voice
+        ..say('Add a blue pot.')
+        ..end();
+      await tester.pumpAndSettle();
+      expect(sends, isEmpty);
+      expect(composerText(tester), 'A small garden. Add a blue pot.');
+
+      if (move != Offset.zero) await finger.moveBy(move);
+      await finger.up(timeStamp: _held);
+      await tester.pumpAndSettle();
+      expect(sends, [if (sent) 'A small garden. Add a blue pot.']);
+      expect(composerText(tester), box);
+    });
+  }
+
+  testWidgets('a message box that goes while its microphone is held lets the '
+      'next dictation end at a pause', (tester) async {
+    await pump(tester, holds: true);
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await tester.pumpAndSettle();
+    expect(voice.listensThroughPauses, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(voice.listensThroughPauses, isFalse);
+  });
+
   testWidgets('with Hold to Talk, a tap on the microphone dictates until Stop, '
       'as without it', (tester) async {
     await pump(tester, holds: true);

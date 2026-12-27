@@ -3693,7 +3693,7 @@
   "voiceHoldRelease": "Suelta para terminar",
   "voiceHoldBeside": "Suelta para descartar",
   "voiceCallNoticeNothingHeard": "No se oyó ninguna palabra, así que no se envió nada.",
-  "voiceCallNoticeHoldTooLong": "No puedes mantenerlo presionado más tiempo. Se envió lo que dijiste.",
+  "voiceCallNoticeHoldTooLong": "No puedes mantenerlo presionado más tiempo.",
   "voiceBargeIn": "Interrumpir",
   "voiceBargeInDescription": "Sigue escuchando mientras el asistente habla para que puedas interrumpirlo.",
   "voiceBargeInDeviceOnlyDescription": "Requiere reconocimiento de voz en el dispositivo.",

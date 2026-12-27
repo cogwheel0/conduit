@@ -13,6 +13,9 @@ Future<_MuteCall> _startHeldCall({
   return (container: container, input: input, tts: tts, controller: controller);
 }
 
+/// Long enough on fake time for a message, its reply and the listen after it.
+Future<void> _settled() => Future<void>.delayed(const Duration(seconds: 6));
+
 void _holdToTalkTests() {
   for (final (held, onButton, takenAway, end) in const [
     (0, true, false, HoldToTalkEnd.tap),
@@ -60,7 +63,7 @@ void _holdToTalkTests() {
       await call.controller.endTalking(HoldToTalkEnd.send);
       check(call.input.isListening).isFalse();
       check(call.input.listensThroughPauses).isFalse();
-      await _until(() => call.tts.finishedTexts.isNotEmpty);
+      await _settled();
       await Future<void>.delayed(const Duration(seconds: 3));
       check(call.sent).deepEquals(['When does the ferry leave on Sunday']);
       check(call.state.phase).equals(ChatVoiceModePhase.muted);
@@ -105,7 +108,7 @@ void _holdToTalkTests() {
       await call.input.closeCurrent();
       await call.controller.endTalking(HoldToTalkEnd.send);
       opening.complete();
-      await _until(() => call.sent.isNotEmpty);
+      await _settled();
       check(call.sent).deepEquals(['Is the pier open']);
       await _stopsAtOnce(call.controller);
     }),
@@ -120,9 +123,9 @@ void _holdToTalkTests() {
       await call.controller.endTalking(HoldToTalkEnd.tap);
       check(call.state.phase).equals(ChatVoiceModePhase.listening);
       await call.input.completeCurrent('Is the pier open');
-      await _until(() => call.tts.finishedTexts.isNotEmpty);
+      await _settled();
       check(call.sent).deepEquals(['Is the pier open']);
-      await _until(() => call.state.phase == ChatVoiceModePhase.listening);
+      await _settled();
 
       await call.controller.beginTalking();
       await call.controller.endTalking(HoldToTalkEnd.tap);
@@ -164,7 +167,7 @@ void _holdToTalkTests() {
         if (call.state.isMuted) await call.controller.toggleMute();
         call.input.lastWords = Future.value('Is the pier open');
         await call.controller.toggleMute();
-        await _until(() => call.sent.isNotEmpty);
+        await _settled();
         check(call.sent).deepEquals(['Is the pier open']);
         await _stopsAtOnce(call.controller);
       }),
@@ -181,7 +184,7 @@ void _holdToTalkTests() {
       await call.controller.beginTalking();
       call.input.lastWords = Future.value('Is the pier open');
       await call.controller.endTalking(HoldToTalkEnd.send);
-      await _until(() => call.state.isSpeaking);
+      await _settled();
 
       final stops = call.tts.stopCalls;
       await call.controller.beginTalking();
@@ -198,7 +201,7 @@ void _holdToTalkTests() {
       check(call.state.phase).equals(ChatVoiceModePhase.listening);
       call.input.lastWords = Future.value('And on Sunday');
       await call.controller.endTalking(HoldToTalkEnd.send);
-      await _until(() => call.sent.length == 2);
+      await _settled();
       check(call.sent.last).equals('And on Sunday');
       await _stopsAtOnce(call.controller);
     }),
@@ -244,7 +247,7 @@ void _holdToTalkTests() {
       await call.controller.beginTalking();
       await call.input.completeCurrent('A long story', close: false);
       await Future<void>.delayed(longestHoldToTalk);
-      await _until(() => call.sent.isNotEmpty);
+      await _settled();
       check(call.sent).deepEquals(['A long story']);
       check(call.state.isMuted).isTrue();
       check(call.state.notice).equals(ChatVoiceModeNotice.holdTooLong);
@@ -273,11 +276,87 @@ void _holdToTalkTests() {
         await call.controller.endTalking(
           keeps ? HoldToTalkEnd.send : HoldToTalkEnd.discard,
         );
-        await _until(() => call.sent.isNotEmpty);
+        await _settled();
         check(call.sent)
             .deepEquals(['Is the pier open${keeps ? ' on Sunday' : ''}']);
         await _stopsAtOnce(call.controller);
       }),
     );
   }
+
+  for (final (what, order, fails, sent) in const [
+    ('the first first', [0, 1], false, 'Is the pier open on Sunday'),
+    ('the second first', [1, 0], false, 'Is the pier open on Sunday'),
+    ('the second not at all', [0, 1], true, 'Is the pier open'),
+  ]) {
+    test(
+      'words of two holds, both let go of before either is recognized, '
+      '$what, go in the order they were said',
+      () => onFakeTime(() async {
+        final call = await _startHeldCall();
+        final recognized = [Completer<String>(), Completer<String>()];
+        for (final words in recognized) {
+          call.input.lastWords = words.future;
+          await call.controller.beginTalking();
+          await call.controller.endTalking(HoldToTalkEnd.send);
+        }
+        for (final hold in order) {
+          if (hold == 1 && fails) {
+            recognized[1].completeError(StateError('noise'));
+          } else {
+            recognized[hold].complete(['Is the pier open', 'on Sunday'][hold]);
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await _settled();
+        check(call.sent).deepEquals([sent]);
+        check(
+          call.state.phase,
+        ).equals(fails ? ChatVoiceModePhase.error : ChatVoiceModePhase.muted);
+        await _stopsAtOnce(call.controller);
+      }),
+    );
+  }
+
+  for (final disposed in [true, false]) {
+    test(
+      'a call ${disposed ? 'disposed of' : 'hung up'} during a hold leaves the '
+      'microphone to end at pauses again',
+      () => onFakeTime(() async {
+        final call = await _startHeldCall();
+        await call.controller.beginTalking();
+        check(call.input.listensThroughPauses).isTrue();
+        if (disposed) {
+          call.container.dispose();
+        } else {
+          await _stopsAtOnce(call.controller);
+        }
+        await _settled();
+        check(call.input.listensThroughPauses).isFalse();
+      }),
+    );
+  }
+
+  test(
+    'let go before the reply gave way, a hold leaves it speaking and opens no '
+    'microphone',
+    () => onFakeTime(() async {
+      final call = await _startHeldCall(
+        speech: _FakeTextToSpeechService()..holdCompletion = true,
+      );
+      await call.controller.beginTalking();
+      call.input.lastWords = Future.value('Is the pier open');
+      await call.controller.endTalking(HoldToTalkEnd.send);
+      await _settled();
+      check(call.state.isSpeaking).isTrue();
+      final listens = call.input.beginCalls;
+
+      await call.controller.beginTalking();
+      await call.controller.endTalking(HoldToTalkEnd.send);
+      await _settled();
+      check(call.state.isSpeaking).isTrue();
+      check(call.input.beginCalls).equals(listens);
+      await _stopsAtOnce(call.controller);
+    }),
+  );
 }

@@ -66,6 +66,20 @@ final class _MicrophoneCall implements MicrophoneCall {
   }
 }
 
+/// Words said before a mute, still being recognized or waiting for others that
+/// are.
+final class _Unsent {
+  _Unsent(this.held, this.pauses, this.turn);
+
+  /// The hold they end, when it was one.
+  final _Talk? held;
+  final int pauses;
+  final int turn;
+
+  /// Null until they are recognized.
+  String? words;
+}
+
 extension _LastWords on ChatVoiceModeController {
   void _enqueuePendingFinalTranscript(_FinalTranscript pending) {
     if (pending.text == _lastSubmittedTranscript ||
@@ -85,46 +99,56 @@ extension _LastWords on ChatVoiceModeController {
   }
 
   /// Sends what was said before a mute, once it is recognized. The call stays
-  /// muted.
+  /// muted. What was said before it and is recognized only later goes first, in
+  /// the same message.
   Future<void> _sendLastWords(Future<String> coming, int token) async {
-    final held = _said;
+    final said = _Unsent(_said, _facts.pauses, _facts.turn);
     _said = null;
-    final pauses = _facts.pauses;
-    final turn = _facts.turn;
+    _unsent.add(said);
     final language = _transcriptLanguage;
     // A pause throws it away, and so does anything said or asked for since,
     // also once its reply is over.
-    bool dropped() =>
-        !_isCurrent(token) ||
-        pauses != _facts.pauses ||
-        turn != _facts.turn ||
-        _replying;
+    bool stale(_Unsent it) =>
+        it.pauses != _facts.pauses || it.turn != _facts.turn || _replying;
 
-    String words;
+    var words = '';
+    (Object, StackTrace)? failure;
     try {
       words = await coming;
     } catch (error, stackTrace) {
-      if (dropped()) return;
+      failure = (error, stackTrace);
+    }
+    if (!_isCurrent(token)) return;
+    _unsent.removeWhere(stale);
+    if (!_unsent.contains(said)) return;
+    if (isOnlyFillerSounds(words, language: language)) words = '';
+    said.words = [?said.held?.words, words].join(' ').trim();
+    if (failure == null && _unsent.any((it) => it.words == null)) return;
+
+    // After a failure the call ends: what is known by then still goes.
+    final all = List.of(_unsent);
+    _unsent.clear();
+    words = [
+      for (final it in all)
+        if (it.words case final text? when text.isNotEmpty) text,
+    ].join(' ');
+    if (_talk case final talk? when failure == null) {
+      // The button is held again: it goes with that.
+      if (words.isNotEmpty) talk.before.add(words);
+      return;
+    }
+    if (words.isNotEmpty) {
+      await _handleFinalTranscript((
+        text: words,
+        stillCaption: false,
+        beforeMute: true,
+      ), token);
+    }
+    if (failure case (final error, final stackTrace)?) {
       return _failWith('last-words-failed', error, stackTrace, token);
     }
-    if (dropped()) return;
-    if (isOnlyFillerSounds(words, language: language)) words = '';
-    if (held != null) words = '${held.words} $words'.trim();
-    if (_talk case final talk?) {
-      // The button is held again: it goes with that.
-      if (words.trim().isNotEmpty) talk.before.add(words.trim());
-      return;
+    if (words.isEmpty && all.any((it) => it.held?.tapped == false)) {
+      _tell(ChatVoiceModeNotice.nothingHeard);
     }
-    if (words.trim().isEmpty) {
-      if (held != null && !held.tapped) {
-        _tell(ChatVoiceModeNotice.nothingHeard);
-      }
-      return;
-    }
-    await _handleFinalTranscript((
-      text: words,
-      stillCaption: false,
-      beforeMute: true,
-    ), token);
   }
 }

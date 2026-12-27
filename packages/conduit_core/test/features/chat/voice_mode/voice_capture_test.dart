@@ -21,6 +21,7 @@ import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+import '../../../support/on_fake_time.dart';
 
 typedef _Row = Map<String, dynamic>;
 
@@ -842,6 +843,31 @@ void main() {
     server.heard.single.complete('two herons and an egret');
     expect(await last.words, 'two herons and an egret');
   });
+
+  for (final held in [true, false]) {
+    test('a silence of ${held ? 'any length leaves a listen kept through pauses '
+        'open' : 'ninety seconds ends any other listen'}', () {
+      onFakeTime(() async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final capture = container.read(
+          Provider(
+            (ref) => _Capture.hearing(
+              ref,
+              _Vad(),
+              _ServerSpeech(ServerSpeechSource.direct),
+            ),
+          ),
+        )..updatePreference(SttPreference.serverOnly);
+        capture.listensThroughPauses = held;
+        (await capture.beginListeningEvents()).listen((_) {}, onError: (_) {});
+        await Future<void>.delayed(const Duration(seconds: 200));
+        expect(capture.isListening, held);
+        // Its end is not on fake time.
+        unawaited(capture.dispose());
+      });
+    });
+  }
 
   for (final (isFinal, last) in [(false, 'two herons'), (true, '')]) {
     test('a device listen finished for a mute gives its '

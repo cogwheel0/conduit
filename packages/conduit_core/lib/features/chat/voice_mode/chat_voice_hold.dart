@@ -67,6 +67,8 @@ extension _HoldToTalk on ChatVoiceModeController {
             _setMuted(true);
           case HoldToTalkEnd.send:
             _setMuted(true);
+            // Let go before the reply gave way: the call was muted all along.
+            if (identical(talk, _talk)) _leaveTalk();
           case HoldToTalkEnd.tap:
           case HoldToTalkEnd.undo when talk.wasOpen:
             _leaveTalk();

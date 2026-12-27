@@ -654,7 +654,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _readingDirection.dispose();
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
-    _hold.dispose();
+    _hold.dispose(_voiceService);
     if (widget.nativePage case final page?
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
@@ -6086,7 +6086,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              _autoSend(run);
+              if (!_hold.down) _autoSend(run);
             },
             onError: (Object error) async {
               run.noteFailure();

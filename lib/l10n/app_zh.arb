@@ -3693,7 +3693,7 @@
   "voiceHoldRelease": "松开完成",
   "voiceHoldBeside": "松开取消",
   "voiceCallNoticeNothingHeard": "没有听到任何话语，因此未发送任何内容。",
-  "voiceCallNoticeHoldTooLong": "已达到最长按住时间。你说的内容已发送。",
+  "voiceCallNoticeHoldTooLong": "已达到最长按住时间。",
   "voiceBargeIn": "插话",
   "voiceBargeInDescription": "助手说话时继续聆听，以便你随时打断。",
   "voiceBargeInDeviceOnlyDescription": "需要本机语音识别。",

@@ -3,6 +3,9 @@ part of 'modern_chat_input.dart';
 /// The dictation the microphone button is held for.
 final class _DictationHold {
   final touch = ValueNotifier(HoldToTalkTouch.none);
+
+  /// Whether the finger is still on the dictation it began.
+  bool down = false;
   OverlayEntry? hint;
   final _top = LayerLink();
 
@@ -33,7 +36,9 @@ final class _DictationHold {
     hint = null;
   }
 
-  void dispose() {
+  void dispose(VoiceInputService? voice) {
+    // The service outlives the message box.
+    if (down) voice?.listensThroughPauses = false;
     hideHint();
     touch.dispose();
   }
@@ -131,6 +136,7 @@ extension _HoldToDictate on _ModernChatInputState {
   void _beginHeldDictation() {
     if (_isRecording || _startingVoice) return;
     ConduitHaptics.selectionClick();
+    _hold.down = true;
     _voiceInputService.listensThroughPauses = true;
     // The keyboard would move the button from under the finger.
     unawaited(_startVoice(focus: false));
@@ -139,9 +145,16 @@ extension _HoldToDictate on _ModernChatInputState {
 
   void _endHeldDictation(HoldToTalkEnd end, {required bool takenAway}) {
     if (!mounted) return;
+    final began = _hold.down;
+    _hold.down = false;
     _voiceInputService.listensThroughPauses = false;
     _hold.hideHint();
+    // The listen may have ended by itself under the finger, at its time limit:
+    // only now is it known what becomes of its words.
+    final run = began && !_isRecording && !_startingVoice ? _dictation : null;
     switch (end) {
+      case HoldToTalkEnd.tap || HoldToTalkEnd.send when run != null:
+        _autoSend(run);
       case HoldToTalkEnd.tap:
         _ensureFocusedIfEnabled();
       case HoldToTalkEnd.discard when takenAway:
@@ -149,6 +162,8 @@ extension _HoldToDictate on _ModernChatInputState {
         _stopDictationForNativePage();
       case HoldToTalkEnd.send:
         _stopDictationForNativePage();
+      case HoldToTalkEnd.discard || HoldToTalkEnd.undo when run != null:
+        unawaited(run.cancel(_voiceInputService));
       case HoldToTalkEnd.discard || HoldToTalkEnd.undo:
         unawaited(_cancelVoice());
     }

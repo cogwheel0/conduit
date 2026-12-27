@@ -5533,7 +5533,7 @@
   "voiceHoldRelease": "離すと終了",
   "voiceHoldBeside": "離すと破棄",
   "voiceCallNoticeNothingHeard": "言葉が聞き取れなかったため、何も送信されませんでした。",
-  "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。話した内容は送信されました。",
+  "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
   "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",

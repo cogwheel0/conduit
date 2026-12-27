@@ -3693,7 +3693,7 @@
   "voiceHoldRelease": "放開以完成",
   "voiceHoldBeside": "放開以取消",
   "voiceCallNoticeNothingHeard": "沒有聽到任何話語，因此未傳送任何內容。",
-  "voiceCallNoticeHoldTooLong": "已達最長按住時間。你說的內容已傳送。",
+  "voiceCallNoticeHoldTooLong": "已達最長按住時間。",
   "voiceBargeIn": "插話",
   "voiceBargeInDescription": "助理說話時持續聆聽，讓你隨時打斷。",
   "voiceBargeInDeviceOnlyDescription": "需要本機語音識別。",

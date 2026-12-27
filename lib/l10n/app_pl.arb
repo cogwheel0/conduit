@@ -7643,7 +7643,7 @@
   "voiceHoldRelease": "Puść, aby zakończyć",
   "voiceHoldBeside": "Puść, aby odrzucić",
   "voiceCallNoticeNothingHeard": "Nie usłyszano żadnych słów, więc nic nie wysłano.",
-  "voiceCallNoticeHoldTooLong": "Dłużej nie można przytrzymać. To, co powiedziano, zostało wysłane.",
+  "voiceCallNoticeHoldTooLong": "Dłużej nie można przytrzymać.",
   "voiceBargeIn": "Przerywanie",
   "@voiceBargeIn": {
     "description": "Setting that allows speech to interrupt a voice response."

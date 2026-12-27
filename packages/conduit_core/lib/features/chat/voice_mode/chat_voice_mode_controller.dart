@@ -251,6 +251,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// words are to come, and whether what closes the microphone keeps none.
   _Talk? _talk;
   _Talk? _said;
+  final _unsent = <_Unsent>[];
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;
   void _forgetWords() {
@@ -392,6 +393,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _selectedModelSub = null;
       _bargeInSettingSub?.close();
       _bargeInSettingSub = null;
+      _leaveTalk();
       final input = _voiceInput;
       final tts = _textToSpeech;
       final backgroundCoordinator = _backgroundCoordinator;
@@ -2295,6 +2297,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     required bool endCallKit,
     required int ownershipToken,
   }) async {
+    _leaveTalk();
     final heldSharedAudio = _holdsSharedAudio;
     final input = _voiceInput;
     final tts = _textToSpeech;
@@ -2501,6 +2504,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _resetRuntime({EarlierMessagesYes? firstTurn}) {
     _leaveTalk();
     _said = null;
+    _unsent.clear();
     _dropsLastWords = false;
     _firstTurn = firstTurn;
     _bargeInSettingSub?.close();

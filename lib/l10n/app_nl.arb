@@ -3692,7 +3692,7 @@
   "voiceHoldRelease": "Laat los om te stoppen",
   "voiceHoldBeside": "Laat los om te verwijderen",
   "voiceCallNoticeNothingHeard": "Er zijn geen woorden gehoord, dus er is niets verzonden.",
-  "voiceCallNoticeHoldTooLong": "Langer kun je niet vasthouden. Wat je zei is verzonden.",
+  "voiceCallNoticeHoldTooLong": "Langer kun je niet vasthouden.",
   "voiceBargeIn": "Onderbreken",
   "voiceBargeInDescription": "Blijft luisteren terwijl de assistent praat, zodat je hem kunt onderbreken.",
   "voiceBargeInDeviceOnlyDescription": "Vereist spraakherkenning op het apparaat.",

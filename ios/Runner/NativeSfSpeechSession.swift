@@ -1,6 +1,17 @@
 import AVFoundation
 import Speech
 
+/// What a dictation heard in the recognition tasks before the current one.
+struct NativeSttFinishedTasks {
+  private var heard = ""
+
+  mutating func add(_ text: String) { heard = self.text(with: text) }
+
+  func text(with current: String) -> String {
+    [heard, current].filter { !$0.isEmpty }.joined(separator: " ")
+  }
+}
+
 final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private static let segmentFinalizationDelay: TimeInterval = 1.2
 
@@ -20,6 +31,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private var recognitionTask: SFSpeechRecognitionTask?
   private var finalizationWorkItem: DispatchWorkItem?
   private var committedFormattedText = ""
+  private var finishedTasks = NativeSttFinishedTasks()
   private var pendingFinalText = ""
   private var pendingFormattedText = ""
   private var didNotifyFinished = false
@@ -210,10 +222,18 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
       in: .whitespacesAndNewlines
     )
     let segmentText = uncommittedText(from: formattedText)
-    guard !segmentText.isEmpty else { return }
+    guard !segmentText.isEmpty else {
+      // Its words are out already, but the task is over all the same.
+      if accumulateResults, result.isFinal {
+        cancelSegmentFinalization()
+        keepFinishedTask(formattedText)
+        restartRecognitionAfterFinal()
+      }
+      return
+    }
 
     let emittedText = accumulateResults
-      ? formattedText
+      ? finishedTasks.text(with: formattedText)
       : segmentText
     guard !emittedText.isEmpty else { return }
 
@@ -224,6 +244,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
       cancelSegmentFinalization()
       emitResult(emittedText, isFinal: true)
       commitPendingSegment()
+      if accumulateResults { keepFinishedTask(formattedText) }
       restartRecognitionAfterFinal()
       return
     }
@@ -232,6 +253,12 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
       emitResult(emittedText, isFinal: false)
     }
     scheduleSegmentFinalization()
+  }
+
+  /// The next task begins its text anew.
+  private func keepFinishedTask(_ text: String) {
+    finishedTasks.add(text)
+    committedFormattedText = ""
   }
 
   private func restartRecognitionAfterFinal() {
