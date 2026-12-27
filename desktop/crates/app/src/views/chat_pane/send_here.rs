@@ -31,7 +31,8 @@ impl ChatPane {
 
     /// Sends `pending` in the open chat. Refused, what it `used` goes back to
     /// the composer with its words; none for a message the composer had no part
-    /// in, whose chat says why.
+    /// in, whose chat says why. Refused as another account takes over, either
+    /// is only said not to have been sent: that chat is gone.
     pub(super) fn send_here(
         &mut self,
         options: TurnOptions,
@@ -57,8 +58,20 @@ impl ChatPane {
         chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
         let composer = self.composer.downgrade();
         let models = self.composer_store.downgrade();
+        let account = self.account.clone();
         cx.spawn_in(window, async move |this, cx| {
             let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
+            if sent.is_err() {
+                Self::accounts_settled(&this, cx).await;
+                let ours = this.update(cx, |p, _| p.account == account);
+                if !ours.unwrap_or(false) {
+                    let _ = this.update(cx, |p, cx| match used {
+                        Some(used) => p.not_sent(vec![used], cx),
+                        None => p.tell_not_sent(cx),
+                    });
+                    return;
+                }
+            }
             if let (Err(e), Some(used)) = (&sent, &used) {
                 // One notice: on the file's chip, else the send's own.
                 let marked = composer

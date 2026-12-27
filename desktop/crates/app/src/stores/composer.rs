@@ -1545,10 +1545,7 @@ impl ComposerStore {
                         if std::mem::take(&mut s.looks_for_model) {
                             s.look_for_model(cx);
                         }
-                        if s.said_no_model && !s.lacks_model() {
-                            s.said_no_model = false;
-                            cx.emit(ComposerEvent::ModelChosen);
-                        }
+                        s.model_may_have_come(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -4686,6 +4683,7 @@ impl ComposerStore {
                                 s.draft_model = found.model_ids.first().cloned();
                                 s.refresh_options(cx);
                                 s.follow_model_options(cx);
+                                s.model_may_have_come(cx);
                             }
                             Err(e) => log::info!("folders.draftModel: {e}"),
                         }
@@ -4991,6 +4989,7 @@ impl ComposerStore {
         {
             self.read_draft(key, cx);
         }
+        self.put_unsent_back(cx);
     }
 
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
@@ -5027,6 +5026,7 @@ impl ComposerStore {
                         _ => s.draft_unknown = true,
                     }
                     s.end_draft_read(cx);
+                    s.put_unsent_back(cx);
                 });
             },
         ));
@@ -5217,6 +5217,10 @@ impl ComposerStore {
             .find(|a| a.held_id().as_ref() == Some(held))
             .map(|a| a.local_id)
         else {
+            let refusal = UploadError::from_rpc(e);
+            if refusal.reason.as_deref() == Some("heldFileGone") {
+                self.gone_from_unsent(held, &refusal.message);
+            }
             return false;
         };
         let mut refusal = UploadError::from_rpc(e);
@@ -5388,7 +5392,7 @@ impl ComposerStore {
         self.code_interpreter = false;
         self.draft = None;
         (self.asked_temporary, self.temporary) = (None, true);
-        self.owed.forget();
+        self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
