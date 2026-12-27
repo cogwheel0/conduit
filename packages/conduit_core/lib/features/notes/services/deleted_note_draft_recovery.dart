@@ -104,6 +104,8 @@ class DeletedNoteDraftRecovery {
     required void Function() onFailure,
     bool Function(Note copy)? onLeft,
     void Function()? onGone,
+    bool Function()? textUnsaved,
+    void Function()? onNothingLeft,
   }) : _container = container,
        _noteId = noteId,
        _attachments = attachments,
@@ -119,7 +121,9 @@ class DeletedNoteDraftRecovery {
        _onRecovered = onRecovered,
        _onFailure = onFailure,
        _onLeft = onLeft,
-       _onGone = onGone;
+       _onGone = onGone,
+       _textUnsaved = textUnsaved ?? hasUnsavedChanges,
+       _onNothingLeft = onNothingLeft;
 
   final ProviderContainer _container;
   final String _noteId;
@@ -151,6 +155,12 @@ class DeletedNoteDraftRecovery {
   /// Told once the draft of a note deleted elsewhere is kept.
   final void Function()? _onGone;
 
+  /// Whether the text itself has unsaved changes, not only the title.
+  final bool Function() _textUnsaved;
+
+  /// Told when a note deleted elsewhere left nothing here to be kept.
+  final void Function()? _onNothingLeft;
+
   void Function()? _retry;
   bool _recovering = false;
   bool _queued = false;
@@ -178,11 +188,13 @@ class DeletedNoteDraftRecovery {
   }
 
   /// The open note may have been deleted elsewhere: when it was, the editor
-  /// goes on in the copy that is left of it, or, with something unsaved, in a
-  /// note made of its draft.
+  /// goes on in the copy that is left of it, or, with text unsaved, in a note
+  /// made of its draft. A new title alone does not bring the whole text back:
+  /// it goes with the text once that is written in. [written]: the text was
+  /// changed here just before, and may be saved by now.
   Future<void> followGone(
     NoteRecoverySession session, {
-    bool unsaved = false,
+    bool written = false,
   }) async {
     final Note? previous = _currentNote();
     final NotesDao? notes = session.db?.notesDao;
@@ -203,7 +215,10 @@ class DeletedNoteDraftRecovery {
       await _attachments.rebindTo(previous, copy);
       return;
     }
-    if (!unsaved && !_hasUnsavedChanges()) return;
+    if (!written && !_textUnsaved()) {
+      _onNothingLeft?.call();
+      return;
+    }
     await recover(session, gone: true);
   }
 

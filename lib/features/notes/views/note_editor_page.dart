@@ -454,6 +454,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         message: AppLocalizations.of(context)!.noteRecovered,
         type: AdaptiveSnackBarType.info,
       ),
+      textUnsaved: () => _contentMarkdown != _persistence.savedMarkdown,
+      onNothingLeft: () =>
+          setState(() => _persistence.settle(_titleController.text)),
     )..start();
     _loadNote();
     _titleController.addListener(_onContentChanged);
@@ -1082,7 +1085,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
       }
       if (result == NoteSaveResult.failed) {
-        await _recovery.followGone(_recoverySession, unsaved: true);
+        await _recovery.followGone(_recoverySession);
       }
     } catch (error, stackTrace) {
       _logFailure('note-save-failed', error, stackTrace);
@@ -2646,6 +2649,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     String currentId() => _note?.id ?? widget.noteId;
     var id = currentId();
     var resolvedId = id;
+    final written = _contentMarkdown != _persistence.savedMarkdown;
     try {
       final refreshed = await _persistence.refresh(
         hadDraft:
@@ -2666,7 +2670,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         },
         recover: () {
           setState(() {});
-          return _recovery.followGone(_recoverySession, unsaved: true);
+          return _recovery.followGone(_recoverySession, written: written);
         },
         publish: (stored) {
           ref.invalidate(noteByIdProvider(id));

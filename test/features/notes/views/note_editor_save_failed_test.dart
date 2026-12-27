@@ -190,8 +190,11 @@ void main() {
       await save();
       final row = await db.select(db.notes).getSingle();
       expect(row.id, startsWith('local:'));
-      expect(shown(tester), startsWith('Fog. '));
-      expect(shown(tester), endsWith('Low at noon. High at six'));
+      expect(
+        shown(tester),
+        'Fog. ${written == 'being typed' ? 'Wind. ' : ''}'
+        'Low at noon. High at six',
+      );
       expect(
         Note.fromJson(noteRowToServer(row)).markdownContent.trim(),
         shown(tester),
@@ -201,4 +204,38 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('a new title alone brings no note back that was deleted '
+      'elsewhere, and goes with what is written in it after', (tester) async {
+    final l10n = await open(tester);
+    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+    await tester.enterText(find.byType(TextField).first, 'Tide table');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(await db.select(db.notes).get(), isEmpty);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(shown(tester), 'High at six');
+    // Nothing is left to save, which would hold the page open.
+    expect(
+      tester.widgetList<PopScope>(find.byType(PopScope)).map((it) => it.canPop),
+      isNot(contains(false)),
+    );
+
+    tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller
+        .replaceText(0, 0, 'Low at noon. ');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text(l10n.noteRecovered), findsOneWidget);
+    final row = await db.select(db.notes).getSingle();
+    expect(row.title, 'Tide table');
+    expect(
+      Note.fromJson(noteRowToServer(row)).markdownContent.trim(),
+      'Low at noon. High at six',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
 }
