@@ -397,11 +397,12 @@ pub const EMBED_FRAME_SCRIPT: &str = concat!(
 const partOf=(name)=>{let id=name;try{id=decodeURIComponent(name);}catch(_){}\
 const find=(id)=>document.getElementById(id)||\
 [...document.getElementsByName(id)].find((n)=>n.localName==='a');\
-return find(name)||find(id)||(/^(top)?$/i.test(name)?document.documentElement:null);};\
+return find(name)||find(id)||(/^(top)?$/i.test(id)?document.documentElement:null);};\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
 const url=a.href,at=String(url).indexOf('#');\
-if(at>=0&&url.slice(0,at)===location.href.split('#')[0]){setTimeout(()=>{\
+if(at>=0&&url.slice(0,at)===location.href.split('#')[0]){\
+if(a.target&&!/^_self$/i.test(a.target))return;setTimeout(()=>{\
 const part=e.defaultPrevented?null:partOf(url.slice(at+1));if(part)tellPart(part);},0);return;}\
 if(!/^https?:/i.test(url))return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();"

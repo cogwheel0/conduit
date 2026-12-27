@@ -213,10 +213,11 @@ fn a_page_that_could_not_be_opened_leaves_the_following(cx: &mut TestAppContext)
     }
 }
 
-/// A page held to rules is loaded, and the chat stops following, only once they
-/// are set. Where they can't be, the page goes, and the chat goes on.
+/// A page held to rules takes its room, and the chat stops following, together
+/// and only once they are set: else the page would push its own top out of view.
+/// Where they can't be set, it never takes any, and the chat goes on.
 #[gpui_kit::test]
-fn a_page_whose_rules_are_refused_leaves_the_following(cx: &mut TestAppContext) {
+fn a_page_held_to_rules_opens_only_once_they_are_set(cx: &mut TestAppContext) {
     let mut last = answer("a1", 40, &[]);
     last.blocks.push(MessageBlockDto {
         embeds: Some(vec![
@@ -232,22 +233,31 @@ fn a_page_whose_rules_are_refused_leaves_the_following(cx: &mut TestAppContext) 
     let page = transcript
         .read_with(cx, |t, cx| t.embed_views(cx))
         .remove(0);
+    let end =
+        |cx: &mut VisualTestContext| transcript.read_with(cx, |t, _| t.reachable_end().unwrap());
     for refused in [true, false] {
         let (answer, rules) = futures::channel::oneshot::channel();
         page.update(cx, |p, cx| p.opened(Some(rules), cx));
-        cx.run_until_parked();
-        assert!(
-            transcript.read_with(cx, |t, _| t.follows_end()),
-            "nothing is loaded yet"
-        );
+        settle(&transcript, cx);
+        let (before, was) = (transcript.read_with(cx, |t, _| t.scroll_offset()), end(cx));
+        assert!((before - was).abs() < 1., "at the end: {before} of {was}");
+        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
         if refused {
             answer.send(()).unwrap();
         } else {
             drop(answer);
         }
-        cx.run_until_parked();
+        settle(&transcript, cx);
+        let grown = end(cx) - was;
         assert_eq!(page.read_with(cx, |p, _| p.failure().is_some()), refused);
         assert_eq!(transcript.read_with(cx, |t, _| t.follows_end()), refused);
+        if refused {
+            assert!(grown < 100., "a card: {grown}");
+        } else {
+            assert!(grown > 200., "its room: {grown}");
+            let now = transcript.read_with(cx, |t, _| t.scroll_offset());
+            assert_eq!(now, before, "where the chat was");
+        }
     }
 }
 

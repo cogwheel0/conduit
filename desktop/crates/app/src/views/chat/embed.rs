@@ -305,17 +305,18 @@ impl EmbedView {
         }
     }
 
-    /// Its web view is there, and takes its room with the next frame. A page
-    /// held to rules loads once those are set, and goes where they are `refused`
-    /// ([`InlineWebView::refused`]). An app may still not start: until it does,
-    /// it only waits.
+    /// Its web view is there. A page takes its room, and the chat hears of it,
+    /// at once: held to rules, once those are set and it loads. Where they are
+    /// `refused` ([`InlineWebView::refused`]), it never does. An app may still
+    /// not start: until it does, it only waits.
     pub(super) fn opened(
         &mut self,
         refused: Option<oneshot::Receiver<()>>,
         cx: &mut Context<Self>,
     ) {
-        self.state = State::Open;
         self.told = false;
+        self.state = State::Loading;
+        let waits = refused.is_some() && self.embed.kind != EmbedKind::McpApp;
         self._held = refused.map(|refused| {
             cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
@@ -325,23 +326,25 @@ impl EmbedView {
                             s.drop_view();
                             s._page = None;
                             s.failed(cx);
-                        } else {
-                            s.loads(cx);
+                        } else if waits {
+                            s.show_there(cx);
                         }
                     });
                 },
             )
         });
-        if self._held.is_none() {
-            self.loads(cx);
+        if !waits {
+            self.show_there(cx);
         }
         cx.notify();
     }
 
-    fn loads(&mut self, cx: &mut Context<Self>) {
+    fn show_there(&mut self, cx: &mut Context<Self>) {
+        self.state = State::Open;
         if self.embed.kind != EmbedKind::McpApp {
             self.tell_shown(cx);
         }
+        cx.notify();
     }
 
     /// Once: somebody may have gone back to the chat's end since.
