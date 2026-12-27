@@ -107,7 +107,8 @@ class _Api extends ApiService {
   /// Runs as the file's record is answered.
   void Function()? afterInfo;
 
-  /// The status every read of a channel or its message is refused with.
+  /// The status every read of a file, a channel or its message is refused
+  /// with.
   int? refusal;
 
   /// Whether the first read of a channel or its message waits for
@@ -120,15 +121,19 @@ class _Api extends ApiService {
     reads.add(what);
     duringRead?.call();
     if (holdsFirstRead && reads.length == 1) await firstRead.future;
+    _refuse();
+    return {'id': what};
+  }
+
+  void _refuse() {
     if (refusal case final status?) {
-      final request = RequestOptions(path: '/api/v1/channels');
+      final request = RequestOptions(path: '/api/v1');
       throw DioException.badResponse(
         statusCode: status,
         requestOptions: request,
         response: Response(requestOptions: request, statusCode: status),
       );
     }
-    return {'id': what};
   }
 
   @override
@@ -154,6 +159,7 @@ class _Api extends ApiService {
   }) async {
     reads.add('info $fileId');
     afterInfo?.call();
+    _refuse();
     return {'id': fileId, 'filename': 'tide-table.pdf', ...info};
   }
 
@@ -442,6 +448,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(viewer, findsNothing);
+  });
+
+  testWidgets('a file that is gone says that it could not be opened', (
+    tester,
+  ) async {
+    await openLink(tester, _Api()..refusal = 404);
+    expect(shared, isEmpty);
+    expect(find.text("The file couldn't be opened."), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a file is read through the client rebuilt since its record '
