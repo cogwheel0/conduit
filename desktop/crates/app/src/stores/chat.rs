@@ -4516,6 +4516,7 @@ mod tests {
             server_rows: vec![],
             answer_parts: None,
             regenerate_from: None,
+            time_line_ms: None,
             server_written: None,
             hidden: false,
         }

@@ -10799,7 +10799,7 @@
       }
     }
   },
-  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Może to też odczytać model, gdy ktoś użyje strony w czacie. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

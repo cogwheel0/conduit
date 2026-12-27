@@ -16,7 +16,10 @@ use conduit_components::assets::IconName;
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, Switch, grouped, setting_row};
 use conduit_components::views::onboarding::{back_link, title_block};
-use conduit_protocol::{AccountChangeOutcome, NoParams, ServerDraft, methods};
+use conduit_protocol::{
+    AccountChangeOutcome, NoParams, ServerDraft, ServerHttpsOfferRequest, ServerUseHttpsRequest,
+    methods,
+};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -33,6 +36,7 @@ use crate::views::forms::{
     form_error, form_group, header_rows_locked, headers_from_rows, normalize_url,
     pem_picker_locked, pick_pem,
 };
+use crate::views::https_address::{Chosen, Moved, choose_https, use_https};
 
 fn labels(l10n: &L10n) -> PemLabels {
     PemLabels {
@@ -550,7 +554,7 @@ impl ServerForm {
         self.error = None;
         self.url_error = None;
         self.adv.header_error = None;
-        let Some(draft) = self.draft(cx) else {
+        let Some(mut draft) = self.draft(cx) else {
             self.focus_invalid(window, cx);
             return;
         };
@@ -570,14 +574,63 @@ impl ServerForm {
             .iter()
             .map(|a| a.id.clone())
             .collect();
-        // What the add says (that the new account needs a sign-in) waits
-        // for the server's check: one that fails says only that.
-        let add = accounts.update(cx, |a, cx| {
-            a.change_holding(AccountChange::Add(Box::new(draft.clone())), false, cx)
-        });
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                // Before the server's check, which would take the redirect for
+                // a sign-in proxy.
+                let offer = ServerHttpsOfferRequest {
+                    url: draft.url.clone(),
+                    allow_self_signed_certificates: draft.allow_self_signed_certificates,
+                    tailscale_routing: draft.tailscale_routing.clone(),
+                    server_id: None,
+                    endpoint_id: None,
+                };
+                let chosen = choose_https(&rpc, offer, cx).await;
+                if matches!(chosen, Chosen::Left) {
+                    let _ = this.update(cx, |s, _| s.busy = false);
+                    return;
+                }
+                if let Chosen::Https(address) = chosen {
+                    // One saved there with http moves first: the account
+                    // would join a second server.
+                    let request = ServerUseHttpsRequest {
+                        account_id: None,
+                        server: Some(draft.clone()),
+                        address: Some(address.clone()),
+                        confirmation_id: None,
+                        send_session_confirmed: false,
+                        stop_replies: false,
+                    };
+                    let problem = match use_https(&rpc, request, &l10n, cx).await {
+                        Moved::Done => None,
+                        Moved::Declined => Some(None),
+                        Moved::Failed(why) => Some(Some(why)),
+                    };
+                    let stopped = problem.is_some();
+                    let _ = this.update_in(cx, |s, window, cx| match problem {
+                        None => s
+                            .url
+                            .update(cx, |i, cx| i.set_value(address.clone(), window, cx)),
+                        Some(why) => {
+                            s.busy = false;
+                            if why.is_some() {
+                                s.error = why;
+                                s.focus_invalid(window, cx);
+                            }
+                            cx.notify();
+                        }
+                    });
+                    if stopped {
+                        return;
+                    }
+                    draft.url = address;
+                }
+                // What the add says (that the new account needs a sign-in) waits
+                // for the server's check: one that fails says only that.
+                let add = accounts.update(cx, |a, cx| {
+                    a.change_holding(AccountChange::Add(Box::new(draft.clone())), false, cx)
+                });
                 let mut result = add.await;
                 // Adding leaves the account in use; ask before stopping a reply.
                 if let Ok(r) = &result
@@ -1037,13 +1090,31 @@ mod undo_tests {
         let mut added = account("n", "New", true, false);
         added.user = None;
         added.connection.name = "127.0.0.1".into();
-        daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
-            outcome: AccountChangeOutcome::NeedsSignIn,
-            accounts: list(vec![added]),
+        // The accounts saved, as conduitd lists them.
+        let saved = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let result = |accounts| {
+            Ok(serde_json::to_value(AccountChangeResult {
+                outcome: AccountChangeOutcome::NeedsSignIn,
+                accounts: list(accounts),
+            })
+            .unwrap())
+        };
+        daemon.on::<methods::AccountsAdd>({
+            let saved = saved.clone();
+            move |_| {
+                *saved.lock().unwrap() = vec![added.clone()];
+                result(vec![added.clone()])
+            }
         });
-        daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
-            outcome: AccountChangeOutcome::NeedsSignIn,
-            accounts: list(vec![]),
+        daemon.on::<methods::AccountsRemove>({
+            let saved = saved.clone();
+            move |_| {
+                saved.lock().unwrap().clear();
+                result(vec![])
+            }
+        });
+        daemon.on::<methods::AccountsList>(move |_| {
+            Ok(serde_json::to_value(list(saved.lock().unwrap().clone())).unwrap())
         });
         daemon.on::<methods::ServersStatus>(|_| {
             Ok(json!({
@@ -1053,7 +1124,6 @@ mod undo_tests {
                 "maxSupportedVersion": "0.13.4",
             }))
         });
-        daemon.returns::<methods::AccountsList>(list(vec![]));
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {

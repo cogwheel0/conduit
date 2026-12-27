@@ -13841,9 +13841,9 @@
       }
     }
   },
-  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page.",
+  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. A model can read it too, when someone uses the page in a chat. Your answer is good until you close the page.",
   "@artifactSaveMessage": {
-    "description": "The text under the question artifactSaveTitle."
+    "description": "The text under the question artifactSaveTitle. Open WebUI hands what is saved to the model of a chat that somebody attaches the page to, or whose model looks at the page with a tool: say no more than that."
   },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {

@@ -7994,7 +7994,7 @@
   "artifactSaveDeclined": "Zmeny sa neukladajú, ako ste si zvolili. Ak ich chcete povoliť, stránku zatvorte a znova otvorte.",
   "artifactSaveFailed": "Zmena sa neuložila.",
   "artifactSaveTitle": "Povoliť stránke „{title}“ ukladať zmeny?",
-  "artifactSaveMessage": "Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Vaša odpoveď platí, kým stránku nezatvoríte.",
+  "artifactSaveMessage": "Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Prečítať si to môže aj model, keď niekto stránku použije v chate. Vaša odpoveď platí, kým stránku nezatvoríte.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
   "answerErrorCutOff": "Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.",
