@@ -482,8 +482,8 @@ class PlatformNativeSheetItem {
   /// Shown dimmed, and does nothing when tapped.
   bool? disabled;
 
-  /// The keyboard a text row brings up: `url`, `email`, `number`, or the
-  /// default when null.
+  /// The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+  /// the default when null.
   String? keyboard;
 
   /// For a secure row holding the account's own password: `current`, or

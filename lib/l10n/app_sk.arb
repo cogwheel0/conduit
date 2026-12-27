@@ -594,6 +594,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Automaticky prehrať odpoveď",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Každú odpoveď po dokončení prečíta nahlas.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Prepis",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
@@ -3986,6 +3994,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Iné emoji",
+  "folderIconOtherHint": "Napíšte alebo vložte jedno emoji",
+  "folderIconOtherDescription": "Použije sa namiesto ikony vyššie.",
   "folderIconDescription": "Vyberte ikonu priečinka.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -7492,6 +7503,7 @@
   "iosProfileNoEmail": "Žiadny e-mail",
   "iosOk": "OK",
   "iosProfileSave": "Uložiť profil",
+  "iosSearch": "Hľadať",
   "iosSelect": "Vybrať",
   "iosSelectDateTitle": "Vybrať dátum",
   "iosStatusSearches": "Vyhľadávania",
@@ -8203,6 +8215,7 @@
   "earlierMessagesMessage": "{model} beží na serveri {server}. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo.",
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
+  "earlierMessagesDocumentsSent": "Odošle sa aj text vašich dokumentov.",
   "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
   "fileMayHaveArrived": "Nahrávanie sa prerušilo. Súbor už možno je na serveri.",
   "mermaidPreviewTitle": "Ukážka Mermaid",

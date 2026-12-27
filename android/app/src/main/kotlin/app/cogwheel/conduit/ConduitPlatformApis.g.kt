@@ -1875,8 +1875,8 @@ data class PlatformNativeSheetItem (
   /** Shown dimmed, and does nothing when tapped. */
   val disabled: Boolean? = null,
   /**
-   * The keyboard a text row brings up: `url`, `email`, `number`, or the
-   * default when null.
+   * The keyboard a text row brings up: `url`, `email`, `number`, `emoji`, or
+   * the default when null.
    */
   val keyboard: String? = null,
   /**

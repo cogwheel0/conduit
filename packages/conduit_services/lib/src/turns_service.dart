@@ -109,6 +109,8 @@ import 'package:conduit_core/providers/answering_chats.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show leaveWaitingMessages;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -3705,9 +3707,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Stops the answers [answersAnAccountChangeEnds] counts, each as Stop
   /// does, its words so far kept.
-  Future<void> stopAnswersAnAccountChangeEnds() => _stopRunning(
-    inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
-  );
+  Future<void> stopAnswersAnAccountChangeEnds() {
+    for (final session in _sessions) {
+      if (!session.root &&
+          !session.scope.isDisposed &&
+          _endedBy(AccountChange.chatsAccount, session)) {
+        leaveWaitingMessages(session.scope.container);
+      }
+    }
+    return _stopRunning(
+      inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
+    );
+  }
 
   Future<void> dispose() async {
     if (_disposed) return;
@@ -6143,9 +6154,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!session.scope.isDisposed) _project(session);
     if (!turn.finished) {
       final answer = await _settledAnswer(session, turn);
-      if (answer != null && !answer.isStreaming) {
-        turn.text = _wordsOf(answer, turn.chatId);
-      }
+      turn.text = answer != null && !answer.isStreaming
+          ? _wordsOf(answer, turn.chatId)
+          : _lastWords(turn);
       _endExpired(session, turn);
     }
     _close(session, afterRead: true);

@@ -166,6 +166,8 @@
   "voiceStatusRecording": "Enregistrement…",
   "voiceHoldToTalk": "Maintenir pour parler",
   "voiceAutoSend": "Envoi automatique",
+  "readFinishedAnswers": "Lire la réponse automatiquement",
+  "readFinishedAnswersDescription": "Lit chaque réponse à voix haute dès qu'elle est terminée.",
   "voiceTranscript": "Transcription",
   "voicePromptSpeakNow": "Parlez maintenant…",
   "voicePromptTapStart": "Appuyez sur \"Démarrer\" pour commencer",
@@ -1717,6 +1719,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Autre emoji",
+  "folderIconOtherHint": "Saisissez ou collez un emoji",
+  "folderIconOtherDescription": "Utilisé à la place de l'icône ci-dessus.",
   "folderIconDescription": "Choisissez l’icône du dossier.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -5352,6 +5357,7 @@
   "iosProfileNoEmail": "Aucun e-mail",
   "iosOk": "OK",
   "iosProfileSave": "Enregistrer le profil",
+  "iosSearch": "Rechercher",
   "iosSelect": "Sélectionner",
   "iosSelectDateTitle": "Sélectionner une date",
   "iosStatusSearches": "Recherches",
@@ -6063,6 +6069,7 @@
   "earlierMessagesMessage": "{model} fonctionne sur {server}. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé.",
   "earlierMessagesStaysTemporary": "La conversation reste temporaire.",
   "earlierMessagesDocuments": "Le texte de vos documents reste sur cet appareil.",
+  "earlierMessagesDocumentsSent": "Le texte de vos documents est aussi envoyé.",
   "terminalFileTooLongToCopy": "Ce fichier est trop long pour être copié. Téléchargez-le plutôt.",
   "fileMayHaveArrived": "Le téléversement a été interrompu. Le fichier est peut-être déjà sur le serveur.",
   "mermaidPreviewTitle": "Aperçu Mermaid",

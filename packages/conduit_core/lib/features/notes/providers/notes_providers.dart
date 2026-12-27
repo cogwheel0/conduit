@@ -131,6 +131,24 @@ bool noteServerNotReached(Object error) {
       : (status == 404 || status >= 500) && !isOpenWebUiError(error.response);
 }
 
+/// Note [id] as this device has it, all of its text, for the account [userId]
+/// that may read it; null for none.
+Future<Note?> noteStoredHere(
+  AppDatabase? db,
+  String id, {
+  required String? userId,
+}) async {
+  if (db == null || userId == null || userId.isEmpty) return null;
+  final now = await db.notesDao.resolveNoteRemapTarget(id);
+  final row = await db.notesDao.getNoteForUser(now, userId: userId);
+  return row == null ? null : _noteFromRow(row);
+}
+
+/// Whether note [id] was deleted on this device, which its server may not know
+/// yet.
+Future<bool> noteDeletedHere(AppDatabase? db, String id) async =>
+    (await db?.notesDao.getNote(id))?.deleted ?? false;
+
 /// A 403 on the note detail is the server withdrawing this account's read
 /// access, not a missing note, so the cached read eligibility is retired. The
 /// row, any draft in it and any refused operation stay. A refusal that reached
@@ -927,6 +945,13 @@ Future<Note?> noteById(Ref ref, String id) async {
       userId: userId,
       authEpoch: authEpoch,
     );
+    if (cachedNote != null &&
+        ref.mounted &&
+        error is DioException &&
+        error.response?.statusCode == 404 &&
+        isOpenWebUiError(error.response)) {
+      unawaited(ref.read(syncEngineProvider.notifier).letGoneNotesGo());
+    }
     if (cachedNote != null && _canUseCachedNoteAfterDetailError(error)) {
       // `cachedNote` was read before the await; if the session switched during
       // the failed detail fetch, don't leak a note from the previous account

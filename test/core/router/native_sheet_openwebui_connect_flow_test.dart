@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../support/attached_router.dart';
+
 final class _DirectPreferredBackend extends PreferredBackendController {
   @override
   PreferredBackend build() => PreferredBackend.direct;
@@ -115,7 +117,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
     );

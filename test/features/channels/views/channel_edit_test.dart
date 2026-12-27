@@ -26,6 +26,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../channel_connection.dart';
+import '../../../support/attached_router.dart';
 
 const _me = User(
   id: 'ash',
@@ -186,8 +187,7 @@ Future<(_Server, ProviderContainer)> _open(
     ],
   );
   addTearDown(router.dispose);
-  NavigationService.attachRouter(router);
-  addTearDown(NavigationService.detachRouter);
+  attachRouterForTest(router);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,

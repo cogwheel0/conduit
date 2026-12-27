@@ -166,6 +166,8 @@
   "voiceStatusRecording": "Registrazione…",
   "voiceHoldToTalk": "Tieni premuto per parlare",
   "voiceAutoSend": "Invio automatico",
+  "readFinishedAnswers": "Riproduci automaticamente la risposta",
+  "readFinishedAnswersDescription": "Legge ad alta voce ogni risposta quando è completa.",
   "voiceTranscript": "Trascrizione",
   "voicePromptSpeakNow": "Parla ora…",
   "voicePromptTapStart": "Tocca \"Avvia\" per iniziare",
@@ -1717,6 +1719,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Altra emoji",
+  "folderIconOtherHint": "Scrivi o incolla un'emoji",
+  "folderIconOtherDescription": "Usata al posto dell'icona qui sopra.",
   "folderIconDescription": "Scegli l’icona della cartella.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -5352,6 +5357,7 @@
   "iosProfileNoEmail": "Nessuna email",
   "iosOk": "OK",
   "iosProfileSave": "Salva profilo",
+  "iosSearch": "Cerca",
   "iosSelect": "Seleziona",
   "iosSelectDateTitle": "Seleziona data",
   "iosStatusSearches": "Ricerche",
@@ -6063,6 +6069,7 @@
   "earlierMessagesMessage": "{model} è in esecuzione su {server}. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì.",
   "earlierMessagesStaysTemporary": "La chat resta temporanea.",
   "earlierMessagesDocuments": "Il testo dei tuoi documenti resta su questo dispositivo.",
+  "earlierMessagesDocumentsSent": "Viene inviato anche il testo dei tuoi documenti.",
   "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece.",
   "fileMayHaveArrived": "Il caricamento si è interrotto. Il file potrebbe essere già sul server.",
   "mermaidPreviewTitle": "Anteprima Mermaid",

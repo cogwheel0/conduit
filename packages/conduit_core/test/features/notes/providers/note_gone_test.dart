@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
@@ -10,13 +11,16 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 class _NoNotes extends ApiService {
-  _NoNotes(this.answers)
+  _NoNotes(this.answers, {this.body})
     : super(
         serverConfig: const ServerConfig(
           id: 'harbour',
@@ -29,6 +33,7 @@ class _NoNotes extends ApiService {
   /// The status of each answer, null for a connection that dropped; the last
   /// one stands for all after it.
   final List<int?> answers;
+  final Object? body;
   int asked = 0;
 
   @override
@@ -43,12 +48,74 @@ class _NoNotes extends ApiService {
           : DioExceptionType.badResponse,
       response: status == null
           ? null
-          : Response<Object?>(requestOptions: request, statusCode: status),
+          : Response<Object?>(
+              requestOptions: request,
+              statusCode: status,
+              data: body,
+            ),
     );
   }
 }
 
+class _Engine extends SyncEngine {
+  int lookedForGone = 0;
+
+  @override
+  Future<void> letGoneNotesGo() async => lookedForGone++;
+
+  @override
+  Future<void> sendRestingNotes() async {}
+}
+
 void main() {
+  test('a listed note that Open WebUI says is gone is looked for in the '
+      'list, and on no other answer', () async {
+    for (final (status, body, looked) in [
+      (404, const {'detail': 'Not found'}, 1),
+      (404, '404 page not found', 0),
+      (500, const {'detail': 'Failed'}, 0),
+    ]) {
+      final db = AppDatabase(NativeDatabase.memory());
+      final engine = _Engine();
+      final api = _NoNotes([status], body: body);
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          apiServiceProvider.overrideWithValue(api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'ada',
+              username: 'ada',
+              email: 'ada@example.test',
+              role: 'user',
+            ),
+          ),
+          isOnlineProvider.overrideWithValue(true),
+          syncEngineProvider.overrideWith(() => engine),
+        ],
+      );
+      await db
+          .into(db.notes)
+          .insert(
+            NotesCompanion.insert(
+              id: 'gone-note',
+              title: 'Tide times',
+              createdAt: 1,
+              updatedAt: 1,
+              rawExtra: const Value('{"user_id":"ada"}'),
+            ),
+          );
+      await container
+          .read(noteByIdProvider('gone-note').future)
+          .then((_) {}, onError: (_) {});
+      check(because: '$status $body', engine.lookedForGone).equals(looked);
+      container.dispose();
+      api.dispose();
+      await db.close();
+    }
+  });
+
   /// Opens a note the server gives [answers] for: what is told, how often it
   /// was asked for and after how long, and that nothing is asked after that.
   ({int? status, int asked, Duration after}) opened(List<int?> answers) {

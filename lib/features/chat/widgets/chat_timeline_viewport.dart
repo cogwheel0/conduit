@@ -14,14 +14,12 @@ import 'package:flutter/rendering.dart'
         PipelineOwner,
         RenderBox,
         RenderObject,
-        RenderProxyBox,
         RenderSliver,
         RenderViewport,
         ScrollCacheExtent,
         ScrollDirection,
         SliverGeometry,
         SliverHitTestResult,
-        SliverMultiBoxAdaptorParentData,
         SliverPhysicalParentData;
 
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
@@ -31,6 +29,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'chat_row_extent_index.dart';
+import 'chat_timeline_row.dart';
 import 'chat_timeline_sliver_list.dart';
 
 @visibleForTesting
@@ -569,6 +568,9 @@ class _VisibleAnchor {
   const _VisibleAnchor(this.messageId, this.offsetFromTopInset);
 
   final String messageId;
+
+  /// Of the row's own content, under its lead: a line that comes or goes above
+  /// a message must not move its words.
   final double offsetFromTopInset;
 }
 
@@ -602,9 +604,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   final GlobalKey _centerSliverKey = GlobalKey();
   _RenderSliverTimelineReserve? _reserve;
   // Includes rows parked in a keep-alive bucket; skip those that are
-  // [_RenderTimelineRowLayout.parked].
-  final Map<String, _RenderTimelineRowLayout> _mountedRows =
-      <String, _RenderTimelineRowLayout>{};
+  // [RenderTimelineRowLayout.parked].
+  final Map<String, RenderTimelineRowLayout> _mountedRows =
+      <String, RenderTimelineRowLayout>{};
   final Map<String, double> _rowExtents = <String, double>{};
   RowExtentIndex? _rowExtentIndex;
   double? _typicalRowExtent;
@@ -706,7 +708,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final anchor = _freeAnchor;
     final anchorTop =
         anchor != null && _holdsVisibleAnchorDuringLayout && !scrolling
-        ? _laidOutRowTop(anchor.messageId)
+        ? _laidOutContentTop(anchor.messageId)
         : null;
     if (anchorTop != null) next = anchorTop - anchor!.offsetFromTopInset;
     var decided = anchorTop != null;
@@ -811,6 +813,13 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// Where row [id]'s top is laid out, as a scroll offset, or `null` when it
   /// is not laid out. Safe during layout.
   double? _laidOutRowTop(String id) => _mountedRows[id]?.laidOutTop;
+
+  double _leadOf(String id) => _mountedRows[id]?.leadExtent ?? 0;
+
+  double? _laidOutContentTop(String id) => switch (_laidOutRowTop(id)) {
+    final top? => top + _leadOf(id),
+    null => null,
+  };
 
   @override
   void initState() {
@@ -1304,7 +1313,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (best == null) return null;
     return ChatScrollAnchor(
       messageId: best.id,
-      offsetWithinMessage: best.rect.top - insetY,
+      offsetWithinMessage: best.rect.top + _leadOf(best.id) - insetY,
     );
   }
 
@@ -1340,7 +1349,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final row = reading ?? _topVisibleRow(rects);
     if (row == null) return null;
-    return _VisibleAnchor(row.id, row.rect.top - top);
+    return _VisibleAnchor(row.id, row.rect.top + _leadOf(row.id) - top);
   }
 
   _VisibleAnchor? _captureVisibleMaintenanceAnchorForMessage(String messageId) {
@@ -1349,7 +1358,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (rect == null || viewport == null) return null;
     return _VisibleAnchor(
       messageId,
-      rect.top - (viewport.top + widget.topContentInset),
+      rect.top + _leadOf(messageId) - (viewport.top + widget.topContentInset),
     );
   }
 
@@ -1551,7 +1560,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         rowRects: rowRects,
       );
     }
-    final currentOffset = current.top - (viewport.top + widget.topContentInset);
+    final currentOffset =
+        current.top +
+        _leadOf(anchor.messageId) -
+        (viewport.top + widget.topContentInset);
     final delta = currentOffset - anchor.offsetFromTopInset;
     final position = _dimensionedPosition;
     if (delta.abs() > _geometryEpsilon && position != null) {
@@ -1721,11 +1733,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _settleInitialLatestPosition(ownerGeneration);
       return;
     }
+    final lead = _leadOf(saved.messageId);
     final desired =
         viewport.top +
         widget.topContentInset +
-        saved.offsetForRowHeight(rect.height);
-    final delta = rect.top - desired;
+        saved.offsetForContentHeight(rect.height - lead);
+    final delta = rect.top + lead - desired;
     if (delta.abs() <= _geometryEpsilon ||
         _initialPositionAttempts >= _maxInitialPositionAttempts) {
       _finishInitialPosition(ownerGeneration);
@@ -2352,7 +2365,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         cached.rebuildKey == entry.rebuildKey) {
       return cached.widget;
     }
-    final row = _TimelineRowLayout(
+    final row = TimelineRowLayout(
       messageId: id,
       onLayout: _handleRowLayout,
       onAttach: _handleRowAttach,
@@ -2412,17 +2425,17 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   void _handleRowLayout(
     String messageId,
     double extent,
-    _RenderTimelineRowLayout box,
+    RenderTimelineRowLayout box,
   ) {
     _mountedRows[messageId] = box;
     _recordRowExtent(messageId, extent);
   }
 
-  void _handleRowAttach(String messageId, _RenderTimelineRowLayout box) {
+  void _handleRowAttach(String messageId, RenderTimelineRowLayout box) {
     _mountedRows[messageId] = box;
   }
 
-  void _handleRowDetach(String messageId, _RenderTimelineRowLayout box) {
+  void _handleRowDetach(String messageId, RenderTimelineRowLayout box) {
     if (identical(_mountedRows[messageId], box)) {
       _mountedRows.remove(messageId);
     }
@@ -2540,7 +2553,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         _programmaticNavigationActive) {
       return;
     }
-    final row = context.findAncestorWidgetOfExactType<_TimelineRowLayout>();
+    final row = context.findAncestorWidgetOfExactType<TimelineRowLayout>();
     final index = row == null ? null : _messageIndexById[row.messageId];
     final box = context.findRenderObject();
     final viewport = _viewportRect;
@@ -2686,6 +2699,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 ),
                 sliver: ChatTimelineSliverList(
                   holdsPlace: _scrollOwnsOffset,
+                  topInset: widget.topContentInset,
                   delegate: _TimelineRowDelegate(
                     (context, index) =>
                         _buildRow(context, centerIndex - 1 - index),
@@ -2714,6 +2728,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                     ),
                     sliver: ChatTimelineSliverList(
                       holdsPlace: _scrollOwnsOffset,
+                      topInset: widget.topContentInset,
                       delegate: _TimelineRowDelegate(
                         (context, index) =>
                             _buildRow(context, centerIndex + index),
@@ -2834,6 +2849,7 @@ double estimateChatRowExtent({
   int attachmentCount = 0,
   int imageCount = 0,
   int followUpCount = 0,
+  bool hasTimeLine = false,
 }) {
   // ponytail: flat per-kind terms plus body-text lines, as paseo does; code
   // blocks, tables, and markdown structure are not modelled. Refine only if
@@ -2854,7 +2870,8 @@ double estimateChatRowExtent({
       lines * lineHeight +
       attachmentCount * 72 +
       imageCount * 220 +
-      followUpCount * 44 * textScale;
+      followUpCount * 44 * textScale +
+      (hasTimeLine ? 24 + 16 * textScale : 0);
 }
 
 /// Process-wide memory of measured chat row heights, so a chat that was
@@ -2944,146 +2961,6 @@ class _TimelineRowDelegate extends SliverChildBuilderDelegate {
     return !identical(rowBuilder, oldDelegate.rowBuilder) ||
         !identical(entries, oldDelegate.entries) ||
         centerIndex != oldDelegate.centerIndex;
-  }
-}
-
-/// Reports a row's laid-out extent and [RenderBox] directly during layout,
-/// avoiding per-message [GlobalKey] allocation and post-frame-only discovery.
-class _TimelineRowLayout extends SingleChildRenderObjectWidget {
-  const _TimelineRowLayout({
-    required this.messageId,
-    required this.onLayout,
-    required this.onAttach,
-    required this.onDetach,
-    required super.child,
-  });
-
-  final String messageId;
-  final void Function(String id, double extent, _RenderTimelineRowLayout box)
-  onLayout;
-  final void Function(String id, _RenderTimelineRowLayout box) onAttach;
-  final void Function(String id, _RenderTimelineRowLayout box) onDetach;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderTimelineRowLayout(
-        messageId: messageId,
-        onLayout: onLayout,
-        onAttach: onAttach,
-        onDetach: onDetach,
-      );
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    covariant _RenderTimelineRowLayout renderObject,
-  ) {
-    renderObject
-      ..messageId = messageId
-      ..onLayout = onLayout
-      ..onAttach = onAttach
-      ..onDetach = onDetach;
-  }
-}
-
-class _RenderTimelineRowLayout extends RenderProxyBox {
-  _RenderTimelineRowLayout({
-    required String messageId,
-    required this.onLayout,
-    required this.onAttach,
-    required this.onDetach,
-  }) : _messageId = messageId;
-
-  String _messageId;
-  String get messageId => _messageId;
-  set messageId(String value) {
-    if (_messageId == value) return;
-    if (attached) onDetach(_messageId, this);
-    _messageId = value;
-    markNeedsLayout();
-  }
-
-  void Function(String id, double extent, _RenderTimelineRowLayout box)
-  onLayout;
-  void Function(String id, _RenderTimelineRowLayout box) onAttach;
-  void Function(String id, _RenderTimelineRowLayout box) onDetach;
-  double extent = 0;
-
-  /// The list entry this row belongs to (the delegate's repaint boundary,
-  /// whose only child the row is), or `null` outside a list.
-  RenderObject? get _listEntry {
-    RenderObject entry = this;
-    while (entry.parent is! RenderSliver) {
-      final parent = entry.parent;
-      if (parent == null) return null;
-      entry = parent;
-    }
-    return entry;
-  }
-
-  /// Whether the row's list holds it in its keep-alive bucket, attached but
-  /// neither laid out nor painted.
-  bool get parked => switch (_listEntry?.parentData) {
-    final SliverMultiBoxAdaptorParentData data => data.keptAlive,
-    _ => false,
-  };
-
-  /// This row's top as a scroll offset in its viewport, read from the
-  /// sliver layout offsets rather than any size, so it is safe while the
-  /// viewport lays out. `null` when the row is not laid out.
-  ///
-  /// The row is the only child of its list entry's proxies (the delegate's
-  /// repaint boundary), so its top is the entry's.
-  double? get laidOutTop {
-    if (!attached) return null;
-    final entry = _listEntry;
-    if (entry == null) return null;
-    final list = entry.parent! as RenderSliver;
-    final parentData = entry.parentData;
-    if (parentData is! SliverMultiBoxAdaptorParentData ||
-        parentData.keptAlive) {
-      return null;
-    }
-    final layoutOffset = parentData.layoutOffset;
-    if (layoutOffset == null) return null;
-    var top = list;
-    while (top.parent is RenderSliver) {
-      top = top.parent! as RenderSliver;
-    }
-    final viewport = top.parent;
-    if (viewport is! RenderViewport) return null;
-    final leadingEdge = viewport.scrollOffsetOf(
-      top,
-      layoutOffset +
-          list.constraints.precedingScrollExtent -
-          top.constraints.precedingScrollExtent,
-    );
-    return switch (list.constraints.growthDirection) {
-      GrowthDirection.forward => leadingEdge,
-      GrowthDirection.reverse => leadingEdge - extent,
-    };
-  }
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    extent = size.height;
-    onLayout(_messageId, extent, this);
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    // A row back from its list's keep-alive bucket keeps its old layout when
-    // its constraints are unchanged, so it may never reach [performLayout].
-    // Its parked flag is cleared only after this, so readers check [parked].
-    if (hasSize) onAttach(_messageId, this);
-  }
-
-  @override
-  void detach() {
-    onDetach(_messageId, this);
-    super.detach();
   }
 }
 

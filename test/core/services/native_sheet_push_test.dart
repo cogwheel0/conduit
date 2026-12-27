@@ -44,6 +44,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/push/push_test_support.dart';
+import '../../support/attached_router.dart';
 
 const _server = ServerConfig(
   id: 'test-server',
@@ -202,7 +203,7 @@ Future<_NativeSettings> _pumpApp(
   );
   // The real router provider attaches itself; this stand-in must as well, or
   // a native action has no router to navigate.
-  NavigationService.attachRouter(router);
+  attachRouterForTest(router);
   addTearDown(router.dispose);
   final container = ProviderContainer(
     overrides: [

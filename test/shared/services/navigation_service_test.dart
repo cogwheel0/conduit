@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../support/attached_router.dart';
+
 void main() {
   testWidgets(
     'native-sheet Open WebUI connect makes the auth flow the router location',
@@ -28,7 +30,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       await tester.pumpWidget(
         WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
       );
@@ -60,7 +62,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
     );
@@ -128,7 +130,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
     );
@@ -166,7 +168,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
     );

@@ -166,10 +166,11 @@ impl ChatComposer {
             footer.push(self.picker_footer_row(
                 "model-menu-approval-mode",
                 l10n.desktop_hermes_approval_mode(),
-                Some(approval_mode_label(
-                    mode.mode.as_deref().unwrap_or(""),
-                    &l10n,
-                )),
+                if self.composer.read(cx).approval_mode_changing() {
+                    Some(l10n.desktop_saving())
+                } else {
+                    (mode.mode.as_deref()).map(|mode| approval_mode_label(mode, &l10n))
+                },
                 IconName::ChevronsUpDown,
                 t,
                 cx.listener(|this, _, window, cx| this.show_approval_menu(window, cx)),

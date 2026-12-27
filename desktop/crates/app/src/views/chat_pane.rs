@@ -473,7 +473,7 @@ impl ChatPane {
             c
         });
         let find_input = cx.new(|cx| InputState::new(window, cx));
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(
                 &find_input,
                 window,
@@ -727,6 +727,7 @@ impl ChatPane {
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
                 | ComposerEvent::ModelChosen
+                | ComposerEvent::ApprovalModeChangeBegun
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     this.stores
@@ -745,6 +746,18 @@ impl ChatPane {
         ];
         let account = stores.accounts.read(cx).scope_key();
         let prompt_card = cx.new(|cx| crate::views::chat::prompt::PromptCard::new(window, cx));
+        // The waiting messages and the question over the message box, too.
+        let dock_focus = cx.focus_handle();
+        subscriptions.extend(crate::views::chat::composer::keyboard::keyboard_back(
+            &dock_focus,
+            |this: &mut Self, window, cx| {
+                if this.composer_drawn(cx) {
+                    this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                }
+            },
+            window,
+            cx,
+        ));
         let mut this = Self {
             stores,
             playback: AutoPlayback::default(),
@@ -771,7 +784,7 @@ impl ChatPane {
             handoff_settled: Default::default(),
             find_input,
             find_open: false,
-            dock_focus: cx.focus_handle(),
+            dock_focus,
             home: None,
             keyboard_asked: None,
             title_shown: None,
@@ -5912,6 +5925,7 @@ mod tests {
 
     mod pane {
         mod chat_menu;
+        mod keyboard;
         mod live_escape;
         mod outside_text;
         mod picker;

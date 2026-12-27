@@ -37,6 +37,8 @@ import 'package:conduit/platform/native_drawer.dart';
 import 'package:conduit/platform/native_screen_launch.dart'
     show nativeDrawerHandOffs;
 
+import '../../../support/attached_router.dart';
+
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
 
@@ -236,7 +238,7 @@ void main() {
               ),
           ],
         );
-        NavigationService.attachRouter(router);
+        attachRouterForTest(router);
         addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(

@@ -596,6 +596,11 @@ Future<bool> _stopAnswers(
       ...notifier._answersThisAccountRuns(inMessage: answer.id),
     ],
   };
+  // Another person's goes on, and can still be read.
+  ref.read(finishedAnswerReadersProvider).answersStopped({
+    for (final answer in stopping)
+      if (answer.isWrittenBy(userId)) answer.id,
+  });
   final askAgainWith = _stopAskAgain(ref, stopping, userId);
   bool runsOnLast() {
     final tail = ref.read(chatMessagesProvider).lastOrNull;

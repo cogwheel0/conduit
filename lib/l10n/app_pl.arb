@@ -826,6 +826,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Automatycznie odtwarzaj odpowiedź",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Czyta na głos każdą odpowiedź po jej zakończeniu.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Transkrypcja",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
@@ -4469,6 +4477,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Inne emoji",
+  "folderIconOtherHint": "Wpisz lub wklej jedno emoji",
+  "folderIconOtherDescription": "Używane zamiast ikony powyżej.",
   "folderIconDescription": "Wybierz ikonę folderu.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -10225,6 +10236,7 @@
   "iosProfileNoEmail": "Brak e-maila",
   "iosOk": "OK",
   "iosProfileSave": "Zapisz profil",
+  "iosSearch": "Szukaj",
   "iosSelect": "Wybierz",
   "iosSelectDateTitle": "Wybierz datę",
   "iosStatusSearches": "Wyszukiwania",
@@ -11316,6 +11328,7 @@
   },
   "earlierMessagesStaysTemporary": "Czat pozostaje tymczasowy.",
   "earlierMessagesDocuments": "Tekst Twoich dokumentów pozostaje na tym urządzeniu.",
+  "earlierMessagesDocumentsSent": "Tekst Twoich dokumentów również zostanie wysłany.",
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."

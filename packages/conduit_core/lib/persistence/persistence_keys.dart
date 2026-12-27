@@ -24,6 +24,7 @@ final class PreferenceKeys {
   static const String voiceLocaleId = 'voice_locale_id';
   static const String voiceHoldToTalk = 'voice_hold_to_talk';
   static const String voiceAutoSendFinal = 'voice_auto_send_final';
+  static const String readFinishedAnswers = 'read_finished_answers_v1';
   static const String voiceBargeInEnabled = 'voice_barge_in_enabled';
   static const String voiceCallMode = 'voice_call_mode';
   static const String voiceSttPreference = 'voice_stt_preference';

@@ -61,6 +61,7 @@
 "native.remove" = "移除";
 "native.save" = "保存";
 "native.saveProfile" = "保存个人资料";
+"native.search" = "搜索";
 "native.select" = "选择";
 "native.selectDate" = "选择日期";
 "native.selectDateTitle" = "选择日期";

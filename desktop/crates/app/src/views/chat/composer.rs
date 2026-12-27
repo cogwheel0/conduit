@@ -248,6 +248,7 @@ pub enum PickerAction {
 mod comparison;
 mod empty_menu;
 mod given;
+pub(crate) mod keyboard;
 mod outside;
 mod picker;
 mod picker_menu;
@@ -635,6 +636,13 @@ impl ChatComposer {
         subscriptions.push(cx.observe_in(&composer, window, |this, _, window, cx| {
             this.sync_placeholder(window, cx)
         }));
+        let focus = cx.focus_handle();
+        subscriptions.extend(keyboard::keyboard_back(
+            &focus,
+            |this: &mut Self, window, cx| this.focus_input(window, cx),
+            window,
+            cx,
+        ));
         Self {
             composer,
             input,
@@ -679,7 +687,7 @@ impl ChatComposer {
             window_handle: window.window_handle(),
             channel_mode: false,
             _dictation: vec![],
-            focus: cx.focus_handle(),
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -4261,7 +4269,7 @@ const APPROVAL_MODES: [&str; 3] = ["manual", "smart", "off"];
 
 /// An approval mode's name: Manual, Smart or Off (Hermes' own word for one
 /// it adds later).
-fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
+pub(crate) fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
     match mode {
         "manual" => l10n.desktop_hermes_approval_manual(),
         "smart" => l10n.desktop_hermes_approval_smart(),
@@ -4884,8 +4892,8 @@ impl Render for ChatComposer {
                 }
             }));
 
-        // The group is the whole area, which a click on no control in it
-        // focuses (Stop, once it goes): VoiceOver says where focus went.
+        // The group is the whole area, which VoiceOver names. It hands the
+        // keyboard on (`keyboard`).
         div()
             .id("composer-area")
             .role(Role::Group)
@@ -5238,6 +5246,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 mod tests {
     mod code_interpreter;
     mod comparison;
+    mod keyboard;
     mod menu_keys;
     mod placeholder;
     mod waiting_answer;

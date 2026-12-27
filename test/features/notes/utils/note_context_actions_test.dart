@@ -1,13 +1,19 @@
+import 'dart:convert';
+
 import 'package:conduit/features/notes/utils/note_context_actions.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,9 +101,8 @@ void main() {
     expect(actions.any((action) => action.destructive), isFalse);
   });
 
-  testWidgets('Copy asks for the whole note again after it could not be read', (
-    tester,
-  ) async {
+  /// What Copy puts on the clipboard.
+  List<Object?> clipboardOf(WidgetTester tester) {
     final copied = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -114,7 +119,102 @@ void main() {
         null,
       ),
     );
+    return copied;
+  }
+
+  testWidgets('Copy without the whole text copies nothing and says so, and a '
+      "note only this device has isn't asked for", (tester) async {
+    final copied = clipboardOf(tester);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    Future<void> store(String id, String text, {bool deleted = false}) => db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: id,
+            title: 'Plan',
+            createdAt: 1,
+            updatedAt: 1,
+            data: Value(
+              jsonEncode({
+                'content': {'md': text},
+              }),
+            ),
+            rawExtra: Value(jsonEncode({'user_id': _me.id})),
+            deleted: Value(deleted),
+          ),
+        );
+    final asked = <String>[];
+    late BuildContext context;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          currentUserProvider2.overrideWithValue(_me),
+          noteByIdProvider.overrideWith((ref, id) async {
+            asked.add(id);
+            if (id == 'gone') return null;
+            throw Exception('refused');
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (c, r, _) {
+                context = c;
+                ref = r;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final l10n = AppLocalizations.of(context)!;
+    Future<void> copy(String id) async {
+      if (!context.mounted) return;
+      await copyNoteMarkdown(
+        context,
+        ref,
+        _note().copyWith(
+          id: id,
+          meta: const {kNoteListPreviewMarkdownMetaKey: 'High at six'},
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    for (final id in ['failed', 'gone', 'deleted']) {
+      if (id == 'deleted') await store(id, 'Old text', deleted: true);
+      await copy(id);
+      expect(copied, isEmpty, reason: id);
+      expect(find.text(l10n.errorMessage), findsOneWidget, reason: id);
+      expect(find.text(l10n.noteCopiedToClipboard), findsNothing, reason: id);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    }
+
+    asked.clear();
+    await store('stored', 'High at six, low at noon');
+    await store('local:1', 'Only here');
+    await copy('stored');
+    await copy('local:1');
+    expect(copied, ['High at six, low at noon', 'Only here']);
+    expect(asked, ['stored']);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Copy asks for the whole note again after it could not be read', (
+    tester,
+  ) async {
+    final copied = clipboardOf(tester);
     var reached = false;
+    var text = 'High at six, low at noon';
     late BuildContext context;
     late WidgetRef ref;
     await tester.pumpWidget(
@@ -124,9 +224,7 @@ void main() {
           noteByIdProvider.overrideWith((ref, id) async {
             if (!reached) throw Exception('not reached');
             return _note().copyWith(
-              data: const NoteData(
-                content: NoteContent(md: 'High at six, low at noon'),
-              ),
+              data: NoteData(content: NoteContent(md: text)),
             );
           }),
         ],
@@ -155,6 +253,12 @@ void main() {
     await copyNoteMarkdown(context, ref, listed);
 
     expect(copied.last, 'High at six, low at noon');
+
+    // Changed elsewhere since.
+    text = 'High at seven, low at one';
+    if (!context.mounted) return;
+    await copyNoteMarkdown(context, ref, listed);
+    expect(copied.last, text);
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
   });
