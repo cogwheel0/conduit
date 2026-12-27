@@ -342,15 +342,18 @@ void main() {
 
       // On screen: the turns sent here (two with the same question), the
       // second answer as it streamed, and a decision card added after the
-      // read.
+      // read. Each was written at a time of its own.
       final shown = <ChatMessage>[
-        message('sent-q1', 'user', 'Which knot ties a kite line?'),
-        message('sent-a1', 'assistant', 'A bowline holds well.'),
-        message('sent-q2', 'user', 'Which knot ties a kite line?'),
-        message('sent-a2', 'assistant', 'A bowline, tied'),
-        message('card-1', 'assistant', '').copyWith(
-          metadata: const {'restoredDesktopDecision': true},
-        ),
+        for (final (index, shown) in [
+          message('sent-q1', 'user', 'Which knot ties a kite line?'),
+          message('sent-a1', 'assistant', 'A bowline holds well.'),
+          message('sent-q2', 'user', 'Which knot ties a kite line?'),
+          message('sent-a2', 'assistant', 'A bowline, tied'),
+          message('card-1', 'assistant', '').copyWith(
+            metadata: const {'restoredDesktopDecision': true},
+          ),
+        ].indexed)
+          shown.copyWith(timestamp: DateTime.utc(2026, 11, 11, 9, index)),
       ];
       check(
         keepShownHermesMessageIds(second, shown).map((m) => m.id),

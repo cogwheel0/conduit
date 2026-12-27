@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/locale_display_formatters.dart';
 import '../../../shared/widgets/timeline_day_headers.dart';
 
 /// The quiet line with the time above a message ([transcriptTimeLines]):
@@ -35,11 +36,10 @@ class _TranscriptTimeLineState extends State<TranscriptTimeLine>
       DateFormat.localeExists,
       onFailure: (_) => 'en',
     );
-    final time =
-        (MediaQuery.alwaysUse24HourFormatOf(context)
-                ? DateFormat.Hm(verified)
-                : DateFormat.jm(verified))
-            .format(widget.time.toLocal());
+    final time = LocaleDisplayFormatters.clock(
+      verified,
+      use24Hour: MediaQuery.alwaysUse24HourFormatOf(context),
+    ).format(widget.time.toLocal());
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.sm, bottom: Spacing.md),
       child: Text(
