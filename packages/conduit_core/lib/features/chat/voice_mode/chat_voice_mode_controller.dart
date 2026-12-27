@@ -656,9 +656,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           _speech = ChatVoiceSpeech(
             tts,
             _facts,
-            (error, stackTrace) => unawaited(
-              _failWith('speech-failed', error, stackTrace, _token),
-            ),
+            (error, stack) =>
+                unawaited(_failWith('speech-failed', error, stack, _token)),
+            () => replySpeech(ref.read, _activeAssistantMessage()?.model),
           );
           _callKit ??= ref.read(voiceCallKitProvider);
           final settings = ref.read(appSettingsProvider);
@@ -1981,7 +1981,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final tts = _textToSpeech!;
       _assistantMessageIdsBeforeTurn = _currentAssistantMessageIds();
       ref.read(streamingContentProvider.notifier).set(null);
-      await tts.startStreamingTts(speaker: openChatSpeech(ref.read));
+      await _speech!.prepare(openChatSpeech(ref.read));
       if (!_isCurrent(token)) {
         await _stopTtsAfterDispose(tts);
         return;

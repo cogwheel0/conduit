@@ -1192,6 +1192,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             mounted && !_readOnly && _isOpenSessionCurrent ? _pageId : null,
       );
       if (!mounted) return;
+      if (result.stream == null && !_isOpenSessionCurrent) {
+        _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+        return;
+      }
       if (!result.available) {
         _showError(AppLocalizations.of(context)!.voiceInputUnavailable);
         return;

@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
-import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/ports/audio_playback_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -13,6 +12,9 @@ import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
 import 'voice_service.dart';
+
+/// An answer's words, and whose they are.
+typedef ReadAloudAnswer = ({String content, AnswerOwner owner});
 
 /// `speech.*`: read aloud.
 ///
@@ -30,10 +32,8 @@ final class SpeechService {
     required VoiceService voice,
     Future<ReadAloudAnswer> Function(String chatId, String messageId)?
     answerFor,
-    Future<ServerSpeechProvider?> Function(String? modelId)? speechFor,
   }) : _events = events,
        _answerFor = answerFor,
-       _speechForModel = speechFor,
        bridge = SpeechBridge(events) {
     // The manager is made once, on first use, from these factories.
     bridge.attach();
@@ -50,10 +50,6 @@ final class SpeechService {
   final EventBus _events;
   final Future<ReadAloudAnswer> Function(String chatId, String messageId)?
   _answerFor;
-
-  /// The speech of a model's backend (the core's rule unless a test says).
-  final Future<ServerSpeechProvider?> Function(String? modelId)?
-  _speechForModel;
 
   /// The window's speech engine, as the core's ports.
   final SpeechBridge bridge;
@@ -116,9 +112,7 @@ final class SpeechService {
         messageId: request.messageId,
         text: text,
         chatId: request.chatId,
-        speaker: () =>
-            _speechForModel?.call(answer.model) ??
-            speechOfAnswer(_container, request.chatId, answer),
+        owner: answer.owner,
       ),
     );
     await Future<void>.delayed(Duration.zero);

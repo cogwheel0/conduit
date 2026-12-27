@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
-import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
-    show ReadAloudAnswer;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner, speechAccounts;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -177,6 +177,7 @@ import 'queued_completions_service.dart';
 import 'server_rules.dart';
 import 'settled.dart';
 import 'shared_link_chats.dart';
+import 'speech_service.dart' show ReadAloudAnswer;
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
@@ -1962,6 +1963,8 @@ final class ChatsService {
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
   /// a temporary chat's is in this daemon's memory.
   Future<ReadAloudAnswer> answerFor(String chatId, String messageId) async {
+    // Before the chat is read: whoever is in charge after that may be another.
+    final accounts = speechAccounts(_container.read);
     final List<core.ChatMessage> messages;
     Conversation? chat;
     String? botTitle;
@@ -1978,20 +1981,22 @@ final class ChatsService {
       messages = conversation.messages;
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
+    AnswerOwner owner(String? model) => AnswerOwner(
+      chatId: chatId,
+      chat: chat,
+      model: model,
+      accounts: accounts,
+    );
     // A grouped answer is read whole, from its row's part, as the phone does.
     final parts = _answerPlaces(messages, botTitle: botTitle).parts[messageId];
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
-        return (
-          content: whole ?? message.content,
-          model: message.model,
-          chat: chat,
-        );
+        return (content: whole ?? message.content, owner: owner(message.model));
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
-          return (content: version.content, model: version.model, chat: chat);
+          return (content: version.content, owner: owner(version.model));
         }
       }
     }

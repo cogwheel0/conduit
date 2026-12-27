@@ -28,6 +28,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
@@ -202,7 +204,7 @@ import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
         readAloudTextOfMessages,
-        shownAnswerId,
+        shownAnswerModel,
         textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -5487,7 +5489,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 .read(textToSpeechControllerProvider.notifier)
                 .readShown(
                   messageId: messageIds.last,
-                  shownId: shownAnswerId(messages, messageIds.last, version),
+                  owner: AnswerOwner.open(
+                    ref.read,
+                    model: shownAnswerModel(messages, messageIds.last, version),
+                  ),
                   text: text,
                 ),
           );

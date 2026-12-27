@@ -5,6 +5,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show TextToSpeechState, TtsPlaybackStatus, textToSpeechControllerProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
@@ -36,6 +41,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../conduit_core/test/support/listening_service.dart';
@@ -47,6 +53,8 @@ import 'support/fake_owui_auth_server.dart';
 /// to, or to none, whatever model is selected in the app. Every service there
 /// is has a stand-in that can write down and speak, and says what it was asked.
 void main() {
+  /// Runs once Read Aloud has its answer.
+  void Function()? answered;
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late DictationService dictation;
@@ -102,6 +110,13 @@ void main() {
       folder,
       overrides: [
         hermesApiServiceProvider.overrideWithValue(hermes),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => LibreChatAccount(
+            id: ref.watch(_libreChat),
+            userId: 'user-${ref.watch(_libreChat)}',
+            server: LibreChatServer(baseUrl: others['libreChat']!.url),
+          ),
+        ),
         libreChatServerSpeechProvider.overrideWith(
           (ref) async => LibreChatServerSpeech(
             LibreChatApiService(libreChat),
@@ -177,7 +192,11 @@ void main() {
       container,
       events: events,
       voice: voice,
-      answerFor: chats.answerFor,
+      answerFor: (chatId, messageId) async {
+        final answer = await chats.answerFor(chatId, messageId);
+        answered?.call();
+        return answer;
+      },
     );
     final turns = TurnsService(container, events);
     calls = CallsService(
@@ -290,7 +309,7 @@ void main() {
     await window.reaches(() => window.listens.isNotEmpty);
     window.say(window.listens.single.listen, 'When does the tide turn?');
     // The Voice Provider's: only Open WebUI's offers its voices.
-    await window.until(() => !TtsManager.instance.serverOffersVoiceChoice);
+    await window.reaches(() => !TtsManager.instance.serverOffersVoiceChoice);
     expect(
       (
         TtsManager.instance.serverAvailable,
@@ -299,7 +318,7 @@ void main() {
       (true, false),
     );
     // Its turn is over, however it ends, before the core goes.
-    await window.until(
+    await window.reaches(
       () =>
           window.events.contains(ConduitEvents.turnFinished) ||
           window.events.contains(ConduitEvents.turnFailed),
@@ -341,11 +360,8 @@ void main() {
           ),
         );
         select('openWebUi');
-        final speech = await speechOfAnswer(
-          runtime.container,
-          chatId,
-          await chats.answerFor(chatId, 'answer'),
-        );
+        final answered = await chats.answerFor(chatId, 'answer');
+        final speech = await answered.owner.speech(runtime.container);
         expect(speech?.source.name, spokenBy);
       });
     }
@@ -353,12 +369,96 @@ void main() {
 
   test('an answer of a shared link that names no model is read aloud by the '
       'server it came from', () async {
-    final speech = await speechOfAnswer(
-      runtime.container,
-      '${kSharedLinkChatIdPrefix}f',
-      (content: 'The tide turns at nine.', model: null, chat: null),
-    );
+    final speech = await AnswerOwner(
+      chatId: '${kSharedLinkChatIdPrefix}f',
+      chat: null,
+      model: null,
+      accounts: speechAccounts(runtime.container.read),
+    ).speech(runtime.container);
     expect(speech?.source.name, 'openWebUi');
+  });
+
+  test('an answer of one LibreChat account is given to no other that takes '
+      'charge before it is read, nor by Try Again', () async {
+    const chatId = 'local:ada';
+    temporary.replace(
+      chatId,
+      [
+        ChatMessage(
+          id: 'answer',
+          role: 'assistant',
+          content: 'The tide turns at nine.',
+          timestamp: DateTime.utc(2026),
+          model: 'librechat:model:openAI/gone',
+        ),
+      ],
+      chat: Conversation(
+        id: chatId,
+        title: '',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        metadata: {
+          kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name,
+        },
+      ),
+    );
+    final container = runtime.container;
+    asked();
+    window.spoken.clear();
+    answered = () => container.read(_libreChat.notifier).next('bob');
+    addTearDown(() {
+      answered = null;
+      container.read(_libreChat.notifier).next('ada');
+    });
+    TextToSpeechState reading() =>
+        container.read(textToSpeechControllerProvider);
+    Future<void> refused(Future<void> Function() read) async {
+      final failed = Completer<void>();
+      final watch = container.listen(textToSpeechControllerProvider, (_, next) {
+        if (next.status == TtsPlaybackStatus.error && !failed.isCompleted) {
+          failed.complete();
+        }
+      });
+      await read();
+      if (reading().status != TtsPlaybackStatus.error) await failed.future;
+      watch.close();
+    }
+
+    await refused(
+      () => speech.toggle(
+        const SpeechToggle(chatId: chatId, messageId: 'answer'),
+      ),
+    );
+    await refused(speech.retry);
+    expect(asked(), isEmpty);
+    expect(window.spoken, isEmpty);
+  });
+
+  test('an answer is its reader\'s, though another session begins while its '
+      'chat is read', () async {
+    owui.chats.seed('chat-tide', userId: 'user-ada', title: 'Tide');
+    final chat = owui.chats.stored['chat-tide']!['chat'] as Map;
+    chat['history'] = {
+      'currentId': 'answer',
+      'messages': {
+        'answer': {
+          'id': 'answer',
+          'parentId': null,
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': 'The tide turns at nine.',
+          'model': 'harbor-model',
+          'done': true,
+          'timestamp': 1764000001,
+        },
+      },
+    };
+    final container = runtime.container;
+    final asked = chats.answerFor('chat-tide', 'answer');
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    final answer = await asked;
+    expect(answer.content, 'The tide turns at nine.');
+    expect(answer.owner.isCurrent(container.read), isFalse);
   });
 
   // Its model was removed, or never listed here.
@@ -409,4 +509,13 @@ void main() {
       expect(asked(), spokenBy);
     });
   }
+}
+
+/// The LibreChat account in charge.
+final _libreChat = NotifierProvider<_InCharge, String>(_InCharge.new);
+
+class _InCharge extends Notifier<String> {
+  @override
+  String build() => 'ada';
+  void next(String id) => state = id;
 }

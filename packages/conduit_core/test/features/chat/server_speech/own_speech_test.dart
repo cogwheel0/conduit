@@ -1,11 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show shownAnswerModel;
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
@@ -20,7 +23,10 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_server_speech.dart';
@@ -31,6 +37,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -118,6 +125,7 @@ void main() {
     String? selected,
     List<ChatMessage> messages = const [],
     bool defaults = false,
+    Future<List<Model>>? listed,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -125,7 +133,9 @@ void main() {
         activeConversationProvider.overrideWith(() => _Open(chat)),
         chatMessagesProvider.overrideWith(() => _Messages(messages)),
         selectedModelProvider.overrideWith(() => _Selected(offered[selected])),
-        modelsProvider.overrideWith(() => _Models([...offered.values])),
+        modelsProvider.overrideWith(
+          () => _Models(listed ?? Future.value([...offered.values])),
+        ),
         defaultModelProvider.overrideWith(
           (ref) async => defaults ? offered['openWebUi'] : null,
         ),
@@ -144,6 +154,12 @@ void main() {
           ),
         )),
         hermesApiServiceProvider.overrideWithValue(hermes),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => ref.watch(_libreChat),
+        ),
+        hermesActiveConnectionIdProvider.overrideWith(
+          (ref) => ref.watch(_hermes),
+        ),
         libreChatServerSpeechProvider.overrideWith(
           (ref) async => LibreChatServerSpeech(
             LibreChatApiService(libreChat),
@@ -176,6 +192,12 @@ void main() {
         if (value.asked.isNotEmpty) key,
     };
   }
+
+  /// Who reads an answer [model] wrote in the open chat.
+  Future<ServerSpeechProvider?> readBy(
+    ProviderContainer container,
+    String? model,
+  ) => AnswerOwner.open(container.read, model: model).speech(container);
 
   /// What a call names for its replies, once the LibreChat server has said how
   /// it speaks.
@@ -267,9 +289,7 @@ void main() {
           selected: selected,
           messages: [answer],
         );
-        final speech = await speechOfShownAnswer(container, 'answer');
-        expect(await heardBy(speech), service);
-        expect(await speechOfShownAnswer(container, 'elsewhere'), isNull);
+        expect(await heardBy(await readBy(container, open.model)), service);
       });
     }
   }
@@ -301,7 +321,7 @@ void main() {
       expect(await heardBy(container.read(composerSpeechProvider)()), isEmpty);
       expect(await heardBy(await callSpeech(container)), isEmpty);
       expect(
-        await heardBy(await speechOfShownAnswer(container, 'answer')),
+        await heardBy(await readBy(container, model)),
         isEmpty,
       );
     });
@@ -317,7 +337,7 @@ void main() {
       model: offered['openWebUi']!.id,
       versions: [
         ChatMessageVersion(
-          id: 'older',
+          id: 'answer',
           content: 'Two herons.',
           timestamp: DateTime.utc(2026),
           model: offered['direct']!.id,
@@ -328,12 +348,10 @@ void main() {
       chat: chat('a', model: 'harbor'),
       messages: [answer],
     );
-    for (final (id, service) in [
-      ('answer', 'openWebUi'),
-      ('older', 'direct'),
-    ]) {
-      final speech = await speechOfShownAnswer(container, id);
-      expect(await heardBy(speech), {service});
+    // Written again, an answer keeps its id.
+    for (final (version, service) in [(null, 'openWebUi'), (0, 'direct')]) {
+      final model = shownAnswerModel([answer], 'answer', version);
+      expect(await heardBy(await readBy(container, model)), {service});
     }
   });
 
@@ -348,6 +366,109 @@ void main() {
       expect(await heardBy(await callSpeech(container)), service);
     });
   }
+
+  // Whose an answer was as it was pressed, once each account changes.
+  for (final (what, model, kept, theirs) in [
+    ('an Open WebUI', 'harbor', ChatStorageKind.openWebUi, 'openWebUi'),
+    ('a LibreChat', 'heron', ChatStorageKind.libreChat, 'libreChat'),
+    ('a Hermes', kHermesModelIdPrefix, null, 'hermes'),
+    ('a Direct', goneDirect, ChatStorageKind.directLocal, null),
+  ]) {
+    test('$what answer is somebody else\'s once its own account is not in '
+        'charge, and only then', () {
+      for (final changed in ['openWebUi', 'libreChat', 'hermes']) {
+        final container = app(
+          chat: chat(
+            what == 'a Hermes' ? 'local:hermes_d' : 'a',
+            kept: kept,
+          ),
+        );
+        final owner = AnswerOwner.open(container.read, model: model);
+        expect(owner.isCurrent(container.read), isTrue);
+        switch (changed) {
+          case 'openWebUi':
+            container.invalidate(openWebUiAuthSessionEpochProvider);
+          case 'libreChat':
+            container.read(_libreChat.notifier).next(_account('bob'));
+          case 'hermes':
+            container.read(_hermes.notifier).next('home');
+        }
+        expect(
+          owner.isCurrent(container.read),
+          changed != theirs,
+          reason: changed,
+        );
+      }
+    });
+  }
+
+  for (final model in ['openWebUi', 'hermes', 'libreChat', 'direct']) {
+    test('a reply $model writes is spoken by it, whatever is chosen by '
+        'then', () async {
+      final container = app(selected: 'openWebUi');
+      await container.read(modelsProvider.future);
+      await container.read(libreChatServerSpeechProvider.future);
+      final speech = speechOfReply(container.read, offered[model]!.id);
+      expect(await heardBy(speech), {model});
+    });
+  }
+
+  // Hidden from the picker, or not listed yet.
+  for (final (whose, model, kept, service) in [
+    ('an Open WebUI', 'hidden', null, {'openWebUi'}),
+    ('an Open WebUI', 'hidden', ChatStorageKind.openWebUi, {'openWebUi'}),
+    ('a Hermes', '${kHermesModelIdPrefix}desktop:gull', null, {'hermes'}),
+    ('a Direct', goneDirect, ChatStorageKind.openWebUi, <String>{}),
+    ('a chat kept here, an', 'hidden', ChatStorageKind.directLocal, <String>{}),
+  ]) {
+    test('a reply of $whose model no list has is spoken by its own service or '
+        'the device, kept by ${kept?.name}', () async {
+      final container = app(
+        selected: 'libreChat',
+        chat: kept == null ? null : chat('a', kept: kept),
+      );
+      await container.read(modelsProvider.future);
+      expect(await heardBy(speechOfReply(container.read, model)), service);
+    });
+  }
+
+  test('a reply of a model of a server\'s is spoken by the device in a chat '
+      'kept here', () async {
+    final container = app(
+      selected: 'direct',
+      chat: chat('a', kept: ChatStorageKind.directLocal),
+    );
+    await container.read(modelsProvider.future);
+    expect(
+      speechOfReply(container.read, offered['openWebUi']!.id),
+      isNull,
+    );
+  });
+
+  test('a reply of the chosen model is spoken by it before the list has '
+      'it', () async {
+    final container = app(selected: 'direct', listed: Future.value(const []));
+    await container.read(modelsProvider.future);
+    final speech = speechOfReply(container.read, offered['direct']!.id);
+    expect(await heardBy(speech), {'direct'});
+  });
+
+  test('a list of models that never comes keeps nobody waiting for long', () {
+    fakeAsync((time) {
+      final container = app(
+        chat: chat('a', kept: ChatStorageKind.openWebUi),
+        listed: Completer<List<Model>>().future,
+      );
+      final found = <ServerSpeechSource?>[];
+      for (final model in ['harbor', goneDirect]) {
+        unawaited(
+          readBy(container, model).then((speech) => found.add(speech?.source)),
+        );
+      }
+      time.elapse(const Duration(seconds: 10));
+      expect(found, unorderedEquals([ServerSpeechSource.openWebUi, null]));
+    });
+  });
 
   test('with no model in a new chat, nobody hears it', () async {
     expect(await heardBy(await callSpeech(app())), isEmpty);
@@ -364,6 +485,27 @@ void main() {
     );
     expect(services['openWebUi']!.asked, isEmpty);
   });
+}
+
+final _libreChat = NotifierProvider<_InCharge<LibreChatAccount>, LibreChatAccount?>(
+  () => _InCharge(_account('ada')),
+);
+final _hermes = NotifierProvider<_InCharge<String>, String?>(
+  () => _InCharge('work'),
+);
+
+LibreChatAccount _account(String id) => LibreChatAccount(
+  id: id,
+  userId: 'user-$id',
+  server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+);
+
+class _InCharge<T> extends Notifier<T?> {
+  _InCharge(this._first);
+  final T _first;
+  @override
+  T? build() => _first;
+  void next(T value) => state = value;
 }
 
 class _Open extends ActiveConversationNotifier {
@@ -389,9 +531,9 @@ class _Selected extends SelectedModel {
 
 class _Models extends Models {
   _Models(this._models);
-  final List<Model> _models;
+  final Future<List<Model>> _models;
   @override
-  Future<List<Model>> build() async => _models;
+  Future<List<Model>> build() => _models;
 }
 
 class _Discovery extends DirectModelDiscoveryController {

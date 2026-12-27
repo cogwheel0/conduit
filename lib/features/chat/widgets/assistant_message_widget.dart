@@ -26,6 +26,8 @@ import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
     show installedModelLogoCatalog;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
@@ -961,8 +963,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return;
     }
 
-    // Another version can be shown by the time the text is ready.
-    final shownId = _activeVersionIndex >= 0 ? _activeAnswerId : messageId;
+    // Another version, chat or account can be there once the text is ready.
+    final version = _activeVersionIndex;
+    final owner = AnswerOwner.open(
+      ref.read,
+      model: version >= 0
+          ? widget.message.versions[version].model
+          : widget.message.model,
+    );
     // A grouped response is one answer, so read it whole rather than stopping
     // at this row's share of it.
     final rawText =
@@ -973,7 +981,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
     await controller.readShown(
       messageId: messageId,
-      shownId: shownId,
+      owner: owner,
       text: speechText,
     );
   }

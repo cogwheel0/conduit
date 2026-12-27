@@ -12,11 +12,12 @@ Future<ServerSpeechProvider?> speechOfStoredChat(
   String chatId,
 ) async {
   if (hermesSessionOf(chatId) != null) {
-    return speechOfAnswer(container, chatId, (
-      content: '',
-      model: null,
+    return AnswerOwner(
+      chatId: chatId,
       chat: null,
-    ));
+      model: null,
+      accounts: speechAccounts(container.read),
+    ).speech(container);
   }
   final Conversation chat;
   try {
