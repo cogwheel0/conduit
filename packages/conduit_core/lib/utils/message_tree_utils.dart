@@ -395,6 +395,64 @@ List<ChatMessage> deleteOpenWebUiMessageFromChatMessages(
   ];
 }
 
+/// [messages] without [gone] and nothing else, linked as [parents] says: the
+/// new parent of each message in it. What else followed one of [gone] follows
+/// the last message kept before it.
+List<ChatMessage> chatMessagesWithout(
+  List<ChatMessage> messages,
+  Set<String> gone, {
+  Map<String, String?> parents = const {},
+}) {
+  final byId = chatMessagesById(messages);
+  String? parentOf(ChatMessage message) => parents.containsKey(message.id)
+      ? parents[message.id]
+      : chatMessageParentId(message);
+  String? keptBefore(String? id) {
+    final seen = <String>{};
+    while (id != null && gone.contains(id) && seen.add(id)) {
+      final message = byId[id];
+      id = message == null ? null : parentOf(message);
+    }
+    return gone.contains(id) ? null : id;
+  }
+
+  final moved = {
+    for (final message in messages)
+      if (!gone.contains(message.id))
+        if (keptBefore(parentOf(message)) case final parent
+            when parent != chatMessageParentId(message))
+          message.id: parent,
+  };
+  if (gone.isEmpty && moved.isEmpty) return messages;
+  return [
+    for (final message in messages)
+      if (!gone.contains(message.id))
+        if (moved.containsKey(message.id) ||
+            moved.containsValue(message.id) ||
+            chatMessageChildrenIds(message)
+                .any((id) => gone.contains(id) || moved.containsKey(id)))
+          message.copyWith(
+            metadata: {
+              for (final MapEntry(:key, :value)
+                  in (message.metadata ?? const <String, dynamic>{}).entries)
+                if (key != 'parentId' || !moved.containsKey(message.id))
+                  key: value,
+              'parentId': ?moved[message.id],
+              'childrenIds': {
+                for (final id in chatMessageChildrenIds(message))
+                  if (!gone.contains(id) &&
+                      (!moved.containsKey(id) || moved[id] == message.id))
+                    id,
+                for (final MapEntry(:key, :value) in moved.entries)
+                  if (value == message.id) key,
+              }.toList(),
+            },
+          )
+        else
+          message,
+  ];
+}
+
 /// Applies OpenWebUI deletion semantics to a mutable raw history message map.
 ///
 /// The input map is updated in place. Values are expected to be cloned by the

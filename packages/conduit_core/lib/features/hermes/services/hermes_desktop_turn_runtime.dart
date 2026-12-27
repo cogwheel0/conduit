@@ -227,7 +227,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           seenEventIds.remove(seenEventOrder.removeFirst());
         }
       }
-      String value(String key) => payload[key]?.toString() ?? '';
+      String value(String key) => _desktopEventText(payload[key]);
       String firstValue(Iterable<String> keys) => keys
           .map(value)
           .firstWhere((candidate) => candidate.isNotEmpty, orElse: () => '');
@@ -273,7 +273,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             if (rowId is int &&
                 rowId > 0 &&
                 (!canonical || owner == null || owner == submissionId)) {
-              controller.add(HermesPromptStored(rowId));
+              controller.add(HermesPromptStored.of(rowId, receipt));
             }
           }
           final failed =

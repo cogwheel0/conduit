@@ -8845,12 +8845,16 @@ pub struct DiagramGradientDto {
 #[serde(rename_all = "camelCase")]
 pub struct DictationTarget {
     /// The chat's model, or null for the one stored chat `chatId` was saved
-    /// with, else the account's default.
+    /// with. Named neither, and no `note`, no server is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     /// The stored chat, for a window that shows no model in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+    /// Dictation into a note, which only its account's Open WebUI server may
+    /// write down, whatever else is named.
+    #[serde(default)]
+    pub note: bool,
 }
 
 /// Why transcribing on the device cannot run here now
@@ -9578,6 +9582,26 @@ pub struct UploadedFile {
 pub struct HeldFileIds {
     #[serde(default)]
     pub ids: Vec<String>,
+}
+
+/// Params for `files.resolveLink`: a link as the message holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLinkRef {
+    pub url: String,
+    /// The account the message is shown for, whose server the link can name:
+    /// no other account in charge is asked.
+    pub account_id: String,
+}
+
+/// Reply to `files.resolveLink`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLinkTarget {
+    /// The file to open, as one attached to a message; null for a link that
+    /// opens as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<ChatFileDto>,
 }
 
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
@@ -14630,6 +14654,10 @@ pub struct ModelSummary {
     /// for every other model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Compare Models offers it (the core's `comparisonOffers`): one of the
+    /// account's own that the pickers show, which a comparison can hold.
+    #[serde(default)]
+    pub comparable: bool,
 }
 
 /// Reply to `models.list`.
@@ -24465,6 +24493,23 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// The file on the account's own Open WebUI server that a link clicked in a
+    /// message names, with its name and type. Only reads: its bytes come from
+    /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+    /// may not see the file, or it is gone. Asked only for a link in words Open
+    /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+    /// the server wrote).
+    ///
+    /// `files.resolveLink`: FileLinkRef -> FileLinkTarget.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FilesResolveLink;
+
+    impl RpcMethod for FilesResolveLink {
+        const NAME: &'static str = "files.resolveLink";
+        type Params = super::FileLinkRef;
+        type Result = super::FileLinkTarget;
+    }
+
     /// The account's saved prompts, for the composer's `/` menu.
     ///
     /// `prompts.list`: no params -> PromptList.
@@ -29557,6 +29602,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "files.resolveLink",
+        params: Some("FileLinkRef"),
+        result: Some("FileLinkTarget"),
+    },
+    MethodSpec {
         name: "prompts.list",
         params: None,
         result: Some("PromptList"),
@@ -32559,6 +32609,8 @@ pub mod conformance {
         "ExternalAuthCompletion",
         "FetchUrl",
         "FetchedUrl",
+        "FileLinkRef",
+        "FileLinkTarget",
         "FolderAutomationDto",
         "FolderContents",
         "FolderCreated",
@@ -33451,6 +33503,8 @@ pub mod conformance {
             "ExternalAuthCompletion" => roundtrip::<super::ExternalAuthCompletion>(json),
             "FetchUrl" => roundtrip::<super::FetchUrl>(json),
             "FetchedUrl" => roundtrip::<super::FetchedUrl>(json),
+            "FileLinkRef" => roundtrip::<super::FileLinkRef>(json),
+            "FileLinkTarget" => roundtrip::<super::FileLinkTarget>(json),
             "FolderAutomationDto" => roundtrip::<super::FolderAutomationDto>(json),
             "FolderContents" => roundtrip::<super::FolderContents>(json),
             "FolderCreated" => roundtrip::<super::FolderCreated>(json),
@@ -34321,7 +34375,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xefda541974e2, // dto DiagramQuery
     0x2d33ee41b8f6, // dto DiagramSceneDto
     0x26a13bf65f1b, // dto DictationStatus
-    0x785606d4823a, // dto DictationTarget
+    0xc187bddf1cbb, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0x3dde62c49084, // dto DirectConnectionEdit
@@ -34351,6 +34405,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x62f848522534, // dto ExternalAuthCompletion
     0x4ebd93d6c606, // dto FetchUrl
     0x56e3925128c9, // dto FetchedUrl
+    0x736ecee38cb0, // dto FileLinkRef
+    0x637e5c29f80c, // dto FileLinkTarget
     0x347a147c5b36, // dto FolderAutomationDto
     0x4e5b21ccc10c, // dto FolderContents
     0xf8f1a2799393, // dto FolderCreated
@@ -34611,7 +34667,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xfc0bb9255144, // dto ModelSummary
+    0x9fe0856786d3, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport
@@ -35325,6 +35381,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
+    0x8b7316eb0c5b, // method files.resolveLink
     0x85f333764bf1, // method folders.create
     0x2091c554faef, // method folders.delete
     0x505a5f92aaff, // method folders.draftModel
@@ -35995,6 +36052,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f9ffe22f422, // name ConduitMethods.filesList
     0x971f5138b1a1, // name ConduitMethods.filesPrefix
     0xd9afe08860d3, // name ConduitMethods.filesReleaseHeld
+    0x37d1e7b6e890, // name ConduitMethods.filesResolveLink
     0x112afcb5c713, // name ConduitMethods.foldersCreate
     0x33a96dafa72e, // name ConduitMethods.foldersDelete
     0xda809c4ad3bf, // name ConduitMethods.foldersDraftModel

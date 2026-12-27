@@ -283,6 +283,9 @@ class PullFetchMemo {
   /// The listed chats `readMissingChatBodies` got no body for.
   final withoutBody = UnreadBodies();
 
+  /// The listed notes the deletion reconcile got one 404 for.
+  final Set<String> notesGoneOnce = {};
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's

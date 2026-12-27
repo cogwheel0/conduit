@@ -72,6 +72,28 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     throw StateError('Invalid chat draft ownership');
   }
 
+  /// The new chats' scopes [where] takes that hold a draft or a recording, and
+  /// those drafts, the newest first.
+  Future<({Set<String> scopes, List<ComposerDraft> drafts})> newChatsWhere(
+    bool Function(String scope) where,
+  ) => attachedDatabase.transaction(() async {
+    final drafts =
+        await (select(composerDrafts)
+              ..where((row) => row.chatId.equals(''))
+              ..orderBy([(row) => OrderingTerm.desc(row.updatedAt)]))
+            .get();
+    drafts.removeWhere((row) => !where(row.scope));
+    return (
+      scopes: {
+        for (final row in drafts) row.scope,
+        ...(await attachedDatabase.composerRecordingsDao.newChatScopes()).where(
+          where,
+        ),
+      },
+      drafts: drafts,
+    );
+  });
+
   Future<ComposerDraft?> _readExact(String scope, String chatId) =>
       (select(composerDrafts)..where(
             (row) => row.scope.equals(scope) & row.chatId.equals(chatId),

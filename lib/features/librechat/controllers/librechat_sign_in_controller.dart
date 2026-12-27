@@ -10,6 +10,7 @@ import 'package:conduit_core/features/librechat/services/librechat_answer_errors
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
@@ -80,14 +81,10 @@ class LibreChatSignInController extends ChangeNotifier {
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
-  /// A server with the settings saved accounts at its address reach it by, or
-  /// as it is ([LibreChatRegistry.asSaved]): the sign-in saves the server it went
-  /// to over the account's.
+  /// The server as it is saved now ([LibreChatRegistry.asSaved]), asked at
+  /// each step.
   final Future<LibreChatServer> Function(LibreChatServer asked)? _asSaved;
   final HttpClientAdapter? _adapter;
-
-  Future<LibreChatServer> _saved(LibreChatServer asked) async =>
-      await _asSaved?.call(asked) ?? asked;
 
   final TextEditingController address = TextEditingController();
   final TextEditingController email = TextEditingController();
@@ -97,6 +94,10 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInStep step = LibreChatSignInStep.server;
   LibreChatServer? server;
   LibreChatServerInfo? info;
+
+  /// Whether inbuilt Tailscale carries the server, as chosen in the form for
+  /// one not saved yet; null is Automatic.
+  ServerTailscaleRouting? routing;
 
   /// The issue to show, with the server's own words when it gave some.
   LibreChatSignInIssue? issue;
@@ -125,12 +126,26 @@ class LibreChatSignInController extends ChangeNotifier {
   void reportSingleSignOnUnfinished() =>
       _report(LibreChatSignInIssue.ssoUnfinished);
 
+  /// Notes why the sign-in page is kept shut ([refuseSignInPageOfAlways], or
+  /// [currentServer] failed).
+  void reportRefused(Object error) => _report(
+    error is _SavedAccountsUnread
+        ? LibreChatSignInIssue.savedServersUnread
+        : _refused(error) ?? LibreChatSignInIssue.failed,
+  );
+
   /// Notes that the account signed in to could not be put in use.
   void reportFailed() => _report(LibreChatSignInIssue.failed);
 
   void _report(LibreChatSignInIssue value) {
     issue = value;
     serverMessage = null;
+    _notify();
+  }
+
+  void chooseRouting(ServerTailscaleRouting value) {
+    routing = value;
+    issue = null;
     _notify();
   }
 
@@ -141,20 +156,12 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final LibreChatServer candidate;
-    try {
-      candidate = await _saved(LibreChatServer(baseUrl: baseUrl));
-    } catch (error, stackTrace) {
-      // Nothing was sent: only the saved accounts were asked for.
-      DebugLogger.error(
-        'librechat-saved-accounts-unread',
-        scope: 'librechat/sign-in',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      issue = LibreChatSignInIssue.savedServersUnread;
-      return;
-    }
+    final candidate = await _saved(
+      LibreChatServer(
+        baseUrl: baseUrl,
+        tailscaleRouting: routing ?? ServerTailscaleRouting.auto,
+      ),
+    );
     final result = await probeLibreChatServer(
       candidate,
       adapter: _adapter,
@@ -180,7 +187,7 @@ class LibreChatSignInController extends ChangeNotifier {
   Future<LibreChatAccount?> signIn() async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       try {
         final result = await auth.signIn(
           email: email.text,
@@ -214,9 +221,11 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       final LibreChatSession session;
       try {
+        // Left while the server was read: the code goes nowhere.
+        if (_disposed || _challenge != challenge) return;
         session = await challenge.verify(auth, code.text, backup: useBackupCode);
       } on LibreChatApiException catch (error) {
         if (_disposed || _challenge != challenge) return;
@@ -248,7 +257,7 @@ class LibreChatSignInController extends ChangeNotifier {
   ) async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       try {
         account = await _save(await auth.sessionFromCookies(cookies));
       } finally {
@@ -287,8 +296,26 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
-  LibreChatAuthService _auth() =>
-      LibreChatAuthService(server!, adapter: _adapter);
+  Future<LibreChatServer> _saved(LibreChatServer asked) async {
+    try {
+      return await _asSaved?.call(asked) ?? asked;
+    } catch (error, stackTrace) {
+      // Nothing was sent: only the saved accounts were asked for.
+      DebugLogger.error(
+        'librechat-saved-accounts-unread',
+        scope: 'librechat/sign-in',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw const _SavedAccountsUnread();
+    }
+  }
+
+  /// [server] as it is saved now, for the step that goes to it next.
+  Future<LibreChatServer> currentServer() => _saved(server!);
+
+  Future<LibreChatAuthService> _auth() async =>
+      LibreChatAuthService(await currentServer(), adapter: _adapter);
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
       _saveSignedIn(server: server!, session: session, info: info);
@@ -308,6 +335,8 @@ class LibreChatSignInController extends ChangeNotifier {
         issue = LibreChatSignInIssue.rejected;
         serverMessage = libreChatRefusalText(error);
       }
+    } on _SavedAccountsUnread {
+      issue = LibreChatSignInIssue.savedServersUnread;
     } catch (error, stackTrace) {
       // Saving an accepted sign-in (secure storage, the account list) can
       // fail too; the form says so and the step can be tried again.
@@ -346,4 +375,10 @@ class LibreChatSignInController extends ChangeNotifier {
     code.dispose();
     super.dispose();
   }
+}
+
+/// The saved accounts could not be read, so neither could how their servers are
+/// reached.
+final class _SavedAccountsUnread implements Exception {
+  const _SavedAccountsUnread();
 }

@@ -678,6 +678,8 @@ void main() {
             isButton: true,
             hasEnabledState: true,
             isEnabled: true,
+            hasToggledState: true,
+            isToggled: true,
             hasTapAction: true,
             label: 'Code Interpreter',
             hint: l10n.codeInterpreterUnavailable,

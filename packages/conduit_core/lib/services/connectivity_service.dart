@@ -16,7 +16,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
-    show isCredentialSafeRedirectTarget;
+    show HttpsOnlyOrigins, isCredentialSafeRedirectTarget;
 
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -879,6 +879,7 @@ Future<Response<dynamic>?> _healthAnswer(
         _probeRedirectStatusCodes.contains(response.statusCode);
     hop++
   ) {
+    HttpsOnlyOrigins.note(response);
     final from = response.requestOptions.uri;
     final location =
         (response.headers['location'] ?? const <String>[]).firstOrNull;

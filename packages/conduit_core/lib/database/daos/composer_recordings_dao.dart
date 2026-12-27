@@ -126,6 +126,21 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     )..where((r) => r.scope.equals(scope) & r.chatId.equals(resolved))).go();
   }
 
+  /// The scopes of the new chats that have recordings.
+  Future<List<String>> newChatScopes() =>
+      (selectOnly(composerRecordings, distinct: true)
+            ..addColumns([composerRecordings.scope])
+            ..where(composerRecordings.chatId.equals('')))
+          .map((row) => row.read(composerRecordings.scope)!)
+          .get();
+
+  /// Puts the new chats' recordings of [scopes] into scope [to].
+  Future<void> moveNewChats(Set<String> scopes, String to) async {
+    await (update(composerRecordings)
+          ..where((r) => r.chatId.equals('') & r.scope.isIn(scopes)))
+        .write(ComposerRecordingsCompanion(scope: Value(to)));
+  }
+
   Future<void> remap(String scope, String from, String to) async {
     await (update(composerRecordings)
           ..where((r) => r.scope.equals(scope) & r.chatId.equals(from)))

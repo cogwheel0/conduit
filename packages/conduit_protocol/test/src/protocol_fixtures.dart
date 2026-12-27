@@ -2409,6 +2409,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     modelId: 'fake-model',
     chatId: 'chat-1',
   ),
+  'dictationTargetNote': const DictationTarget(note: true),
   'dictationStatus': const DictationStatus(
     engine: 'server',
     serverAvailable: true,
