@@ -399,25 +399,38 @@ void main() {
     }
   });
 
-  test('a server that lists chats and gives none is not asked for all of them '
-      'at once', () async {
-    for (var i = 0; i < 100; i++) {
-      import('chat-$i', updatedAt: 100 + i);
-      client.failures['chat-$i'] = () => refused(500);
-    }
-    await reconcile();
-    final unread = UnreadBodies();
-    final asked = <String>{};
-    for (var pass = 0; pass < 5; pass++) {
-      client.read.clear();
-      await readBodies(unread: unread);
-      check(client.read.length)
-        ..isGreaterOrEqual(kMostUnreadable)
-        ..isLessThan(kMostUnreadable + kPullFetchConcurrency);
-      asked.addAll(client.read);
-    }
-    check(asked).length.equals(100);
-  });
+  for (final (what, failure, readable) in <(String, Object? Function()?, int)>[
+    ('fails for each', () => refused(500), 0),
+    ('has none of them', () => null, 0),
+    ('answers 401 for each, having none,', null, 0),
+    // As many as fail: never several failures in a row.
+    ('fails for every other one', () => refused(500), 100),
+    ('has every other one', () => null, 100),
+  ]) {
+    test('a server that lists chats and $what is not asked for all of them '
+        'at once', () async {
+      for (var i = 0; i < 100; i++) {
+        import('chat-$i', updatedAt: 100 + 2 * i);
+        failure == null
+            ? client.gone.add('chat-$i')
+            : client.failures['chat-$i'] = failure;
+        if (i < readable) import('good-$i', updatedAt: 101 + 2 * i);
+      }
+      await reconcile();
+      final unread = UnreadBodies();
+      final asked = <String>{};
+      for (var pass = 0; pass < 5; pass++) {
+        client.read.clear();
+        await readBodies(unread: unread);
+        check(client.read.where((id) => id.startsWith('chat-')).length)
+          ..isGreaterOrEqual(kMostUnreadable)
+          ..isLessThan(kMostUnreadable + kPullFetchConcurrency);
+        asked.addAll(client.read);
+      }
+      check(asked).length.equals(100 + readable);
+      check(await without()).length.equals(100);
+    });
+  }
 
   group('the engine', () {
     setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
@@ -449,6 +462,40 @@ void main() {
           await app.engine.requestPull(reason: 'next');
           await Future<void>.delayed(const Duration(seconds: 1));
           check(await without()).isEmpty();
+        } finally {
+          app.container.dispose();
+          await db.close();
+          await device.close();
+        }
+      }),
+    );
+
+    test(
+      'asks twice for a listed note the server does not have',
+      () => onFakeTime(() async {
+        db = AppDatabase(NativeDatabase.memory());
+        final device = AppDatabase(NativeDatabase.memory());
+        final app = ChatApp(db, device, client, online: true);
+        try {
+          void seedNote(String id, int date) => server.seedNote(
+            id: id,
+            title: 'Tide tables',
+            data: const <String, dynamic>{},
+            createdAt: 1,
+            updatedAt: date,
+          );
+          seedNote('today', 6000 * 1000000000);
+          await app.engine.requestPull(reason: 'sign-in');
+          // Older than what was pulled, as one shared since can be.
+          seedNote('note', 1);
+          client.noteFetchStarts.clear();
+          client.nullNoteIds.add('note');
+          await app.engine.reconcileNow();
+          for (final reason in ['next', 'after that']) {
+            await app.engine.requestPull(reason: reason);
+          }
+          check(client.noteFetchStarts.where((id) => id == 'note')).length
+              .equals(2);
         } finally {
           app.container.dispose();
           await db.close();
