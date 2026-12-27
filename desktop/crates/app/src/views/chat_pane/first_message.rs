@@ -20,7 +20,7 @@ use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 
 /// The messages sent after it, in order.
-type Next = Rc<RefCell<Vec<NextMessage>>>;
+pub(super) type Next = Rc<RefCell<Vec<NextMessage>>>;
 
 /// The first message on its way, and what stands for its chat meanwhile.
 #[derive(Clone)]
@@ -81,6 +81,7 @@ impl ChatPane {
             store,
             next: Next::default(),
         };
+        self.behind_first.push(first.next.clone());
         self.first = Some(first.clone());
         self.sync_first(cx);
         first
@@ -88,6 +89,8 @@ impl ChatPane {
 
     /// `first` was answered. One sent since stays.
     pub(super) fn first_ends(&mut self, first: &FirstMessage, cx: &mut Context<Self>) {
+        self.behind_first
+            .retain(|next| !Rc::ptr_eq(next, &first.next));
         if self
             .first
             .as_ref()
@@ -214,6 +217,8 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // It can have its server's id by now.
+        let chat_id = self.stores.router.read(cx).resolve(&chat_id);
         let store = first.store.read(cx);
         let (stop, temporary) = (store.stop_asked(), store.temporary);
         if stop {

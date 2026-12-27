@@ -484,3 +484,86 @@ fn a_stop_goes_before_what_waits_and_newer_ones_behind(cx: &mut TestAppContext) 
     let texts: Vec<_> = queued(&daemon).into_iter().map(|(_, text)| text).collect();
     assert_eq!(texts, ["And egrets?", "Or a grebe?", "A coot"]);
 }
+
+/// Temporary switched off in New Chat: the draft that is read then has what
+/// went with its words.
+#[gpui_kit::test]
+fn a_draft_shown_as_temporary_is_switched_off_has_what_went_with_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    refuse_the_queue(&daemon);
+    waits_with_knowledge(&pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    held.release();
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "");
+    assert!(knowledge(&pane, vcx).is_empty());
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.set_temporary(false, cx))
+    });
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "Any herons?\n\nAnd egrets?");
+    assert_eq!(knowledge(&pane, vcx), ["k1"]);
+}
+
+/// Two new chats' first messages are out, each with one waiting behind it, as
+/// another account takes over: both are told of, and neither goes out.
+#[gpui_kit::test]
+fn what_waits_behind_an_older_first_message_is_told_of_too(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    let waits_with_file = |id: u64, text: &str, vcx: &mut VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.hold_for_test(id, "Heron.png", &format!("direct-local:held-{id}"))
+            })
+        });
+        type_and_send(text, &pane, vcx);
+        assert_eq!(shown(&pane, vcx).1, [text]);
+    };
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    daemon.returns::<methods::FilesReleaseHeld>(conduit_protocol::OkResult { ok: true });
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+    });
+    vcx.run_until_parked();
+    waits_with_file(7, "And egrets?", vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    type_and_send("Any owls?", &pane, vcx);
+    waits_with_file(8, "Or a nightjar?", vcx);
+
+    switch_account(&stores, vcx);
+    assert_eq!(notices(&stores, vcx), 1);
+    let mut let_go: Vec<String> = (daemon.calls::<methods::FilesReleaseHeld>().iter())
+        .flat_map(|call| call["ids"].as_array().unwrap().clone())
+        .map(|id| id.as_str().unwrap().to_string())
+        .collect();
+    let_go.sort();
+    assert_eq!(let_go, ["direct-local:held-7", "direct-local:held-8"]);
+    held.release();
+    vcx.run_until_parked();
+    assert!(queued(&daemon).is_empty());
+    assert_eq!(typed(&pane, vcx), "");
+}
+
+/// The new chat has its server's id by the time its Stop goes out.
+#[gpui_kit::test]
+fn a_stop_goes_to_the_id_the_new_chat_has_by_then(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    pane.update(vcx, |p, cx| p.stop(cx));
+    stores
+        .router
+        .update(vcx, |r, cx| r.on_remap("c1".into(), "s1".into(), cx));
+    held.release();
+    vcx.run_until_parked();
+    let stops = daemon.calls::<methods::TurnsStop>();
+    assert_eq!(stops.len(), 1);
+    assert_eq!(stops[0]["chatId"], "s1");
+}

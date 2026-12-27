@@ -287,6 +287,7 @@ impl ComposerStore {
         self.outside = None;
         self.discard_message(cx);
         self.show_new_chat(cx);
+        self.put_unsent_back(cx);
         self.ask_shown_models_options(cx);
     }
 

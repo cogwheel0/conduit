@@ -142,6 +142,8 @@ pub struct ChatPane {
     /// back Chat Settings only while the composition it was sent from is the
     /// one shown.
     first: Option<first_message::FirstMessage>,
+    /// What waits behind each first message on its way, an older one's too.
+    behind_first: Vec<first_message::Next>,
     /// The active account the composer's attachments belong to.
     account: Option<String>,
     /// The read-only notice's Continue Here or Continue in a Copy is on its
@@ -758,6 +760,7 @@ impl ChatPane {
             window_shown: true,
             shown_report: crate::stores::chat_list::ShownReport::new(ChatView::Main),
             first: None,
+            behind_first: vec![],
             account,
             hermes_continuing: false,
             cloning_shared: false,

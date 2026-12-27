@@ -239,8 +239,12 @@ impl ComposerStore {
         self.save_below(key, text, cx);
     }
 
-    /// The draft shown is open: what is held for it is back.
+    /// The draft shown is open: what is held for it is back. Not while something
+    /// from outside has the box.
     pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
+        if self.from_outside() {
+            return;
+        }
         let held = (self.draft.as_ref()).and_then(|key| self.owed.unsent.remove(key));
         if let Some(held) = held {
             self.put_draft(held, cx);

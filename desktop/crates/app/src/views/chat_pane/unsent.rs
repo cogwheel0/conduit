@@ -218,9 +218,11 @@ impl ChatPane {
     /// Another account is in charge: what still waited in the last one goes
     /// nowhere. One whose `queue.add` is out is told of with its answer.
     pub(super) fn unsent_of_last_account(&mut self, cx: &mut Context<Self>) {
-        let mut unsent: Vec<OneShot> = (self.first.take())
-            .map(|first| first.next.take().into_iter().map(|m| m.used).collect())
-            .unwrap_or_default();
+        self.first = None;
+        let behind = std::mem::take(&mut self.behind_first).into_iter();
+        let mut unsent: Vec<OneShot> = (behind.flat_map(|next| next.take()))
+            .map(|message| message.used)
+            .collect();
         let waited = (self.queueing).extract_if(.., |m| !matches!(m.step, Step::Out));
         unsent.extend(waited.map(|m| m.used));
         self.not_sent(unsent, cx);
