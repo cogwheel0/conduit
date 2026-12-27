@@ -981,55 +981,6 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
         }
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "Background Service"
-            val descriptionText = "Background service for Conduit"
-            val importance = NotificationManager.IMPORTANCE_LOW
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val existingChannel = notificationManager.getNotificationChannel(
-                BackgroundStreamingService.CHANNEL_ID
-            )
-
-            if (existingChannel != null && existingChannel.importance == importance) {
-                return
-            }
-
-            val canSafelyRecreate =
-                existingChannel != null &&
-                    existingChannel.importance == NotificationManager.IMPORTANCE_MIN &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                    !existingChannel.hasUserSetImportance()
-
-            // Only migrate the old IMPORTANCE_MIN channel when Android can tell
-            // the user has not customized it. Otherwise preserve user settings.
-            if (existingChannel != null && !canSafelyRecreate) {
-                return
-            }
-
-            if (canSafelyRecreate) {
-                notificationManager.deleteNotificationChannel(
-                    BackgroundStreamingService.CHANNEL_ID
-                )
-            }
-
-            val channel = NotificationChannel(
-                BackgroundStreamingService.CHANNEL_ID,
-                name,
-                importance,
-            ).apply {
-                description = descriptionText
-                setShowBadge(false)
-                enableLights(false)
-                enableVibration(false)
-                setSound(null, null)
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
-            }
-
-            notificationManager.createNotificationChannel(channel)
-        }
-    }
-
     fun cleanup() {
         scope.cancel()
         stopBackgroundMonitoring()
