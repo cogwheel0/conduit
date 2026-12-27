@@ -763,6 +763,10 @@ final class NativeSettingsSheet {
                 email: settingsUserEmail(user) ?? l10n.noEmailLabel,
               );
         final generation = ++_nativeProfileSheetGeneration;
+        // On a cached copy the Profile page waits for the refresh: its
+        // editors save every field, so one opened on the cached copy
+        // would write it over newer server values.
+        var profilePending = cachedProfile != null;
         final config = _buildNativeProfileSheetConfig(
           context: context,
           ref: ref,
@@ -772,19 +776,52 @@ final class NativeSettingsSheet {
           displayName: displayName,
           initials: initial,
           rootAccount: rootAccount,
-          // On a cached copy the Profile page waits for the refresh: its
-          // editors save every field, so one opened on the cached copy
-          // would write it over newer server values.
-          profilePending: cachedProfile != null,
+          profilePending: profilePending,
           // Read when the sheet opens, so a toggle made while it was closed
           // is already reflected; the action re-checks on delivery, and an
           // Advanced change made inside the sheet rebuilds these rows.
           visibility: readNativeProfileRootVisibility(ref.read),
           hermesAvatarBytes: hermesAvatarBytes,
         );
+        // Outlives the sidebar this was opened from.
+        final container = ProviderScope.containerOf(context, listen: false);
         ref
             .read(nativeSheetHydrationServiceProvider)
-            .rememberProfileRoot(rootAccount);
+            .rememberProfileRoot(
+              rootAccount,
+              pages: (l10n) {
+                final latest = container.read(accountProfileProvider).value;
+                final profile = latest?.id == accountProfile?.id
+                    ? latest ?? accountProfile
+                    : accountProfile;
+                final name = profile?.name.trim() ?? '';
+                return (
+                  // The sheet's editors save every field of the profile it
+                  // holds, so it takes the one its page shows.
+                  profile:
+                      profile == null || profilePending || !ref.context.mounted
+                      ? null
+                      : _nativeAccountProfileUser(
+                          ref,
+                          l10n: l10n,
+                          user: user,
+                          api: api,
+                          displayName: name.isEmpty ? displayName : name,
+                          initials: initial,
+                          accountProfile: profile,
+                        ),
+                  details: buildSettingsRootDetails(
+                    l10n,
+                    container.read,
+                    hasOpenWebUiUser: user != null,
+                    displayName: name.isEmpty ? displayName : name,
+                    accountProfile: profile,
+                    profilePending: profilePending,
+                  ),
+                  editors: _profileEditors(l10n),
+                );
+              },
+            );
         final presented = await nativeProfilePresenter(config);
         if (presented) {
           if (cachedProfile != null) {
@@ -797,7 +834,8 @@ final class NativeSettingsSheet {
                 initials: initial,
                 user: user,
                 api: api,
-                l10n: l10n,
+                openedIn: l10n,
+                onRead: () => profilePending = false,
               ),
             );
           }
@@ -900,7 +938,8 @@ final class NativeSettingsSheet {
     required String initials,
     required dynamic user,
     required dynamic api,
-    required AppLocalizations l10n,
+    required AppLocalizations openedIn,
+    required VoidCallback onRead,
   }) async {
     if (!ref.context.mounted) return;
     final userId = ref.read(currentUserProvider2)?.id;
@@ -932,6 +971,10 @@ final class NativeSettingsSheet {
     if (fresh != null && fresh.id != shown.id) return;
     final bridge = NativeSheetBridge.instance;
     final profile = fresh ?? shown;
+    // The language may have changed in the sheet meanwhile. The opener's own
+    // context can lie above the app's localizations.
+    final app = NavigationService.context;
+    final l10n = (app == null ? null : AppLocalizations.of(app)) ?? openedIn;
     if (fresh != null && nativeProfileSheetFieldsDiffer(shown, fresh)) {
       final updated = await bridge.updateProfile(
         _nativeAccountProfileUser(
@@ -948,8 +991,10 @@ final class NativeSettingsSheet {
       // its loading row.
       if (!updated) return;
     }
+    onRead();
     await bridge.applyDetailPatch(
       detailId: NativeSheetRoutes.profile,
+      title: nativeProfileTitle(l10n),
       items: const [],
       clearSubtitle: true,
       sections: buildNativeProfileDetailSections(
@@ -991,6 +1036,35 @@ final class NativeSettingsSheet {
       profileImageUrl: accountProfile?.profileImageUrl,
     );
   }
+
+  /// The words of the profile editors the sheet opens over its pages.
+  NativeEditProfileSheetConfig _profileEditors(AppLocalizations l10n) =>
+      NativeEditProfileSheetConfig(
+        title: l10n.profileDetails,
+        saveLabel: l10n.saveProfile,
+        cancelLabel: l10n.cancel,
+        okLabel: l10n.ok,
+        footerText: l10n.accountSettingsSubtitle,
+        nameLabel: l10n.name,
+        nameRequiredMessage: l10n.nameRequired,
+        customGenderRequiredMessage: l10n.customGenderRequired,
+        bioLabel: l10n.bioLabel,
+        bioHint: l10n.bioHint,
+        genderLabel: l10n.genderLabel,
+        genderPreferNotToSay: l10n.genderPreferNotToSay,
+        genderMale: l10n.genderMale,
+        genderFemale: l10n.genderFemale,
+        genderCustom: l10n.genderCustom,
+        customGenderLabel: l10n.customGenderLabel,
+        customGenderHint: l10n.customGenderHint,
+        birthDateLabel: l10n.birthDateLabel,
+        selectBirthDateLabel: l10n.selectBirthDate,
+        clearLabel: l10n.clear,
+        uploadFromDeviceLabel: l10n.uploadFromDevice,
+        useInitialsLabel: l10n.useInitials,
+        removeAvatarLabel: l10n.removeAvatar,
+        currentAvatarLabel: l10n.currentAvatar,
+      );
 
   NativeProfileSheetConfig _buildNativeProfileSheetConfig({
     required BuildContext context,
@@ -1066,32 +1140,7 @@ final class NativeSettingsSheet {
         ),
       },
       editProfileLabel: l10n.edit,
-      editProfileSheet: NativeEditProfileSheetConfig(
-        title: l10n.profileDetails,
-        saveLabel: l10n.saveProfile,
-        cancelLabel: l10n.cancel,
-        okLabel: l10n.ok,
-        footerText: l10n.accountSettingsSubtitle,
-        nameLabel: l10n.name,
-        nameRequiredMessage: l10n.nameRequired,
-        customGenderRequiredMessage: l10n.customGenderRequired,
-        bioLabel: l10n.bioLabel,
-        bioHint: l10n.bioHint,
-        genderLabel: l10n.genderLabel,
-        genderPreferNotToSay: l10n.genderPreferNotToSay,
-        genderMale: l10n.genderMale,
-        genderFemale: l10n.genderFemale,
-        genderCustom: l10n.genderCustom,
-        customGenderLabel: l10n.customGenderLabel,
-        customGenderHint: l10n.customGenderHint,
-        birthDateLabel: l10n.birthDateLabel,
-        selectBirthDateLabel: l10n.selectBirthDate,
-        clearLabel: l10n.clear,
-        uploadFromDeviceLabel: l10n.uploadFromDevice,
-        useInitialsLabel: l10n.useInitials,
-        removeAvatarLabel: l10n.removeAvatar,
-        currentAvatarLabel: l10n.currentAvatar,
-      ),
+      editProfileSheet: _profileEditors(l10n),
       menuItems: menuItems,
       supportTitle: l10n.supportConduit,
       supportItems: supportItems,

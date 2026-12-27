@@ -61,6 +61,7 @@
 "native.remove" = "削除";
 "native.save" = "保存";
 "native.saveProfile" = "プロフィールを保存";
+"native.search" = "検索";
 "native.select" = "選択";
 "native.selectDate" = "日付を選択";
 "native.selectDateTitle" = "日付を選択";

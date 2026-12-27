@@ -1244,6 +1244,9 @@ void main() {
 
     await rig.change(hermesMcpRowId('add'));
     check(rig.titles(hermesMcpAddPageId)).contains(_l10n.hermesMcpActionFailed);
+    // Drawn again, as in another language, the form is as it was.
+    await rig.open(hermesMcpAddPageId);
+    check(rig.titles(hermesMcpAddPageId)).contains(_l10n.hermesMcpActionFailed);
     // Tried again as it stands: the key, refused once, is not sent again.
     await rig.change(hermesMcpRowId('add'));
 

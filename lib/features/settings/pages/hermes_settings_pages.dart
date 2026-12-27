@@ -1176,13 +1176,7 @@ class HermesSettingsPages extends SettingsPageModule {
       final key = detailId.substring(hermesConnectionHeaderPagePrefix.length);
       final editor = await _editor(key);
       if (editor == null) return;
-      editor
-        ..headerName = ''
-        ..headerValue = ''
-        ..headerNotice = null;
-      await _surface.applyDetail(
-        buildHermesConnectionHeaderPage(l10n, key: key),
-      );
+      await _applyHeader(l10n, key, editor);
     } else if (detailId.startsWith(hermesConnectionPagePrefix)) {
       final key = detailId.substring(hermesConnectionPagePrefix.length);
       final editor = await _editor(key);
@@ -1209,7 +1203,8 @@ class HermesSettingsPages extends SettingsPageModule {
           _editors[detailId.substring(hermesConnectionHeaderPagePrefix.length)];
       editor
         ?..headerName = ''
-        ..headerValue = '';
+        ..headerValue = ''
+        ..headerNotice = null;
     }
   }
 
@@ -2856,6 +2851,19 @@ class HermesSettingsPages extends SettingsPageModule {
     return true;
   }
 
+  Future<void> _applyHeader(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+  ) => _surface.applyDetail(
+    buildHermesConnectionHeaderPage(
+      l10n,
+      key: key,
+      name: editor.headerName,
+      notice: editor.headerNotice,
+    ),
+  );
+
   Future<void> _addHeader(
     AppLocalizations l10n,
     String key,
@@ -2865,27 +2873,13 @@ class HermesSettingsPages extends SettingsPageModule {
     final name = editor.headerName.trim();
     final pageId = '$hermesConnectionHeaderPagePrefix$key';
     if (name.isEmpty) {
-      await _surface.applyDetail(
-        buildHermesConnectionHeaderPage(
-          l10n,
-          key: key,
-          name: editor.headerName,
-          notice: l10n.nameRequired,
-        ),
-      );
-      return;
+      editor.headerNotice = l10n.nameRequired;
+      return _applyHeader(l10n, key, editor);
     }
     final error = controller.addAccessHeader(name, editor.headerValue);
     if (error != null) {
-      await _surface.applyDetail(
-        buildHermesConnectionHeaderPage(
-          l10n,
-          key: key,
-          name: editor.headerName,
-          notice: error,
-        ),
-      );
-      return;
+      editor.headerNotice = error;
+      return _applyHeader(l10n, key, editor);
     }
     // Native sign-in cannot pass a gateway that wants headers.
     if (controller.mode == HermesBackendMode.desktopGateway &&
@@ -2894,7 +2888,8 @@ class HermesSettingsPages extends SettingsPageModule {
     }
     editor
       ..headerName = ''
-      ..headerValue = '';
+      ..headerValue = ''
+      ..headerNotice = null;
     await _draftChanged(key, editor);
     await _surface.closeDetail(pageId);
     await _applyAdvanced(l10n, key, editor);
