@@ -28,7 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         isChatStreamingProvider,
         openWebUiReplyStreamingProvider,
         stopAllLibreChatRunsProvider,
-        stopGenerationProvider,
+        stopGenerationSettledProvider,
         stopOpenWebUiMainResponse,
         stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
@@ -142,17 +142,50 @@ bool _scopeStreamsOpenWebUi(ChatSessionScope scope) =>
 /// and no Direct, Hermes or on-device run.
 final addressChangeStopRepliesProvider = Provider<void Function()>((ref) {
   return () {
-    unawaited(stopOpenWebUiMainResponse(ref));
+    final stops = ref.read(replyStopsProvider)
+      ..add(stopOpenWebUiMainResponse(ref));
     // The same stop as the root's, in each scope: it leaves another
     // backend's reply alone.
     for (final scope in _liveChatScopes(ref)) {
-      unawaited(scope.container.read(stopOpenWebUiMainResponseProvider)());
+      stops.add(scope.container.read(stopOpenWebUiMainResponseProvider)());
     }
   };
 });
 
+/// The stops asked for as an account or its address is left, until their
+/// servers have answered.
+final replyStopsProvider = Provider<ReplyStops>(ReplyStops.new);
+
+/// How long leaving an account waits for the servers whose replies it stops: one
+/// that does not answer holds nobody back.
+final replyStopLimitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 3),
+);
+
+class ReplyStops {
+  ReplyStops(this._ref);
+
+  final Ref _ref;
+  final _asked = <Future<void>>{};
+
+  void add(Future<Object?> stop) {
+    final asked = stop.then<void>((_) {}, onError: (Object _) {});
+    _asked.add(asked);
+    unawaited(asked.whenComplete(() => _asked.remove(asked)));
+  }
+
+  /// Waited for before the account's connection closes, with which a stop on its
+  /// way is lost, and the server writes on.
+  Future<void> answered() => _asked.isEmpty
+      ? Future.value()
+      : Future.wait(_asked)
+            .then<void>((_) {})
+            .timeout(_ref.read(replyStopLimitProvider), onTimeout: () {});
+}
+
 /// Stops the replies [accountChangeReplyGuardProvider] reported, once the
-/// user has agreed to leave the account anyway.
+/// user has agreed to leave the account anyway. What closes the account's
+/// connection waits for [replyStopsProvider] first.
 final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
   return () {
     // First, or what waits for a reply goes out as it ends, under the account
@@ -165,13 +198,14 @@ final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
     }
     // The root's chat as the host's guard counted it: the phone's asks about
     // the chat on screen whoever owns it.
-    ref.read(stopGenerationProvider)();
+    final stops = ref.read(replyStopsProvider)
+      ..add(ref.read(stopGenerationSettledProvider)());
     // Each chat session scope's reply too, as the guard counts them.
     for (final scope in _accountChatScopes(ref)) {
-      scope.container.read(stopGenerationProvider)();
+      stops.add(scope.container.read(stopGenerationSettledProvider)());
     }
     // LibreChat replies run on in chats not open, which the guard counts.
-    ref.read(stopAllLibreChatRunsProvider)();
+    stops.add(ref.read(stopAllLibreChatRunsProvider)());
   };
 });
 
@@ -386,6 +420,8 @@ class OpenWebUiAccountsController {
     if (!_mayLeaveActiveAccount(force)) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
+    await _ref.read(replyStopsProvider).answered();
+    requireFrom();
     final signedIn = await _ref
         .read(authStateManagerProvider.notifier)
         .switchToAccount(accountId);
@@ -415,8 +451,11 @@ class OpenWebUiAccountsController {
   }) async {
     final activeId = await _activeAccountId();
     final isActive = activeId == accountId;
-    if (isActive && !_mayLeaveActiveAccount(force)) {
-      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    if (isActive) {
+      if (!_mayLeaveActiveAccount(force)) {
+        return OpenWebUiAccountChangeResult.blockedByActiveReply;
+      }
+      await _ref.read(replyStopsProvider).answered();
     }
     // Picked even for an account that is not active: a sign-in can make it
     // active while its server is asked to end the session, and it is then

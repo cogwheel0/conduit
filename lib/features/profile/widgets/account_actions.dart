@@ -294,6 +294,8 @@ Future<bool> _mayStopReply(
   if (!await confirm() || !context.mounted) return false;
   try {
     read(stop)();
+    // Its connection closes with the change, and a stop on its way with that.
+    await read(replyStopsProvider).answered();
   } catch (error, stackTrace) {
     DebugLogger.error(
       'account-change-stop-replies-failed',

@@ -626,6 +626,8 @@ final class PrimaryAccountSwitcher {
     if (!current()) await superseded();
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    await _ref.read(replyStopsProvider).answered();
+    if (!current()) await superseded();
     if (from.kind == PrimaryAccountKind.openWebUi) {
       parkedId = await _parkOpenWebUi();
       if (!current()) await superseded();
@@ -766,6 +768,7 @@ final class PrimaryAccountSwitcher {
     await PrimarySwitchIntent(from: from, to: to).write();
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    await _ref.read(replyStopsProvider).answered();
     // Open WebUI owns the tab before its account switch runs, so that
     // switch's own fallbacks see Open WebUI in charge.
     await _preferBackend(PreferredBackend.owui);
