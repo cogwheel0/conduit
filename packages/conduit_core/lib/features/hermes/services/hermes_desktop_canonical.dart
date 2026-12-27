@@ -476,19 +476,26 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       await _ensureConnected();
       if (!_canonical) rethrow;
       if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-      await _rpc.request<Object?>(
-        'session.mutate',
-        params: {
-          'session_id': storedId,
-          'operation': body == null ? 'delete' : 'sidebar',
-          'payload': body ?? const <String, Object?>{},
-          ...fences,
-          ...scope,
-        },
-      );
+      (Object, StackTrace)? answerLost;
+      try {
+        await _rpc.request<Object?>(
+          'session.mutate',
+          params: {
+            'session_id': storedId,
+            'operation': body == null ? 'delete' : 'sidebar',
+            'payload': body ?? const <String, Object?>{},
+            ...fences,
+            ...scope,
+          },
+        );
+      } on HermesDesktopRpcException catch (error, stackTrace) {
+        if (body != null || !error.deliveryAmbiguous) rethrow;
+        answerLost = (error, stackTrace);
+      }
       if (body != null) return;
       // Hermes removes a deleted chat's files only when asked over REST. The
-      // same request is answered from its receipt there and does that.
+      // same request is answered from its receipt there and does that. It also
+      // tells whether a delete whose answer was lost was done.
       try {
         await send();
       } catch (error) {
@@ -497,6 +504,9 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
           scope: 'hermes/desktop/sessions',
           data: {'errorType': error.runtimeType.toString()},
         );
+        if (answerLost case (final lost, final stackTrace)) {
+          Error.throwWithStackTrace(lost, stackTrace);
+        }
       }
     }
   }
