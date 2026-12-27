@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -12,8 +13,10 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 /// What the app's own clients say of a file whose connection ends without an
@@ -142,4 +145,35 @@ void main() {
       check(await endOf(url)).equals(UploadFailureKind.offline);
     });
   }
+
+  test('the queue sends a file that was cut off again by itself, as one of '
+      'its tries', () async {
+    final url = await hangsUp(whole: false);
+    final folder = await Directory.systemTemp.createTemp('upload_outcome_');
+    addTearDown(() => folder.delete(recursive: true));
+    final file = await File('${folder.path}/tides.bin').writeAsBytes(bytes);
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final api = openWebUi(url);
+    final queue = AttachmentUploadQueue();
+    addTearDown(queue.dispose);
+    await queue.initialize(
+      onUpload: (path, name, {cancelToken}) =>
+          api.uploadFile(path, name, cancelToken: cancelToken),
+      database: () => database,
+    );
+    final putOff = queue.queueStream.firstWhere(
+      (files) => files.any((file) => file.lastError != null),
+    );
+    await queue.enqueueOrJoin(
+      filePath: file.path,
+      fileName: 'tides.bin',
+      fileSize: bytes.length,
+    );
+    await putOff;
+    check(queue.queue.single)
+      ..has((it) => it.status, 'status').equals(QueuedAttachmentStatus.pending)
+      ..has((it) => it.retryCount, 'retryCount').equals(1)
+      ..has((it) => it.nextRetryAt, 'nextRetryAt').isNotNull();
+  });
 }

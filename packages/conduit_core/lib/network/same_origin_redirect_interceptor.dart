@@ -149,6 +149,15 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 abstract final class HttpsOnlyOrigins {
   static final Set<String> _seen = {};
 
+  /// Notes the origin of [response] if that sends the request on. For a client
+  /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
+  /// of its own may be all the app asks a server before a file.
+  static void note(Response<dynamic> response) {
+    if (redirectsToHttps(response)) {
+      _seen.add(response.requestOptions.uri.origin);
+    }
+  }
+
   static void debugReset() => _seen.clear();
 }
 
@@ -255,14 +264,8 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    _noteSentOn(response);
+    HttpsOnlyOrigins.note(response);
     handler.next(response);
-  }
-
-  void _noteSentOn(Response<dynamic> response) {
-    if (redirectsToHttps(response)) {
-      HttpsOnlyOrigins._seen.add(response.requestOptions.uri.origin);
-    }
   }
 
   @override
@@ -271,7 +274,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final response = err.response;
-    if (response != null) _noteSentOn(response);
+    if (response != null) HttpsOnlyOrigins.note(response);
     final redirectedOptions = response == null
         ? null
         : nextSameOriginRedirectRequest(

@@ -450,9 +450,8 @@ abstract class _ApiServiceBase {
       Response<dynamic>? response;
       final hopCancelToken = _linkedPublicHealthCancelToken(cancelToken);
       try {
-        // Health checks only need status and headers. Keep the body as a
-        // stream so an off-origin endpoint cannot force an arbitrarily large
-        // response into memory before the per-hop client is closed.
+        // Only status and headers are needed: as a stream, an off-origin
+        // endpoint cannot force an arbitrarily large body into memory.
         response = await redirectDio
             .getUri<dynamic>(
               current,
@@ -460,6 +459,7 @@ abstract class _ApiServiceBase {
               cancelToken: hopCancelToken,
             )
             .timeout(deadline.remaining());
+        HttpsOnlyOrigins.note(response);
         if (response.statusCode == HttpStatus.ok) return true;
         if (!publicHealthRedirectStatusCodes.contains(response.statusCode)) {
           return false;

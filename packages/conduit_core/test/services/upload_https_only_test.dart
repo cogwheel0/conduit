@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/auth/address_check_client.dart'
+    show upgradeSchemeLessServerUrl;
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -14,6 +16,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show probeServerHealth;
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -88,6 +92,40 @@ final class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Connects http to a server that sends each request on to https, where nobody
+/// answers.
+final class _RedirectsEverything extends HttpOverrides {
+  _RedirectsEverything._(this._server);
+
+  static Future<_RedirectsEverything> start() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final redirect = _RedirectsEverything._(server);
+    server.listen((request) {
+      redirect.asked++;
+      final host = request.headers.value(HttpHeaders.hostHeader);
+      request.response
+        ..statusCode = HttpStatus.movedPermanently
+        ..headers.set(
+          HttpHeaders.locationHeader,
+          'https://$host${request.uri}',
+        )
+        ..close().ignore();
+    });
+    return redirect;
+  }
+
+  final HttpServer _server;
+  int asked = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (url, _, _) async => url.isScheme('http')
+            ? Socket.startConnect(_server.address, _server.port)
+            : throw const SocketException('synthetic');
+}
+
 /// Files for a server that takes them at its https address only.
 void main() {
   late _Server server;
@@ -139,6 +177,31 @@ void main() {
         check(failedForHttps(await _failureOf(send))).isTrue();
       }
       check(server.files).length.equals(1);
+    });
+  }
+
+  // What the app may ask before anything else, each with a client of its own.
+  final checks = <String, Future<Object?> Function()>{
+    'the health check': () => api.checkHealth(),
+    'the health check that looks for a proxy': () =>
+        api.checkHealthWithProxyDetection(),
+    'the check of a route': () => probeServerHealth(api.serverConfig),
+    'the question before a password or a renewal': () =>
+        _failureOf(api.refuseRenewalBeforeHttps),
+    'the question where a typed address leads': () =>
+        upgradeSchemeLessServerUrl(api.serverConfig.url),
+  };
+  for (final MapEntry(key: what, value: ask) in checks.entries) {
+    test('a file does not leave once $what was sent on to https', () async {
+      final before = HttpOverrides.current;
+      final redirect = await _RedirectsEverything.start();
+      HttpOverrides.global = redirect;
+      addTearDown(() => HttpOverrides.global = before);
+      await ask();
+      check(redirect.asked + server.asked.length).isGreaterThan(0);
+
+      check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+      check(server.files).isEmpty();
     });
   }
 
