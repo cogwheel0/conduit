@@ -814,7 +814,7 @@ extension _UploadExecution on MediaUploadCoordinator {
         // The queue was disposed (server switch / logout) before this upload
         // reached a terminal status. Resolve the awaiting caller so it does not
         // hang; the item stays in the previous server's Drift table and resumes
-        // when that server is next active. Do not clean converted temp files
+        // when that server is next active, if a message holds it still. Do not clean converted temp files
         // here: the kept row still points at the file, which must survive for
         // the resume to succeed. (An interrupted-and-never-resumed upload leaks
         // the temp dir until OS cleanup — preferable to losing the attachment.)

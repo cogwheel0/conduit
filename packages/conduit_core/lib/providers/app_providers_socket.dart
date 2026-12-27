@@ -400,6 +400,14 @@ final attachmentUploadQueueProvider = Provider<AttachmentUploadQueue?>((ref) {
     onUpload: (filePath, fileName, {cancelToken}) =>
         api.uploadFile(filePath, fileName, cancelToken: cancelToken),
     database: () => database,
+    isHeld: (path) =>
+        ref
+            .read(draftBoxesProvider)
+            .held<FileUploadState>()
+            .any((file) => file.file.path == path) ||
+        ref
+            .read(queuedDraftAttachmentsProvider)
+            .any((held) => held.upload.file.path == path),
   );
   unawaited(initialization.catchError((Object _, StackTrace _) {}));
   return queue;

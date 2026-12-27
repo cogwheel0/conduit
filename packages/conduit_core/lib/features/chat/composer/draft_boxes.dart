@@ -40,6 +40,12 @@ class DraftBoxes {
   bool get heldInNewChat =>
       _boxes.any((box) => box._shown?.chat == null && box._items.isNotEmpty);
 
+  /// What the box of [T] holds, for every chat.
+  Iterable<T> held<T extends Object>() => [
+    for (final box in _boxes.whereType<DraftBox<T>>())
+      for (final items in [box._items, ...box._aside.values]) ...items,
+  ];
+
   /// Runs [empty] when the boxes are emptied; the answer ends that.
   void Function() whenEmpty(void Function() empty) {
     _whenEmpty.add(empty);

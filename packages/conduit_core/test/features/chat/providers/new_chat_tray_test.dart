@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -147,6 +148,9 @@ void main() {
     open('b');
     check(shown()).isEmpty();
     attach('b.png');
+    check(container.read(draftBoxesProvider).held<FileUploadState>())
+        .length
+        .equals(3);
 
     // Asked of a chat by itself, shown or not.
     final holds = container.read(draftBoxesProvider).holds;
@@ -253,6 +257,31 @@ void main() {
     check(shown()).deepEquals(['new.png']);
     container.read(activeConversationProvider.notifier).set(_chat('typed'));
     check(shown()).deepEquals(['new.png']);
+  });
+
+  test('a chat that could not be stored gives New Chat its files, one from the '
+      'server once', () {
+    start(_serverModel);
+    final table = FileInfo(
+      id: 'tides',
+      filename: 'tides.csv',
+      originalFilename: 'tides.csv',
+      size: 3,
+      mimeType: 'text/csv',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    box().addRemoteFile(table);
+    attach('sent.png');
+    final made = _chat('local:made');
+    container.read(activeConversationProvider.notifier).set(made);
+    check(shown()).deepEquals(['tides.csv', 'sent.png']);
+
+    newChat();
+    box().addRemoteFile(table);
+    attach('typed.png');
+    container.read(draftBoxesProvider).notStored(made);
+    check(shown()).deepEquals(['tides.csv', 'sent.png', 'typed.png']);
   });
 
   test('files follow a chat that gets its id while another is open', () {

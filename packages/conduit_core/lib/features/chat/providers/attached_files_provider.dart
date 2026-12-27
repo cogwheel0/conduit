@@ -198,6 +198,11 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   @override
   void forgotten(List<FileUploadState> items) => onForgotten?.call(items);
 
+  /// A file that is on the server already is there once ([addRemoteFile]).
+  @override
+  bool sameThing(FileUploadState one, FileUploadState other) =>
+      one.fileId != null && one.fileId == other.fileId;
+
   /// What an upload of [file] that begins once its chat is left goes by; null
   /// while the file is in the shown box.
   ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) =>
