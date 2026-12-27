@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit/shared/widgets/utility_components.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
+import 'package:conduit/features/chat/widgets/chat_export_sheet.dart';
 import 'package:conduit/features/chat/services/chat_backup_files.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -170,16 +173,15 @@ ApiService _api() => ApiService(
 Conversation _chat({
   ChatStorageKind storage = ChatStorageKind.openWebUi,
   String id = 'stored-chat',
-}) =>
-    withChatStorageProvenance(
-      Conversation(
-        id: id,
-        title: 'A chat',
-        createdAt: DateTime.utc(2026, 7, 13),
-        updatedAt: DateTime.utc(2026, 7, 13),
-      ),
-      storage,
-    );
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'A chat',
+    createdAt: DateTime.utc(2026, 7, 13),
+    updatedAt: DateTime.utc(2026, 7, 13),
+  ),
+  storage,
+);
 
 Map<String, dynamic> _message(
   String id, {
@@ -329,15 +331,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Real async turns between frames: the export reads the database while
-  /// the sheet waits, the sheet closes, then the file adapter runs.
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 40; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
+  /// The file the export hands over. It reads the database on the real event
+  /// loop and goes on with a frame, so the two take turns until it is there;
+  /// the bound only ends a broken export.
+  Future<({String name, String text, String mimeType})> handedOver(
+    WidgetTester tester,
+  ) async {
+    for (var turn = 0; turn < 5000 && files.texts.isEmpty; turn++) {
+      await tester.runAsync(() => Future<void>(() {}));
       await tester.pump(const Duration(milliseconds: 25));
     }
+    await tester.pump(const Duration(seconds: 1));
+    return files.texts.single;
   }
 
   testWidgets('Export is in the overflow without Advanced, and offers a '
@@ -357,8 +362,10 @@ void main() {
   });
 
   for (final (name, stored) in [
-    ('a chat its server does not have yet offers what can be done with it here',
-        true),
+    (
+      'a chat its server does not have yet offers what can be done with it here',
+      true,
+    ),
     ('a temporary chat offers none of a chat\'s own actions', false),
   ]) {
     testWidgets(name, (tester) async {
@@ -378,13 +385,10 @@ void main() {
         _en.move,
         _en.delete,
       ];
-      expect(
-        [
-          for (final label in own)
-            if (find.text(label).evaluate().isNotEmpty) label,
-        ],
-        stored ? own : isEmpty,
-      );
+      expect([
+        for (final label in own)
+          if (find.text(label).evaluate().isNotEmpty) label,
+      ], stored ? own : isEmpty);
       for (final label in [
         _en.generateTitle,
         _en.libreChatDuplicateChat,
@@ -407,11 +411,10 @@ void main() {
     await tester.pump();
     // The sheet stays up and says the export is being read.
     expect(find.text(_en.chatExportPreparing), findsOneWidget);
-    await settle(tester);
+    final file = await handedOver(tester);
     expect(find.text(_en.chatExportPreparing), findsNothing);
     expect(find.text(_en.chatExportJson), findsNothing);
 
-    final file = files.texts.single;
     expect(file.name, matches(RegExp(r'^A chat-\d+\.json$')));
     expect(file.mimeType, 'application/json');
     final exported = jsonDecode(file.text) as List<dynamic>;
@@ -439,15 +442,61 @@ void main() {
     await tester.tap(find.text(_en.chatExportAction));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('chat-export-transcript')));
-    await settle(tester);
-
-    final file = files.texts.single;
+    final file = await handedOver(tester);
     expect(file.name, matches(RegExp(r'^A chat-\d+\.md$')));
     expect(file.mimeType, 'text/markdown');
     expect(file.text, startsWith('# A chat\n'));
     expect(file.text, contains('text of u1'));
     expect(file.text, contains('text of a2'));
     expect(file.text, isNot(contains('text of a1')));
+  });
+
+  testWidgets('the sheet scrolls where it does not fit: large text on a small '
+      'screen on its side', (tester) async {
+    tester.view
+      ..physicalSize = const Size(568, 320)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    late BuildContext context;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [chatBackupFilesProvider.overrideWithValue(files)],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (c, r, _) {
+              context = c;
+              ref = r;
+              return const Scaffold();
+            },
+          ),
+        ),
+      ),
+    );
+    unawaited(
+      showChatExportSheet(
+        context,
+        ref,
+        _chat(storage: ChatStorageKind.directLocal),
+        offer: ChatExportOffer.readable,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final thinking = find.byKey(const Key('chat-export-thinking'));
+    await tester.ensureVisible(thinking);
+    await tester.pumpAndSettle();
+    await tester.tap(thinking);
+    await tester.pumpAndSettle();
+    expect(tester.widget<UtilityRow>(thinking).toggled, isFalse);
+    // An overflow would have failed the test by now.
+    await tester.tap(find.byType(SheetCloseButton));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Export uses the download icon and comes before Delete, which '
@@ -519,7 +568,7 @@ void main() {
     await openOverflow(tester);
     await tester.tap(find.text(_en.chatExportAction));
     await tester.pumpAndSettle();
-    expect(find.text(_en.chatExportBackupOpenWebUiOnly), findsOneWidget);
+    expect(find.text(_en.chatExportNoBackup), findsOneWidget);
     await tester.tap(find.byKey(const Key('chat-export-backup')));
     await tester.pump();
     expect(find.text(_en.chatExportPreparing), findsNothing);
@@ -527,10 +576,9 @@ void main() {
     await tester.tap(find.byKey(const Key('chat-export-thinking')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('chat-export-transcript')));
-    await settle(tester);
 
     expect(
-      files.texts.single.text,
+      (await handedOver(tester)).text,
       '# A chat\n\n## User\n\ntext of u1\n\n## Assistant\n\nAt noon.\n',
     );
   });

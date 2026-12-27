@@ -1,9 +1,20 @@
+import 'dart:convert';
+
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show AnswerPart, AnswerPartKind, ConduitMarkdownPreprocessor, answerParts;
+    show
+        AnswerPart,
+        AnswerPartKind,
+        ConduitMarkdownPreprocessor,
+        answerParts,
+        picturesByName;
+import 'package:html_unescape/html_unescape.dart';
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
 import '../../../utils/undisguised_name.dart';
+import '../../librechat/models/librechat_message.dart'
+    show libreChatReadableError;
+import 'answer_failure_rules.dart' show answerServerWords;
 
 /// The name an answer shows for its [model], which stored [storedName]; null
 /// when there is none a person would know.
@@ -14,13 +25,14 @@ typedef TranscriptModelName = String? Function(
 
 final _mention = RegExp(r'<@[A-Z]:[^|>]+\|([^>]+)>');
 final _skillMention = RegExp(r'<\$[^|>]+\|([^>]+)>');
-final _dataPicture = RegExp(r'!\[([^\]]*)\]\(data:[^)]*\)');
+final _unescape = HtmlUnescape();
+final _blankLinesFirst = RegExp(r'^(?:[ \t]*\n)+');
 final _backticks = RegExp('`+');
 
 /// The conversation as a person reads it, as Markdown: each question and
-/// answer in turn, with the model that answered, and files by name. For a
-/// chat no Open WebUI server keeps. With [thinking], what a model wrote
-/// before its answer stands above it as a quote.
+/// answer in turn, with the model that answered, and files and pictures by
+/// name. For a chat no Open WebUI server keeps. With [thinking], what a model
+/// wrote before its answer stands above it as a quote.
 ///
 /// In a comparison every column's current answer is there, in order, and the
 /// merged one. Ids, addresses, a tool's arguments and results, and why an
@@ -54,8 +66,9 @@ String writeChatTranscript({
             : message.versions[version].files;
         final name = modelName(answer.model, answer.modelName)?.trim() ?? '';
         add(name.isEmpty ? 'Assistant' : 'Assistant (${_oneLine(name)})', [
-          for (final part in answerParts(answer.content))
-            _answerPart(part, thinking: thinking),
+          if (!_isWhyItFailed(answer.content, answer.error))
+            for (final part in answerParts(answer.content))
+              _answerPart(part, thinking: thinking),
           _fileNames(files, answer: true),
           if (answer.error != null) '*This answer failed.*',
         ]);
@@ -76,21 +89,46 @@ String writeChatTranscript({
 String _oneLine(String text) =>
     undisguisedName(text.replaceAll(RegExp(r'\s+'), ' ').trim());
 
-String _question(String text) => text
-    .replaceAllMapped(_mention, (match) => '@${match[1]}')
-    .replaceAllMapped(_skillMention, (match) => '\$${match[1]}')
-    .trim();
+String _question(String text) => picturesByName(
+  text
+      .replaceAllMapped(_mention, (match) => '@${match[1]}')
+      .replaceAllMapped(_skillMention, (match) => '\$${match[1]}'),
+).trim();
+
+/// Whether [content], a failed answer's text, is no answer but the words of its
+/// [error]: LibreChat keeps them there, as JSON at times.
+bool _isWhyItFailed(String content, ChatMessageError? error) {
+  final text = content.trim();
+  if (error == null || text.isEmpty) return false;
+  final words = error.content?.trim() ?? '';
+  if (words.isNotEmpty) {
+    return text == words ||
+        answerServerWords(text) == words ||
+        answerServerWords(libreChatReadableError(text)) == words;
+  }
+  try {
+    return jsonDecode(text) is Map;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// An answer's own words, as the chat shows them: characters stored for the
+/// page are themselves again. The blank lines are the answer's.
+String _words(String stored) => picturesByName(
+  _unescape.convert(
+    ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(
+      // While what a reference leads to is still there.
+      picturesByName(stored),
+    ),
+  ),
+).replaceFirst(_blankLinesFirst, '').trimRight();
 
 String _answerPart(
   AnswerPart part, {
   required bool thinking,
 }) => switch (part.kind) {
-  AnswerPartKind.text =>
-    ConduitMarkdownPreprocessor.sanitizeForClipboard(part.source)
-        .replaceAllMapped(
-          _dataPicture,
-          (match) => '*${match[1]!.trim().isEmpty ? 'Image' : match[1]}*',
-        ),
+  AnswerPartKind.text => _words(part.source),
   AnswerPartKind.thinking =>
     thinking && part.body.isNotEmpty
         ? _quote(part.title.isEmpty ? 'Thinking' : part.title, part.body)
@@ -108,7 +146,7 @@ String _answerPart(
 String _quote(String title, String body) => [
   '**$title**',
   '',
-  ...body.split('\n'),
+  ...picturesByName(body).split('\n'),
 ].map((line) => line.trimRight().isEmpty ? '>' : '> $line').join('\n');
 
 /// The names of [files], never their addresses.

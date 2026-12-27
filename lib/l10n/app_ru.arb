@@ -4598,7 +4598,7 @@
   "queuedDraftRemoved": "Удалено из очереди",
   "queuedDraftUndo": "Отменить",
   "chatExportIncludeThinking": "Включить рассуждения в расшифровку",
-  "chatExportBackupOpenWebUiOnly": "Резервную копию можно сделать только для чатов на сервере Open WebUI.",
+  "chatExportNoBackup": "Для чатов этого типа нельзя сделать резервную копию.",
   "chatExportHermesBackupDescription": "Все сообщения сеанса в том виде, в каком их сохраняет Hermes Desktop.",
   "chatExportHermesNoTranscript": "Недоступно для чатов Hermes.",
   "chatExportHermesNoFile": "Этот сервер Hermes не может экспортировать чаты. Desktop Gateway может.",

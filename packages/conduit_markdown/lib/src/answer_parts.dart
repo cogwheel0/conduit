@@ -1,7 +1,8 @@
 import 'package:html_unescape/html_unescape.dart';
 
-import 'markdown_preprocessor.dart';
-import 'message_segmenter.dart' show assistantContentPieces;
+import 'markdown_code_regions.dart' show offsetsInCode;
+import 'reasoning_parser.dart' show defaultReasoningTagPairs;
+import 'semantic_details.dart' show semanticDetailsAt;
 
 /// What an [AnswerPart] is.
 enum AnswerPartKind {
@@ -43,131 +44,201 @@ const _kinds = {
 };
 
 final _unescape = HtmlUnescape();
-final _attribute = RegExp(r'(\w+)="(.*?)"', dotAll: true);
-final _opener = RegExp(r'^<details\b[^>]*>', caseSensitive: false);
-final _closer = RegExp(r'</details\s*>\s*$', caseSensitive: false);
 final _summary = RegExp(
   r'^\s*<summary>([\s\S]*?)</summary>',
   caseSensitive: false,
 );
-
-const _tag = r'(?:thinking|think|reasoning|reason|thought)';
-
-/// Thinking a model wrote with tags of its own.
-final _rawOpener = RegExp(
-  '^\\s*(?:<($_tag)(?:\\s[^>]*)?>|<\\|begin_of_thought\\|>|◁think▷)',
+final _detailsTag = RegExp(
+  r'<details(?=[\s/>])|(</details\s*>)',
   caseSensitive: false,
 );
-final _rawSection = RegExp(
-  '<($_tag)(?:\\s[^>]*)?>([\\s\\S]*?)</\\1>|'
-  r'<\|begin_of_thought\|>([\s\S]*?)<\|end_of_thought\|>|'
-  r'◁think▷([\s\S]*?)◁/think▷|'
-  // One the block parser does not see, as it opens within a line, and one
-  // that was cut off.
-  r'<details\s+type="(?:reasoning|tool_calls|code_interpreter)"[^>]*>'
-  r'(?:[\s\S]*?</details\s*>|[\s\S]*$)',
+
+/// What may open a section: a `<details` tag, or one of the tags a model puts
+/// around its thinking, by the list the transcript's own parser has.
+final _opener = RegExp(
+  [
+    r'(?<details><details(?=[\s/>]))',
+    for (final (index, (open, _)) in defaultReasoningTagPairs.indexed)
+      '(?<tag$index>${_openerSource(open)})',
+  ].join('|'),
   caseSensitive: false,
 );
+
+final _closers = [
+  for (final (_, close) in defaultReasoningTagPairs)
+    RegExp(RegExp.escape(close), caseSensitive: false),
+];
+
+String _openerSource(String tag) => RegExp(r'^<\w+>$').hasMatch(tag)
+    ? '${tag.substring(0, tag.length - 1)}(?:\\s[^>]*)?>'
+    : RegExp.escape(tag);
 
 /// [content], an answer as stored, cut into its words, its thinking, the
 /// tools it used and the code it ran, in order; joined, the sources are
-/// [content] exactly. A tag shown in code is text.
+/// [content] exactly. A tag shown in code is text, and a section that was cut
+/// off goes on to the end.
 List<AnswerPart> answerParts(String content) {
+  final openers = [
+    for (final match in _opener.allMatches(content))
+      if (match.namedGroup('details') == null ||
+          _kinds.containsKey(semanticDetailsAt(content, match.start)?.type))
+        match,
+  ];
   final parts = <AnswerPart>[];
   var start = 0;
-  // Told apart before any code is looked for: a stray backtick in the
-  // thinking would pair up with one of the answer.
-  if (_rawOpener.firstMatch(content) case final opener?) {
-    final closer = switch (opener[1]) {
-      final tag? => RegExp('</$tag>', caseSensitive: false),
-      _ => RegExp(r'<\|end_of_thought\|>|◁/think▷'),
-    };
-    final close = closer.allMatches(content, opener.end).firstOrNull;
-    start = close?.end ?? content.length;
-    parts.add(
-      AnswerPart(
-        AnswerPartKind.thinking,
-        content.substring(0, start),
-        body: _plain(content.substring(opener.end, close?.start ?? start)),
-      ),
-    );
+  while (true) {
+    openers.removeWhere((opener) => opener.start < start);
+    final opener = _firstOutsideCode(content, start, openers);
+    final words = content.substring(start, opener?.start);
+    if (words.isNotEmpty) parts.add(AnswerPart(AnswerPartKind.text, words));
+    if (opener == null) return parts;
+    final part = opener.namedGroup('details') == null
+        ? _tagged(content, opener)
+        : _details(content, opener.start);
+    parts.add(part);
+    start = opener.start + part.source.length;
   }
-  for (final piece in assistantContentPieces(content.substring(start))) {
-    final section = piece.section ? _section(piece.source) : null;
-    if (section != null) {
-      parts.add(section);
-    } else {
-      _addText(parts, piece.source);
-    }
-  }
-  return parts;
 }
 
-/// [content] without the model's thinking; all else as it is stored.
+/// [content] without the model's thinking; all else as it is stored. Only
+/// where a section was taken out are the blank lines around it made one.
 String withoutThinking(String content) {
   final parts = answerParts(content);
   if (!parts.any((part) => part.kind == AnswerPartKind.thinking)) {
     return content;
   }
-  return [
-    for (final part in parts)
-      if (part.kind != AnswerPartKind.thinking) part.source,
-  ].join().replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
-}
-
-void _addText(List<AnswerPart> parts, String text) {
-  final masked = ConduitMarkdownPreprocessor.blankCode(text);
-  var cursor = 0;
-  for (final match in _rawSection.allMatches(masked)) {
-    final source = text.substring(match.start, match.end);
-    if (match.start > cursor) {
-      parts.add(
-        AnswerPart(AnswerPartKind.text, text.substring(cursor, match.start)),
-      );
+  final kept = StringBuffer();
+  // What is written, but for the space at its end.
+  var gap = '';
+  var takenOut = false;
+  for (final part in parts) {
+    if (part.kind == AnswerPartKind.thinking) {
+      takenOut = true;
+      continue;
     }
-    if (_section(source) case final section?) {
-      parts.add(section);
+    var source = part.source;
+    if (takenOut) {
+      final lead = _leadingSpace.firstMatch(source)![0]!;
+      gap += lead;
+      source = source.substring(lead.length);
+      if (source.isEmpty) continue;
+      if (kept.isNotEmpty) {
+        final lines = '\n'.allMatches(gap).length;
+        kept.write(
+          lines > 0
+              ? '\n' * (lines > 2 ? 2 : lines)
+              : gap.isEmpty
+              ? ''
+              : ' ',
+        );
+      }
+      takenOut = false;
     } else {
-      final open = source.indexOf(RegExp('[>▷]')) + 1;
-      final close = source.lastIndexOf(RegExp('[<◁]'));
-      parts.add(
-        AnswerPart(
-          AnswerPartKind.thinking,
-          source,
-          body: _plain(source.substring(open, close)),
-        ),
-      );
+      kept.write(gap);
     }
-    cursor = match.end;
+    final end = source.trimRight().length;
+    kept.write(source.substring(0, end));
+    gap = source.substring(end);
   }
-  if (cursor < text.length) {
-    parts.add(AnswerPart(AnswerPartKind.text, text.substring(cursor)));
-  }
+  if (!takenOut) kept.write(gap);
+  return kept.toString();
 }
 
-/// A `<details>` section of one of the [_kinds]; null for any other.
-AnswerPart? _section(String source) {
-  final trimmed = source.trimLeft();
-  final opener = _opener.firstMatch(trimmed)?[0];
-  if (opener == null) return null;
-  final attributes = {
-    for (final match in _attribute.allMatches(opener))
-      match[1]!: _unescape.convert(match[2]!),
+/// The blank lines before a text, or the space before its first word on the
+/// same line: never what indents its first line.
+final _leadingSpace = RegExp(r'^(?:(?:[ \t]*\r?\n)+|[ \t]*)');
+
+/// What may stand before a `<details>` that the transcript's block parser takes
+/// for a section.
+final _blockIndent = RegExp(r'(?:^|\n) {0,3}$');
+
+final _paragraphEnd = RegExp(r'\n[ \t]*\n');
+
+/// The first of [openers] that [content] doesn't show as code, looked at from
+/// [start], after the last section: a stray backtick in the thinking would pair
+/// up with one of the answer. What is code there depends on nothing after the
+/// paragraph it is in, so no more than that is parsed.
+RegExpMatch? _firstOutsideCode(
+  String content,
+  int start,
+  List<RegExpMatch> openers,
+) {
+  final details = {
+    for (final opener in openers)
+      if (opener.namedGroup('details') != null &&
+          _blockIndent.hasMatch(
+            content.substring(
+              opener.start - 4 < start ? start : opener.start - 4,
+              opener.start,
+            ),
+          ))
+        opener.start - start,
   };
-  final kind = _kinds[attributes['type']];
-  if (kind == null) return null;
-  final inner = trimmed.substring(opener.length).replaceFirst(_closer, '');
-  final summary = _summary.firstMatch(inner);
+  for (var looked = 0, next = 1; looked < openers.length; next *= 2) {
+    final last = looked + next < openers.length
+        ? looked + next
+        : openers.length;
+    final end = _paragraphEnd
+        .allMatches(content, openers[last - 1].end)
+        .firstOrNull;
+    final inCode = offsetsInCode(content.substring(start, end?.end), [
+      for (final opener in openers.take(last)) opener.start - start,
+    ], beginsBlock: details.contains);
+    for (final opener in openers.take(last).skip(looked)) {
+      if (!inCode.contains(opener.start - start)) return opener;
+    }
+    looked = last;
+  }
+  return null;
+}
+
+/// Thinking between tags of the model's own.
+AnswerPart _tagged(String content, RegExpMatch opener) {
+  final closer = _closers.indexed
+      .firstWhere((it) => opener.namedGroup('tag${it.$1}') != null)
+      .$2;
+  final close = closer.allMatches(content, opener.end).firstOrNull;
+  return AnswerPart(
+    AnswerPartKind.thinking,
+    content.substring(opener.start, close?.end),
+    body: _plain(content.substring(opener.end, close?.start)),
+  );
+}
+
+/// The `<details>` section at [start], one of the [_kinds].
+AnswerPart _details(String content, int start) {
+  final (:type, :attributes, end: inside) = semanticDetailsAt(content, start)!;
+  // With sections inside it, its own end is the one that closes them all; one
+  // never closed goes to the last end there is, as the transcript has it.
+  var depth = 1;
+  Match? close;
+  for (final tag in _detailsTag.allMatches(content, inside)) {
+    if (tag[1] == null) {
+      depth++;
+      continue;
+    }
+    close = tag;
+    if (--depth == 0) break;
+  }
+  final source = content.substring(start, close?.end);
+  final kind = _kinds[type]!;
+  String? attribute(String name) {
+    final value = attributes[name];
+    return value == null ? null : _unescape.convert(value);
+  }
+
   if (kind == AnswerPartKind.tool) {
     return AnswerPart(
       kind,
       source,
-      title: [attributes['display_label'], attributes['name']].firstWhere(
+      title: [attribute('display_label'), attribute('name')].firstWhere(
         (name) => name?.trim().isNotEmpty ?? false,
         orElse: () => '',
       )!,
     );
   }
+  final inner = content.substring(inside, close?.start);
+  final summary = _summary.firstMatch(inner);
   return AnswerPart(
     kind,
     source,

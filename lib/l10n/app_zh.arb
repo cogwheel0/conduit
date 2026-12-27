@@ -4561,7 +4561,7 @@
   "queuedDraftRemoved": "已从队列中移除",
   "queuedDraftUndo": "撤销",
   "chatExportIncludeThinking": "在对话记录中包含思考",
-  "chatExportBackupOpenWebUiOnly": "只有 Open WebUI 服务器上的对话才能备份。",
+  "chatExportNoBackup": "这类对话无法备份。",
   "chatExportHermesBackupDescription": "会话的全部消息，与 Hermes Desktop 保存的格式相同。",
   "chatExportHermesNoTranscript": "不适用于 Hermes 对话。",
   "chatExportHermesNoFile": "此 Hermes 服务器无法导出对话。Desktop Gateway 可以。",

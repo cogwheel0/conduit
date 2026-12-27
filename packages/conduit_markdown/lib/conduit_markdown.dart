@@ -28,6 +28,7 @@ export 'src/message_segmenter.dart'
         stripTrailingIncompleteToolCallDetails;
 export 'src/message_segments.dart';
 export 'src/next_in_text.dart';
+export 'src/pictures_by_name.dart';
 export 'src/plain_markdown.dart';
 export 'src/reasoning_parser.dart';
 export 'src/section_groups.dart';

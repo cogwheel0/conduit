@@ -4561,7 +4561,7 @@
   "queuedDraftRemoved": "Rimosso dalla coda",
   "queuedDraftUndo": "Annulla",
   "chatExportIncludeThinking": "Includi il ragionamento nella trascrizione",
-  "chatExportBackupOpenWebUiOnly": "Il backup è possibile solo per le chat su un server Open WebUI.",
+  "chatExportNoBackup": "Non è possibile fare il backup di questo tipo di chat.",
   "chatExportHermesBackupDescription": "Tutti i messaggi della sessione, come li salva Hermes Desktop.",
   "chatExportHermesNoTranscript": "Non disponibile per le chat Hermes.",
   "chatExportHermesNoFile": "Questo server Hermes non può esportare chat. Un Desktop Gateway può farlo.",

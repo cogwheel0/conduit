@@ -184,6 +184,9 @@ void main() {
     app.read(_account.notifier).use('second');
     check(libre).throws<ChatBranchException>();
     device();
+    // Back again, it is that account's own file.
+    app.read(_account.notifier).use('first');
+    libre();
   });
 
   test('each kind of chat says what it can be saved as', () {

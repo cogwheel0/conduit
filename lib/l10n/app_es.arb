@@ -4561,7 +4561,7 @@
   "queuedDraftRemoved": "Quitado de la cola",
   "queuedDraftUndo": "Deshacer",
   "chatExportIncludeThinking": "Incluir el razonamiento en la transcripción",
-  "chatExportBackupOpenWebUiOnly": "Solo se puede hacer copia de seguridad de los chats de un servidor Open WebUI.",
+  "chatExportNoBackup": "No se puede hacer copia de seguridad de este tipo de chat.",
   "chatExportHermesBackupDescription": "Todos los mensajes de la sesión, como los guarda Hermes Desktop.",
   "chatExportHermesNoTranscript": "No disponible para los chats de Hermes.",
   "chatExportHermesNoFile": "Este servidor de Hermes no puede exportar chats. Un Desktop Gateway sí puede.",

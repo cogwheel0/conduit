@@ -9837,9 +9837,9 @@
   "@chatExportIncludeThinking": {
     "description": "Switch in the export sheet: on, the readable transcript also has what the model wrote while it was thinking, before each answer."
   },
-  "chatExportBackupOpenWebUiOnly": "Only chats on an Open WebUI server can be backed up.",
-  "@chatExportBackupOpenWebUiOnly": {
-    "description": "Under the dimmed Backup row of the export sheet, for a chat that is not on an Open WebUI server: one with a Direct, Apple or LibreChat model."
+  "chatExportNoBackup": "This kind of chat can't be backed up.",
+  "@chatExportNoBackup": {
+    "description": "Under the dimmed Backup row of the export sheet, for a chat with a Direct, Apple or LibreChat model. Chats on an Open WebUI server and those of a Hermes Desktop Gateway can be backed up."
   },
   "chatExportHermesBackupDescription": "Every message of the session, as Hermes Desktop saves it.",
   "@chatExportHermesBackupDescription": {

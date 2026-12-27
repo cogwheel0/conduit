@@ -6701,7 +6701,7 @@
   "queuedDraftRemoved": "Odstránené z fronty",
   "queuedDraftUndo": "Späť",
   "chatExportIncludeThinking": "Zahrnúť uvažovanie do prepisu",
-  "chatExportBackupOpenWebUiOnly": "Zálohovať možno iba chaty na serveri Open WebUI.",
+  "chatExportNoBackup": "Tento typ chatu nemožno zálohovať.",
   "chatExportHermesBackupDescription": "Všetky správy relácie, ako ich ukladá Hermes Desktop.",
   "chatExportHermesNoTranscript": "Pre chaty Hermes nie je k dispozícii.",
   "chatExportHermesNoFile": "Tento server Hermes nedokáže exportovať chaty. Desktop Gateway áno.",

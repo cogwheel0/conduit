@@ -6395,7 +6395,7 @@
   "queuedDraftRemoved": "キューから削除しました",
   "queuedDraftUndo": "取り消す",
   "chatExportIncludeThinking": "トランスクリプトに思考を含める",
-  "chatExportBackupOpenWebUiOnly": "バックアップできるのは、Open WebUIサーバー上のチャットだけです。",
+  "chatExportNoBackup": "この種類のチャットはバックアップできません。",
   "chatExportHermesBackupDescription": "セッションのすべてのメッセージを、Hermes Desktopと同じ形式で保存します。",
   "chatExportHermesNoTranscript": "Hermesのチャットでは利用できません。",
   "chatExportHermesNoFile": "このHermesサーバーではチャットを書き出せません。Desktop Gatewayなら書き出せます。",

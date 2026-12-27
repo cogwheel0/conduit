@@ -269,47 +269,50 @@ class _ChatExportSheetState extends State<_ChatExportSheet> {
             ],
           ),
           const SizedBox(height: Spacing.md),
-          InsetGroupedList(
-            children: [
-              row(
-                key: const Key('chat-export-backup'),
-                kind: ChatExportKind.backup,
-                title: l10n.chatExportJson,
-                subtitle: offer == ChatExportOffer.hermesBackup
-                    ? l10n.chatExportHermesBackupDescription
-                    : l10n.chatExportJsonDescription,
-                unavailable: switch (offer) {
-                  ChatExportOffer.readable =>
-                    l10n.chatExportBackupOpenWebUiOnly,
-                  ChatExportOffer.hermesNone => l10n.chatExportHermesNoFile,
-                  _ => null,
-                },
-              ),
-              row(
-                key: const Key('chat-export-transcript'),
-                kind: ChatExportKind.transcript,
-                title: l10n.chatExportMarkdown,
-                subtitle: l10n.chatExportMarkdownDescription,
-                unavailable: transcript
-                    ? null
-                    : l10n.chatExportHermesNoTranscript,
-              ),
-              if (transcript)
-                UtilityRow(
-                  key: const Key('chat-export-thinking'),
-                  title: l10n.chatExportIncludeThinking,
-                  toggled: _thinking,
-                  enabled: _preparing == null,
-                  trailing: AdaptiveSwitch(
-                    value: _thinking,
-                    semanticLabel: l10n.chatExportIncludeThinking,
-                    onChanged: _preparing == null ? setThinking : null,
+          Flexible(
+            child: SingleChildScrollView(
+              child: InsetGroupedList(
+                children: [
+                  row(
+                    key: const Key('chat-export-backup'),
+                    kind: ChatExportKind.backup,
+                    title: l10n.chatExportJson,
+                    subtitle: offer == ChatExportOffer.hermesBackup
+                        ? l10n.chatExportHermesBackupDescription
+                        : l10n.chatExportJsonDescription,
+                    unavailable: switch (offer) {
+                      ChatExportOffer.readable => l10n.chatExportNoBackup,
+                      ChatExportOffer.hermesNone => l10n.chatExportHermesNoFile,
+                      _ => null,
+                    },
                   ),
-                  onTap: _preparing == null
-                      ? () => setThinking(!_thinking)
-                      : null,
-                ),
-            ],
+                  row(
+                    key: const Key('chat-export-transcript'),
+                    kind: ChatExportKind.transcript,
+                    title: l10n.chatExportMarkdown,
+                    subtitle: l10n.chatExportMarkdownDescription,
+                    unavailable: transcript
+                        ? null
+                        : l10n.chatExportHermesNoTranscript,
+                  ),
+                  if (transcript)
+                    UtilityRow(
+                      key: const Key('chat-export-thinking'),
+                      title: l10n.chatExportIncludeThinking,
+                      toggled: _thinking,
+                      enabled: _preparing == null,
+                      trailing: AdaptiveSwitch(
+                        value: _thinking,
+                        semanticLabel: l10n.chatExportIncludeThinking,
+                        onChanged: _preparing == null ? setThinking : null,
+                      ),
+                      onTap: _preparing == null
+                          ? () => setThinking(!_thinking)
+                          : null,
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
