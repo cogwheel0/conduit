@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -194,6 +195,7 @@ class _IOSBanner extends StatefulWidget {
 class _IOSBannerState extends State<_IOSBanner> {
   static const double _iconSize = 20;
   static const double _gap = 10;
+  static const double _minimumAction = 36;
 
   Timer? _timer;
 
@@ -213,18 +215,24 @@ class _IOSBannerState extends State<_IOSBanner> {
   /// the two don't fit on one line, and it would take more than a third of the
   /// row, as on the native chat page (`ChatNoticeCapsule`).
   bool _actionGoesUnder(BuildContext context, double width, TextStyle style) {
+    final weight = MediaQuery.boldTextOf(context) ? FontWeight.bold : null;
     double widthOf(String text, TextStyle style) => TextPainter.computeWidth(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(fontWeight: weight),
+      ),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     );
 
-    final action =
-        _gap +
-        widthOf(
-          widget.action!,
-          CupertinoTheme.of(context).textTheme.actionTextStyle,
-        );
+    final action = max(
+      _minimumAction,
+      _gap +
+          widthOf(
+            widget.action!,
+            CupertinoTheme.of(context).textTheme.actionTextStyle,
+          ),
+    );
     final message =
         _iconSize +
         _gap +
@@ -316,7 +324,7 @@ class _IOSBannerState extends State<_IOSBanner> {
                       if (action == null) return words;
                       final button = CupertinoButton(
                         padding: const EdgeInsets.only(left: _gap),
-                        minimumSize: const Size(36, 36),
+                        minimumSize: const Size.square(_minimumAction),
                         onPressed: () {
                           widget.onActionPressed?.call();
                           widget.onDismiss();
