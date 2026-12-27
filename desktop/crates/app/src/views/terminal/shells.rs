@@ -87,7 +87,7 @@ pub fn chat_of(shell: &TerminalShellDto, l: &L10n) -> Option<String> {
     Some(match shell.chat_kind.as_ref()? {
         TerminalShellChat::Saved => match shell.chat_title.as_deref().map(str::trim) {
             None | Some("") => l.terminal_shell_another_chat(),
-            Some(title) => title.to_string(),
+            Some(title) => super::names::undisguised_name(title),
         },
         TerminalShellChat::Deleted => l.terminal_shell_deleted_chat(),
         TerminalShellChat::Temporary => l.temporary_chat(),

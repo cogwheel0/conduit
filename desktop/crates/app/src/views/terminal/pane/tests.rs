@@ -332,7 +332,8 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         ..shell(id, false)
     };
     let others = [
-        of("s-3", Some("Tide tables"), TerminalShellChat::Saved),
+        // Its title comes from the server: not in disguise either.
+        of("s-3", Some("Tide\u{202e} tables"), TerminalShellChat::Saved),
         of("s-4", None, TerminalShellChat::Deleted),
     ];
     let listed = |shells: Vec<TerminalShellDto>| TerminalShells { shells };
@@ -350,7 +351,7 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     assert_eq!(
         others.each_ref().map(|s| (chat_of(s, &l10n), opens(s))),
         [
-            (Some("Tide tables".into()), true),
+            (Some("Tide_ tables".into()), true),
             (Some("Deleted Chat".into()), false)
         ]
     );
