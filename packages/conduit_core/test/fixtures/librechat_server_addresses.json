@@ -1,5 +1,5 @@
 {
-  "about": "The saved base address of a LibreChat server for what somebody types or pastes: null for what is no http(s) address. Read by librechat_cookies_test.dart; the desktop's sign-in form, which shows a saved server's setting while its address is typed, runs the same cases.",
+  "about": "The saved base address of a LibreChat server for what somebody types or pastes: null for what is no http(s) address. Read by librechat_cookies_test.dart; the desktop's sign-in form, which shows a saved server's setting while its address is typed, runs the same cases. savedCases: which of the saved servers' settings a sign-in at the address typed goes by, null for none.",
   "cases": [
     {"name": "no scheme means https", "typed": "chat.example.com", "baseUrl": "https://chat.example.com"},
     {"name": "a port and a trailing slash", "typed": "http://localhost:3080/", "baseUrl": "http://localhost:3080"},
@@ -13,5 +13,14 @@
     {"name": "a user in the address", "typed": "https://u:p@chat.example.com", "baseUrl": null},
     {"name": "no host", "typed": "https://", "baseUrl": null},
     {"name": "nothing", "typed": "  ", "baseUrl": null}
+  ],
+  "savedCases": [
+    {"name": "saved at the address typed", "typed": "http://chat.example.com", "saved": ["http://chat.example.com", "https://chat.example.com"], "goesBy": "http://chat.example.com"},
+    {"name": "typed with http, saved at https", "typed": "http://chat.example.com", "saved": ["https://chat.example.com"], "goesBy": "https://chat.example.com"},
+    {"name": "typed with http under a path, saved at https", "typed": "http://example.com/chat/login", "saved": ["https://example.com/chat"], "goesBy": "https://example.com/chat"},
+    {"name": "typed without a scheme, saved at https", "typed": "chat.example.com", "saved": ["https://chat.example.com"], "goesBy": "https://chat.example.com"},
+    {"name": "typed with http and a port, saved at https", "typed": "http://chat.example.com:3080", "saved": ["https://chat.example.com", "https://chat.example.com:3080"], "goesBy": null},
+    {"name": "typed with https, saved at http", "typed": "https://chat.example.com", "saved": ["http://chat.example.com"], "goesBy": null},
+    {"name": "typed with http, another host saved at https", "typed": "http://chat.example.com", "saved": ["https://talk.example.com"], "goesBy": null}
   ]
 }
