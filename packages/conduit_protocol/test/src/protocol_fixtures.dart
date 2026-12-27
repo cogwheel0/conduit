@@ -3723,6 +3723,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     baseUrl: 'https://embed.conduit.local/',
   ),
   'madeArtifact': const MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
+  'madeItem': const MadeItemDto(
+    kind: MadeItemKindDto.canvas,
+    id: 'canvas-1',
+    title: 'Harbour plan',
+    opens: true,
+    webAddress: 'https://chat.example.com/canvases/canvas-1',
+  ),
   'artifactDocumentQuery': const ArtifactDocumentQuery(
     artifact: MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
     theme: 'dark',
@@ -5111,6 +5118,17 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     kind: MessageBlockKind.madeArtifacts,
     madeArtifacts: <MadeArtifactDto>[
       MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
+    ],
+  ),
+  'messageBlockMadeItems': const MessageBlockDto(
+    kind: MessageBlockKind.madeItems,
+    madeItems: <MadeItemDto>[
+      MadeItemDto(
+        kind: MadeItemKindDto.note,
+        id: 'note-1',
+        title: 'Tide times',
+        opens: true,
+      ),
     ],
   ),
   'hermesError': const HermesErrorDto(
