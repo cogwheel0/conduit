@@ -118,6 +118,8 @@ import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show shownAnswerText;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -570,8 +572,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    // Strip any leftover placeholders from content before parsing
-    return stripAssistantContentPlaceholders(raw0);
+    return shownAnswerText(
+      stripAssistantContentPlaceholders(raw0),
+      chatId: ref.read(activeConversationProvider)?.id,
+      model: widget.message.model,
+      streaming: selectedVersionIndex < 0 && widget.isStreaming,
+    );
   }
 
   void _queueDisplayedContentRefresh([String? overrideContent]) {
@@ -876,10 +882,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
   }
 
-  String _buildTtsPlainTextFallback(String raw) {
-    return _buildTtsPlainTextFromRaw(raw);
-  }
-
   void _resetTtsPlainTextState() {
     final hadCachedText = _ttsPlainText.isNotEmpty;
     final wasPreparing = _isPreparingTtsPlainText;
@@ -921,7 +923,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         debugLabel: 'tts_plain_text',
       );
     } catch (_) {
-      speechText = _buildTtsPlainTextFallback(raw);
+      speechText = readAloudTextOf(raw);
     }
 
     if (requestId != _ttsPlainTextRequestId) {
@@ -3346,11 +3348,8 @@ class _AssistantFooterAction {
 }
 
 String _buildTtsPlainTextWorker(Map<String, dynamic> payload) {
-  final raw = payload['raw'] as String? ?? '';
-  return _buildTtsPlainTextFromRaw(raw);
+  return readAloudTextOf(payload['raw'] as String? ?? '');
 }
-
-String _buildTtsPlainTextFromRaw(String raw) => readAloudTextOf(raw);
 
 /// Whether any of [statuses] carries the diff of a Hermes edit.
 bool _hasHermesDiff(List<ChatStatusUpdate> statuses) =>

@@ -139,7 +139,7 @@ extension _TurnColumns on TurnsService {
     if (told != null && told.from == from) return told;
     turn.blocksEpoch++;
     _blockParser.releaseStream(turn.streamId);
-    if (answer != null) turn.text = answer.content;
+    if (answer != null) turn.text = _wordsOf(answer, turn.chatId);
     if (answer != null && !answer.isStreaming) turn.settled.add(answer.id);
     // The whole answer, parsed reusing the worker's closed prefix.
     final blocks = _blocksSync(session, turn, finished: true);
@@ -286,3 +286,21 @@ extension _TurnColumns on TurnsService {
     }
   }
 }
+
+/// [answer]'s words as the windows of chat [chatId] get them.
+String _wordsOf(ChatMessage answer, String chatId) => shownAnswerText(
+  answer.content,
+  chatId: chatId,
+  model: answer.model,
+  streaming: answer.isStreaming,
+);
+
+/// The same of what [turn]'s answer has [written] so far.
+String? _liveWords(String? written, _Turn turn) => written == null
+    ? null
+    : shownAnswerText(
+        written,
+        chatId: turn.chatId,
+        model: turn.model,
+        streaming: true,
+      );
