@@ -1,9 +1,12 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart'
+    show openWebUiAccountUserBindProvider;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
@@ -26,6 +29,9 @@ void main() {
   late ServersService servers;
   late _RedirectsToHttps network;
 
+  /// While set, whose account a sign-in was is recorded only once it is done.
+  Completer<void>? recordsUser;
+
   setUp(() async {
     final folder = Directory.systemTemp.createTempSync('server-https-test');
     addTearDown(() => folder.deleteSync(recursive: true));
@@ -33,7 +39,19 @@ void main() {
     final before = HttpOverrides.current;
     HttpOverrides.global = network;
     addTearDown(() => HttpOverrides.global = before);
-    runtime = await startTestCore(folder);
+    recordsUser = null;
+    runtime = await startTestCore(
+      folder,
+      overrides: [
+        openWebUiAccountUserBindProvider.overrideWith((ref) {
+          final storage = ref.watch(optimizedStorageServiceProvider);
+          return (account, user) async {
+            await recordsUser?.future;
+            await storage.bindAccountUser(account, user);
+          };
+        }),
+      ],
+    );
     addTearDown(runtime.dispose);
     final events = EventBus();
     accounts = AccountsService(runtime.container, events: events);
@@ -197,10 +215,14 @@ void main() {
     check(storage.endpointSelection[account.serverId]).equals('again');
   });
 
+  for (final recorded in [true, false]) {
   test('a yes is for the address that was asked about: with another one in use '
-      'by then, it is asked again and no session is sent', () async {
+      'by then, it is asked again and no session is sent'
+      '${recorded ? '' : ', also right after the sign-in'}', () async {
     network.redirects = false;
     final account = await add(http);
+    final recording = recordsUser = recorded ? null : Completer<void>();
+    addTearDown(() => recording?.complete());
     await auth.loginWithPassword(
       const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
     );
@@ -282,6 +304,7 @@ void main() {
     check(sentTo()).deepEquals({'else.example'});
     check(await addresses(account)).deepEquals(['https://else.example', http]);
   });
+  }
 
   test('a server being added moves to the https address saved beside its http '
       'one, though http sends nobody on any more', () async {

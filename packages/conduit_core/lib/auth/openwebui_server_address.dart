@@ -7,7 +7,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../features/auth/providers/unified_auth_providers.dart'
-    show authTokenProvider3;
+    show authTokenProvider3, currentUserProvider2;
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways, whenAlwaysRefused;
@@ -311,6 +311,9 @@ checkSavedServerAddress(
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
   final activeAccountId = await storage.getEffectiveActiveServerId();
+  final recorded =
+      activeAccountId != null &&
+      registry.account(activeAccountId)?.userId != null;
   final found = await checkOpenWebUiAddress(
     registry: registry,
     serverId: serverId,
@@ -318,6 +321,7 @@ checkSavedServerAddress(
     activeAccountId: activeAccountId,
     onlyAccountId: onlyAccountId,
     liveToken: container.read(authTokenProvider3),
+    liveUserId: recorded ? null : container.read(currentUserProvider2)?.id,
     keptTokenFor: storage.vaultedTokenFor,
     accountsWithSession: await storage.accountIdsWithSession(),
     confirmSendingSession: confirmSendingSession,
