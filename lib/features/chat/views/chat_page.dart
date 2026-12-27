@@ -202,6 +202,8 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show withShownText;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
@@ -4335,7 +4337,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         final currentMessage = rowRef.read(chatMessageByIdProvider(messageId));
         if (currentMessage != null) {
-          _copyMessage(currentMessage.content);
+          _copyMessage(_shown(currentMessage).content);
         }
       },
       // The whole turn: from this row itself, its earlier ones would be left
@@ -4399,8 +4401,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
       joinGroupedResponseText([
         for (final id in groupIds)
-          rowRef.read(chatMessageByIdProvider(id))?.content,
+          if (rowRef.read(chatMessageByIdProvider(id)) case final message?)
+            _shown(message).content,
       ]);
+
+  ChatMessage _shown(ChatMessage message) =>
+      withShownText(message, ref.read(activeConversationProvider)?.id);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
@@ -4418,7 +4424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     for (final index in candidateIndices) {
       final message = messages[index];
-      final content = message.content.trim();
+      final content = _shown(message).content.trim();
       rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
@@ -5502,7 +5508,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           // by the id it reads by: its response's last row.
           final messages = ref.read(chatMessagesProvider);
           final text = readAloudTextOfMessages(
-            messages,
+            [for (final message in messages) _shown(message)],
             messageIds,
             version: version,
           );
