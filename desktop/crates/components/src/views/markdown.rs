@@ -159,6 +159,13 @@ impl MarkdownPlugin for InlineMath {
     }
 }
 
+#[derive(Clone)]
+struct DisplayMath {
+    latex: String,
+    /// Where it starts in the text.
+    at: usize,
+}
+
 /// `$$…$$`, through ratex-gpui.
 pub struct BlockMath;
 
@@ -178,8 +185,9 @@ impl MarkdownPlugin for BlockMath {
         Some(
             MarkdownNode::new(
                 "conduit-block-math",
-                Math {
+                DisplayMath {
                     latex: m.value.clone(),
+                    at: node.position().map_or(0, |p| p.start.offset),
                 },
             )
             .text(m.value.clone())
@@ -188,10 +196,11 @@ impl MarkdownPlugin for BlockMath {
     }
 
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let latex = node
-            .data::<Math>()
-            .map(|m| m.latex.clone())
-            .unwrap_or_default();
+        let DisplayMath { latex, at } =
+            node.data::<DisplayMath>().cloned().unwrap_or(DisplayMath {
+                latex: String::new(),
+                at: 0,
+            });
         let color = cx.theme().foreground;
         let size = cx.conduit().metrics.body * 1.3;
         let body = match render_math(&latex, size, window.scale_factor(), color) {
@@ -202,7 +211,7 @@ impl MarkdownPlugin for BlockMath {
                 .into_any_element(),
         };
         div()
-            .id(ElementId::Name(format!("math-{}", latex.len()).into()))
+            .id(ElementId::NamedInteger("math".into(), at as u64))
             .role(Role::Math)
             .aria_label(format!("math: {latex}"))
             .w_full()

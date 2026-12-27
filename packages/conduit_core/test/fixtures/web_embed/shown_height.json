@@ -1,0 +1,12 @@
+{
+  "about": "Shared cases for how high an embedded page is shown that says it is `height` high (the core's `webEmbedShownHeight`), which every UI that shows one in a chat runs. A page a little over the limit is shown whole: what a cut hides must be worth scrolling for.",
+  "cases": [
+    { "name": "one line", "height": 20, "shown": 48 },
+    { "name": "as it is", "height": 888, "shown": 888 },
+    { "name": "at the limit", "height": 900, "shown": 900 },
+    { "name": "a last line over it", "height": 922, "shown": 922 },
+    { "name": "a quarter over it", "height": 1125, "shown": 1125 },
+    { "name": "more than that", "height": 1126, "shown": 900 },
+    { "name": "very long", "height": 20000, "shown": 900 }
+  ]
+}

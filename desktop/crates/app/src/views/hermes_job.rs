@@ -10,7 +10,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, live_text};
+use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::views::focus::{RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::{Button, grouped_section, radio_dot};
 use conduit_protocol::{
@@ -759,7 +759,7 @@ impl Render for HermesJobSheet {
                         .role(Role::Alert)
                         .text_size(px(t.metrics.small))
                         .text_color(t.roles.danger)
-                        .child(e.clone())
+                        .says(e.clone())
                         // Said with the field's name: the Prompt has no
                         // row label of its own around the error.
                         .child(

@@ -20,6 +20,7 @@ pub mod editor;
 pub mod event_sheet;
 pub mod format;
 pub mod new_calendar;
+mod stale;
 
 use std::rc::Rc;
 
@@ -720,38 +721,6 @@ impl CalendarPane {
             .collect()
     }
 
-    fn stale_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.conduit().clone();
-        let l = cx.l10n().clone();
-        let entity = cx.entity().downgrade();
-        div()
-            .id("calendar-stale")
-            .role(Role::Status)
-            .h(px(NOTICE_HEIGHT))
-            .px(px(18.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(icon(IconName::TriangleAlert, 14., t.roles.text_subtle))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(t.metrics.control))
-                    .text_color(t.roles.text_subtle)
-                    .child(SharedString::from(l.calendar_stale())),
-            )
-            .child(
-                Button::new("calendar-stale-retry", l.desktop_try_again()).on_click(Rc::new(
-                    move |_, _, cx| {
-                        let _ = entity.update(cx, |p, cx| {
-                            p.stores.calendar.update(cx, |c, cx| c.refresh(cx))
-                        });
-                    },
-                )),
-            )
-            .into_any_element()
-    }
-
     fn day_row(&self, agenda: &CalendarAgenda, d: usize, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.conduit().clone();
         let r = t.roles;
@@ -943,6 +912,7 @@ impl CalendarPane {
             div()
                 .id("calendar-empty")
                 .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
                 .flex_1()
                 .flex()
                 .flex_col()

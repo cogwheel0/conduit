@@ -15,6 +15,7 @@ export '../services/server_address_service.dart';
 
 import '../../../platform/webview_cookie_helper.dart';
 
+import 'package:conduit_core/utils/error_kind.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
     show OpenWebUiWebSignInException;
@@ -310,7 +311,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'route-edit-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -433,7 +434,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'add-account-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -1133,8 +1134,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       ConduitHaptics.lightImpact();
     } on ServerAddressInputException catch (error) {
       _showHeaderError(serverAddressProblemText(error.problem, l10n));
-    } catch (error) {
-      _showHeaderError(error.toString().replaceFirst('Exception: ', ''));
+    } catch (error, stackTrace) {
+      logErrorKind('mtls-file-read', error, stackTrace, scope: 'auth/mtls');
+      _showHeaderError(l10n.mutualTlsFileReadFailed);
     }
   }
 

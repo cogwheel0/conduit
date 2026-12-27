@@ -5,6 +5,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:conduit_core/utils/error_kind.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/workspace/models/workspace_transfer.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -26,13 +27,11 @@ class WorkspaceImportItemResult {
     required this.index,
     required this.label,
     required this.succeeded,
-    this.error,
   });
 
   final int index;
   final String label;
   final bool succeeded;
-  final String? error;
 }
 
 /// Aggregated import outcome across every item.
@@ -73,17 +72,11 @@ Future<WorkspaceImportReport> runWorkspaceImport(
       DebugLogger.error(
         'workspace import item failed',
         scope: 'workspace/import',
-        error: error,
         stackTrace: stackTrace,
-        data: {'index': index},
+        data: {'index': index, ...errorKind(error)},
       );
       results.add(
-        WorkspaceImportItemResult(
-          index: index,
-          label: label,
-          succeeded: false,
-          error: error.toString(),
-        ),
+        WorkspaceImportItemResult(index: index, label: label, succeeded: false),
       );
     }
   }
@@ -195,7 +188,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
       DebugLogger.error(
         'workspace import file pick failed',
         scope: 'workspace/import',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -236,7 +229,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
       DebugLogger.error(
         'workspace import batch failed',
         scope: 'workspace/import',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -388,7 +381,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
                 subtitle: result.succeeded
                     ? Text(l10n.workspaceImportItemImported)
                     : Text(
-                        result.error ?? l10n.workspaceImportItemFailed,
+                        l10n.workspaceImportItemFailed,
                         style: theme.bodySmall?.copyWith(color: theme.error),
                       ),
               );

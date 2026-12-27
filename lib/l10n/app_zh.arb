@@ -183,7 +183,6 @@
   "apiUnavailable": "API 服务不可用",
   "unableToLoadImage": "无法加载图像",
   "notAnImageFile": "不是图像文件：{fileName}",
-  "failedToLoadImage": "无法加载图像：{error}",
   "invalidDataUrl": "无效的数据 URL 格式",
   "failedToDecodeImage": "无法解码图像",
   "invalidImageFormat": "无效的图像格式",
@@ -863,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +944,8 @@
   "voiceInputUnavailable": "语音输入不可用",
   "failedToStartDictation": "启动听写失败",
   "noteNotFound": "未找到笔记",
+  "noteNotOnDevice": "此笔记尚未保存到此设备。请连接后打开。",
+  "madeItemCanvas": "画布",
   "untitled": "无标题",
   "today": "今天",
   "yesterday": "昨天",
@@ -1179,6 +1171,9 @@
   "recordingFailed": "录音失败",
   "removeFileConfirm": "从笔记中移除此文件？",
   "fileRemoved": "文件已移除",
+  "noteSaveFailed": "无法保存此笔记。你的文字仍在这里。请保持笔记打开并重试。",
+  "noteRefreshFailed": "无法刷新笔记。",
+  "noteFileRemoveFailed": "无法移除文件。",
   "playAudio": "播放音频",
   "removeFile": "移除文件",
   "audioFileType": "音频",
