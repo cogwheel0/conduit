@@ -502,19 +502,18 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       }
       if (!ref.mounted || epoch != _requestEpoch) return;
     }
-    final refused = anothers();
-    if (failed ||
-        refused ||
-        !_service.deviceEngineAvailable && speech?.canSynthesize != true) {
+    void refuse(String why) {
       _startingEpoch = null;
       state = state.copyWith(
         status: TtsPlaybackStatus.error,
-        errorMessage: refused
-            ? 'The account changed'
-            : 'Text-to-speech unavailable',
+        errorMessage: why,
         activeMessageId: messageId,
       );
-      return;
+    }
+
+    if (failed ||
+        !_service.deviceEngineAvailable && speech?.canSynthesize != true) {
+      return refuse('Text-to-speech unavailable');
     }
 
     // Finish the previous cancellation before publishing the playing state;
@@ -527,6 +526,8 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       sample: sample,
       owner: owner,
     );
+    // Last, as the reading before this one can take a while to stop.
+    if (anothers()) return refuse('The account changed');
 
     _playbackClock.reset();
 
