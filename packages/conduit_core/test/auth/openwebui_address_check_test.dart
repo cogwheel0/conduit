@@ -26,6 +26,12 @@ final _registry = OpenWebUiRegistry(
   ],
 );
 
+/// Whose account 'ada' is has not been recorded yet.
+final _unrecorded = OpenWebUiRegistry(
+  servers: _registry.servers,
+  accounts: [OpenWebUiAccount(id: 'ada', serverId: 'home')],
+);
+
 const _from = ServerConfig(
   id: 'ada',
   name: 'Home',
@@ -56,13 +62,16 @@ void main() {
     bool agrees = true,
     List<Uri>? confirmations,
     String? onlyAccountId,
+    OpenWebUiRegistry? registry,
+    String? liveUserId,
   }) => checkOpenWebUiAddress(
-    registry: _registry,
+    registry: registry ?? _registry,
     serverId: 'home',
     address: address,
     activeAccountId: activeAccountId,
     onlyAccountId: onlyAccountId,
     liveToken: liveToken,
+    liveUserId: liveUserId,
     keptTokenFor: (id) async => kept[id],
     accountsWithSession: sessions,
     confirmSendingSession: (address) async {
@@ -230,6 +239,41 @@ void main() {
     check(found.result).equals(OpenWebUiAddressCheck.declined);
     check(asked).isEmpty();
     check(confirmations.single.host).equals('home.example.net');
+  });
+
+  // Right after a sign-in, or where recording it failed.
+  test('a session whose user is not recorded is asked about like any other, '
+      'and proves the address as the user signed in', () async {
+    for (final (active, live, agrees, there, result) in [
+      (true, 'user-ada', true, 'user-ada', OpenWebUiAddressCheck.sameServer),
+      (true, 'user-ada', true, 'user-eve', OpenWebUiAddressCheck.differentServer),
+      (true, 'user-ada', false, null, OpenWebUiAddressCheck.declined),
+      // Nobody knows whose it is: it proves nothing, so it is not sent.
+      (true, null, true, null, OpenWebUiAddressCheck.needsSignIn),
+      (true, null, false, null, OpenWebUiAddressCheck.declined),
+      (false, 'user-bob', true, null, OpenWebUiAddressCheck.needsSignIn),
+      (false, 'user-bob', false, null, OpenWebUiAddressCheck.declined),
+    ]) {
+      final asked = <String>[];
+      final confirmations = <Uri>[];
+      final found = await check0(
+        registry: _unrecorded,
+        activeAccountId: active ? 'ada' : 'cy',
+        liveToken: 'live',
+        liveUserId: live,
+        kept: {'ada': 'kept'},
+        sessions: {'ada'},
+        usersByToken: {'live': ?there},
+        asked: asked,
+        confirmations: confirmations,
+        agrees: agrees,
+      );
+      final because = '$active $live $agrees $there';
+      check(because: because, found.result).equals(result);
+      check(because: because, confirmations).length.equals(1);
+      check(because: because, asked)
+          .deepEquals([if (there != null) 'live']);
+    }
   });
 
   test('a host one of the routes already uses is not asked about', () async {

@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what an answer's error banner says (the core's assistantErrorWording) and for the content check that names its footer button Retry (assistantContentLooksLikeError). An error gives its content (null for none) and relay (a failed Tether relay: interrupted, unavailable or busy). Expected wording is an app string key from lib/l10n/app_en.arb, or fileRefused (a file the message's model did not take: the fileRefusal string whose English is the content), serverText (show the error's content as it is) or generic (the banner's fixed English sentence, which has no string key). A Hermes failure Hermes classified shows its card instead of the banner (hermesErrorSurfaceOf), which these cases do not cover. `failures` has a case for each code an answer's error stores (AnswerErrorCode; `failure.<code>` as a block's type): the app string (key) that says it, whether that names the connection (named, given as Home Ollama), and the server's words where a second line shows them (answerErrorServerSays). `unknownFailure` is a code from a newer version: its content is shown. Every text is invented, apart from the app's own stored error sentences.",
+  "about": "Shared cases for what an answer's error banner says (the core's assistantErrorWording) and for the content check that names its footer button Retry (assistantContentLooksLikeError). An error gives its content (null for none) and relay (a failed Tether relay: interrupted, unavailable or busy). Expected wording is an app string key from lib/l10n/app_en.arb, or fileRefused (a file the message's model did not take: the fileRefusal string whose English is the content), serverText (show the error's content as it is) or generic (the banner's fixed English sentence, which has no string key). A Hermes failure Hermes classified shows its card instead of the banner (hermesErrorSurfaceOf), which these cases do not cover. `failures` has a case for each code an answer's error stores (AnswerErrorCode; `failure.<code>` as a block's type): the app string (key) that says it, whether that names the connection (named, given as Home Ollama), and the server's words where a second line shows them (answerErrorServerSays). `looksLikeErrorBesideTools`: answers stored with their tools' results or thoughts, of which only the answer's own words count. `savedFailures`: errors read from a server's copy of an answer whose account isn't at hand, with a code but neither a name nor words: what is shown of the server's own text (null for nothing). `unknownFailure` is a code from a newer version: its content is shown. Every text is invented, apart from the app's own stored error sentences.",
   "cases": [
     {
       "name": "Direct: a model that refuses tool definitions",
@@ -183,6 +183,26 @@
     {"code": "hermesSavedMessage", "key": "answerErrorHermesSavedMessage", "named": false},
     {"code": "unknown", "key": "answerErrorUnknown", "named": false}
   ],
+  "savedFailures": [
+    {
+      "name": "what the server said is shown where only the code was read",
+      "code": "modelUnavailable",
+      "content": "Tide data needs a paid plan.",
+      "words": "Tide data needs a paid plan."
+    },
+    {
+      "name": "a key in it is not",
+      "code": "refused",
+      "content": "No model for sk-abcDEF1234567890.",
+      "words": "No model for [REDACTED]"
+    },
+    {
+      "name": "a body that is no words is left out",
+      "code": "serverProblem",
+      "content": "{\"detail\": \"no\"}",
+      "words": null
+    }
+  ],
   "unknownFailure": { "code": "tideOutOfRange", "content": "The tide is out of range." },
   "looksLikeError": [
     { "name": "a warning sign", "content": "⚠️ Something went wrong", "expected": true },
@@ -193,5 +213,32 @@
     { "name": "kept odd case: lowercase error does not count", "content": "an error in the data", "expected": false },
     { "name": "kept odd case: Timeout with a capital does not count", "content": "Timeout", "expected": false },
     { "name": "kept odd case: any answer that mentions Error counts", "content": "Error correction codes add redundancy.", "expected": true }
+  ],
+  "looksLikeErrorBesideTools": [
+    {
+      "name": "a tool that failed is not the answer",
+      "content": "<details type=\"tool_calls\" done=\"true\" id=\"call-1\" name=\"tide_table\" arguments=\"{}\" result=\"Error: timeout\">\n<summary>Tool Executed</summary>\nError: timeout\n</details>\nHigh tide is at six.",
+      "expected": false
+    },
+    {
+      "name": "nor is what the model thought, or a code run",
+      "content": "<details type=\"reasoning\" done=\"true\" duration=\"2\">\n<summary>Thought for 2 seconds</summary>\nThe first call hit a timeout.\n</details>\n<details type=\"code_interpreter\" done=\"true\" output=\"NameError\">\n<summary>Analyzed</summary>\nraise NameError\n</details>\nHigh tide is at six.",
+      "expected": false
+    },
+    {
+      "name": "the answer's own words still count beside a tool",
+      "content": "<details type=\"tool_calls\" done=\"true\" id=\"call-1\" name=\"tide_table\" arguments=\"{}\" result=\"six\">\n<summary>Tool Executed</summary>\n</details>\nError: upstream failed",
+      "expected": true
+    },
+    {
+      "name": "nor is a tool the answer was cut off in",
+      "content": "High tide is at six.\n<details type=\"tool_calls\" done=\"false\" id=\"call-1\" name=\"tide_table\" arguments=\"{}\">\n<summary>Executing...</summary>\nError: timeout",
+      "expected": false
+    },
+    {
+      "name": "words before a thought it was cut off in still count",
+      "content": "Error: upstream failed\n<details type=\"reasoning\" done=\"false\">\n<summary>Thinking</summary>\nTry again.",
+      "expected": true
+    }
   ]
 }

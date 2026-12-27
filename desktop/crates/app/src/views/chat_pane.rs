@@ -219,6 +219,8 @@ pub struct ChatPane {
     /// (`/rollback`), with the window it was given in: run once they are,
     /// unless the draft changed meanwhile.
     held_command: Option<(String, gpui_kit::AnyWindowHandle)>,
+    /// The window it is in, for what an action without one has to ask.
+    window: gpui_kit::AnyWindowHandle,
     settings_key: Option<OfferKey>,
     _offer: Option<gpui_kit::Task<()>>,
     /// Whether the header offers Computer for the open chat, and what the
@@ -238,6 +240,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod earlier;
 pub mod more_items;
 mod queue;
 pub mod send_refusal;
@@ -420,6 +423,12 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
+    /// Whether its window is on screen: not closed to the menu bar, minimized,
+    /// hidden with the app or fully covered.
+    pub fn window_on_screen(&self) -> bool {
+        self.window_shown
+    }
+
     /// The chat on screen, in the account it was shown for.
     pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
         self.open_chat_id(cx).filter(|_| {
@@ -486,6 +495,7 @@ impl ChatPane {
                 if window.is_window_active() {
                     this.window_shown(cx);
                 }
+                crate::desktop::seen_changed(cx);
             }),
             // Minimized, hidden with the app (⌘H), on another Space or fully
             // covered, the window shows nothing, as the platform reports
@@ -700,6 +710,7 @@ impl ChatPane {
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
+                | ComposerEvent::ModelChosen
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     this.stores
@@ -761,6 +772,7 @@ impl ChatPane {
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
             held_command: None,
+            window: window.window_handle(),
             settings_key: None,
             _offer: None,
             computer: None,
@@ -952,6 +964,7 @@ impl ChatPane {
                         this.composer_store
                             .update(cx, |c, cx| c.select_model(&model, cx));
                     }
+                    this.handed_off(cx);
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
@@ -965,10 +978,19 @@ impl ChatPane {
                         c.outside_landed(&prompt);
                     }
                 });
+                this.handed_off(cx);
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
         })
         .detach();
+    }
+
+    /// The handoff's model is the new chat's now: it says whether the kept
+    /// chat was the user's to choose, which the model before could not.
+    fn handed_off(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_none() {
+            self.temporary_hand_chosen = !self.temporary_fixed(cx);
+        }
     }
 
     /// [`ChatComposer::start_outside`] for request `number`, apart from a first
@@ -1153,7 +1175,9 @@ impl ChatPane {
     /// The new chat's switch is the user's own from now on, and stands `on`.
     fn own_switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.temporary_by_setting = false;
-        self.temporary_hand_chosen = true;
+        // Where the server's rule holds it on, nobody chooses: once that ends,
+        // what is begun stays as it is.
+        self.temporary_hand_chosen = !self.temporary_fixed(cx);
         self.composer_store.update(cx, |c, _| c.ask_temporary(on));
         // The selection says so too.
         if self.selects_new_chat(!on, cx) {
@@ -1239,11 +1263,12 @@ impl ChatPane {
     }
 
     /// Save Chat: the open temporary chat becomes a stored one, and stays
-    /// open under its new id.
+    /// open under its new id. A chat opened meanwhile stays instead.
     pub fn save_temporary(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
+        let from = chat.store.read(cx).chat_id().to_string();
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
         cx.spawn(async move |this, cx| {
             let Some(saved) = task.await else {
@@ -1252,7 +1277,7 @@ impl ChatPane {
             let _ = this.update(cx, |p, cx| {
                 p.stores
                     .navigation
-                    .update(cx, |n, cx| n.open(saved.chat_id.clone(), cx));
+                    .update(cx, |n, cx| n.on_remap(&from, &saved.chat_id, cx));
                 p.stores.chat_list.update(cx, |c, cx| c.refresh(cx));
                 let text = cx.l10n().desktop_chat_saved();
                 p.toast(NoticeLevel::Success, text, cx);
@@ -1376,7 +1401,7 @@ impl ChatPane {
                 // A new chat starts temporary when the setting says so,
                 // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
-                self.temporary_hand_chosen = chosen;
+                self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
                 let folder = self
@@ -1729,8 +1754,10 @@ impl ChatPane {
     fn report_shown(&mut self, cx: &mut Context<Self>) {
         let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
-        self.shown_report
-            .report(shown, &rpc, cx, |pane| &mut pane.shown_report);
+        let changed = (self.shown_report).report(shown, &rpc, cx, |pane| &mut pane.shown_report);
+        if changed {
+            crate::desktop::seen_changed(cx);
+        }
     }
 
     /// The app quits: the chat on screen is left, by a read the quit waits
@@ -1886,7 +1913,7 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let text = send_refusal::action_failure_text(
                                 *action,
                                 reason.as_deref(),
@@ -1909,7 +1936,9 @@ impl ChatPane {
                         }
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
-                        ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
+                        ChatStoreEvent::McpApp(_)
+                        | ChatStoreEvent::VersionShown
+                        | ChatStoreEvent::EmbedOpened => {}
                         ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
                             this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);
@@ -1927,6 +1956,10 @@ impl ChatPane {
                             let (text, priority) =
                                 crate::views::chat::rows::queued_announcement(*state, &l10n);
                             conduit_components::announce::announce(text, priority, cx);
+                        }
+                        ChatStoreEvent::EffortNotCleared => {
+                            let text = l10n.reasoning_effort_clear_incomplete();
+                            this.toast(NoticeLevel::Warning, text, cx);
                         }
                         ChatStoreEvent::InsertText { text } => {
                             // The composition the words were given to: written
@@ -2045,7 +2078,10 @@ impl ChatPane {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
+            ConnectionEvent::Reachable => {
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+            }
+            ConnectionEvent::LocalDataReset { .. } => {}
         }
     }
 
@@ -2130,7 +2166,8 @@ impl ChatPane {
         if (self.chat.is_none() && self.first_send_pending(cx))
             || !self.composer_store.read(cx).can_name_model()
         {
-            self.composer_store.update(cx, |c, cx| c.ask_list_again(cx));
+            self.composer_store
+                .update(cx, |c, cx| c.ask_list_again(true, cx));
             let unsent = self.composer_store.read(cx).text_only();
             self.composer.update(cx, |c, cx| {
                 // Not sent: its recordings stay with the draft too.
@@ -2166,20 +2203,23 @@ impl ChatPane {
             ..PendingMessage::new(text.clone())
         };
         // Whose settings the first message carries (not their values).
-        let sent_params = self.composer_store.read(cx).params_owner();
+        let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
         if let Some(chat) = &self.chat {
             let turn = options.into_turn(text.clone(), None, false);
             let task = chat.store.update(cx, |s, cx| {
                 s.model_hint = model;
                 s.compare_hint = compare;
-                s.send(turn, pending, cx)
+                s.send(turn.clone(), pending.clone(), cx)
             });
+            let asker = earlier::Asker::new(&self.stores, cx);
+            let store = chat.store.clone();
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |this, cx| {
-                if let Err(e) = task.await {
+                let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
+                if let Err(e) = sent {
                     // One notice: on the file's chip, else the send's own.
                     let marked = composer
                         .update_in(cx, |c, window, cx| {
@@ -2188,7 +2228,7 @@ impl ChatPane {
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |p, cx| {
-                            let models = p.composer_store.read(cx).models.clone();
+                            let models = p.composer_store.read(cx).models_to_name();
                             let text = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
@@ -2256,7 +2296,7 @@ impl ChatPane {
                     // where the user went since. Its settings went with it.
                     Ok(_) if !still_here => {
                         this.composer_store
-                            .update(cx, |m, cx| m.forget_sent_params(sent_params.as_ref(), cx));
+                            .update(cx, |m, cx| m.forget_sent_params(sent_params, cx));
                         this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     }
                     Ok(accepted) => {
@@ -2300,7 +2340,7 @@ impl ChatPane {
                             .composer
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
@@ -2940,9 +2980,14 @@ impl ChatPane {
             .is_none()
             .then(|| navigation.new_chat_folder().map(str::to_string))
             .flatten();
-        self.stores
-            .call
-            .update(cx, |c, cx| c.start(chat_id, model, folder, temporary, cx));
+        let call = conduit_protocol::CallStart {
+            chat_id,
+            model,
+            folder_id: folder,
+            temporary,
+            earlier_messages: None,
+        };
+        self.call_asking(call, cx);
     }
 
     /// The widget's Voice Call and Shortcuts' Start Voice Call, once this
@@ -3438,17 +3483,18 @@ impl ChatPane {
                 .settings()
                 .advanced_features_enabled,
             has_draft: composer
-                .draft_params
+                .draft_params()
                 .as_object()
                 .is_some_and(|o| !o.is_empty()),
         };
         if self.settings_key.as_ref() == Some(&key) {
             return;
         }
-        // Nothing to ask before the models are known, and nothing offered
-        // meanwhile (not the last account's or model's). An open chat whose
-        // model is gone keeps its settings.
-        if key.model_id.is_none() && !(key.chat_id.is_some() && composer.list_answered()) {
+        let draft = composer.draft_params();
+        // Before the models are known nothing is offered that was the last
+        // account's or model's.
+        let new_chat = key.chat_id.is_none();
+        if key.model_id.is_none() && (new_chat || !composer.list_answered()) {
             self.settings_key = None;
             self._offer = None;
             if self.settings_offer != SettingsOffer::default() {
@@ -3456,11 +3502,14 @@ impl ChatPane {
                 cx.defer(crate::menus::refresh_menus);
                 cx.notify();
             }
-            return;
+            // An open chat is asked about all the same: it says itself whose
+            // it is, also when its model stays unknown.
+            if new_chat {
+                return;
+            }
         }
         self.settings_key = Some(key.clone());
         let rpc = self.stores.connection.read(cx).rpc();
-        let draft = composer.draft_params.clone();
         let settings = rpc.call::<methods::ChatSettingsGet>(&conduit_protocol::ChatSettingsQuery {
             chat_id: key.chat_id.clone(),
             model_id: key.model_id.clone(),
@@ -3534,10 +3583,9 @@ impl ChatPane {
         let target = crate::views::chat_settings::ChatSettingsTarget {
             chat_id: self.open_chat_id(cx),
             model_id: composer.selected_model().map(|m| m.id.clone()),
-            draft: if composer.draft_params.is_null() {
-                serde_json::json!({})
-            } else {
-                composer.draft_params.clone()
+            draft: match composer.draft_params() {
+                serde_json::Value::Null => serde_json::json!({}),
+                params => params,
             },
             account_defaults: false,
         };
@@ -5489,255 +5537,7 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 }
 
 #[cfg(test)]
-mod header_tests {
-    use super::{
-        HeaderItem, HeaderState, PairSecond, header_items, picker_left, title_block_label,
-        transcript_top_inset,
-    };
-
-    /// The transcript's content clears what floats over it: the header
-    /// (less the first row's own 4 pt of room) with Find closed, the Find
-    /// bar's bottom (52 + 40 = 92 at Standard) with it open.
-    #[test]
-    fn the_transcript_clears_the_find_bars_bottom() {
-        assert_eq!(transcript_top_inset(52., false), 48.);
-        assert_eq!(transcript_top_inset(52., true), 92.);
-        assert_eq!(transcript_top_inset(56., true), 96.);
-    }
-
-    /// The model picker hangs from the title block where the pane has room,
-    /// and moves in to stay inside it where it has not (a 420 pt pane
-    /// beside the side pane, the sidebar hidden).
-    #[test]
-    fn the_model_picker_stays_inside_the_chat_pane() {
-        assert_eq!(picker_left(126., 1000., 320.), 126.);
-        assert_eq!(picker_left(126., 420., 320.), 420. - 320. - 8.);
-        // Narrower than the picker: from the pane's leading edge.
-        assert_eq!(picker_left(54., 240., 320.), 8.);
-        // Not laid out yet: as hung.
-        assert_eq!(picker_left(54., 0., 320.), 54.);
-    }
-
-    /// At the narrowest pane (444) on each platform's chrome, both
-    /// densities: Computer, then the side pane, fold into More where the
-    /// header has no room for them; Live Updates and the pair never do;
-    /// what stays fits beside the title block at its least.
-    #[test]
-    fn a_narrow_chat_header_folds_computer_then_the_side_pane_into_more() {
-        use conduit_components::chrome::{ButtonLayout, ChromeStyle, Rooms};
-        use conduit_components::theme::{Density, Metrics};
-        use conduit_components::views::shell::header;
-        let busy = HeaderState {
-            live_down: true,
-            computer: true,
-            side_pane: true,
-            ..plain()
-        };
-        let rooms =
-            |style: ChromeStyle, buttons: &ButtonLayout| Rooms::of(style, buttons, true, true).end;
-        for (platform, end) in [
-            ("Mac", header::EDGE),
-            (
-                "Windows",
-                header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows()),
-            ),
-            (
-                "GNOME",
-                header::EDGE + rooms(ChromeStyle::Gnome, &ButtonLayout::gnome()),
-            ),
-        ] {
-            for density in [Density::Standard, Density::Comfortable] {
-                let m = Metrics::for_density(density);
-                let plan = super::fold_header(header_items(&busy), 444., header::EDGE, end, &m);
-                let what = format!("{platform} {density:?}");
-                // Fold order, and never the warning or the pair.
-                let order = [HeaderItem::Computer, HeaderItem::SidePane];
-                assert_eq!(plan.folded, order[..plan.folded.len()].to_vec(), "{what}");
-                // More offers what folded, as the buttons read, in that order.
-                let l10n = crate::l10n::L10n::new("en");
-                let entries: Vec<String> = super::folded_entries(&plan.folded, false, &l10n)
-                    .into_iter()
-                    .map(|(label, _)| label)
-                    .collect();
-                let labels = [l10n.computer_title(), l10n.desktop_menu_show_side_pane()];
-                assert_eq!(entries, labels[..plan.folded.len()].to_vec(), "{what}");
-                assert!(plan.shown.contains(&HeaderItem::LiveConnection), "{what}");
-                assert!(
-                    plan.shown.contains(&HeaderItem::Pair(PairSecond::More)),
-                    "{what}"
-                );
-                assert!(!plan.add_more, "{what}: the pair has More");
-                // What stays fits beside the title at its least.
-                let room = 444.
-                    - header::EDGE
-                    - end
-                    - (m.glass_button + header::TITLE_GAP)
-                    - header::TITLE_MIN
-                    - header::TITLE_GAP;
-                let widths: Vec<f32> = plan
-                    .shown
-                    .iter()
-                    .map(|i| match i {
-                        HeaderItem::Pair(_) => 2. * m.glass_button - 4.,
-                        _ => m.glass_button,
-                    })
-                    .collect();
-                let used =
-                    widths.iter().sum::<f32>() + header::TRAILING_GAP * (widths.len() - 1) as f32;
-                assert!(used <= room + 0.5, "{what}: {used} in {room}");
-            }
-        }
-        // Windows' caption buttons leave no room: both fold there.
-        let m = Metrics::for_density(Density::Standard);
-        let windows = header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows());
-        let plan = super::fold_header(header_items(&busy), 444., header::EDGE, windows, &m);
-        assert_eq!(
-            plan.folded,
-            vec![HeaderItem::Computer, HeaderItem::SidePane]
-        );
-        // The same header wide again: nothing stays folded.
-        let plan = super::fold_header(header_items(&busy), 1000., header::EDGE, windows, &m);
-        assert!(plan.folded.is_empty());
-        // A temporary chat's header has no More: folding adds one.
-        let temporary = HeaderState {
-            temporary: true,
-            ..busy
-        };
-        let plan = super::fold_header(header_items(&temporary), 444., header::EDGE, windows, &m);
-        assert!(plan.add_more && !plan.folded.is_empty());
-    }
-
-    /// More's menu comes from the sidebar's row when the chat (or Hermes
-    /// session) has one; without one (opened by id before the list is read,
-    /// after a failed or reset read, another user's chat), the header shows
-    /// its own menu of its folded controls and the chat's commands, so no
-    /// action vanishes.
-    #[test]
-    fn more_falls_back_to_the_headers_own_menu_without_a_sidebar_row() {
-        use super::{MoreMenu, more_menu_route};
-        assert_eq!(more_menu_route(false, true), MoreMenu::Sidebar);
-        assert_eq!(more_menu_route(true, true), MoreMenu::Hermes);
-        assert_eq!(more_menu_route(false, false), MoreMenu::Own);
-        assert_eq!(more_menu_route(true, false), MoreMenu::Own);
-    }
-
-    /// A read-only chat's title block says so, as its model line shows.
-    #[test]
-    fn the_title_block_names_a_read_only_chat_as_such() {
-        assert_eq!(
-            title_block_label("Trip plan", "Model: Kestrel 8B", Some("Read-only")),
-            "Trip plan, Read-only, Model: Kestrel 8B"
-        );
-        assert_eq!(
-            title_block_label("Trip plan", "Model: Kestrel 8B", None),
-            "Trip plan, Model: Kestrel 8B"
-        );
-    }
-
-    fn plain() -> HeaderState {
-        HeaderState {
-            chat_open: true,
-            temporary: false,
-            saves: true,
-            read_only: false,
-            exports: false,
-            live_down: false,
-            computer: false,
-            side_pane: false,
-            switch: true,
-        }
-    }
-
-    /// The header's trailing edge (`v3-chat-light`): the glass pair, New
-    /// Chat and More, in every state but another user's chat (no menu to
-    /// offer: New Chat alone). Nothing the old toolbar had is lost: Save
-    /// Chat takes More's place in a temporary chat (as on the phone); a new
-    /// chat's More holds Temporary Chat; Live Updates, Computer and the side
-    /// pane come before the pair while they apply.
-    #[test]
-    fn every_chat_state_keeps_its_header_actions() {
-        assert_eq!(
-            header_items(&plain()),
-            vec![HeaderItem::Pair(PairSecond::More)]
-        );
-        let temporary = HeaderState {
-            temporary: true,
-            ..plain()
-        };
-        assert_eq!(
-            header_items(&temporary),
-            vec![HeaderItem::Pair(PairSecond::SaveChat)]
-        );
-        let only_temporary = HeaderState {
-            saves: false,
-            ..temporary
-        };
-        assert_eq!(header_items(&only_temporary), vec![HeaderItem::NewChat]);
-        let new_chat = HeaderState {
-            chat_open: false,
-            ..plain()
-        };
-        let no_switch = HeaderState {
-            switch: false,
-            ..new_chat
-        };
-        assert_eq!(header_items(&no_switch), vec![HeaderItem::NewChat]);
-        let new_chat = HeaderState {
-            switch: true,
-            ..no_switch
-        };
-        assert_eq!(
-            header_items(&new_chat),
-            vec![HeaderItem::Pair(PairSecond::NewChatMenu)]
-        );
-        // Another user's chat with nothing to export: New Chat alone.
-        let shared = HeaderState {
-            read_only: true,
-            ..plain()
-        };
-        assert_eq!(header_items(&shared), vec![HeaderItem::NewChat]);
-        // Another user's chat the core lets this account export: More, for
-        // Export alone (never its Computer).
-        let exportable = HeaderState {
-            read_only: true,
-            exports: true,
-            computer: true,
-            ..plain()
-        };
-        assert_eq!(
-            header_items(&exportable),
-            vec![HeaderItem::Pair(PairSecond::More)]
-        );
-        let busy = HeaderState {
-            live_down: true,
-            computer: true,
-            side_pane: true,
-            ..plain()
-        };
-        assert_eq!(
-            header_items(&busy),
-            vec![
-                HeaderItem::LiveConnection,
-                HeaderItem::Computer,
-                HeaderItem::SidePane,
-                HeaderItem::Pair(PairSecond::More),
-            ]
-        );
-        // Computer is an open chat's own: never in a new or shared one.
-        for state in [
-            HeaderState {
-                computer: true,
-                ..new_chat
-            },
-            HeaderState {
-                computer: true,
-                ..shared
-            },
-        ] {
-            assert!(!header_items(&state).contains(&HeaderItem::Computer));
-        }
-    }
-}
+mod header_tests;
 
 #[cfg(test)]
 mod title_tests {
@@ -7806,37 +7606,87 @@ mod tests {
             );
         }
 
-        /// After a failed draft read, typing and then leaving the chat
-        /// write no draft at all: the stored draft stays as it was.
-        #[gpui_kit::test]
-        fn typing_after_a_failed_draft_read_and_leaving_writes_no_draft(cx: &mut TestAppContext) {
+        fn typed_after_a_failed_read(
+            cx: &mut TestAppContext,
+        ) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
             first_read_fails(&daemon);
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
             vcx.run_until_parked();
-            // The field takes typing once the read has failed: the draft is
-            // unknown, and an unknown draft is never written.
             pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
             vcx.simulate_input("the beds");
-            vcx.run_until_parked();
+            wait_past_saves(vcx);
             assert_eq!(text_of(&pane, vcx), "the beds");
+            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+            (daemon, stores, pane, vcx)
+        }
+
+        /// After a failed draft read the field takes typing, and nothing is
+        /// written over the stored draft. Once that can be read, it is shown
+        /// above what was typed, the caret where it was, and both are stored.
+        #[gpui_kit::test]
+        fn what_is_typed_after_a_failed_draft_read_goes_below_the_draft(cx: &mut TestAppContext) {
+            let (daemon, _stores, pane, vcx) = typed_after_a_failed_read(cx);
+            daemon.once::<methods::DraftsGet>(Err(no_draft()));
+            vcx.simulate_keystrokes("left left left left");
+            for _ in 0..8 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "Pea trellis plan\n\nthe beds");
+            vcx.simulate_input("new ");
             wait_past_saves(vcx);
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            wait_past_saves(vcx);
-            assert!(
-                saves(&daemon).is_empty(),
-                "drafts were written: {:?}",
-                saves(&daemon)
+            assert_eq!(
+                saves(&daemon),
+                vec![
+                    "Pea trellis plan\n\nthe beds".to_string(),
+                    "Pea trellis plan\n\nthe new beds".to_string(),
+                ]
             );
         }
 
-        /// Back in the chat after a failed read, typed and left: the draft
-        /// is read afresh, and only what is edited now is kept (nothing
-        /// from the visit before lands later).
+        /// Spaces alone give way to the draft, wherever the caret is in them.
         #[gpui_kit::test]
-        fn a_chat_opened_again_after_a_failed_read_keeps_only_the_new_edit(
-            cx: &mut TestAppContext,
-        ) {
+        fn a_draft_read_late_takes_the_place_of_spaces(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            first_read_fails(&daemon);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "A"})));
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input("    ");
+            vcx.simulate_keystrokes("left left left left");
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "A");
+        }
+
+        /// Left before the draft could be read, what was typed is stored below
+        /// it once it can be, though the chat is not opened again.
+        #[gpui_kit::test]
+        fn what_was_typed_after_a_failed_draft_read_is_kept_on_leaving(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = typed_after_a_failed_read(cx);
+            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+            vcx.run_until_parked();
+            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "");
+            let saved = daemon.calls::<methods::DraftsSave>();
+            assert_eq!(
+                saved,
+                vec![serde_json::json!({
+                    "chatId": "c1", "text": "Pea trellis plan\n\nthe beds"
+                })]
+            );
+        }
+
+        /// Back in the chat after a failed read, typed and left: the draft is
+        /// read afresh, above what was typed, and nothing from the visit before
+        /// lands later.
+        #[gpui_kit::test]
+        fn a_chat_opened_again_after_a_failed_read_has_both(cx: &mut TestAppContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
             first_read_fails(&daemon);
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
@@ -7849,16 +7699,19 @@ mod tests {
             vcx.run_until_parked();
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
             vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
+            let both = "Pea trellis plan\n\nthe beds";
+            assert_eq!(text_of(&pane, vcx), both);
             pane.update_in(vcx, |p, window, cx| {
                 p.composer.update(cx, |c, cx| {
                     c.set_text("Pea trellis plan, north side", window, cx)
                 });
             });
-            wait_past_saves(vcx);
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
             assert_eq!(
                 saves(&daemon),
-                vec!["Pea trellis plan, north side".to_string()]
+                vec![both.to_string(), "Pea trellis plan, north side".to_string()]
             );
         }
 
@@ -7882,10 +7735,12 @@ mod tests {
             pane.update(vcx, |p, cx| {
                 p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
             });
-            wait_past_saves(vcx);
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
             assert_eq!(
                 saves(&daemon),
-                vec![String::new()],
+                vec!["Pea trellis plan\n\nthe beds".to_string(), String::new()],
                 "a sent draft came back"
             );
         }
@@ -7958,8 +7813,10 @@ mod tests {
         }
 
         mod compare_refusals;
+        mod earlier_messages;
         mod files;
         mod settings;
+        mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
 
@@ -8105,7 +7962,7 @@ mod tests {
                 "the chat made in Trips opened over the new chat in the other folder"
             );
             assert_eq!(
-                pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params.clone()),
+                pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params()),
                 settings,
                 "the other folder's settings went with the first chat"
             );

@@ -317,7 +317,7 @@ extension TurnsQueue on TurnsService {
       final agreed = earlier == null ? null : await _yesTo(earlier, session);
       if (!session.scope.isDisposed) {
         // The batch takes the chat along as it goes out, if one does.
-        queue.retryAdmission(agreed: agreed);
+        queue.retryAdmission(agreed: agreed, draftId: request.draftId);
       }
       return _publishQueue(session, force: true);
     } finally {
@@ -524,6 +524,7 @@ extension TurnsQueue on TurnsService {
     onAssistantPlaceholderCreated,
     void Function()? onCommitted,
     EarlierMessagesYes? agreed,
+    ChatSendOwner? askedBy,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -587,6 +588,7 @@ extension TurnsQueue on TurnsService {
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
                 agreed: agreed,
+                askedBy: askedBy,
                 onCommitted: onCommitted,
                 sent: sent,
               ),
@@ -643,6 +645,7 @@ extension TurnsQueue on TurnsService {
     void Function()? onCommitted,
     required Completer<void> sent,
     EarlierMessagesYes? agreed,
+    ChatSendOwner? askedBy,
   }) async {
     final pending = session.pending;
     final sending = durableSend(
@@ -650,6 +653,7 @@ extension TurnsQueue on TurnsService {
       text,
       fileIds,
       agreed: agreed,
+      askedBy: askedBy,
       attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,

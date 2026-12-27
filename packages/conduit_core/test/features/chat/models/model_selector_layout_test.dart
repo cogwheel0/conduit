@@ -1,9 +1,48 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('More Models', () {
+    // The iPhone's native sheet runs these cases too.
+    final file = File('test/fixtures/more_models_search.json');
+    final shared = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final rows = (shared['models'] as List).cast<Map<String, dynamic>>();
+    final models = [
+      for (final row in rows)
+        Model(id: row['id'] as String, name: row['name'] as String),
+    ];
+    final texts = {
+      for (final row in rows)
+        row['id']: [
+          for (final key in ['id', 'name', 'subtitle']) ?row[key] as String?,
+          ...?(row['tags'] as List?)?.cast<String>(),
+        ],
+    };
+    final layout = buildModelSelectorLayout(
+      models: models,
+      pinnedModelIds: (shared['featured'] as List).cast<String>(),
+    );
+    for (final row in (shared['cases'] as List).cast<Map<String, dynamic>>()) {
+      test(row['name'], () {
+        final query = row['query'] as String;
+        final searched = modelSelectorSearchLayout(
+          layout: layout,
+          models: models,
+          query: query,
+        );
+        check([
+          for (final model in searched.more)
+            if (modelSearchMatches(query, texts[model.id]!)) model.id,
+        ]).deepEquals((row['expected'] as List).cast<String>());
+      });
+    }
+  });
+
   final models = List<Model>.generate(
     7,
     (index) => Model(id: 'model-$index', name: 'Model $index'),

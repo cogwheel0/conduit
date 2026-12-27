@@ -405,7 +405,9 @@ fn field_with(
             d.child(
                 div()
                     .id(help_id)
-                    .when(error.is_some(), |d| d.role(Role::Alert))
+                    .when(error.is_some(), |d| {
+                        d.role(Role::Alert).aria_label(h.clone())
+                    })
                     // Heard when it appears, as the phone's field errors.
                     .child(live_text("live", error.clone(), Priority::High).attempt(attempt))
                     .text_size(px(m.small))
@@ -482,12 +484,14 @@ pub fn form_error_answered(
 
 /// A status line under a form (a test result, "Saved"), announced when it
 /// appears or changes.
+#[track_caller]
 pub fn form_note(message: impl Into<SharedString>, ok: bool, cx: &App) -> gpui_kit::Stateful<Div> {
     form_note_answered(message, ok, 0, cx)
 }
 
 /// [`form_note`] answering a request: heard again for each `attempt` (see
 /// [`field_answered`]).
+#[track_caller]
 pub fn form_note_answered(
     message: impl Into<SharedString>,
     ok: bool,
@@ -503,8 +507,10 @@ pub fn form_note_answered(
     };
     let message = message.into();
     div()
-        .id("form-note")
+        // A page can have several: each by where it is made.
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
         .role(Role::Status)
+        .aria_label(message.clone())
         .flex()
         .items_center()
         .gap(px(6.))

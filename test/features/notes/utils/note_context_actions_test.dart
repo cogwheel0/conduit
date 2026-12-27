@@ -5,8 +5,10 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,6 +93,70 @@ void main() {
     expect(labels, isNot(contains('Delete')));
     expect(labels, isNot(contains('Share Note')));
     expect(actions.any((action) => action.destructive), isFalse);
+  });
+
+  testWidgets('Copy asks for the whole note again after it could not be read', (
+    tester,
+  ) async {
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text']);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    var reached = false;
+    late BuildContext context;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          noteByIdProvider.overrideWith((ref, id) async {
+            if (!reached) throw Exception('not reached');
+            return _note().copyWith(
+              data: const NoteData(
+                content: NoteContent(md: 'High at six, low at noon'),
+              ),
+            );
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (c, r, _) {
+                context = c;
+                ref = r;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final listed = _note().copyWith(
+      meta: const {kNoteListPreviewMarkdownMetaKey: 'High at six'},
+    );
+
+    await copyNoteMarkdown(context, ref, listed);
+    reached = true;
+    if (!context.mounted) return;
+    await copyNoteMarkdown(context, ref, listed);
+
+    expect(copied.last, 'High at six, low at noon');
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 
   test('the owner is named only on someone else\'s note', () {

@@ -1,7 +1,11 @@
+import 'package:conduit_core/features/chat/views/chat_status_display.dart'
+    show kHermesRunQueuedAction;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit/features/chat/widgets/assistant_detail_header.dart';
 import 'package:conduit/features/chat/widgets/streaming_status_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_de.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
@@ -41,15 +45,29 @@ void main() {
   testWidgets('a line the core words is said in the app\'s language', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      buildHarness(
-        const [ChatStatusUpdate(action: 'sources_retrieved', count: 4)],
-        disableAnimations: true,
-        locale: const Locale('de'),
+    for (final (update, line) in [
+      (
+        const ChatStatusUpdate(action: 'sources_retrieved', count: 4),
+        '4 Quellen abgerufen',
       ),
-    );
-    await tester.pump();
-    expect(find.text('4 Quellen abgerufen'), findsOneWidget);
+      (
+        ChatStatusUpdate(
+          action: kHermesRunQueuedAction,
+          description: AppLocalizationsEn().answerErrorHermesSavedMessage,
+        ),
+        AppLocalizationsDe().answerErrorHermesSavedMessage,
+      ),
+    ]) {
+      await tester.pumpWidget(
+        buildHarness(
+          [update],
+          disableAnimations: true,
+          locale: const Locale('de'),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(line), findsOneWidget);
+    }
   });
 
   testWidgets('bottom sheet reuses header styling and renders a shared rail', (

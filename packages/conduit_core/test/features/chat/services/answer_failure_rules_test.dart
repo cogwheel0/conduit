@@ -284,6 +284,26 @@ void main() {
       ).equals('Cookie: [REDACTED]');
     });
 
+    test('are shown of a copy read without its account', () {
+      final shared = jsonDecode(
+        File('test/fixtures/transcript/error_wording.json').readAsStringSync(),
+      ) as Map;
+      for (final saved
+          in (shared['savedFailures'] as List).cast<Map<String, dynamic>>()) {
+        final shown = answerErrorText(
+          ChatMessageError(
+            content: saved['content'] as String,
+            failure: AnswerFailure(AnswerErrorCode.parse(saved['code'])!),
+          ),
+        );
+        final words = saved['words'] as String?;
+        words == null
+            ? check(because: '${saved['name']}', shown)
+                  .not((it) => it.contains('detail'))
+            : check(because: '${saved['name']}', shown).equals(words);
+      }
+    });
+
     test('cannot reorder the line they stand in', () {
       check(answerServerWords('safe \u202Egnp.exe\u2066 \u200Fend'))
           .equals('safe gnp.exe end');

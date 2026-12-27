@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "無法捨棄此錄音。請重試。",
   "recordingCaptureInterrupted": "錄音已中斷。儲存的音訊可能不完整。",
   "transcribeOnDeviceNeedsNewerIos": "需要 iOS 26 或以上版本",
+  "transcribeOnDeviceNeedsNewerAndroid": "需要 Android 12 或以上版本",
   "transcribeOnDeviceLanguageNotSupported": "此語言無法使用",
   "transcribeOnDeviceNotAvailable": "此裝置無法使用",
   "transcribeOnDeviceSpeechRecognitionOff": "已在「設定」中為 Conduit 關閉語音辨識",
@@ -182,7 +183,6 @@
   "apiUnavailable": "API 服務不可用",
   "unableToLoadImage": "無法加載圖像",
   "notAnImageFile": "不是圖像文件：{fileName}",
-  "failedToLoadImage": "無法加載圖像：{error}",
   "invalidDataUrl": "無效的數據 URL 格式",
   "failedToDecodeImage": "無法解碼圖像",
   "invalidImageFormat": "無效的圖像格式",
@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "簡體中文",
+  "chineseSimplified": "简体中文",
   "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波蘭語",
+  "polish": "Polski",
   "deleteMessagesTitle": "刪除消息",
   "deleteMessagesMessage": "刪除 {count} 條消息？",
   "@deleteMessagesMessage": {
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "語音輸入不可用",
   "failedToStartDictation": "啟動聽寫失敗",
   "noteNotFound": "找不到筆記",
+  "noteNotOnDevice": "此筆記尚未儲存到此裝置。請連線後開啟。",
+  "madeItemCanvas": "畫布",
   "untitled": "無標題",
   "today": "今天",
   "yesterday": "昨天",
@@ -1178,6 +1171,9 @@
   "recordingFailed": "錄音失敗",
   "removeFileConfirm": "從筆記中移除此檔案？",
   "fileRemoved": "檔案已移除",
+  "noteSaveFailed": "無法儲存此筆記。你的文字仍在這裡。請讓筆記保持開啟，然後再試一次。",
+  "noteRefreshFailed": "無法重新整理筆記。",
+  "noteFileRemoveFailed": "無法移除檔案。",
   "playAudio": "播放音訊",
   "removeFile": "移除檔案",
   "audioFileType": "音訊",
@@ -1446,6 +1442,8 @@
   "channelTypingMany": "多人正在輸入…",
   "channelMembers": "{count} {count, plural, =1{位成員} other{位成員}}",
   "channelMessageReply": "回覆",
+  "channelReplies": "{count, plural, other{{count} 則回覆}}",
+  "channelNoReplies": "尚無回覆",
   "channelMessageReact": "表情回應",
   "channelMessageEdit": "編輯",
   "channelMessageDelete": "刪除",
@@ -3884,6 +3882,10 @@
   "sharedLinkUnavailable": "無法開啟這個分享的對話。它可能已被刪除，或未分享給你。",
   "sharedLinkOtherAccountTitle": "另一個帳號的共享對話",
   "sharedLinkOtherAccountMessage": "此對話位於 {server}，你在那裡使用的是另一個帳號。請在「設定 › 帳號」中切換到該帳號以在此開啟，或在瀏覽器中開啟。",
+  "openLink": "開啟連結",
+  "chatLinkUnavailable": "無法開啟這個對話。它可能已被刪除，或你的帳號無權檢視。",
+  "chatLinkOtherAccountTitle": "另一個帳號的對話",
+  "chatLinkNotOnDevice": "這個對話不在此裝置上，且無法連線到 {server}。請檢查網路連線，然後再試一次。",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "深入",
   "reasoningEffortLight": "輕度",
@@ -4056,7 +4058,7 @@
   "chatForkFailed": "無法為此聊天建立分支，請再試一次。",
   "codeInterpreter": "程式碼解譯器",
   "codeInterpreterDescription": "在伺服器上執行程式碼，以分析資料並產生檔案。",
-  "codeInterpreterBrowserEngine": "此伺服器在瀏覽器中執行程式碼，Conduit 不支援。",
+  "codeInterpreterBrowserEngine": "此伺服器在網頁瀏覽器中執行程式碼，Conduit 尚不支援。",
   "codeInterpreterUnavailable": "此伺服器、帳戶或模型無法使用。",
   "folderProjectSettings": "專案設定",
   "folderProjectSettingsDescription": "此資料夾中新聊天的預設設定。伺服器會對其中的每個聊天套用其知識庫與系統提示詞。",
@@ -5552,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中傳訊息",
   "showModelNameInComposer": "在訊息框中顯示模型名稱",
   "showModelNameInComposerDescription": "空白訊息框會顯示所選模型的名稱，而非 Conduit。",
   "workspaceEditorAccountChanged": "目前登入的帳戶已變更，因此未儲存你的變更。",
@@ -5823,6 +5826,7 @@
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
   "queuedFileForAnotherModel": "{name} 是為其他模型附加的。請重新選擇該模型，或移除此檔案。",
   "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
+  "fileRefusalUploadsNotAllowed": "你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。",
   "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",
   "attachmentLeftOut": "模型未收到此聊天前面的 {name}。",
@@ -5845,7 +5849,7 @@
   "artifactSaveDeclined": "依照你的選擇，變更不會儲存。如需允許，請關閉此頁面後重新開啟。",
   "artifactSaveFailed": "有一項變更未儲存。",
   "artifactSaveTitle": "允許「{title}」儲存變更嗎？",
-  "artifactSaveMessage": "你在此頁面所做的變更會儲存在你的伺服器上，所有能開啟此頁面的人都會看到。你的選擇在關閉頁面之前有效。",
+  "artifactSaveMessage": "你在此頁面所做的變更會儲存在你的伺服器上，所有能開啟此頁面的人都會看到。有人在對話中使用此頁面時，模型也能讀取這些內容。你的選擇在關閉頁面之前有效。",
   "answerErrorUnreachable": "無法連線到 {name}。請檢查網路連線，然後再試一次。",
   "answerErrorTimedOut": "{name} 回應時間過長。請再試一次。",
   "answerErrorCutOff": "回答尚未完成就中斷了。請再試一次。",
@@ -5874,6 +5878,7 @@
   "answerErrorCallCutOff": "通話已中斷。若要繼續，請開始新的通話。",
   "answerErrorCallRefused": "語音服務未接受通話。請在設定中檢查其各個模型和語音。",
   "answerErrorServerSays": "{name} 表示：「{words}」",
+  "answerErrorProvider": "供應商",
   "labsTitle": "實驗室",
   "labsArchivedChats": "原生已存檔聊天",
   "labsFooter": "試用部分畫面的原生版本。它們可能會變更或移除。Hermes 工作階段有自己的「已存檔」清單。",
@@ -5999,6 +6004,9 @@
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",
   "savedServersUnread": "Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。",
   "webPageServersUnread": "無法顯示此頁面，因為 Conduit 無法讀取已儲存的伺服器清單。請重新啟動 Conduit。",
+  "tailscaleAlwaysNotSavedNotConnected": "未變更：「一律使用」需要 Tailscale，但 Tailscale 未連線。",
+  "tailscaleAlwaysNotSavedNotInBuild": "未變更：「一律使用」需要 Tailscale，但此建置未包含 Tailscale。",
+  "tailscaleAlwaysNotSavedNoRoute": "未變更：「一律使用」需要 Tailscale，但 Tailscale 沒有通往此伺服器的路由。",
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
@@ -6006,5 +6014,10 @@
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",
   "toolSignOutConfirm": "要登出 {tool} 嗎？再次使用時需要重新登入。",
-  "toolSignOutFailed": "無法登出。請再試一次。"
+  "toolSignOutFailed": "無法登出。請再試一次。",
+  "earlierMessagesTitle": "要將先前的訊息傳送到 {server} 嗎？",
+  "earlierMessagesMessage": "{model} 在 {server} 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。",
+  "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
+  "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
+  "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。"
 }

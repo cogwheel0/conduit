@@ -172,11 +172,29 @@ final stopLibreChatRunsOnProvider =
           ),
     );
 
-void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) {
-  ref.read(libreChatRunRegistryProvider)._stopWhere(which);
+/// Ends here the replies [stopLibreChatRunsOnProvider] stopped on the
+/// accounts it is given: their connection is gone, so the server's last word
+/// on them no longer comes.
+final endStoppedLibreChatRunsOnProvider =
+    Provider<void Function(Iterable<String> accountIds)>(
+      (ref) =>
+          (accountIds) => _forLibreChatRunRegistries(
+            ref,
+            (registry) => registry._endStopped(accountIds),
+          ),
+    );
+
+void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) =>
+    _forLibreChatRunRegistries(ref, (registry) => registry._stopWhere(which));
+
+void _forLibreChatRunRegistries(
+  Ref ref,
+  void Function(LibreChatRunRegistry registry) act,
+) {
+  act(ref.read(libreChatRunRegistryProvider));
   for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
     if (scope.isDisposed) continue;
-    scope.container.read(libreChatRunRegistryProvider)._stopWhere(which);
+    act(scope.container.read(libreChatRunRegistryProvider));
   }
 }
 
@@ -318,11 +336,7 @@ final class LibreChatRunRegistry {
     final fallback = Timer(_ref.read(libreChatStopFallbackProvider), () {
       if (run.isDone) return;
       DebugLogger.warning('stop-fallback', scope: 'librechat/turn');
-      // The cancelled requests fail as the stream winds down; nobody is
-      // listening for that any more.
-      run._subscription?.cancel().ignore();
-      if (!run._requests.isCancelled) run._requests.cancel('stopped');
-      run._settleLocally?.call();
+      _endHere(run);
     });
     final conversationId = run.conversationId;
     final streams = _ref.read(libreChatStreamClientProvider);
@@ -353,6 +367,20 @@ final class LibreChatRunRegistry {
     fallback.cancel();
     return run._overThere;
   }
+
+  /// Ends [run] without the server's last word on it.
+  void _endHere(LibreChatRun run) {
+    // The cancelled requests fail as the stream winds down; nobody is
+    // listening for that any more.
+    run._subscription?.cancel().ignore();
+    if (!run._requests.isCancelled) run._requests.cancel('stopped');
+    run._settleLocally?.call();
+  }
+
+  void _endStopped(Iterable<String> accountIds) => _runs
+      .where((run) => run._stopRequested && accountIds.contains(run.accountId))
+      .toList()
+      .forEach(_endHere);
 
   void _stopWhere(bool Function(LibreChatRun run) which) {
     for (final run in _runs.where(which).toList()) {

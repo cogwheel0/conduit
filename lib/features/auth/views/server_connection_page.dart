@@ -15,6 +15,7 @@ export '../services/server_address_service.dart';
 
 import '../../../platform/webview_cookie_helper.dart';
 
+import 'package:conduit_core/utils/error_kind.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
     show OpenWebUiWebSignInException;
@@ -70,32 +71,8 @@ import '../../profile/widgets/account_actions.dart'
         confirmChangingAddressInUse,
         confirmLeavingActiveAccount;
 
+part 'server_connection_handoff.dart';
 part 'server_connection_proxy_sign_in.dart';
-
-/// What the account sheet hands the connection page to carry on from.
-///
-/// With [authFlow], the sheet checked [config]'s server and the page goes
-/// straight on to sign-in. Without, the page connects as it opens: to
-/// [config], whose proxy wants its own sign-in, or else to the saved server
-/// [serverId].
-@immutable
-class ServerConnectionHandoff {
-  const ServerConnectionHandoff({
-    this.config,
-    this.authFlow,
-    this.serverId,
-    this.browserSignInClientId,
-  }) : assert(authFlow == null || config != null),
-       assert(config != null || serverId != null);
-
-  final ServerConfig? config;
-  final AuthFlowConfig? authFlow;
-  final String? serverId;
-
-  /// The client ID browser sign-in was turned on with, under Advanced, for
-  /// [config]; null when it was left off.
-  final String? browserSignInClientId;
-}
 
 class ServerConnectionPage extends ConsumerStatefulWidget {
   const ServerConnectionPage({
@@ -334,7 +311,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'route-edit-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -457,7 +434,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'add-account-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -983,7 +960,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           configWithCookies,
           token,
           validatedUser,
-          backendConfig,
         );
         return;
       }
@@ -1012,7 +988,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ServerConfig serverConfig,
     String token,
     User validatedUser,
-    BackendConfig backendConfig,
   ) async {
     // Committing makes the new account the active one. While another account
     // is added, that leaves the one it was added from and stops a reply still
@@ -1042,21 +1017,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           'Proxy SSO login successful',
           scope: 'auth/connection',
         );
-        try {
-          await ref.read(activeServerProvider.future);
-          await ref.read(backendConfigProvider.future);
-          await ref
-              .read(backendConfigProvider.notifier)
-              .cacheForServer(backendConfig, serverConfig.id);
-        } catch (error) {
-          // The authenticated session is authoritative; a cache warmup failure
-          // must not roll it back or make the UI report auth failure.
-          DebugLogger.warning(
-            'proxy-backend-config-cache-failed',
-            scope: 'auth/connection',
-            data: {'errorType': error.runtimeType.toString()},
-          );
-        }
+        // What the server said before is not kept: the session asks itself.
         // Navigation is handled automatically by the router when auth state
         // changes to authenticated. The router redirect will navigate to chat.
       } else {
@@ -1173,8 +1134,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       ConduitHaptics.lightImpact();
     } on ServerAddressInputException catch (error) {
       _showHeaderError(serverAddressProblemText(error.problem, l10n));
-    } catch (error) {
-      _showHeaderError(error.toString().replaceFirst('Exception: ', ''));
+    } catch (error, stackTrace) {
+      logErrorKind('mtls-file-read', error, stackTrace, scope: 'auth/mtls');
+      _showHeaderError(l10n.mutualTlsFileReadFailed);
     }
   }
 

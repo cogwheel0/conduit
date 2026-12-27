@@ -13,7 +13,37 @@ import 'platform_ui_capabilities.dart';
 /// Selection menus for document widgets that expose their own selection state.
 abstract final class AdaptiveDocumentSelectionMenu {
   /// Keeps Fleather's editing menu and adapts its read-only iOS menu.
-  static Widget richText(BuildContext context, fleather.EditorState state) {
+  ///
+  /// With [openLink], text being edited offers [openLinkLabel] where the
+  /// selection is in a link.
+  static Widget richText(
+    BuildContext context,
+    fleather.EditorState state, {
+    String? openLinkLabel,
+    ValueChanged<String>? openLink,
+  }) {
+    final link = state.widget.controller
+        .getSelectionStyle()
+        .get(fleather.ParchmentAttribute.link)
+        ?.value;
+    if (!state.widget.readOnly &&
+        link != null &&
+        openLink != null &&
+        openLinkLabel != null) {
+      return legacy.AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: state.contextMenuAnchors,
+        buttonItems: [
+          ContextMenuButtonItem(
+            label: openLinkLabel,
+            onPressed: () {
+              state.hideToolbar();
+              openLink(link);
+            },
+          ),
+          ...state.contextMenuButtonItems,
+        ],
+      );
+    }
     if (!PlatformUiCapabilities.isIOS ||
         !state.widget.readOnly ||
         !SystemContextMenu.isSupported(context)) {

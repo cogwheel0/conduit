@@ -27,6 +27,8 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show outboxDrainGateProvider;
+import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -37,6 +39,17 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 const _root = '00000000-0000-0000-0000-000000000000';
+
+/// A retry's delay is kept in whole seconds, so that a second that begins while
+/// a drain still runs can end one the drain has only just set.
+final class _StoppedClock implements SyncClock {
+  const _StoppedClock(this.now);
+
+  final DateTime now;
+
+  @override
+  int nowEpochSeconds() => now.millisecondsSinceEpoch ~/ 1000;
+}
 
 final class _Preferred extends PreferredBackendController {
   _Preferred(this.value);
@@ -190,6 +203,7 @@ void main() {
         }),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         workerManagerProvider.overrideWithValue(workers),
+        syncClockProvider.overrideWithValue(_StoppedClock(now)),
         isOnlineProvider.overrideWithValue(true),
         activeConversationProvider.overrideWith(_ActiveConversation.new),
         isAuthenticatedProvider2.overrideWithValue(false),
@@ -265,6 +279,30 @@ void main() {
     final owuiRepository = container.read(chatDatabaseRepositoryProvider);
     check(owuiRepository.hasLibreChatDatabase).isFalse();
     check(owuiRepository.hasOpenWebUiDatabase).isTrue();
+  });
+
+  test('a list LibreChat did not give is known until a pull has read it, and '
+      'is no word on Open WebUI\'s', () async {
+    var away = true;
+    fake.on(
+      'GET',
+      '/api/convos',
+      (_, _) => away
+          ? FakeLibreChatResponse.text('Not now', statusCode: 503)
+          : FakeLibreChatResponse.json({'conversations': <Object>[]}),
+    );
+    Future<bool> failed() async {
+      await container.read(primarySyncProvider).requestPull(reason: 'test');
+      return container.read(chatListFailedProvider);
+    }
+
+    check(await failed()).isTrue();
+    away = false;
+    check(await failed()).isFalse();
+    away = true;
+    check(await failed()).isTrue();
+    preferred.choose(PreferredBackend.owui);
+    check(container.read(chatListFailedProvider)).isFalse();
   });
 
   for (final (what, status, refusesRenewal) in [

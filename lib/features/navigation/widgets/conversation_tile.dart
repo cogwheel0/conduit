@@ -233,6 +233,8 @@ class ChatStyleSidebarTile extends StatefulWidget {
   final bool selected;
   final VoidCallback? onTap;
   final Widget child;
+
+  /// Stands for everything [child] shows.
   final String? semanticLabel;
   final Key? tintKey;
   final Key? pressedKey;
@@ -372,7 +374,10 @@ class _ChatStyleSidebarTileState extends State<ChatStyleSidebarTile> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: effectiveEnabled ? widget.onTap : null,
-                child: widget.child,
+                child: ExcludeSemantics(
+                  excluding: widget.semanticLabel != null,
+                  child: widget.child,
+                ),
               ),
             ),
           ),

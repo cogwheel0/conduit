@@ -250,6 +250,7 @@ typedef ChatDraftQueueSend = Future<void> Function(
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
+  ChatSendOwner? askedBy,
 });
 
 /// The send a queue's batch goes through. [durableSend] everywhere mobile
@@ -289,6 +290,7 @@ Future<void> _durableQueueSend(
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
+  ChatSendOwner? askedBy,
 }) => durableSend(
   ref,
   text,
@@ -299,14 +301,25 @@ Future<void> _durableQueueSend(
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
   onCommitted: onCommitted,
   agreed: agreed,
+  askedBy: askedBy,
 );
+
+/// What the user was asked before a batch goes, and answered.
+typedef _BatchAnswers = ({
+  EarlierMessagesYes? agreed,
+  HermesHistoryQuestion? question,
+});
 
 class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   bool _drainScheduled = false;
 
-  /// The yes given with [retryAdmission], by the queue whose next batch it is
-  /// for.
-  final Map<String, EarlierMessagesYes> _agreed = {};
+  /// What was answered before [retryAdmission], by the queue whose next batch
+  /// it is for.
+  final Map<String, _BatchAnswers> _answered = {};
+
+  /// The one draft the next batch is, by its queue: [retryAdmission] of a
+  /// refused Send Now.
+  final Map<String, String> _alone = {};
 
   /// The queues whose batch is being admitted ([_admit]). One admission runs
   /// per queue, claimed before its first wait: a drain asked for meanwhile
@@ -642,14 +655,29 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// Lets a queue whose last batch was refused try again, or one held after
   /// a failed answer go (the user's Send). [agreed] is the person's yes to what
-  /// the batch takes along, for its own send.
-  void retryAdmission({EarlierMessagesYes? agreed}) {
+  /// the batch takes along, and [question] what was asked about its Hermes chat,
+  /// both for its own send.
+  ///
+  /// With [draftId], a refused Send Now ([sendNow]) goes on: that draft alone is
+  /// the batch, and the others wait for its answer. Gone by now, nothing goes.
+  ///
+  /// With [queueId], what waits in that queue was asked about: nothing goes when
+  /// another chat's is open by now.
+  void retryAdmission({
+    EarlierMessagesYes? agreed,
+    HermesHistoryQuestion? question,
+    String? draftId,
+    String? queueId,
+  }) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
-    if (agreed == null) {
-      _agreed.remove(queue.id);
+    if (queueId != null && queue.id != queueId) return;
+    if (draftId != null && queue.draftById(draftId) == null) return;
+    _answered[queue.id] = (agreed: agreed, question: question);
+    if (draftId == null) {
+      _alone.remove(queue.id);
     } else {
-      _agreed[queue.id] = agreed;
+      _alone[queue.id] = draftId;
     }
     _replace(
       queue.id,
@@ -783,7 +811,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ];
     refuseOtherModelFiles(
       [for (final state in states) state.fileId!],
-      taken: (id) => !isDeviceDocumentId(id),
+      taken: (id) => !staysOnDevice(id, states),
       states: states,
     );
   }
@@ -917,7 +945,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         if (!dropped.contains(queue)) queue,
     ];
     for (final queue in dropped) {
-      _agreed.remove(queue.id);
+      _answered.remove(queue.id);
+      _alone.remove(queue.id);
       _releaseAttachments(queue.id, [
         for (final draft in queue.drafts) ...draft.attachmentIds,
       ]);
@@ -1010,15 +1039,17 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
     if (_holds(queue)) return;
     if (queue.admissionFailed) return;
-    // One file that is still uploading, or failed, holds the whole queue.
+    final alone = queue.draftById(_alone[queue.id] ?? '');
+    final batch = alone == null ? queue.drafts : [alone];
+    // One file that is still uploading, or failed, holds the whole batch.
     final held = ref.read(queuedDraftAttachmentsProvider);
-    if (queue.drafts.any(
+    if (batch.any(
       (draft) =>
           chatDraftReadiness(queue, draft, held) != ChatDraftReadiness.ready,
     )) {
       return;
     }
-    await _admit(queue.id, [for (final draft in queue.drafts) draft.id]);
+    await _admit(queue.id, [for (final draft in batch) draft.id]);
   }
 
   /// Commits the drafts [draftIds] of one queue as a single turn.
@@ -1034,7 +1065,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ) async {
     if (!_admitting.add(queueId)) return ChatDraftSendNowOutcome.changed;
     try {
-      return await _admitClaimed(queueId, draftIds, _agreed.remove(queueId));
+      final answers = _answered.remove(queueId);
+      // An answer for one draft is for no other.
+      final alone = _alone.remove(queueId);
+      final mayUse = alone == null || draftIds.every((id) => id == alone);
+      return await _admitClaimed(queueId, draftIds, mayUse ? answers : null);
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
@@ -1053,7 +1088,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   Future<ChatDraftSendNowOutcome> _admitClaimed(
     String queueId,
     List<String> draftIds,
-    EarlierMessagesYes? agreed,
+    _BatchAnswers? answers,
   ) async {
     // A Stop settles the visible answer before the server has answered, so the
     // response being idle says nothing about its cancellation: a turn is not
@@ -1195,7 +1230,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         attachmentStates: fileStates,
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
-        agreed: agreed,
+        agreed: answers?.agreed,
+        // The chat is the queue's own by now, checked above.
+        askedBy: answers?.question == null
+            ? null
+            : captureChatSendOwner(ref, question: answers!.question),
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,
         onCommitted: () {
           if (committed) return;

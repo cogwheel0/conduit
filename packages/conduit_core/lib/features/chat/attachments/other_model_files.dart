@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
     show getFileUrl;
@@ -31,6 +33,22 @@ bool isDeviceDocumentId(String id) =>
     id.startsWith(kDirectLocalDocumentAttachmentPrefix) ||
     id.startsWith(kDirectOpenRouterPdfAttachmentPrefix) ||
     id.startsWith(kHermesLocalDocumentIdPrefix);
+
+/// Whether [id] is a picture of [states] that was added in another chat for a
+/// model on this device. Its id is its data, which any server would take.
+bool isPictureOfAnotherChat(String id, Iterable<FileUploadState> states) =>
+    id.startsWith('data:image/') &&
+    states.any(
+      (state) =>
+          state.fileId == id &&
+          state.leftIn != null &&
+          state.attachedFor?.destination != AttachmentDestination.openWebUi &&
+          state.attachedFor?.destination != AttachmentDestination.hermes,
+    );
+
+/// Whether [id], a file of [states], stays off a server.
+bool staysOnDevice(String id, Iterable<FileUploadState> states) =>
+    isDeviceDocumentId(id) || isPictureOfAnotherChat(id, states);
 
 /// Whether no server holds [file], one of a message's: it was sent to a Hermes
 /// agent, or kept here for a model's own request. What the message says of it

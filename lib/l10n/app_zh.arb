@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "无法丢弃此录音。请重试。",
   "recordingCaptureInterrupted": "录音已中断。保存的音频可能不完整。",
   "transcribeOnDeviceNeedsNewerIos": "需要 iOS 26 或更高版本",
+  "transcribeOnDeviceNeedsNewerAndroid": "需要 Android 12 或更高版本",
   "transcribeOnDeviceLanguageNotSupported": "此语言不可用",
   "transcribeOnDeviceNotAvailable": "此设备不可用",
   "transcribeOnDeviceSpeechRecognitionOff": "已在“设置”中为 Conduit 关闭语音识别",
@@ -182,7 +183,6 @@
   "apiUnavailable": "API 服务不可用",
   "unableToLoadImage": "无法加载图像",
   "notAnImageFile": "不是图像文件：{fileName}",
-  "failedToLoadImage": "无法加载图像：{error}",
   "invalidDataUrl": "无效的数据 URL 格式",
   "failedToDecodeImage": "无法解码图像",
   "invalidImageFormat": "无效的图像格式",
@@ -249,7 +249,7 @@
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波兰语",
+  "polish": "Polski",
   "deleteMessagesTitle": "删除消息",
   "deleteMessagesMessage": "删除 {count} 条消息？",
   "@deleteMessagesMessage": {
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "语音输入不可用",
   "failedToStartDictation": "启动听写失败",
   "noteNotFound": "未找到笔记",
+  "noteNotOnDevice": "此笔记尚未保存到此设备。请连接后打开。",
+  "madeItemCanvas": "画布",
   "untitled": "无标题",
   "today": "今天",
   "yesterday": "昨天",
@@ -1178,6 +1171,9 @@
   "recordingFailed": "录音失败",
   "removeFileConfirm": "从笔记中移除此文件？",
   "fileRemoved": "文件已移除",
+  "noteSaveFailed": "无法保存此笔记。你的文字仍在这里。请保持笔记打开并重试。",
+  "noteRefreshFailed": "无法刷新笔记。",
+  "noteFileRemoveFailed": "无法移除文件。",
   "playAudio": "播放音频",
   "removeFile": "移除文件",
   "audioFileType": "音频",
@@ -1446,6 +1442,8 @@
   "channelTypingMany": "多人正在输入…",
   "channelMembers": "{count} {count, plural, =1{位成员} other{位成员}}",
   "channelMessageReply": "回复",
+  "channelReplies": "{count, plural, other{{count} 条回复}}",
+  "channelNoReplies": "暂无回复",
   "channelMessageReact": "表情回应",
   "channelMessageEdit": "编辑",
   "channelMessageDelete": "删除",
@@ -3884,6 +3882,10 @@
   "sharedLinkUnavailable": "无法打开此分享的对话。它可能已被删除，或未分享给你。",
   "sharedLinkOtherAccountTitle": "另一个账户的共享对话",
   "sharedLinkOtherAccountMessage": "此对话位于 {server}，你在那里使用的是另一个账户。请在“设置 › 账户”中切换到该账户以在此打开，或在浏览器中打开。",
+  "openLink": "打开链接",
+  "chatLinkUnavailable": "无法打开此对话。它可能已被删除，或你的账户无权查看。",
+  "chatLinkOtherAccountTitle": "另一个账户的对话",
+  "chatLinkNotOnDevice": "此对话不在此设备上，且无法连接到 {server}。请检查网络连接，然后重试。",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "深度",
   "reasoningEffortLight": "轻度",
@@ -4056,7 +4058,7 @@
   "chatForkFailed": "无法为此聊天创建分支，请重试。",
   "codeInterpreter": "代码解释器",
   "codeInterpreterDescription": "在服务器上运行代码，以分析数据并生成文件。",
-  "codeInterpreterBrowserEngine": "此服务器在浏览器中运行代码，Conduit 不支持。",
+  "codeInterpreterBrowserEngine": "此服务器在网页浏览器中运行代码，Conduit 暂不支持。",
   "codeInterpreterUnavailable": "此服务器、账户或模型不可用。",
   "folderProjectSettings": "项目设置",
   "folderProjectSettingsDescription": "此文件夹中新聊天的默认设置。服务器会对其中的每个聊天应用其知识库和系统提示词。",
@@ -5552,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中发消息",
   "showModelNameInComposer": "在消息框中显示模型名称",
   "showModelNameInComposerDescription": "空消息框将显示所选模型的名称，而不是 Conduit。",
   "workspaceEditorAccountChanged": "已登录的账户发生了变化，因此未保存你的更改。",
@@ -5823,6 +5826,7 @@
   "fileRefusalAttachedElsewhere": "Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。",
   "queuedFileForAnotherModel": "{name} 是为其他模型附加的。请重新选择该模型，或移除此文件。",
   "fileRefusalAttachedForAnotherModel": "{name} 是为其他模型附加的。请将其移除，然后重新附加。",
+  "fileRefusalUploadsNotAllowed": "你的 Open WebUI 账户不能添加文件。请联系管理员。",
   "fileRefusalNotSentWithEdit": "编辑消息时无法将 {name} 发送给此模型。请附加该文件并发送新消息。",
   "fileRefusalNotRegenerated": "“重新生成”无法再次发送文件。请附上文件重新发送消息。",
   "attachmentLeftOut": "模型未收到此聊天前面的 {name}。",
@@ -5845,7 +5849,7 @@
   "artifactSaveDeclined": "按照你的选择，更改不会保存。如需允许，请关闭此页面后重新打开。",
   "artifactSaveFailed": "有一项更改未保存。",
   "artifactSaveTitle": "允许“{title}”保存更改吗？",
-  "artifactSaveMessage": "你在此页面所做的更改会保存在你的服务器上，所有能打开此页面的人都会看到。你的选择在关闭页面之前有效。",
+  "artifactSaveMessage": "你在此页面所做的更改会保存在你的服务器上，所有能打开此页面的人都会看到。有人在对话中使用此页面时，模型也能读取这些内容。你的选择在关闭页面之前有效。",
   "answerErrorUnreachable": "无法连接到 {name}。请检查网络连接，然后重试。",
   "answerErrorTimedOut": "{name} 响应时间过长。请重试。",
   "answerErrorCutOff": "回答未完成就中断了。请重试。",
@@ -5874,6 +5878,7 @@
   "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
   "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
+  "answerErrorProvider": "提供商",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
   "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
@@ -5999,6 +6004,9 @@
   "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
   "savedServersUnread": "Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。",
   "webPageServersUnread": "无法显示此页面，因为 Conduit 无法读取已保存的服务器列表。请重启 Conduit。",
+  "tailscaleAlwaysNotSavedNotConnected": "未更改：“始终使用”需要 Tailscale，但 Tailscale 未连接。",
+  "tailscaleAlwaysNotSavedNotInBuild": "未更改：“始终使用”需要 Tailscale，但此构建未包含 Tailscale。",
+  "tailscaleAlwaysNotSavedNoRoute": "未更改：“始终使用”需要 Tailscale，但 Tailscale 没有到此服务器的路由。",
   "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。此服务器网页中的部分实时视频无法使用。",
   "toolSignInNotSetUp": "此工具的登录未在服务器上正确设置。请联系管理员。",
   "toolSignInMessageSentWithout": "{tool} 需要你登录，因此消息已在不使用该工具的情况下发送。",
@@ -6006,5 +6014,10 @@
   "toolSignInsDescription": "你在此服务器上自行登录的工具",
   "toolSignInsNone": "你未登录任何工具。",
   "toolSignOutConfirm": "要退出登录 {tool} 吗？再次使用时需要重新登录。",
-  "toolSignOutFailed": "无法退出登录。请重试。"
+  "toolSignOutFailed": "无法退出登录。请重试。",
+  "earlierMessagesTitle": "要将之前的消息发送到 {server} 吗？",
+  "earlierMessagesMessage": "{model} 在 {server} 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。",
+  "earlierMessagesStaysTemporary": "此聊天仍为临时聊天。",
+  "earlierMessagesDocuments": "文档的文本会保留在此设备上。",
+  "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。"
 }

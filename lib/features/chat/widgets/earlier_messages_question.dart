@@ -1,0 +1,122 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../l10n/app_localizations.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/themed_dialogs.dart';
+import 'chat_backend_not_ready_notice.dart';
+import 'temporary_chat_refused_notice.dart';
+
+/// Runs [turn] and, where it would take what a Direct or Apple model was told in
+/// a temporary chat to the account's server ([EarlierMessagesNotSent]), asks
+/// first: after a yes [turn] runs again with it, and takes the chat along as its
+/// own last step. Returns whether it ran; after a no it did not, and nothing
+/// changed. An account that may not have the chat is not asked about, but told
+/// so ([TemporaryChatCannotGoOnException]), and it did not run either. What else
+/// refuses it is thrown as it is.
+///
+/// Where [context]'s own notices would be hidden, [tell] says them, and answers
+/// whether it did. [onAsk] runs before the question shows.
+///
+/// Through [container], which outlives the widget that asks: the page is drawn
+/// again under the chat's new id.
+Future<bool> runAskingForEarlierMessages(
+  BuildContext context,
+  ProviderContainer container,
+  Future<void> Function(EarlierMessagesYes? agreed) turn, {
+  void Function()? onAsk,
+  bool Function(String message)? tell,
+}) async {
+  EarlierMessagesYes? agreed;
+  while (true) {
+    try {
+      await turn(agreed);
+      return true;
+    } on EarlierMessagesNotSent catch (refusal) {
+      onAsk?.call();
+      if (!context.mounted) return false;
+      agreed = await _yesTo(context, container, refusal.earlier, tell);
+      if (agreed == null) return false;
+    } on TemporaryChatCannotGoOnException catch (refusal) {
+      if (!context.mounted) return false;
+      final words = AppLocalizations.of(context)!.temporaryChatCannotGoOn;
+      if (!(tell?.call(words) ?? false)) {
+        showTemporaryChatRefused(context, refusal);
+      }
+      return false;
+    }
+  }
+}
+
+Future<EarlierMessagesYes?> _yesTo(
+  BuildContext context,
+  ProviderContainer container,
+  EarlierMessages earlier,
+  bool Function(String message)? tell,
+) async {
+  final l10n = AppLocalizations.of(context)!;
+  if (!await ThemedDialogs.confirm(
+    context,
+    title: l10n.earlierMessagesTitle(_serverOf(earlier)),
+    message: earlierMessagesQuestion(
+      l10n,
+      earlier,
+      staysTemporary: !container.read(temporaryChatEnforcedProvider),
+    ),
+    confirmText: l10n.send,
+  )) {
+    return null;
+  }
+  final yes = EarlierMessagesYes(earlier);
+  try {
+    // Its waits here, where what they meet can be said.
+    await readyToTakeEarlierMessages(container, yes);
+    return yes;
+  } on ChatBackendNotReadyException catch (error) {
+    if (!context.mounted) return null;
+    if (!(tell?.call(chatBackendNotReadyMessage(l10n, error.reason)) ??
+        false)) {
+      showChatBackendNotReady(context, error.reason);
+    }
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'earlier-messages-not-ready',
+      scope: 'chat/temporary',
+      error: error.runtimeType,
+      stackTrace: stackTrace,
+    );
+    if (context.mounted && !(tell?.call(l10n.errorMessage) ?? false)) {
+      AdaptiveSnackBar.show(
+        context,
+        message: l10n.errorMessage,
+        type: AdaptiveSnackBarType.error,
+      );
+    }
+  }
+  return null;
+}
+
+String _serverOf(EarlierMessages earlier) => switch (earlier.serverHost) {
+  final host? => '${earlier.server} ($host)',
+  null => earlier.server,
+};
+
+/// Which model the turn is on, and that the chat's messages go to its server.
+String earlierMessagesGoTo(AppLocalizations l10n, EarlierMessages earlier) =>
+    l10n.earlierMessagesMessage(earlier.model, _serverOf(earlier));
+
+/// What the question says under its title. [staysTemporary]: said unless the
+/// account's chats all are.
+String earlierMessagesQuestion(
+  AppLocalizations l10n,
+  EarlierMessages earlier, {
+  required bool staysTemporary,
+}) => [
+  earlierMessagesGoTo(l10n, earlier),
+  if (staysTemporary) l10n.earlierMessagesStaysTemporary,
+  if (earlier.hasDocuments) l10n.earlierMessagesDocuments,
+].join(' ');

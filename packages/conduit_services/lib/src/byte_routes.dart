@@ -827,7 +827,9 @@ final class ProtocolByteRoutes {
   /// `POST /transcribe` -- a recording, as text. The body is the
   /// recording and nothing else; its type is the content type. The query
   /// may name the engine (`engine=server|local`) and the chat's model
-  /// (`model=`), whose backend transcribes on the server.
+  /// (`model=`), whose backend transcribes on the server, or the stored chat
+  /// alone (`chatId=`), whose own model says it. `note=true`: a note's audio.
+  /// Refused, unread, for another account than the one in use.
   Future<ByteResponse> _transcribe(ByteRequest request) async {
     final dictation = _services()?.dictation;
     if (dictation == null) {
@@ -844,12 +846,18 @@ final class ProtocolByteRoutes {
     // The account the request began under: audio still arriving when
     // another signs in never goes to the next account's backend.
     final session = dictation.session();
+    if (_accountNamedIn(request) case final named?
+        when !dictation.goesTo(named)) {
+      return _forAnotherAccount();
+    }
     try {
       final transcript = await dictation.transcribe(
         await _collect(request.read()),
         contentType: request.headers['content-type'],
         engine: _nonEmpty(query['engine']),
         modelId: _nonEmpty(query['model']),
+        chatId: _nonEmpty(query['chatId']),
+        forNote: query['note'] == 'true',
         session: session,
       );
       return ByteResponse(

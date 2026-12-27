@@ -363,6 +363,22 @@ final accountPermissionsProvider =
       AccountPermissions.new,
     );
 
+/// How long what comes from outside the app waits, as the app starts, to hear
+/// what the account may do.
+const Duration kAccountPermissionsWait = Duration(seconds: 3);
+
+/// Completes once the server has said what this account may do, or could not be
+/// asked, and after [kAccountPermissionsWait] at the latest: until it has said
+/// so, nothing counts as switched off.
+Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
+  if (read(accountPermissionsProvider) != null) return;
+  try {
+    await read(userPermissionsProvider.future).timeout(kAccountPermissionsWait);
+  } on Object {
+    // Unknown, as before.
+  }
+}
+
 class AccountPermissions extends Notifier<Map<String, dynamic>?> {
   Object? _session;
   Map<String, dynamic>? _said;
@@ -747,7 +763,8 @@ final foldersAvailableProvider = Provider<bool>((ref) {
 });
 
 /// Tracks whether the notes feature is enabled on the server.
-/// Set to false when the server returns 401 or 403 for the notes endpoint.
+/// Set to false when the server refuses the account its notes
+/// ([FeatureRefusals.refusesTheFeature]), not while its session has ended.
 final notesFeatureEnabledProvider =
     NotifierProvider<NotesFeatureEnabledNotifier, bool>(
       NotesFeatureEnabledNotifier.new,
@@ -769,7 +786,7 @@ class NotesFeatureEnabledNotifier extends Notifier<bool> {
 }
 
 /// Tracks whether the Channels feature is enabled on the server.
-/// Set to false when the server returns 401 or 403 for the channels endpoint.
+/// Set to false when the server refuses the account its channels, as for notes.
 final channelsFeatureEnabledProvider =
     NotifierProvider<ChannelsFeatureEnabledNotifier, bool>(
       ChannelsFeatureEnabledNotifier.new,

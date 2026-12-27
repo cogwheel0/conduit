@@ -16,8 +16,7 @@ import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
-import '../../navigation/widgets/chats_drawer.dart'
-    show sidebarSectionDisclosureIcon;
+import '../../navigation/widgets/sidebar_disclosure.dart';
 import '../../navigation/widgets/conversation_tile.dart';
 import 'hermes_list_load_error.dart';
 import 'hermes_room_avatars.dart';
@@ -194,7 +193,7 @@ class HermesRoomTile extends ConsumerWidget {
     return ChatStyleSidebarTile(
       key: ValueKey<String>('hermes-room-tile-${room.id}'),
       selected: selected,
-      semanticLabel: room.name,
+      semanticLabel: '${room.name}. $subtitle',
       onTap: () => openHermesRoom(context, room.id),
       child: SidebarListTileContent(
         title: room.name,

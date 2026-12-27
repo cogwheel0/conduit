@@ -19,8 +19,9 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use chrono::{Datelike as _, Local, NaiveDate, TimeZone as _};
+use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
@@ -44,6 +45,7 @@ use super::model::{TimelineRow, channel_rows, initials, splice_range, thread_row
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::channel::ChannelStore;
 use crate::views::dates::{self, Form};
+use crate::views::timeline_days::{DayChanged, StuckDay, day_row};
 
 /// The avatar's size, and the gutter it sits in.
 pub const AVATAR: f32 = 32.;
@@ -66,6 +68,7 @@ pub struct ChannelTimeline {
     pane: WeakEntity<ChannelPane>,
     pub source: Source,
     list: ListState,
+    pub(super) stuck: Entity<StuckDay>,
     rows: Vec<TimelineRow>,
     keys: Vec<String>,
     /// The message version each row was measured at.
@@ -104,6 +107,7 @@ impl ChannelTimeline {
             let near_top = event.visible_range.start <= 1;
             let at_end = event.visible_range.end >= event.count;
             let _ = weak.update(cx, |t, cx| {
+                t.stuck.update(cx, |s, cx| s.moved(cx));
                 if t.away == at_end {
                     t.away = !at_end;
                     cx.notify();
@@ -114,7 +118,12 @@ impl ChannelTimeline {
             });
         });
         let this_view = cx.entity().downgrade();
+        let stuck = cx.new(|cx| StuckDay::new(list.clone(), cx));
         let subscriptions = vec![
+            cx.subscribe(&stuck, |this, _, _: &DayChanged, cx| {
+                this.seen = u64::MAX;
+                this.sync(cx);
+            }),
             cx.observe(&store, |this, _, cx| this.sync(cx)),
             // Esc in the edit field cancels the edit, ahead of the window's
             // own Esc (Stop Generating), which would take it first.
@@ -150,6 +159,7 @@ impl ChannelTimeline {
             pane,
             source,
             list,
+            stuck,
             rows: vec![],
             keys: vec![],
             versions: vec![],
@@ -219,6 +229,7 @@ impl ChannelTimeline {
                 &store.app_replies,
                 store.list.has_older,
                 store.loaded,
+                &Local::now(),
             ),
             Source::Thread(parent) => match &store.thread {
                 Some(thread) if &thread.parent_id == parent => thread_rows(
@@ -226,6 +237,7 @@ impl ChannelTimeline {
                     thread.list.messages(),
                     &store.app_replies,
                     thread.list.has_older,
+                    &Local::now(),
                 ),
                 _ => vec![],
             },
@@ -282,6 +294,12 @@ impl ChannelTimeline {
                 self.list.remeasure_items(i..i + 1);
             }
         }
+        self.stuck.update(cx, |s, _| {
+            s.set_rows(rows.iter().map(|row| match row {
+                TimelineRow::Day(day) => Some(*day),
+                _ => None,
+            }))
+        });
         self.rows = rows;
         self.keys = keys;
         self.versions = versions;
@@ -1168,6 +1186,7 @@ impl Render for ChannelTimeline {
                     gpui_kit::linear_color_stop(with_alpha(content, 0.), 1.),
                 ),
             ))
+            .child(self.stuck.clone())
             .children(jump)
     }
 }
@@ -1277,7 +1296,7 @@ fn older_failed_row(
                 .role(Role::Status)
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
-                .child(SharedString::from(l.desktop_channel_older_failed())),
+                .says(SharedString::from(l.desktop_channel_older_failed())),
         )
         .child(
             conduit_components::views::kit::Button::new("older-retry", l.desktop_try_again())
@@ -1303,54 +1322,6 @@ fn empty_row(l: &L10n, t: &ConduitTheme) -> AnyElement {
                 .text_color(t.roles.text_subtle)
                 .child(SharedString::from(l.channel_no_messages())),
         )
-        .into_any_element()
-}
-
-/// What a day heading says: Today, Yesterday, the weekday within the week,
-/// then the long date.
-pub fn day_title(day: NaiveDate, l: &L10n) -> String {
-    let today = Local::now().date_naive();
-    let ago = (today - day).num_days();
-    match ago {
-        0 => l.today(),
-        1 => l.yesterday(),
-        2..=6 => l.desktop_weekday_long(&day.weekday().number_from_monday().to_string()),
-        _ => {
-            let noon = day.and_hms_opt(12, 0, 0).unwrap_or_default();
-            let ms = Local
-                .from_local_datetime(&noon)
-                .earliest()
-                .map(|t| t.timestamp_millis())
-                .unwrap_or(0);
-            dates::format(ms, Form::LongDate, l.locale())
-        }
-    }
-}
-
-fn day_row(day: NaiveDate, l: &L10n, t: &ConduitTheme) -> AnyElement {
-    let r = t.roles;
-    let title = day_title(day, l);
-    div()
-        .id(ElementId::Name(format!("day-{day}").into()))
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(SharedString::from(title.clone()))
-        .px(px(16.))
-        .pt(px(14.))
-        .pb(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(div().flex_1().h(px(1.)).bg(r.divider))
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(t.metrics.caption))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(SharedString::from(title)),
-        )
-        .child(div().flex_1().h(px(1.)).bg(r.divider))
         .into_any_element()
 }
 

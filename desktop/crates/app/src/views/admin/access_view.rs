@@ -11,7 +11,7 @@ use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div,
 use super::AdminWindow;
 use super::access::Said;
 use super::groups::{GroupRead, ReadFailed};
-use super::groups_view::failed_pane;
+use super::panes::failed_pane;
 use crate::l10n::ActiveL10n as _;
 
 impl AdminWindow {
@@ -79,7 +79,7 @@ impl AdminWindow {
         let unanswered_said = pane.said == Some(Said::Unanswered);
         // The session ended under the last read: said, with Try Again.
         let unanswered = |retry: conduit_components::views::kit::ClickHandler| {
-            super::message_pane(
+            super::panes::message_pane(
                 l.desktop_admin_access_unanswered(),
                 Some((l.desktop_try_again(), retry)),
                 &t,

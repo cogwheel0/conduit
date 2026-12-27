@@ -71,6 +71,9 @@ enum FileRefusalReason {
   /// editor cannot change.
   notSentWithEdit,
 
+  /// The Open WebUI account may not add files.
+  uploadsNotAllowed,
+
   /// An answer to a message with files, asked for again.
   notRegenerated,
 }
@@ -162,6 +165,7 @@ String fileRefusalStoredText(FileRefusal refusal) {
     FileRefusalReason.attachedForAnotherModel =>
       words.fileRefusalAttachedForAnotherModel(name),
     FileRefusalReason.notSentWithEdit => words.fileRefusalNotSentWithEdit(name),
+    FileRefusalReason.uploadsNotAllowed => words.fileRefusalUploadsNotAllowed,
     FileRefusalReason.notRegenerated => words.fileRefusalNotRegenerated,
   };
 }

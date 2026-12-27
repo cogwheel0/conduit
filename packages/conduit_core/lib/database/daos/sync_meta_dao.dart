@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -231,4 +233,17 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   Future<void> setNotesLastFullReconcileAt(int epochSeconds) {
     return setValue('notes_last_full_reconcile_at', '$epochSeconds');
   }
+
+  /// The notes the last full list named for [account] that are still to be
+  /// read, in the order to ask for them.
+  Future<List<String>> getNotesStillToRead(String? account) async =>
+      switch (jsonDecode(
+        await getValue('notes_still_to_read:${account ?? ''}') ?? '[]',
+      )) {
+        final List<dynamic> ids => ids.whereType<String>().toList(),
+        _ => const [],
+      };
+
+  Future<void> setNotesStillToRead(String? account, List<String> ids) =>
+      setValue('notes_still_to_read:${account ?? ''}', jsonEncode(ids));
 }

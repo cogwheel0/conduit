@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "No se pudo descartar esta grabación. Vuelve a intentarlo.",
   "recordingCaptureInterrupted": "Grabación interrumpida. El audio guardado puede estar incompleto.",
   "transcribeOnDeviceNeedsNewerIos": "Requiere iOS 26 o posterior",
+  "transcribeOnDeviceNeedsNewerAndroid": "Requiere Android 12 o posterior",
   "transcribeOnDeviceLanguageNotSupported": "No disponible para este idioma",
   "transcribeOnDeviceNotAvailable": "No disponible en este dispositivo",
   "transcribeOnDeviceSpeechRecognitionOff": "El reconocimiento de voz está desactivado para Conduit en Ajustes",
@@ -182,7 +183,6 @@
   "apiUnavailable": "Servicio de API no disponible",
   "unableToLoadImage": "No se puede cargar la imagen",
   "notAnImageFile": "No es un archivo de imagen: {fileName}",
-  "failedToLoadImage": "No se pudo cargar la imagen: {error}",
   "invalidDataUrl": "Formato de URL de datos inválido",
   "failedToDecodeImage": "No se pudo decodificar la imagen",
   "invalidImageFormat": "Formato de imagen inválido",
@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "Chino (simplificado)",
-  "chineseTraditional": "Chino (tradicional)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "Polaco",
+  "polish": "Polski",
   "deleteMessagesTitle": "Eliminar mensajes",
   "deleteMessagesMessage": "{count, plural, one{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "Entrada de voz no disponible",
   "failedToStartDictation": "Error al iniciar el dictado",
   "noteNotFound": "Nota no encontrada",
+  "noteNotOnDevice": "Esta nota aún no está en este dispositivo. Conéctate para abrirla.",
+  "madeItemCanvas": "Lienzo",
   "untitled": "Sin título",
   "today": "Hoy",
   "yesterday": "Ayer",
@@ -1178,6 +1171,9 @@
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",
+  "noteSaveFailed": "No se pudo guardar esta nota. Tu texto sigue aquí. Mantén la nota abierta e inténtalo de nuevo.",
+  "noteRefreshFailed": "No se pudo actualizar la nota.",
+  "noteFileRemoveFailed": "No se pudo quitar el archivo.",
   "playAudio": "Reproducir audio",
   "removeFile": "Eliminar archivo",
   "audioFileType": "Audio",
@@ -1446,6 +1442,8 @@
   "channelTypingMany": "Varias personas están escribiendo…",
   "channelMembers": "{count} {count, plural, =1{miembro} other{miembros}}",
   "channelMessageReply": "Responder",
+  "channelReplies": "{count, plural, =1{1 respuesta} other{{count} respuestas}}",
+  "channelNoReplies": "Aún no hay respuestas",
   "channelMessageReact": "Reaccionar",
   "channelMessageEdit": "Editar",
   "channelMessageDelete": "Eliminar",
@@ -3884,6 +3882,10 @@
   "sharedLinkUnavailable": "No se puede abrir este chat compartido. Puede que se haya eliminado o que no se haya compartido contigo.",
   "sharedLinkOtherAccountTitle": "Chat compartido en otra cuenta",
   "sharedLinkOtherAccountMessage": "Este chat está en {server}, donde usas otra cuenta. Cambia a ella en Ajustes › Cuentas para abrir el chat aquí, o ábrelo en tu navegador.",
+  "openLink": "Abrir enlace",
+  "chatLinkUnavailable": "No se puede abrir este chat. Puede que se haya eliminado o que tu cuenta no pueda verlo.",
+  "chatLinkOtherAccountTitle": "Chat en otra cuenta",
+  "chatLinkNotOnDevice": "Este chat no está en este dispositivo y no se pudo conectar con {server}. Comprueba tu conexión e inténtalo de nuevo.",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Profundo",
   "reasoningEffortLight": "Ligero",
@@ -4056,7 +4058,7 @@
   "chatForkFailed": "No se pudo bifurcar este chat. Inténtalo de nuevo.",
   "codeInterpreter": "Intérprete de código",
   "codeInterpreterDescription": "Ejecuta código en el servidor para analizar datos y crear archivos.",
-  "codeInterpreterBrowserEngine": "Este servidor ejecuta el código en el navegador, algo que Conduit no puede hacer.",
+  "codeInterpreterBrowserEngine": "Este servidor ejecuta el código en el navegador web, algo que Conduit todavía no puede hacer.",
   "codeInterpreterUnavailable": "No disponible para este servidor, cuenta o modelo.",
   "folderProjectSettings": "Ajustes del proyecto",
   "folderProjectSettingsDescription": "Valores predeterminados para los chats nuevos de esta carpeta. El servidor aplica sus conocimientos y el prompt del sistema a cada chat de la carpeta.",
@@ -5552,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Mensaje en {folderName}",
   "showModelNameInComposer": "Mostrar el nombre del modelo en el cuadro de mensaje",
   "showModelNameInComposerDescription": "El cuadro de mensaje vacío muestra el nombre del modelo seleccionado en lugar de Conduit.",
   "workspaceEditorAccountChanged": "La cuenta con la sesión iniciada ha cambiado, así que tu cambio no se guardó.",
@@ -5823,6 +5826,7 @@
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
   "queuedFileForAnotherModel": "{name} se adjuntó para otro modelo. Vuelve a elegir ese modelo o quita el archivo.",
   "fileRefusalAttachedForAnotherModel": "{name} se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.",
+  "fileRefusalUploadsNotAllowed": "Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador.",
   "fileRefusalNotSentWithEdit": "{name} no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",
   "attachmentLeftOut": "El modelo no recibió {name}, enviado antes en el chat.",
@@ -5845,7 +5849,7 @@
   "artifactSaveDeclined": "Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.",
   "artifactSaveFailed": "Un cambio no se guardó.",
   "artifactSaveTitle": "¿Permitir que «{title}» guarde cambios?",
-  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página.",
+  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. También puede leerlo un modelo cuando alguien usa la página en un chat. Tu respuesta vale hasta que cierres la página.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",
@@ -5874,6 +5878,7 @@
   "answerErrorCallCutOff": "La llamada se cortó. Inicia otra para seguir.",
   "answerErrorCallRefused": "El servicio de voz no aceptó la llamada. Comprueba sus modelos y su voz en Ajustes.",
   "answerErrorServerSays": "{name} dice: «{words}»",
+  "answerErrorProvider": "este proveedor",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",
   "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Hermes mantienen su propia lista de Archivado.",
@@ -5999,6 +6004,9 @@
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "savedServersUnread": "Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.",
   "webPageServersUnread": "No se puede mostrar esta página porque Conduit no pudo leer tu lista de servidores guardados. Reinicia Conduit.",
+  "tailscaleAlwaysNotSavedNotConnected": "Sin cambios: Siempre necesita Tailscale, y Tailscale no está conectado.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Sin cambios: Siempre necesita Tailscale, que no está incluido en esta compilación.",
+  "tailscaleAlwaysNotSavedNoRoute": "Sin cambios: Siempre necesita Tailscale, pero Tailscale no tiene ninguna ruta a este servidor.",
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto. Algunos vídeos en directo en sus páginas web no funcionan.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
   "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
@@ -6006,5 +6014,10 @@
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",
   "toolSignOutConfirm": "¿Cerrar sesión en {tool}? Para volver a usarla, tendrás que iniciar sesión.",
-  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
+  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+  "earlierMessagesTitle": "¿Enviar los mensajes anteriores a {server}?",
+  "earlierMessagesMessage": "{model} se ejecuta en {server}. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat.",
+  "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
+  "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo.",
+  "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo."
 }

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -112,6 +113,49 @@ void main() {
     // A Direct model with no Voice Provider never goes to another backend.
     expect(status.serverAvailable, isFalse);
     expect(status.serverSource, isNull);
+  });
+
+  test('whisper with an English-only model listens in English, whatever '
+      'language is chosen', () async {
+    final whisper = _Whisper();
+    final voice = VoiceService(runtime.container, local: whisper);
+    final dictation = DictationService(runtime.container, voice: voice);
+    addTearDown(() async {
+      await voice.save(const VoiceSettingsEdit(sttEngine: 'server'));
+      await settings().setSttLanguageCode('de');
+      await settings().setSttPreference(SttPreference.serverOnly);
+    });
+    await settings().setSttPreference(SttPreference.serverOnly);
+    for (final (engine, model, chosen, language) in [
+      ('local', 'base.en', null, 'en'),
+      ('local', 'base.en', 'de', 'en'),
+      ('local', 'base', null, null),
+      ('local', 'base', 'de', 'de'),
+      // Not whisper's to say, though its model is there.
+      ('server', 'base.en', null, null),
+      ('server', 'base.en', 'de', 'de'),
+    ]) {
+      final what = '$engine, $model, chosen: $chosen';
+      await voice.save(VoiceSettingsEdit(sttEngine: engine, localModel: model));
+      await settings().setSttLanguageCode(chosen);
+      final status = await dictation.status(DictationTarget(modelId: modelId));
+      expect(status.language, language, reason: what);
+      if (engine != 'local') continue;
+      await dictation.transcribe(
+        pcm16Wav(pcm(0.5)),
+        contentType: 'audio/wav',
+        engine: engine,
+      );
+      expect(whisper.told.removeLast(), language, reason: what);
+    }
+
+    // This computer's own recognizer has the language chosen, too.
+    await voice.save(
+      const VoiceSettingsEdit(sttEngine: 'local', localModel: 'base.en'),
+    );
+    await settings().setSttPreference(SttPreference.deviceOnly);
+    final status = await dictation.status(DictationTarget(modelId: modelId));
+    expect((status.engine, status.language), ('device', 'de'));
   });
 
   test('a Direct chat transcribes through its Voice Provider', () async {
@@ -246,6 +290,127 @@ void main() {
       RecordingRef(id: id, folderId: 'dictation-folder'),
     );
     expect(after.recordings, isEmpty);
+  });
+
+  test('audio goes to its own chat\'s or note\'s backend when no model is '
+      'named, or to none, whatever is selected elsewhere', () async {
+    final direct = DirectService(runtime.container);
+    final other = await FakeOpenAi.start();
+    addTearDown(other.close);
+    final listed = await direct.save(
+      DirectConnectionEdit(
+        name: 'Other',
+        kind: DirectKind.openai,
+        baseUrl: other.baseUrl,
+        manualModelIds: const <String>['other-model'],
+      ),
+    );
+    final otherConnection = listed.connections
+        .firstWhere((c) => c.name == 'Other')
+        .id;
+    await settings().setDirectVoiceProvider(
+      DirectVoiceProviderSettings(
+        profileId: connectionId,
+        transcriptionModel: 'whisper-1',
+      ),
+    );
+    final models = ModelsService(runtime.container);
+    final otherModel = (await models.list()).models
+        .firstWhere((m) => m.connection == 'Other')
+        .id;
+    final turns = TurnsService(runtime.container, EventBus());
+    addTearDown(turns.dispose);
+    Future<RecordingTranscribe> recordedIn(String model) async {
+      final chatId = (await turns.send(
+        SendTurn(model: model, text: 'Any herons?'),
+      )).chatId;
+      final target = RecordingTarget(chatId: chatId);
+      final id = (await recordings.begin(target, sessionId: 'w')).id!;
+      await recordings.append(
+        RecordingChunk(id: id, pcm: base64Encode(pcm(1))),
+      );
+      await recordings.close(RecordingRef(id: id));
+      return RecordingTranscribe(id: id, chatId: chatId);
+    }
+
+    final refused = throwsA(
+      isA<RpcError>().having(
+        (e) => e.code,
+        'code',
+        ConduitErrorCodes.unsupported,
+      ),
+    );
+
+    // Try Again on a recording, the words said just now, and what the window
+    // is offered before.
+    Future<void> heardBy(FakeOpenAi? backend, RecordingTranscribe kept) async {
+      final before = [
+        provider.transcriptions.length,
+        other.transcriptions.length,
+      ];
+      for (final transcribe in [
+        () => recordings.transcribe(kept),
+        () => dictation.transcribe(
+          pcm16Wav(pcm(0.5)),
+          engine: 'server',
+          chatId: kept.chatId,
+        ),
+      ]) {
+        if (backend != null) {
+          expect((await transcribe()).text, 'A fake transcript.');
+        } else {
+          await expectLater(transcribe(), refused);
+        }
+      }
+      expect(
+        [provider.transcriptions.length, other.transcriptions.length],
+        [before[0] + (backend == provider ? 2 : 0), before[1]],
+      );
+      final offered = await dictation.status(
+        DictationTarget(chatId: kept.chatId),
+      );
+      expect(offered.serverAvailable, backend != null);
+    }
+
+    final here = await recordedIn(modelId);
+    final gone = await recordedIn(otherModel);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'elsewhere', name: 'Elsewhere'));
+    addTearDown(() => models.select(modelId));
+    await heardBy(provider, here);
+
+    // Its connection is removed, and another chat's model is selected.
+    await direct.remove(otherConnection);
+    await models.select(modelId);
+    await heardBy(null, gone);
+
+    // The chat open in the phone's app goes by the model picked there since.
+    final open = await drafts.contextFor(gone.chatId, null);
+    final inApp = RecordingsService(
+      drafts: drafts,
+      dictation: dictation,
+      appDraft: () => open,
+    );
+    final byApp = provider.transcriptions.length;
+    final asked = inApp.transcribe(
+      gone.copyWith(openChat: true, engine: 'server'),
+    );
+    // Another chat is opened while the sound is still read: it is not its.
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'elsewhere', name: 'Elsewhere'));
+    await asked;
+    expect(provider.transcriptions.length, byApp + 1);
+    await models.select(modelId);
+
+    // A note is its Open WebUI server's, and none is signed in to.
+    final heard = provider.transcriptions.length;
+    await expectLater(
+      dictation.transcribe(pcm16Wav(pcm(0.5)), engine: 'server', forNote: true),
+      refused,
+    );
+    expect(provider.transcriptions.length, heard);
   });
 
   test('an empty recording is not kept', () async {
@@ -841,5 +1006,52 @@ final class _DeviceTranscriber extends LocalTranscriber {
     }
     heard.add(wav);
     return 'Words said here.';
+  }
+}
+
+/// Whisper with its models downloaded, which keeps what language it is told.
+final class _Whisper extends LocalTranscriber {
+  final List<String?> told = [];
+
+  @override
+  bool get available => true;
+
+  @override
+  List<LocalSpeechModel> get models => const [
+    LocalSpeechModel(id: 'base', name: 'Base', sizeBytes: 1),
+    LocalSpeechModel(
+      id: 'base.en',
+      name: 'Base (English)',
+      sizeBytes: 1,
+      englishOnly: true,
+    ),
+  ];
+
+  @override
+  bool isDownloaded(String modelId) => true;
+
+  @override
+  int? receivedBytes(String modelId) => null;
+
+  @override
+  Future<void> download(
+    String modelId, {
+    required void Function() onProgress,
+  }) => throw UnimplementedError();
+
+  @override
+  void delete(String modelId) => throw UnimplementedError();
+
+  @override
+  void unload() {}
+
+  @override
+  Future<String> transcribe(
+    String modelId,
+    Uint8List wav, {
+    String? language,
+  }) async {
+    told.add(language);
+    return 'Herons.';
   }
 }

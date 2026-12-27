@@ -32,11 +32,11 @@ void main() {
     expect(chatMessageDescendantIds(messages, 'child'), {'child', 'leaf'});
   });
 
-  test('applies OpenWebUI delete semantics by reparenting grandchildren', () {
+  test('a question goes with its answer', () {
     final messages = [
       _message('root', childrenIds: const ['child', 'sibling']),
       _message('child', parentId: 'root', childrenIds: const ['leaf']),
-      _message('leaf', parentId: 'child'),
+      _message('leaf', role: 'assistant', parentId: 'child'),
       _message('sibling', parentId: 'root'),
     ];
 
@@ -48,11 +48,11 @@ void main() {
     expect(chatMessageChildrenIds(updated.first), ['sibling']);
   });
 
-  test('OpenWebUI delete reparents grandchildren to the deleted parent', () {
+  test('what follows a deleted question follows its parent', () {
     final messages = [
       _message('root', childrenIds: const ['child']),
       _message('child', parentId: 'root', childrenIds: const ['leaf']),
-      _message('leaf', parentId: 'child', childrenIds: const ['grandchild']),
+      _message('leaf', role: 'assistant', parentId: 'child', childrenIds: const ['grandchild']),
       _message('grandchild', parentId: 'leaf'),
     ];
 
@@ -67,7 +67,38 @@ void main() {
     expect(chatMessageParentId(grandchild), 'root');
   });
 
-  test('OpenWebUI raw delete uses the same direct-child reparent plan', () {
+  test("a question goes with its answer's tool rows, and what follows those "
+      'stays', () {
+    final messages = [
+      _message('question', childrenIds: const ['answer']),
+      _message(
+        'answer',
+        role: 'assistant',
+        parentId: 'question',
+        childrenIds: const ['tool'],
+      ),
+      _message('tool', role: 'tool', parentId: 'answer'),
+      _message('result', role: 'tool', parentId: 'tool'),
+      _message('next', parentId: 'result'),
+    ];
+
+    expect(openWebUiDeletedMessageIds(messages, 'question'), {
+      'question',
+      'answer',
+      'tool',
+      'result',
+    });
+    expect(openWebUiDeletedMessageIds(messages, 'answer'), {
+      'answer',
+      'tool',
+      'result',
+    });
+    final left = deleteOpenWebUiMessageFromChatMessages(messages, 'question');
+    expect(left.map((message) => message.id), ['next']);
+    expect(chatMessageParentId(left.single), isNull);
+  });
+
+  test('raw messages are deleted by the same plan', () {
     final messages = <String, Map<String, dynamic>>{
       'root': {
         'id': 'root',
@@ -75,12 +106,14 @@ void main() {
       },
       'child': {
         'id': 'child',
+        'role': 'user',
         'parentId': 'root',
         'childrenIds': ['leaf'],
       },
       'sibling': {'id': 'sibling', 'parentId': 'root'},
       'leaf': {
         'id': 'leaf',
+        'role': 'assistant',
         'parentId': 'child',
         'childrenIds': ['grandchild'],
       },
@@ -117,7 +150,7 @@ void main() {
       rootId: 'deleted',
       deletedIds: <String>{},
       deletedParentId: 'root',
-      grandchildIds: <String>[],
+      movedIds: <String>[],
     );
 
     final currentId = currentIdAfterOpenWebUiDelete<Map<String, dynamic>>(

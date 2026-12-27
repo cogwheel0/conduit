@@ -308,6 +308,40 @@ void main() {
     expect(controller.text, 'First input spoken words');
   });
 
+  test('words dictated into a chat left before the database was open are saved '
+      'once it is, though nobody comes back', () async {
+    _Store? opened;
+    final early = ComposerDraftBinding(
+      controller,
+      onFailure: (_, _) => fail('nothing here fails'),
+      storeOf: (_) => opened,
+    );
+    addTearDown(early.dispose);
+    final origin = context('', available: false);
+    await early.bind(origin);
+    controller.text = 'Pack';
+    await tick();
+    final expected = controller.snapshotDraft();
+    await early.bind(context('b', available: false));
+    expect(
+      await early.applyDictation(
+        origin,
+        expected,
+        snapshot('Pack the paper lantern'),
+      ),
+      isTrue,
+    );
+    expect(store.values, isEmpty);
+
+    opened = store;
+    await early.bind(context('b'));
+    await tick();
+
+    // The app is gone; the next one reads what is there.
+    expect(store.values[''], snapshot('Pack the paper lantern'));
+    expect(controller.text, isEmpty);
+  });
+
   test(
     'dictation follows the owning database alias after a chat remap',
     () async {

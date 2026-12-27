@@ -288,7 +288,7 @@ void main() {
     expect(find.text('Replying to Birch'), findsOneWidget);
     expectDraft('after Reply');
 
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.bySemanticsLabel('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Replying to Birch'), findsNothing);
     expectDraft('after cancelling it');

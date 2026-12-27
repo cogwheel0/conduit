@@ -16,7 +16,8 @@ final class OpenWebUiSessionCheck {
   /// A server can refuse one address for good.
   static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  Future<bool>? _question;
+  /// Whether the session is over; null without an answer.
+  Future<bool?>? _question;
   Timer? _pause;
   bool _refusedSince = false;
   bool _closed = false;
@@ -36,7 +37,13 @@ final class OpenWebUiSessionCheck {
   /// this call. It waits for no pause: what was refused is told by the answer.
   /// All that ask while a question is out share the next one. False without an
   /// answer.
-  Future<bool> isOver() async {
+  Future<bool> isOver() async => await _askAnew() == true;
+
+  /// Whether the server takes the session, asked as [isOver] is: what it
+  /// refused then is a right the account lacks. False without an answer, too.
+  Future<bool> isTaken() async => await _askAnew() == false;
+
+  Future<bool?> _askAnew() async {
     await _question;
     return _put();
   }
@@ -46,9 +53,9 @@ final class OpenWebUiSessionCheck {
     _pause?.cancel();
   }
 
-  Future<bool> _put() {
+  Future<bool?> _put() {
     if (_question case final question?) return question;
-    if (_closed) return Future.value(false);
+    if (_closed) return Future.value();
     _refusedSince = false;
     _pause?.cancel();
     _pause = Timer(_pauseAfterQuestion, () {
@@ -62,12 +69,12 @@ final class OpenWebUiSessionCheck {
     });
   }
 
-  Future<bool> _answer() async {
+  Future<bool?> _answer() async {
     try {
       await _whoIsSignedIn();
       return false;
     } catch (error) {
-      return isConfirmedAuthFailure(error);
+      return isConfirmedAuthFailure(error) ? true : null;
     }
   }
 }

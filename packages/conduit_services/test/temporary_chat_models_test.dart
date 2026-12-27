@@ -219,10 +219,14 @@ void main() {
     }
   }
 
-  Future<String> begunWith(_By by) async {
+  Future<String> begunWith(
+    _By by, {
+    void Function(String chatId)? onSent,
+  }) async {
     final begun = await turns.send(
       SendTurn(model: models[by], text: 'Herons?', temporary: true),
     );
+    onSent?.call(begun.chatId);
     check((await endOf(begun.assistantMessageId).future).ok).isTrue();
     await turns.settled(begun.chatId);
     return begun.chatId;
@@ -301,6 +305,34 @@ void main() {
     }
   }
 
+  test('read by the id it had, a temporary chat is the one that took its '
+      'place, and one that is gone is nothing: no server is asked', () async {
+    final asked = <String>[];
+    owui.onRequest = asked.add;
+    addTearDown(() => owui.onRequest = null);
+    List<String> askedByLocalId() => [
+      for (final request in asked)
+        if (Uri.decodeComponent(request).contains('chats/local:')) request,
+    ];
+    final first = await begunWith(_By.direct);
+    final sent = await ask(_By.openWebUi, 'Egrets?', first);
+    check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+    await turns.settled(sent.chatId);
+    final read = await chats.get(first);
+    check(read?.summary.id).equals(sent.chatId);
+    check(read!.temporary).isTrue();
+
+    await chats.delete(sent.chatId);
+    check(await chats.get(first)).isNull();
+    check(await chats.get(sent.chatId)).isNull();
+    check(askedByLocalId()).isEmpty();
+
+    final kept = await begunWith(_By.direct);
+    final saved = (await turns.saveTemporary(kept)).chatId;
+    check((await chats.get(kept))?.summary.id).equals(saved);
+    check(askedByLocalId()).isEmpty();
+  });
+
   test('a yes counts for the chat as it was asked about', () async {
     final chatId = await begunWith(_By.direct);
     SendTurn turn(String text, [String? agreement]) => SendTurn(
@@ -375,6 +407,73 @@ void main() {
     check(_wordsOf(owui.chats.completions.last['messages'])).last
         .equals('Egrets?');
     await turns.settled(gone.chatId);
+  });
+
+  test('a yes to the Send Now of one of two messages sends that one, and the '
+      'other after its answer', () async {
+    // It has timed out in CI: says where it stood.
+    var step = 'the first answer';
+    var chat = '';
+    addTearDown(() {
+      final queue = turns.queueGet(chat);
+      final last = turns.openMessages(chat)?.lastOrNull;
+      printOnFailure(
+        'waited for $step; queue ${queue.phase.name}, '
+        '${queue.drafts.length} waiting, failed ${queue.admissionFailed} '
+        '${queue.refusalArgs}, held ${queue.held}; last answer ${last?.id} '
+        'streaming ${last?.isStreaming}, error ${last?.error?.content}, '
+        'ended ${ended[last?.id]?.isCompleted}',
+      );
+    });
+    final chatId = await begunWith(_By.direct, onSent: (id) => chat = id);
+    step = 'the held turn to be taken';
+    await turns.send(
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:coots Two',
+        chatId: chatId,
+      ),
+    );
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails?'));
+    step = 'the list of models';
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    final before = owui.chats.completions.length;
+    final chosen = turns.queueGet(chatId).drafts.last.id;
+    step = 'the refusal of Send Now';
+    final refused = await turns.queueSendNow(
+      QueueDraftRef(chatId: chatId, draftId: chosen),
+    );
+    check(refused.outcome).equals('admissionFailed');
+    check(refused.queue.drafts.map((draft) => draft.text))
+        .deepEquals(['Egrets?', 'Rails?']);
+
+    final moved = Completer<String>();
+    remapWaits[chatId] = moved;
+    step = 'the yes to be taken';
+    await turns.queueRetry(
+      QueueRetry(
+        id: chatId,
+        earlierMessages: refused.queue.refusalArgs!['agreement'],
+        draftId: chosen,
+      ),
+    );
+    step = 'the chat to move';
+    final next = chat = await moved.future;
+    step = 'the queue to empty';
+    await queueOf(next, (queue) => queue.drafts.isEmpty);
+    step = 'the second answer';
+    await endOf(turns.openMessages(next)!.last.id).future;
+    step = 'the chat to settle';
+    await turns.settled(next);
+    check([
+      for (final request in owui.chats.completions.skip(before))
+        _wordsOf(request['messages']).last,
+    ]).deepEquals(['Rails?', 'Egrets?']);
   });
 
   /// The files held on this computer.
@@ -791,9 +890,17 @@ void main() {
       await calls.dispose();
       await speech.dispose();
     });
-    final window = CallWindow(events, calls, speech, name: 'call');
+    final window = CallWindow(events, calls, speech, name: 'call')
+      ..holdSpeech = true;
     final chatId = await begunWith(_By.direct);
     final moved = remapWaits[chatId] = Completer<String>();
+    // What is read aloud goes on while it is asked, and stops for the call.
+    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    await check(
+      calls.start(CallStart(chatId: chatId, model: models[_By.openWebUi])),
+    ).throws<RpcError>();
+    check(window.speechStops).equals(0);
     await calls.start(
       CallStart(
         chatId: chatId,
@@ -801,6 +908,8 @@ void main() {
         earlierMessages: await yesFor(chatId),
       ),
     );
+    check(window.speechStops).equals(1);
+    window.spoken.clear();
     await window.reaches(() => window.listens.isNotEmpty);
     check(window.listens).length.equals(1);
     final next = await moved.future;
@@ -811,6 +920,37 @@ void main() {
     check(_wordsOf(owui.chats.completions.last['messages']))
         .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
     await calls.end();
+  });
+
+  test('a comparison is offered the server\'s own models, and refused by the '
+      'name of any other', () async {
+    final listed = (await ModelsService(runtime.container).list()).models;
+    check([
+      for (final model in listed)
+        if (model.comparable) model.id,
+    ]).deepEquals([models[_By.openWebUi]!]);
+
+    final own = models[_By.openWebUi]!;
+    for (final others in [
+      [models[_By.direct]!],
+      [models[_By.apple]!, 'hermes:agent:gone'],
+      ['sloe-model'],
+    ]) {
+      final before = asked();
+      for (final compared in [
+        [own, ...others],
+        [...others, own],
+      ]) {
+        await check(
+          turns.send(SendTurn(text: 'Which rope?', compareModels: compared)),
+        ).throws<RpcError>(
+          (it) => it.has((e) => e.args, 'args')
+            ..['reason'].equals('modelUnavailable')
+            ..['models'].equals(jsonEncode(others)),
+        );
+      }
+      check(asked()).deepEquals(before);
+    }
   });
 }
 

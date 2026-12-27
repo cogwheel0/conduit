@@ -11,6 +11,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -38,6 +39,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 // Shaped like JWTs so the stored-token fast path accepts them.
@@ -131,6 +133,12 @@ final class SignOutDevice {
 
   /// The shared WebView's cookie store; one per device, across processes.
   final webView = FakeWebView();
+
+  /// While set, a browser sign-in's renewal fails so.
+  BrowserSignInFailure? browserRenewalFails;
+
+  /// While set, a browser sign-in's renewal brings this.
+  BrowserSignInRenewal Function()? browserRenews;
 
   /// When set, the next sign-out's storage call throws before it clears.
   var signOutThrows = false;
@@ -244,6 +252,7 @@ final class SignOutDevice {
     HttpClientAdapter? openWebUi,
     bool settle = true,
     bool proxySignInShownInPlace = false,
+    List<Override> overrides = const [],
   }) async {
     HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
@@ -283,6 +292,7 @@ final class SignOutDevice {
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         databaseManagerProvider.overrideWithValue(_Databases()),
         cookieJarProvider.overrideWithValue(webView),
+        ...overrides,
       ],
     );
     _processes.add(container);
@@ -732,6 +742,19 @@ final class _Renewals extends BrowserSignInService {
   final SignOutDevice _device;
 
   final _held = <String, Set<Future<void>>>{};
+
+  @override
+  Future<BrowserSignInRenewal> renew({
+    required String accountId,
+    required ApiService api,
+    required OptimizedStorageService storage,
+  }) async {
+    if (_device.browserRenewalFails case final failure?) {
+      throw BrowserSignInException(failure);
+    }
+    if (_device.browserRenews case final renews?) return renews();
+    return super.renew(accountId: accountId, api: api, storage: storage);
+  }
 
   // As the real service: a hold waits for every hold of the same accounts
   // taken before it to be let go, and each counts until it is.

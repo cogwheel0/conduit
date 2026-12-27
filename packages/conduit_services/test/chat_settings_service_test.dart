@@ -8,17 +8,21 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        FindingModel,
+        chatModelIsGone,
+        chatModelNow,
         durableSend,
         pendingOpenWebUiChatSettingsProvider,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
-    show localReasoningEffortsProvider;
+    show localReasoningEffortForModel, localReasoningEffortsProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
     show chatTurnHoldsProvider;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
@@ -471,6 +475,98 @@ void main() {
           .equals('Answer in Danish.');
     });
 
+    test('a chat whose model is gone keeps its settings to itself: the model '
+        'selected elsewhere keeps its reasoning effort', () async {
+      await advanced();
+      final chatId = await temporaryChat();
+      Map<String, String> picks() =>
+          runtime.container.read(localReasoningEffortsProvider);
+      final before = Map.of(picks());
+      final saved = await settings.save(
+        ChatSettingsEdit(
+          chatId: chatId,
+          modelId: 'gone-model',
+          fields: const <ChatSettingFieldEdit>[
+            ChatSettingFieldEdit(
+              key: 'reasoning_effort',
+              mode: ChatSettingMode.custom,
+              text: 'high',
+            ),
+          ],
+        ),
+      );
+      check(saved.params['reasoning_effort']).equals('high');
+      check(picks().keys.where((key) => key.endsWith('harbor-model')))
+          .deepEquals(before.keys.where((key) => key.endsWith('harbor-model')));
+      check(picks().values).not((it) => it.isEmpty());
+    });
+
+    for (final (service, id) in [
+      ('Hermes', 'hermes:agent:gone'),
+      ('LibreChat', 'librechat:gone'),
+    ]) {
+      test('a gone $service model has none of the settings of an Open WebUI '
+          'one', () async {
+        await advanced();
+        check((await settings.get(ChatSettingsQuery(modelId: id))).entry)
+            .equals(ChatSettingsEntry.none);
+        check(
+          (await settings.get(
+            const ChatSettingsQuery(modelId: 'gone-model'),
+          )).entry,
+        ).equals(ChatSettingsEntry.editor);
+      });
+    }
+
+    for (final how in ['saved with it', 'picked in it']) {
+    test("the app's open chat, named with no model, keeps its settings to "
+        'itself too once the model $how is gone', () async {
+      await advanced();
+      final chatId = await temporaryChat();
+      final container = runtime.container;
+      final chat = turns.temporary.conversation(chatId)!;
+      container.read(activeConversationProvider.notifier).set(
+        chat.copyWith(
+          model: how == 'saved with it' ? 'gone-model' : 'harbor-model',
+        ),
+      );
+      check(turns.openChat().chatId).equals(chatId);
+      final shown = container.read(selectedModelProvider)!;
+      check(shown.id).equals('harbor-model');
+      if (how == 'picked in it') {
+        container.read(isManualModelSelectionProvider.notifier).set(true);
+        container
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'gone-model', name: 'Gone'));
+      }
+      // The server is asked, and has no such model either. The default is one.
+      await readSettled(container, defaultModelProvider.future);
+      final open = container.read(activeConversationProvider);
+      for (
+        var now = chatModelNow(container.read, open);
+        now is FindingModel;
+        now = chatModelNow(container.read, open)
+      ) {
+        await now.find();
+      }
+      check(chatModelIsGone(container.read, open)).isTrue();
+      await settings.save(
+        ChatSettingsEdit(
+          chatId: chatId,
+          openChat: true,
+          fields: const <ChatSettingFieldEdit>[
+            ChatSettingFieldEdit(
+              key: 'reasoning_effort',
+              mode: ChatSettingMode.custom,
+              text: 'high',
+            ),
+          ],
+        ),
+      );
+      check(localReasoningEffortForModel(container.read, shown)).isNull();
+    });
+    }
+
     /// A change to [chatId]'s settings under way, until [gate] completes. As
     /// `save` does once its own waits are over, it writes a system prompt then.
     Future<({Future<void> ends})> heldSave(
@@ -753,6 +849,36 @@ void main() {
         check(owui.chats.stored).isEmpty();
       });
     }
+
+    test('a temporary chat deleted while the server makes its saved copy stays '
+        'deleted, and the copy is in the list', () async {
+      final chatId = await temporaryChat();
+      final moved = <Object?>[];
+      addTearDown(
+        events.tap((event, payload, _) {
+          if (event == ConduitEvents.routeRemap) moved.add(payload);
+        }),
+      );
+      final made = owui.chats.holdNewChats = Completer<void>();
+      final gone = refused(
+        turns.saveTemporary(chatId),
+        ConduitErrorCodes.notFound,
+      );
+      await owui.chats.newChatAsked.future;
+      final opened = <String?>[];
+      final open = turns
+          .scopeOf(chatId)!
+          .listen(activeConversationProvider, (_, now) => opened.add(now?.id));
+      addTearDown(open.close);
+      turns.temporary.delete(chatId);
+      made.complete();
+      await gone;
+      check(moved).isEmpty();
+      check(opened).not((it) => it.contains(owui.chats.stored.keys.single));
+      final list = runtime.container.read(conversationsProvider).requireValue;
+      check(list.map((chat) => chat.id))
+          .contains(owui.chats.stored.keys.single);
+    });
 
     test('a change to a chat\'s settings during Save Chat is refused, not '
         'answered as saved and lost', () async {

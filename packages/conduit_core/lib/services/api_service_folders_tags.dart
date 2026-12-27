@@ -98,14 +98,16 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.get(
-        '/api/v1/folders/shared',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.get(
+          '/api/v1/folders/shared',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _coerceRawMapList(response.data);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 403 || code == 404) {
+      if (code == 403 || (code == 404 && isOpenWebUiError(e.response))) {
         DebugLogger.log(
           'shared-unavailable',
           scope: 'api/folders',

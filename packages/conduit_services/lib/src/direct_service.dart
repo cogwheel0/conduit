@@ -240,6 +240,7 @@ final class DirectService {
     }
     final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
+    _refuseUnasked(edit, previous, profile);
     try {
       await _container
           .read(directConnectionProfilesProvider.notifier)
@@ -290,6 +291,7 @@ final class DirectService {
         debugMessage: invalid,
       );
     }
+    _refuseUnasked(named, record?.profile, profile);
     final controller = _container.read(
       openWebUiDirectConnectionsProvider.notifier,
     );
@@ -365,6 +367,7 @@ final class DirectService {
     if (invalid != null) {
       return DirectTestResult(reachable: false, message: invalid);
     }
+    _refuseUnasked(edit, previous, profile);
     // A server set to Always says why: the call fails as the refusal.
     final probe = await refusingAlways(
       () => _container
@@ -620,6 +623,29 @@ final class DirectService {
       next: moved,
       secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
       certificateConfirmedForNewOrigin: _certificateConfirmed(edit),
+    );
+  }
+
+  /// Refuses to send [profile]'s key or headers to a server unencrypted
+  /// before the user agreed, unless [previous] has them saved for it. The
+  /// window asks and sends [edit] again with `allowPlainHttp`.
+  static void _refuseUnasked(
+    DirectConnectionEdit edit,
+    DirectConnectionProfile? previous,
+    DirectConnectionProfile profile,
+  ) {
+    final origin = profile.plainHttpOrigin;
+    if (origin == null ||
+        edit.allowPlainHttp ||
+        origin == previous?.plainHttpOrigin) {
+      return;
+    }
+    // What is no connection is refused for that, not asked about.
+    if (profile.validateOrNull() != null) return;
+    throw const RpcError(
+      code: ConduitErrorCodes.invalidParams,
+      args: <String, String>{'reason': 'plainHttpConsent'},
+      debugMessage: 'credentials would travel unencrypted',
     );
   }
 

@@ -138,6 +138,9 @@ final class _CachedRestartStorage extends Fake
   Future<String?> getAuthTokenStrict() async => token;
 
   @override
+  String? accountOfLiveToken(String token) => _server.id;
+
+  @override
   Future<User?> getLocalUser() async => cachedUser;
 
   @override
@@ -908,8 +911,7 @@ void main() {
       // assignment to a late-final field or retaining the prior owner.
       container.read(openWebUiDatabaseAccessProvider.notifier).open();
       for (var attempt = 0; attempt < 100; attempt++) {
-        if (api.requestCount >= 2 &&
-            storage.savedConfigs.length >= 2 &&
+        if (storage.savedConfigs.length >= 2 &&
             container.read(backendConfigProvider).asData?.value?.version ==
                 'stable-version') {
           break;
@@ -917,7 +919,9 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       }
 
-      check(api.requestCount).equals(2);
+      // Saved for the new owner, without asking the server again: a start
+      // goes through this gate while one session settles.
+      check(api.requestCount).equals(1);
       check(storage.savedConfigs.length).equals(2);
       check(container.read(backendConfigProvider).asData?.value?.version)
           .equals('stable-version');

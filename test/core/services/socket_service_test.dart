@@ -47,7 +47,7 @@ void main() {
     }
     expect(replies, hasLength(2));
     expect(replies[0]['error'], contains('does not support'));
-    expect(replies[1]['stderr'], contains('does not support'));
+    expect(replies[1]['stderr'], contains('web browser'));
     expect(replies[1]['stdout'], isEmpty);
     expect(replies[1]['result'], isNull);
   });

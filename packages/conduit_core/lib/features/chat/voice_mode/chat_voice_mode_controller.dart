@@ -58,53 +58,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 export 'package:conduit_core/voice/voice_session.dart';
 export 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
-/// A turn the recognizer, or its standing caption, ended.
-typedef _FinalTranscript = ({String text, bool stillCaption});
-
-/// What the microphone of the call begun as [_token] asks and tells the
-/// controller; nothing once another call or none is under way.
-final class _MicrophoneCall implements MicrophoneCall {
-  const _MicrophoneCall(this._controller, this._token);
-
-  final ChatVoiceModeController _controller;
-  final int _token;
-
-  bool get _current => _controller._isCurrent(_token);
-
-  @override
-  MicrophoneWish get wish =>
-      _current ? _controller._microphoneWish : MicrophoneWish.closed;
-
-  @override
-  Object get period => _controller._facts.period;
-
-  @override
-  void listening() {
-    if (_current) _controller._listening();
-  }
-
-  @override
-  void heard(VoiceTranscriptEvent event) =>
-      _controller._handleTranscriptEvent(event, _token);
-
-  @override
-  void loudness(int intensity) {
-    if (_current) _controller._showLoudness(intensity);
-  }
-
-  @override
-  bool ended() => _current && _controller._listenEnded(_token);
-
-  @override
-  Future<void> heardNothing() async {
-    if (_current) await _controller._heardNothing();
-  }
-
-  @override
-  Future<void> failed(Object error, StackTrace stackTrace) async {
-    if (_current) await _controller._microphoneFailed(error, stackTrace, _token);
-  }
-}
+part 'chat_voice_call_microphone.dart';
 
 final class _ChatVoiceModeStartCancelled implements Exception {
   const _ChatVoiceModeStartCancelled();
@@ -565,9 +519,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return;
           }
 
+          final named = agreed == null ? admittedModel : turnModelNow(ref, agreed);
           final VoiceCallEligibility eligibility;
-          if (admittedModel != null) {
-            eligibility = VoiceCallEligibility.eligible(admittedModel);
+          if (named != null) {
+            eligibility = VoiceCallEligibility.eligible(named);
           } else {
             _pendingStartReadinessCancellation = readinessCancellation;
             eligibility = await resolveVoiceCallEligibility(
@@ -687,7 +642,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             selectedModelProvider,
             (_, next) => _updateVoiceTransport(next),
           );
-          _updateVoiceTransport(ref.read(selectedModelProvider) ?? model);
+          _updateVoiceTransport(
+            agreed == null ? ref.read(selectedModelProvider) ?? model : model,
+          );
 
           final inputReady = await input.initialize();
           if (lostOwnership()) return;
@@ -1779,7 +1736,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (event.isFinal) {
       _inBackground(
         _handleFinalTranscript(
-          (text: event.text, stillCaption: event.stillCaption),
+          (
+            text: event.text,
+            stillCaption: event.stillCaption,
+            beforeMute: false,
+          ),
           token,
         ),
         'final-transcript',
@@ -1788,13 +1749,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _handleFinalTranscript(_FinalTranscript heard, int token) async {
-    if (!_isCurrent(token) || _muted || _paused) {
+    if (!_isCurrent(token) || _muted && !heard.beforeMute || _paused) {
       return;
     }
 
     final transcript = (
       text: heard.text.trim(),
       stillCaption: heard.stillCaption,
+      beforeMute: heard.beforeMute,
     );
     if (transcript.text.isEmpty) {
       return;
@@ -1819,7 +1781,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return _heardWords || _heardFiller;
     }
     _inBackground(
-      _handleFinalTranscript((text: transcript, stillCaption: false), token),
+      _handleFinalTranscript(
+        (text: transcript, stillCaption: false, beforeMute: false),
+        token,
+      ),
       'listening-done',
     );
     return true;
@@ -1832,7 +1797,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     var heard = initial;
 
     while (true) {
-      if (!_isCurrent(token) || _muted || _paused) {
+      if (!_isCurrent(token) || _muted && !heard.beforeMute || _paused) {
         return;
       }
 
@@ -1873,7 +1838,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           if (assistantActive) {
             await _interruptAssistantForBargeIn(token);
           }
-          if (!_isCurrent(token) || state.isMuted) return;
+          if (!_isCurrent(token) || state.isMuted && !heard.beforeMute) return;
           _lastSubmittedTranscript = transcript;
           // Sent, they are the listen's no more, nor is a cough before them.
           if (_currentTranscript.trim() == transcript) _currentTranscript = '';

@@ -79,6 +79,7 @@ import '../../../support/seed_turns.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
 import '../../../support/read_tap.dart';
+import '../../../support/reads_no_chat.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
@@ -529,7 +530,9 @@ class _FailingSettingsAdapter implements HttpClientAdapter {
   void close({bool force = false}) => inner.close(force: force);
 }
 
-class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
+class _GatedCompletionApi extends ApiService
+    with ReadsNoChat
+    implements _AssistantIdSource {
   _GatedCompletionApi(this.releasePost)
     : super(
         serverConfig: const ServerConfig(
@@ -596,12 +599,8 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     sessionChecks++;
-    return const User(
-      id: 'user-1',
-      username: 'user',
-      email: 'user@example.test',
-      role: 'user',
-    );
+    const email = 'user@example.test';
+    return const User(id: 'user-1', username: 'user', email: email, role: 'user');
   }
 
   @override
@@ -3611,7 +3610,7 @@ void main() {
           .equals(_snapshot(onScreen));
     });
 
-    DioException deleteFailure({int? status}) {
+    DioException deleteFailure({int? status, bool proxy = false}) {
       final request = RequestOptions(
         path: '/api/v1/chats/$chatId/messages/$assistantId',
       );
@@ -3622,7 +3621,11 @@ void main() {
             : DioExceptionType.badResponse,
         response: status == null
             ? null
-            : Response<Object?>(requestOptions: request, statusCode: status),
+            : Response<Object?>(
+                requestOptions: request,
+                statusCode: status,
+                data: proxy ? null : {'detail': 'Not Found'},
+              ),
       );
     }
 
@@ -3646,46 +3649,48 @@ void main() {
               as Map<String, dynamic>;
     }
 
-    test('an empty answer the server could not delete yet is deleted '
-        'later, and the question still waits', () async {
-      await seedTurn();
-      final api = _GatedCompletionApi(Completer<void>())
-        ..deleteFailures.add(deleteFailure())
-        ..onSend = () => throw const ChatCompletionHeld();
-      final drains = <String>[];
-      final messages = <ChatMessage>[
-        _user(userId, 'Say the word: heron'),
-        _streamingAssistant(assistantId, ''),
-      ];
-      final engine = _OrderedDrainSyncEngine(db, api, drains);
-      final container = _container(
-        db: db,
-        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
-        messages: messages,
-        api: api,
-        syncEngine: engine,
-      );
-      addTearDown(container.dispose);
+    for (final (how, status) in [('offline', null), ('a proxy', 404)]) {
+      test('an empty answer not deleted yet ($how) is deleted '
+          'later, and the question still waits', () async {
+        await seedTurn();
+        final api = _GatedCompletionApi(Completer<void>())
+          ..deleteFailures.add(deleteFailure(status: status, proxy: true))
+          ..onSend = () => throw const ChatCompletionHeld();
+        final drains = <String>[];
+        final messages = <ChatMessage>[
+          _user(userId, 'Say the word: heron'),
+          _streamingAssistant(assistantId, ''),
+        ];
+        final engine = _OrderedDrainSyncEngine(db, api, drains);
+        final container = _container(
+          db: db,
+          active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+          messages: messages,
+          api: api,
+          syncEngine: engine,
+        );
+        addTearDown(container.dispose);
 
-      await runQueuedCompletion(
-        container,
-        chatId: chatId,
-        assistantMessageId: assistantId,
-        model: 'model-1',
-      );
-      await engine.drained.future;
+        await runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        );
+        await engine.drained.future;
 
-      check(api.completionCalls).equals(1);
-      final shown = container.read(chatMessagesProvider);
-      check(shown.map((m) => m.id).toList()).deepEquals([userId]);
-      check(shown.single.isHeldByServer).isTrue();
-      check(await storedMessage(assistantId)).isNull();
-      check(api.deletedMessages).isEmpty();
-      check(await heldDeletes()).deepEquals([
-        [assistantId],
-      ]);
-      check(drains).deepEquals(['drain']);
-    });
+        check(api.completionCalls).equals(1);
+        final shown = container.read(chatMessagesProvider);
+        check(shown.map((m) => m.id).toList()).deepEquals([userId]);
+        check(shown.single.isHeldByServer).isTrue();
+        check(await storedMessage(assistantId)).isNull();
+        check(api.deletedMessages).isEmpty();
+        check(await heldDeletes()).deepEquals([
+          [assistantId],
+        ]);
+        check(drains).deepEquals(['drain']);
+      });
+    }
 
     test('an empty answer already gone from the server is not deleted '
         'again', () async {
@@ -5170,7 +5175,9 @@ void main() {
       final container = await openOnWire(api);
       final owner = captureOpenWebUiCompletionOwner(container, chatId: chatId);
       // Another account signs in while the chat is read for the rewrite.
-      api.duringChatRead = () => api.updateAuthToken('account-b-token');
+      var reads = 0;
+      api.duringChatRead = () =>
+          ++reads < 2 ? null : api.updateAuthToken('account-b-token');
 
       await settleHeldOpenWebUiCompletion(
         container,
@@ -5180,11 +5187,9 @@ void main() {
         assistantMessageIds: const [assistantId],
       );
 
-      check(api.credentials.map((request) => request.authorization))
-          .deepEquals(['Bearer account-a-token', 'Bearer account-a-token']);
-      check(await heldDeletes()).deepEquals([
-        [assistantId],
-      ]);
+      final asked = api.credentials.map((request) => request.authorization);
+      check(asked).deepEquals(List.filled(3, 'Bearer account-a-token'));
+      check(await heldDeletes()).deepEquals([[assistantId]]);
     });
 
     for (final (label, keepsLocalTip, stillPending) in [
@@ -7941,7 +7946,7 @@ void main() {
         final payload = jsonDecode(row.payload) as Map<String, dynamic>;
         check(payload['isStreaming']).equals(false);
         check((payload['error'] as Map)['content'] as String)
-            .contains('runs code in the browser');
+            .contains('runs code in the web browser');
         if (foreground) {
           final shown = session.container
               .read(chatMessagesProvider)
@@ -7949,7 +7954,7 @@ void main() {
           check(shown.isStreaming).isFalse();
           check(shown.error?.content)
               .isNotNull()
-              .contains('runs code in the browser');
+              .contains('runs code in the web browser');
         }
       });
     }

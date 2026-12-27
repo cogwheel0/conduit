@@ -80,6 +80,7 @@ void main() {
               return const ShareResult('', ShareResultStatus.dismissed);
             }),
             serverSpeechProviderProvider.overrideWithValue(null),
+            recordingLocalUnavailableProvider.overrideWith((_) async => null),
           ],
         );
         var failTranscription = true;

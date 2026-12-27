@@ -8,6 +8,7 @@ import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
@@ -86,11 +87,16 @@ final class AuthService {
         if (previous != next) _announce();
       },
     );
+    _proxyWatch = _container.listen<String?>(
+      proxySignInNeededProvider,
+      (_, _) => _announce(),
+    );
   }
 
   final ProviderContainer _container;
   final EventBus? _events;
   ProviderSubscription<_Announced>? _watch;
+  ProviderSubscription<String?>? _proxyWatch;
   Timer? _announcing;
 
   /// `auth.changed`, once for a burst of changes.
@@ -105,6 +111,8 @@ final class AuthService {
   void dispose() {
     _watch?.close();
     _watch = null;
+    _proxyWatch?.close();
+    _proxyWatch = null;
     _ownerWatch?.close();
     _ownerWatch = null;
     _sessionWatch?.close();
@@ -665,16 +673,16 @@ final class AuthService {
         args: <String, String>{'reason': 'nothingCaptured'},
       );
     }
-    var refused = false;
+    final ProxyRenewalOutcome outcome;
     try {
-      await renewProxySessionInPlace(
+      outcome = await renewProxySessionInPlace(
         _container,
         activeServer: active,
         capture: capture,
         // Asked right before the first write, after everything that waits:
         // the account AND its session as the renewal began (a newer
         // sign-in on this account is not this renewal's to overwrite).
-        canCommit: () => !(refused = !account.isCurrent),
+        canCommit: () => account.isCurrent,
       );
     } on ProxyRenewalWrongUser {
       // Someone else signed in at the proxy's window: nothing was saved.
@@ -689,11 +697,11 @@ final class AuthService {
         debugMessage: error.runtimeType.toString(),
       );
     }
-    if (refused) {
+    if (outcome == ProxyRenewalOutcome.overtaken) {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
         args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed before the proxy session was saved',
+        debugMessage: 'the account changed while the proxy session renewed',
       );
     }
     return _settledSnapshot();
@@ -1097,6 +1105,10 @@ final class AuthService {
           ? null
           : _currentTwoStep()?.dto ?? _codesStep(active?.id),
       canRenewProxy: serverConfigHasProxyCookie(active),
+      proxyAsks:
+          signedIn &&
+          active != null &&
+          _container.read(proxySignInNeededProvider) == active.id,
       notice:
           pending != null &&
               pending.accountId == active?.id &&

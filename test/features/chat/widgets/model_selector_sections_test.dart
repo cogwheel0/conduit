@@ -3,11 +3,13 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/model_list_tile.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -31,9 +33,12 @@ class _FixedPersonalization extends PersonalizationSettings {
   Future<ServerUserSettings> build() async => const ServerUserSettings();
 }
 
-class _EmptySelected extends SelectedModel {
+class _FixedSelected extends SelectedModel {
+  _FixedSelected(this._model);
+  final Model? _model;
+
   @override
-  Model? build() => null;
+  Model? build() => _model;
 }
 
 class _NoProfiles extends DirectConnectionProfilesController {
@@ -53,29 +58,22 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<ProviderContainer> openMoreModels(WidgetTester tester) async {
-    // The first four models are featured; the rest of the second endpoint
-    // lands in its own section under more models.
-    final models = libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'Alpha': <String, dynamic>{'order': 0},
-        'Bravo': <String, dynamic>{'order': 1},
-      },
-      models: const <String, List<String>>{
-        'Alpha': <String>['alpha-one', 'alpha-two', 'alpha-three'],
-        'Bravo': <String>['bravo-one', 'bravo-two', 'bravo-three'],
-      },
-    );
+  Future<void> pumpSheet(
+    WidgetTester tester,
+    List<Model> models, {
+    Model? selected,
+    List<String> pinned = const [],
+  }) async {
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(_EmptySelected.new),
+        selectedModelProvider.overrideWith(() => _FixedSelected(selected)),
         activeConversationProvider.overrideWith(_NoActive.new),
         personalizationSettingsProvider.overrideWith(_FixedPersonalization.new),
         directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
         isAuthenticatedProvider2.overrideWithValue(false),
+        effectivePinnedModelIdsProvider.overrideWithValue(pinned),
       ],
     );
     addTearDown(container.dispose);
@@ -95,10 +93,31 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> openMoreModels(
+    WidgetTester tester, {
+    List<Model>? models,
+    List<String> pinned = const [],
+    String shown = 'bravo-two',
+  }) async {
+    // The first four models are featured; the rest of the second endpoint
+    // lands in its own section under more models.
+    models ??= libreChatCatalog(
+      startupConfig: const <String, dynamic>{},
+      endpoints: const <String, dynamic>{
+        'Alpha': <String, dynamic>{'order': 0},
+        'Bravo': <String, dynamic>{'order': 1},
+      },
+      models: const <String, List<String>>{
+        'Alpha': <String>['alpha-one', 'alpha-two', 'alpha-three'],
+        'Bravo': <String>['bravo-one', 'bravo-two', 'bravo-three'],
+      },
+    );
+    await pumpSheet(tester, models, pinned: pinned);
     await tester.tap(find.text('More Models'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('bravo-two'), findsOneWidget);
-    return container;
+    expect(find.text(shown), findsOneWidget);
   }
 
   testWidgets('a screen reader hears a section title as one button it can '
@@ -127,6 +146,115 @@ void main() {
       isSemantics(hasExpandedState: true, isExpanded: false),
     );
     semantics.dispose();
+  });
+
+  testWidgets('a screen reader hears which model is chosen, and whether Fast '
+      'Tier is on', (tester) async {
+    final semantics = tester.ensureSemantics();
+    Model hermes(String name) => hermesDesktopModel(
+      modelId: name,
+      name: name,
+      provider: 'harbor',
+      supportsFast: true,
+    );
+    final chosen = hermes('tide-large');
+    await pumpSheet(tester, [chosen, hermes('tide-small')], selected: chosen);
+
+    Finder row(String name) => find.ancestor(
+      of: find.text(name),
+      matching: find.byType(ModelListTile),
+    );
+    expect(
+      tester.getSemantics(row('tide-large')),
+      isSemantics(isSelected: true, hasTapAction: true),
+    );
+    expect(
+      tester.getSemantics(row('tide-small')),
+      isSemantics(isSelected: false, hasTapAction: true),
+    );
+
+    // Its name alone: the state is the platform's to say.
+    final fast = find.semantics.byLabel('Fast Tier');
+    for (final on in [false, true]) {
+      expect(
+        fast,
+        isSemantics(
+          label: 'Fast Tier',
+          hasToggledState: true,
+          isToggled: on,
+          hasTapAction: true,
+        ),
+      );
+      tester.semantics.tap(fast);
+      await tester.pump();
+    }
+    semantics.dispose();
+  });
+
+  Finder row(String name) => find.descendant(
+    of: find.byType(ModelListTile),
+    matching: find.text(name),
+  );
+
+  Future<void> search(WidgetTester tester, String query) async {
+    await tester.enterText(find.byType(EditableText), query);
+    await tester.pump();
+  }
+
+  testWidgets('without sections, its search finds a pinned model too', (
+    tester,
+  ) async {
+    await openMoreModels(
+      tester,
+      models: const [
+        Model(id: 'heron', name: 'Heron'),
+        Model(id: 'resume-writer', name: 'Résumé Writer'),
+        Model(id: 'tide-tables', name: 'Tide Tables'),
+      ],
+      pinned: const ['resume-writer'],
+      shown: 'Heron',
+    );
+    expect(row('Résumé Writer'), findsNothing);
+
+    await search(tester, 'resume w');
+    expect(row('Résumé Writer'), findsOneWidget);
+    expect(row('Heron'), findsNothing);
+    expect(find.text('No results'), findsNothing);
+
+    await search(tester, 'gull');
+    expect(find.text('No results'), findsOneWidget);
+
+    await search(tester, '');
+    expect(row('Résumé Writer'), findsNothing);
+    expect(row('Heron'), findsOneWidget);
+  });
+
+  testWidgets('its search finds the models of the first list too', (
+    tester,
+  ) async {
+    await openMoreModels(tester);
+    expect(row('alpha-two'), findsNothing);
+
+    // One of the first list, whose whole section is there.
+    await search(tester, 'alpha-two');
+    expect(row('alpha-two'), findsOneWidget);
+    expect(find.text('No results'), findsNothing);
+
+    // A section's name finds all of it, each model once.
+    await search(tester, 'bravo');
+    for (final id in ['bravo-one', 'bravo-two', 'bravo-three']) {
+      expect(row(id), findsOneWidget);
+    }
+    expect(row('alpha-one'), findsNothing);
+
+    await search(tester, 'gamma');
+    expect(find.text('No results'), findsOneWidget);
+
+    // Without a search the list is as it was.
+    await search(tester, '');
+    expect(row('alpha-two'), findsNothing);
+    expect(row('bravo-one'), findsNothing);
+    expect(row('bravo-two'), findsOneWidget);
   });
 
   testWidgets('a keyboard folds and opens a section', (tester) async {

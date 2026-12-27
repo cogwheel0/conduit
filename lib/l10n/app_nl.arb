@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Deze opname kon niet worden verwijderd. Probeer het opnieuw.",
   "recordingCaptureInterrupted": "Opname onderbroken. De opgeslagen audio is mogelijk onvolledig.",
   "transcribeOnDeviceNeedsNewerIos": "Vereist iOS 26 of nieuwer",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vereist Android 12 of nieuwer",
   "transcribeOnDeviceLanguageNotSupported": "Niet beschikbaar voor deze taal",
   "transcribeOnDeviceNotAvailable": "Niet beschikbaar op dit apparaat",
   "transcribeOnDeviceSpeechRecognitionOff": "Spraakherkenning staat uit voor Conduit in Instellingen",
@@ -182,7 +183,6 @@
   "apiUnavailable": "API-service niet beschikbaar",
   "unableToLoadImage": "Kan afbeelding niet laden",
   "notAnImageFile": "Geen afbeeldingsbestand: {fileName}",
-  "failedToLoadImage": "Kan afbeelding niet laden: {error}",
   "invalidDataUrl": "Ongeldig data-URL-formaat",
   "failedToDecodeImage": "Kan afbeelding niet decoderen",
   "invalidImageFormat": "Ongeldig afbeeldingsformaat",
@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "Chinees (vereenvoudigd)",
-  "chineseTraditional": "Chinees (traditioneel)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "Pools",
+  "polish": "Polski",
   "deleteMessagesTitle": "Berichten verwijderen",
   "deleteMessagesMessage": "{count, plural, one{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
   "@deleteMessagesMessage": {
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",
@@ -1177,6 +1170,9 @@
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
+  "noteSaveFailed": "Kan deze notitie niet opslaan. Je tekst staat hier nog. Houd de notitie open en probeer het opnieuw.",
+  "noteRefreshFailed": "Kan de notitie niet vernieuwen.",
+  "noteFileRemoveFailed": "Kan het bestand niet verwijderen.",
   "playAudio": "Audio afspelen",
   "removeFile": "Bestand verwijderen",
   "audioFileType": "Audio",
@@ -1445,6 +1441,8 @@
   "channelTypingMany": "Meerdere mensen zijn aan het typen…",
   "channelMembers": "{count} {count, plural, =1{lid} other{leden}}",
   "channelMessageReply": "Beantwoorden",
+  "channelReplies": "{count, plural, =1{1 antwoord} other{{count} antwoorden}}",
+  "channelNoReplies": "Nog geen antwoorden",
   "channelMessageReact": "Reageren",
   "channelMessageEdit": "Bewerken",
   "channelMessageDelete": "Verwijderen",
@@ -3883,6 +3881,10 @@
   "sharedLinkUnavailable": "Deze gedeelde chat kan niet worden geopend. Misschien is hij verwijderd, of is hij niet met je gedeeld.",
   "sharedLinkOtherAccountTitle": "Gedeelde chat op een ander account",
   "sharedLinkOtherAccountMessage": "Deze chat staat op {server}, waar je een ander account gebruikt. Schakel daarnaar over in Instellingen › Accounts om de chat hier te openen, of open hem in je browser.",
+  "openLink": "Link openen",
+  "chatLinkUnavailable": "Deze chat kan niet worden geopend. Misschien is hij verwijderd, of heeft je account er geen toegang toe.",
+  "chatLinkOtherAccountTitle": "Chat op een ander account",
+  "chatLinkNotOnDevice": "Deze chat staat niet op dit apparaat en {server} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Diep",
   "reasoningEffortLight": "Licht",
@@ -4055,7 +4057,7 @@
   "chatForkFailed": "Kon deze chat niet vertakken. Probeer het opnieuw.",
   "codeInterpreter": "Code-interpreter",
   "codeInterpreterDescription": "Voer code uit op de server om gegevens te analyseren en bestanden te maken.",
-  "codeInterpreterBrowserEngine": "Deze server voert code uit in de browser, wat Conduit niet kan.",
+  "codeInterpreterBrowserEngine": "Deze server voert code uit in de webbrowser, wat Conduit nog niet kan.",
   "codeInterpreterUnavailable": "Niet beschikbaar voor deze server, dit account of dit model.",
   "folderProjectSettings": "Projectinstellingen",
   "folderProjectSettingsDescription": "Standaardwaarden voor nieuwe chats in deze map. De server past de kennis en het systeemprompt toe op elke chat erin.",
@@ -5551,6 +5553,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Bericht in {folderName}",
   "showModelNameInComposer": "Modelnaam in berichtveld tonen",
   "showModelNameInComposerDescription": "Het lege berichtveld noemt het gekozen model in plaats van Conduit.",
   "workspaceEditorAccountChanged": "Het ingelogde account is gewijzigd, dus je wijziging is niet opgeslagen.",
@@ -5822,6 +5825,7 @@
   "fileRefusalAttachedElsewhere": "Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.",
   "queuedFileForAnotherModel": "{name} is toegevoegd voor een ander model. Kies dat model opnieuw of verwijder het bestand.",
   "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
+  "fileRefusalUploadsNotAllowed": "Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder.",
   "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",
   "attachmentLeftOut": "Het model heeft {name} van eerder in de chat niet gekregen.",
@@ -5844,7 +5848,7 @@
   "artifactSaveDeclined": "Wijzigingen worden niet opgeslagen, zoals je hebt gekozen. Sluit deze pagina en open die opnieuw om het toe te staan.",
   "artifactSaveFailed": "Een wijziging is niet opgeslagen.",
   "artifactSaveTitle": "Mag ‘{title}’ wijzigingen opslaan?",
-  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit.",
+  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Ook een model kan het lezen, als iemand de pagina in een chat gebruikt. Je antwoord geldt tot je de pagina sluit.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
   "answerErrorCutOff": "Het antwoord stopte voordat het af was. Probeer het opnieuw.",
@@ -5873,6 +5877,7 @@
   "answerErrorCallCutOff": "Het gesprek werd verbroken. Begin een nieuw gesprek om verder te gaan.",
   "answerErrorCallRefused": "De spraakdienst nam het gesprek niet aan. Controleer de modellen en de stem in Instellingen.",
   "answerErrorServerSays": "{name} meldt: ‘{words}’",
+  "answerErrorProvider": "deze provider",
   "labsTitle": "Lab",
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
@@ -5998,6 +6003,9 @@
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
   "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",
   "webPageServersUnread": "Deze pagina kan niet worden getoond omdat Conduit de lijst met opgeslagen servers niet kon lezen. Start Conduit opnieuw.",
+  "tailscaleAlwaysNotSavedNotConnected": "Niet gewijzigd: Altijd heeft Tailscale nodig, en Tailscale is niet verbonden.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Niet gewijzigd: Altijd heeft Tailscale nodig, dat niet in deze build zit.",
+  "tailscaleAlwaysNotSavedNoRoute": "Niet gewijzigd: Altijd heeft Tailscale nodig, maar Tailscale heeft geen route naar deze server.",
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding. Sommige livevideo’s in webpagina’s van deze server werken niet.",
   "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
   "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",
@@ -6005,5 +6013,10 @@
   "toolSignInsDescription": "Hulpmiddelen op deze server waarbij je zelf bent ingelogd",
   "toolSignInsNone": "Je bent bij geen enkel hulpmiddel ingelogd.",
   "toolSignOutConfirm": "Uitloggen bij {tool}? Om het weer te gebruiken moet je opnieuw inloggen.",
-  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw."
+  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw.",
+  "earlierMessagesTitle": "Eerdere berichten naar {server} verzenden?",
+  "earlierMessagesMessage": "{model} draait op {server}. Om hier verder te gaan, wordt alles wat tot nu toe in deze chat is gezegd daarheen verzonden.",
+  "earlierMessagesStaysTemporary": "De chat blijft tijdelijk.",
+  "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat.",
+  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan."
 }

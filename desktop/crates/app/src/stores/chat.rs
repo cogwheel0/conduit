@@ -58,8 +58,8 @@ use conduit_protocol::{
     ComposerMentionDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn, Event, ForkChat,
     McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd,
     QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef,
-    RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn, SendTurnAccepted, ServerWrittenRowDto,
-    SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
+    RateTurn, RatingDetailsDto, RegenerateTurn, RetryQueuedResult, SendTurnAccepted,
+    ServerWrittenRowDto, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -73,9 +73,13 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
+mod earlier;
+mod message_actions;
 mod queue_read;
 mod queued_state;
+mod sending;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use earlier::EarlierMessages;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -297,6 +301,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         embeds: None,
         changed_files: None,
         made_artifacts: None,
+        made_items: None,
         hermes_error: None,
         group: None,
     }
@@ -317,7 +322,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
         MessageBlockKind::Sources
         | MessageBlockKind::FollowUps
-        | MessageBlockKind::MadeArtifacts
+        | MessageBlockKind::MadeItems
         | MessageBlockKind::Unknown => false,
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
@@ -341,7 +346,7 @@ pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
         .filter(|b| {
             !matches!(
                 b.kind,
-                MessageBlockKind::MadeArtifacts | MessageBlockKind::Unknown
+                MessageBlockKind::MadeItems | MessageBlockKind::Unknown
             )
         })
         .cloned()
@@ -627,9 +632,13 @@ pub enum ChatStoreEvent {
     /// An answer waiting to go out is now in `state`, as its banner shows,
     /// for screen readers to hear ([`ToldQueued`]).
     Queued { state: QueuedState },
+    /// A queued answer goes without its effort, but later ones may keep it.
+    EffortNotCleared,
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
+    /// A page or an app in an answer was opened, and grows from here down.
+    EmbedOpened,
     /// An answer this chat waited for completed, with its final text, as
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.
@@ -866,6 +875,7 @@ pub struct ChatStore {
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
     awaiting: bool,
+    sent: sending::Sent,
     /// The answers this chat waits for (sent or run again from here, or
     /// seen starting): the one that then completes is told once
     /// ([`ChatStoreEvent::AnswerFinished`]).
@@ -1049,6 +1059,7 @@ impl ChatStore {
             live: None,
             pending: None,
             awaiting: false,
+            sent: Default::default(),
             expected: Default::default(),
             stop_requested: false,
             artifacts_told: HashMap::new(),
@@ -1315,8 +1326,7 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort,
         });
-        let call = async move { call.await.map(|_| conduit_protocol::OkResult { ok: true }) };
-        self.queued_call(message_id, call, true, cx);
+        self.queued_call(message_id, call, Self::retried, cx);
     }
 
     /// Removes a queued answer before it goes out.
@@ -1326,16 +1336,16 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort: false,
         });
-        self.queued_call(message_id, call, false, cx);
+        self.queued_call(message_id, call, |_, _, _, _| {}, cx);
     }
 
-    /// Runs a queued answer's Retry (`retry`) or Remove, then reads the
-    /// chat again.
-    fn queued_call(
+    /// Runs a queued answer's Retry or Remove, `done` with its reply, then
+    /// reads the chat again.
+    fn queued_call<R: 'static>(
         &mut self,
         message_id: &str,
-        call: impl std::future::Future<Output = Result<conduit_protocol::OkResult, RpcError>> + 'static,
-        retry: bool,
+        call: impl Future<Output = Result<R, RpcError>> + 'static,
+        done: impl FnOnce(&mut Self, &str, R, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         if !self.queued_busy.insert(message_id.to_string()) {
@@ -1349,8 +1359,7 @@ impl ChatStore {
                 s.queued_busy.remove(&id);
                 match result {
                     Err(e) => s.failed(ChatAction::Queued, &e, cx),
-                    Ok(r) if retry && r.ok => s.retried(&id, cx),
-                    Ok(_) => {}
+                    Ok(r) => done(s, &id, r, cx),
                 }
                 s.fetch(cx);
                 cx.notify();
@@ -2375,7 +2384,8 @@ impl ChatStore {
         let cut = pending_shown
             .and_then(|p| p.replaces.as_ref())
             .and_then(|id| messages.iter().position(|m| &m.id == id))
-            .unwrap_or(messages.len());
+            .unwrap_or(messages.len())
+            .min(self.unnamed_from());
         let hidden = cut.saturating_sub(self.window);
         let mut rows = Vec::with_capacity(cut - hidden + 2);
         // The overlay takes the place of the stored row with its own id (the
@@ -2495,7 +2505,10 @@ impl ChatStore {
     /// reaches is heard anew, a failure as soon as the next read shows one,
     /// while the copy read until now still shows the failure that Retry
     /// answered.
-    fn retried(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn retried(&mut self, id: &str, r: RetryQueuedResult, cx: &mut Context<Self>) {
+        if !r.effort_cleared {
+            cx.emit(ChatStoreEvent::EffortNotCleared);
+        }
         self.retried_at.insert(id.to_string(), self.generation);
         let chat_id = self.chat_id.clone();
         cx.default_global::<ToldQueued>()
@@ -3114,16 +3127,6 @@ impl ChatStore {
         self.awaiting && !self.live.as_ref().is_some_and(LiveTurn::streaming)
     }
 
-    /// `turns.send` or `turns.edit` came back: the waiting row gives way to
-    /// the turn's overlay (or to nothing, if it was refused). A Stop
-    /// pressed while it was on its way goes out now.
-    fn answered(&mut self, accepted: bool, cx: &mut Context<Self>) {
-        self.awaiting = false;
-        if std::mem::take(&mut self.stop_requested) && accepted {
-            self.stop(cx);
-        }
-    }
-
     /// Another user's chat, reached through a folder shared with this
     /// account: it can be read but not answered, branched or rated.
     pub fn read_only(&self) -> bool {
@@ -3462,47 +3465,6 @@ impl ChatStore {
         });
     }
 
-    /// Sends a message in this chat. The message shows at once; the task
-    /// resolves with the daemon's answer (the composer restores its text
-    /// on an error).
-    pub fn send(
-        &mut self,
-        mut turn: SendTurn,
-        pending: PendingMessage,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<SendTurnAccepted, RpcError>> {
-        turn.chat_id = Some(self.chat_id.clone());
-        self.pending = Some(pending.clone());
-        self.awaiting = true;
-        self.rebuild(cx);
-        let call = self.rpc.call::<methods::TurnsSend>(&turn);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match &result {
-                Ok(accepted) => {
-                    s.pending = Some(PendingMessage {
-                        message_id: Some(accepted.user_message_id.clone()),
-                        ..pending
-                    });
-                    s.expect_answer(&accepted.assistant_message_id, None);
-                    s.answered(true, cx);
-                    s.rebuild(cx);
-                }
-                Err(e) => {
-                    s.pending = None;
-                    s.answered(false, cx);
-                    // A refusal that names a file is the composer's to say,
-                    // on that file's chip; the sender says it otherwise.
-                    if !e.args.contains_key("fileId") {
-                        s.failed(ChatAction::Send, e, cx);
-                    }
-                    s.rebuild(cx);
-                }
-            });
-            result
-        })
-    }
-
     /// `turns.stop`. Before the daemon has taken the turn there is nothing
     /// to stop yet: it goes out once it has ([`Self::answered`]).
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -3771,25 +3733,17 @@ impl ChatStore {
             replaces: Some(message_id.to_string()),
             ..PendingMessage::new(text)
         };
-        self.pending = Some(pending.clone());
-        self.awaiting = true;
-        self.rebuild(cx);
+        let sent = self.send_begins(pending.clone(), cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 match result {
                     Ok(accepted) => {
                         s.end_question_edit(&edited, cx);
-                        s.pending = Some(PendingMessage {
-                            message_id: Some(accepted.user_message_id.clone()),
-                            ..pending
-                        });
-                        s.expect_answer(&accepted.assistant_message_id, None);
-                        s.answered(true, cx);
+                        s.send_named(sent, pending, &accepted, cx);
                     }
                     Err(e) => {
-                        s.pending = None;
-                        s.answered(false, cx);
+                        s.send_refused(sent, cx);
                         s.failed(ChatAction::Edit, &e, cx);
                     }
                 }
@@ -4347,168 +4301,6 @@ impl ChatStore {
     }
 }
 
-impl ChatStore {
-    /// How many messages deleting `ids` removes (the answers to a question
-    /// go with it), for the confirmation; nothing is deleted.
-    pub fn delete_count(&self, ids: Vec<String>, cx: &App) -> Task<Result<i64, RpcError>> {
-        let call = self.rpc.call::<methods::MessagesDelete>(&DeleteMessages {
-            chat_id: self.chat_id.clone(),
-            message_ids: ids,
-            dry_run: true,
-        });
-        cx.background_spawn(async move { call.await.map(|r| r.count) })
-    }
-
-    /// Deletes `ids` (with the answers to them); the stored copy the
-    /// daemon answers with replaces the transcript.
-    pub fn delete_messages(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        let asked = self.chat_id.clone();
-        let call = self.rpc.call::<methods::MessagesDelete>(&DeleteMessages {
-            chat_id: self.chat_id.clone(),
-            message_ids: ids,
-            dry_run: false,
-        });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                match result {
-                    // Saved under a new id meanwhile: its own fetch shows it.
-                    Ok(_) if s.chat_id != asked => {}
-                    Ok(done) => {
-                        s.generation += 1;
-                        s.read_answered();
-                        if let Some(chat) = done.chat {
-                            s.detail = Some(chat);
-                        }
-                        // A finished answer's overlay whose message went
-                        // with the deletion goes too (no fetch would find
-                        // it to clear it).
-                        if let Some(live) = &s.live
-                            && live.phase != LivePhase::Streaming
-                            && !s.messages().iter().any(|m| {
-                                m.id == live.message_id
-                                    || m.versions.iter().any(|v| v.id == live.message_id)
-                            })
-                        {
-                            s.live = None;
-                        }
-                    }
-                    Err(e) => s.failed(ChatAction::Delete, &e, cx),
-                }
-                s.rebuild(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Fork Chat: a new chat from the start of this one to `message_id`.
-    pub fn fork(&mut self, message_id: &str, cx: &mut Context<Self>) -> Task<Option<ChatForked>> {
-        let call = self.rpc.call::<methods::ChatsFork>(&ForkChat {
-            chat_id: self.chat_id.clone(),
-            message_id: message_id.to_string(),
-        });
-        cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
-                Ok(forked) => Some(forked),
-                Err(e) => {
-                    let _ = this.update(cx, |s, cx| s.failed(ChatAction::Fork, &e, cx));
-                    None
-                }
-            },
-        )
-    }
-
-    /// Merge Responses: `sources` (two or more answers of the comparison in
-    /// `message_id`) merged into one, saved on `target`. The text arrives as
-    /// `messages.merge`.
-    pub fn merge(
-        &mut self,
-        message_id: &str,
-        target: &str,
-        sources: Vec<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let call = self.rpc.call::<methods::TurnsMerge>(&MergeTurn {
-            chat_id: self.chat_id.clone(),
-            message_id: message_id.to_string(),
-            target_id: target.to_string(),
-            source_ids: sources,
-            stop: false,
-        });
-        // Shown as running at once; the first `messages.merge` follows.
-        self.merge = Some(MergeProgress {
-            chat_id: self.chat_id.clone(),
-            message_id: message_id.to_string(),
-            target_id: target.to_string(),
-            text: String::new(),
-            running: true,
-            error: None,
-        });
-        self.stored_rev += 1;
-        cx.notify();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = call.await {
-                let _ = this.update(cx, |s, cx| {
-                    s.merge = None;
-                    s.stored_rev += 1;
-                    s.failed(ChatAction::Merge, &e, cx);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
-    /// A merge is running in this chat.
-    pub fn merging(&self) -> bool {
-        self.merge.as_ref().is_some_and(|m| m.running)
-    }
-
-    /// Stops the merge running in this chat (what arrived is kept).
-    pub fn stop_merge(&mut self, cx: &mut Context<Self>) {
-        let Some(merge) = self.merge.clone() else {
-            return;
-        };
-        let call = self.rpc.call::<methods::TurnsMerge>(&MergeTurn {
-            chat_id: self.chat_id.clone(),
-            message_id: merge.message_id,
-            target_id: merge.target_id,
-            source_ids: vec![],
-            stop: true,
-        });
-        cx.background_spawn(async move {
-            if let Err(e) = call.await {
-                log::warn!("turns.merge (stop): {e}");
-            }
-        })
-        .detach();
-    }
-
-    /// Save Chat: this temporary chat becomes a stored one. The daemon
-    /// answers with its new id (and `route.remap` moves the windows to it).
-    pub fn save_temporary(&mut self, cx: &mut Context<Self>) -> Task<Option<ChatForked>> {
-        let call = self.rpc.call::<methods::ChatsSaveTemporary>(&ChatRef {
-            id: self.chat_id.clone(),
-        });
-        cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
-                Ok(saved) => {
-                    let _ = this.update(cx, |s, cx| {
-                        s.temporary = false;
-                        let from = s.chat_id.clone();
-                        s.remap(&from, &saved.chat_id, cx);
-                    });
-                    Some(saved)
-                }
-                Err(e) => {
-                    let _ = this.update(cx, |s, cx| s.failed(ChatAction::Save, &e, cx));
-                    None
-                }
-            },
-        )
-    }
-}
-
 /// Whether the stored transcript has `message_id`'s answer: the message
 /// with content, an error or blocks and no longer streaming (and not still
 /// the `stale` text a same-id regenerate replaces), a version of another
@@ -4731,6 +4523,7 @@ mod tests {
             server_rows: vec![],
             answer_parts: None,
             regenerate_from: None,
+            time_line_ms: None,
             server_written: None,
             hidden: false,
         }
@@ -6943,6 +6736,8 @@ mod tests {
     mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
+    mod queued_effort;
+    mod sent_once;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

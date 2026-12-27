@@ -1631,6 +1631,35 @@ pub fn stamp_for<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> Stamp {
     }
 }
 
+/// The stamp a Hermes room's row shows, by the core's rule for rooms
+/// (`hermesRoomActivity`): before yesterday it counts the time passed until
+/// today began, not calendar days.
+pub fn room_stamp_for<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> Stamp {
+    match stamp_for(ms, now) {
+        Stamp::Weekday(_) | Stamp::Date => {
+            if day_start(now).is_some_and(|today| today - ms < 6 * 86_400_000) {
+                Stamp::Weekday(day_of(ms, now).weekday())
+            } else {
+                Stamp::Date
+            }
+        }
+        stamp => stamp,
+    }
+}
+
+/// When `now`'s day began: at midnight, or where the clocks skip that, at the
+/// day's first moment.
+fn day_start<Tz: TimeZone>(now: &DateTime<Tz>) -> Option<i64> {
+    let midnight = now.date_naive().and_time(chrono::NaiveTime::MIN);
+    (0..=4 * 24)
+        .find_map(|quarters| {
+            (midnight + chrono::Duration::minutes(15 * quarters))
+                .and_local_timezone(now.timezone())
+                .earliest()
+        })
+        .map(|start| start.timestamp_millis())
+}
+
 /// `snippet` with the search index's match markers (U+2068 … U+2069)
 /// removed, and the byte ranges they enclosed.
 pub fn parse_snippet(snippet: &str) -> (String, Vec<std::ops::Range<usize>>) {
@@ -1657,6 +1686,8 @@ mod hermes_groups;
 
 #[cfg(test)]
 mod tests {
+    mod shared_dates;
+
     use chrono::{Duration, Utc};
 
     use super::*;
@@ -2401,6 +2432,7 @@ mod tests {
             source: None,
             running: false,
             unread: None,
+            connection: None,
         }
     }
 
@@ -3399,9 +3431,9 @@ mod tests {
 
     // The core's shared cases (`sidebar_sections.json`, the core's
     // `sidebarChatSections`): the sections every chat lands in, and the
-    // folder tree. The dated buckets are the desktop's own: every case's
-    // chats carry one time, so Recent is one bucket here, in the list's
-    // order.
+    // folder tree. Every case's chats carry one time, so Recent is one
+    // section here, in the list's order; its sections have cases of their
+    // own (`shared_dates`).
 
     #[test]
     fn the_core_shared_sidebar_cases() {
@@ -3450,50 +3482,6 @@ mod tests {
             })
             .collect();
         verdict("sidebar_sections.json", results, &[]);
-    }
-
-    /// Cases on which the desktop dates a Hermes room differently from the
-    /// core, each with its row in
-    /// docs/parity/desktop.md.
-    const ROOM_ACTIVITY_DIFFERENCES: &[(&str, &str)] = &[(
-        "six whole days before",
-        "the desktop counts calendar days, so midnight six days back is still a \
-             weekday; the core wants the date from six whole days before today \
-             began. Its row is in docs/parity/desktop.md",
-    )];
-
-    /// The core's shared cases (`hermes_room_activity.json`): how a Hermes
-    /// room's row dates its last activity, which the desktop's room row
-    /// takes from [`stamp_for`] (`dates::stamp`).
-    #[test]
-    fn the_core_shared_room_activity_cases() {
-        use crate::shared_cases::{cases, same, str_at, verdict};
-
-        let wall = |s: &str| {
-            Utc.from_utc_datetime(
-                &chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap(),
-            )
-        };
-        let results = cases("hermes_room_activity.json")
-            .iter()
-            .map(|case| {
-                let f = case.take(&["now", "at", "kind"]);
-                let now = wall(str_at(f, "now").unwrap());
-                let at = wall(str_at(f, "at").unwrap()).timestamp_millis();
-                let kind = match stamp_for(at, &now) {
-                    Stamp::Time => "time",
-                    Stamp::Yesterday => "yesterday",
-                    Stamp::Weekday(_) => "weekday",
-                    Stamp::Date => "date",
-                };
-                (case.name.clone(), same(kind, str_at(f, "kind").unwrap()))
-            })
-            .collect();
-        verdict(
-            "hermes_room_activity.json",
-            results,
-            ROOM_ACTIVITY_DIFFERENCES,
-        );
     }
 
     /// A row shows at most "99+" unread (VoiceOver still hears the count).

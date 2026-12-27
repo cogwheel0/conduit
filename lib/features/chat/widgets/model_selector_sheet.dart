@@ -24,6 +24,7 @@ import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
+import '../../../shared/utils/model_picker_subtitles.dart';
 import '../../../shared/widgets/model_list_tile.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
@@ -53,6 +54,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectReasoningEffortForModel,
         selectedModelControlStatesProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/utils/model_display_name.dart';
 
 class ModelSelectorSheet extends ConsumerStatefulWidget {
   const ModelSelectorSheet({
@@ -241,31 +243,40 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     final markedModelId = widget.onPick != null
         ? widget.selectedModelId
         : chatModelId;
-    final codingAgents = AppLocalizations.of(context)!.modelPickerCodingAgents;
+    final l10n = AppLocalizations.of(context)!;
+    final codingAgents = l10n.modelPickerCodingAgents;
+    // A terminal's coding agents come last, under their own heading.
+    ModelSelectorSectionKey? sectionOf(Model model) =>
+        libreChatModelSection(model) ??
+        (isTerminalAgentModel(model)
+            ? (label: codingAgents, order: 1 << 20)
+            : null);
     final layout = buildModelSelectorLayout(
       models: widget.models,
       pinnedModelIds: pinnedModelIds,
       defaultModelId: defaultModelId,
       selectedModelId: markedModelId,
-      // A terminal's coding agents come last, under their own heading.
-      sectionOf: (model) =>
-          libreChatModelSection(model) ??
-          (isTerminalAgentModel(model)
-              ? (label: codingAgents, order: 1 << 20)
-              : null),
+      sectionOf: sectionOf,
       // An agent leads the list only when pinned or selected, so a short
       // account list does not lift the agents out from under their heading.
       fillsFallback: (model) => !isTerminalAgentModel(model),
     );
-    final normalizedQuery = _searchQuery.trim().toLowerCase();
-    final moreModels = layout.more
-        .where((model) => modelSelectorQueryMatches(model, normalizedQuery))
+    final normalizedQuery = _searchQuery.trim();
+    final searched = modelSelectorSearchLayout(
+      layout: layout,
+      models: widget.models,
+      query: _searchQuery,
+      sectionOf: sectionOf,
+    );
+    final moreModels = searched.more
+        .where(
+          (model) => modelSelectorQueryMatches(l10n, model, normalizedQuery),
+        )
         .toList(growable: false);
     final moreSections = [
-      for (final section in layout.sections)
-        ?modelSelectorSectionForQuery(section, normalizedQuery),
+      for (final section in searched.sections)
+        ?modelSelectorSectionForQuery(l10n, section, normalizedQuery),
     ];
-    final l10n = AppLocalizations.of(context)!;
     final effortPolicy = ref.watch(reasoningEffortPolicyProvider);
     final modelControls = ref.watch(selectedModelControlStatesProvider);
     final selectedModel = ref.watch(selectedModelProvider);
@@ -329,7 +340,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                 const SizedBox(height: Spacing.md),
               ],
               Expanded(
-                child: _showMore && layout.sections.isNotEmpty
+                child: _showMore && searched.sections.isNotEmpty
                     ? ListView(
                         controller: scrollController,
                         children: [
@@ -416,6 +427,9 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                                   ref.watch(hermesFastTierSelectionProvider)
                                   ? l10n.hermesFastTierOn
                                   : l10n.hermesFastTierOff,
+                              toggled: ref.watch(
+                                hermesFastTierSelectionProvider,
+                              ),
                               onTap: () {
                                 final enabled = ref.read(
                                   hermesFastTierSelectionProvider,
@@ -473,31 +487,36 @@ String _effortLabel(AppLocalizations l10n, String effort) =>
 String reasoningEffortLabelForTest(AppLocalizations l10n, String effort) =>
     _effortLabel(l10n, effort);
 
+/// Whether [query] is in what [model]'s row shows, or in its name or id as
+/// they are.
 @visibleForTesting
-bool modelSelectorQueryMatches(Model model, String query) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty) return true;
-  final directSource = directModelSourceLabel(model)?.toLowerCase();
-  return model.name.toLowerCase().contains(normalizedQuery) ||
-      model.id.toLowerCase().contains(normalizedQuery) ||
-      (directSource?.contains(normalizedQuery) ?? false) ||
-      model.modelTags.any((tag) => tag.toLowerCase().contains(normalizedQuery));
+bool modelSelectorQueryMatches(
+  AppLocalizations l10n,
+  Model model,
+  String query,
+) {
+  if (query.trim().isEmpty) return true;
+  return modelSearchMatches(query, [
+    model.name,
+    model.id,
+    displayNameForModel(model),
+    ?modelPickerSubtitleText(l10n, model),
+    ?directModelSourceLabel(model),
+    ...model.modelTags,
+  ]);
 }
 
 /// [section] as a search for [query] shows it: whole when its label
 /// matches, else only the models that match; null when nothing does.
 @visibleForTesting
 ModelSelectorSection? modelSelectorSectionForQuery(
+  AppLocalizations l10n,
   ModelSelectorSection section,
   String query,
 ) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty ||
-      section.label.toLowerCase().contains(normalizedQuery)) {
-    return section;
-  }
+  if (modelSearchMatches(query, [section.label])) return section;
   final models = section.models
-      .where((model) => modelSelectorQueryMatches(model, normalizedQuery))
+      .where((model) => modelSelectorQueryMatches(l10n, model, query))
       .toList(growable: false);
   return models.isEmpty
       ? null
@@ -823,11 +842,16 @@ class _ActionCard extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.subtitle,
+    this.toggled,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+
+  /// Whether what the card turns on and off is on: a screen reader hears it
+  /// in place of [subtitle].
+  final bool? toggled;
   final VoidCallback onTap;
 
   @override
@@ -861,12 +885,16 @@ class _ActionCard extends StatelessWidget {
                 ),
               ),
               if (subtitle != null)
-                Text(
-                  subtitle!,
-                  style: AppTypography.bodyMediumStyle.copyWith(
-                    fontSize: 14,
-                    height: 1.35,
-                    color: context.conduitTheme.buttonPrimary,
+                Semantics(
+                  toggled: toggled,
+                  excludeSemantics: toggled != null,
+                  child: Text(
+                    subtitle!,
+                    style: AppTypography.bodyMediumStyle.copyWith(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: context.conduitTheme.buttonPrimary,
+                    ),
                   ),
                 ),
             ],

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
@@ -200,7 +201,7 @@ const run = (texts, draws = []) => {
   const nodes = texts.map(({text = 'Tide', ...on}) =>
     ({data: text, parentElement: element(on)}));
   let paint, at = -1;
-  const document = {currentScript: {remove() {}}, body,
+  const document = {currentScript: {remove() {}}, body, readyState: 'complete',
     createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
       set fillStyle(colour) { paint = colours[colour]; },
       getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
@@ -208,12 +209,12 @@ const run = (texts, draws = []) => {
     createTreeWalker: () => ({nextNode: () => nodes[++at],
       get currentNode() { return nodes[at]; }})};
   new Function('document', 'parent', 'addEventListener', 'matchMedia',
-    'getComputedStyle', ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
+    'getComputedStyle', 'MutationObserver', ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
     document, {postMessage: ({darkest, lightest}) => told.push(
       [darkest, lightest].map(Math.round))},
     (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
-    (element) => element.style);
-  hears.load();
+    (element) => element.style, class { observe() {} disconnect() {} });
+  hears.load({target: document});
   return told.at(-1);
 };
 console.log(JSON.stringify([
@@ -264,6 +265,142 @@ console.log(JSON.stringify([
         [255, 255],
       ]);
     });
+
+    test('it is told before the first text is painted, and again as more of the '
+        'page comes, not for what only moves', () {
+      final inner = _attributeText(
+        RegExp('srcdoc="([^"]*)"').firstMatch(page())![1]!,
+      );
+      final did = runNode('''
+const texts = [], told = [], hears = {}, colours = {none: [0, 0],
+  black: [0, 255], white: [255, 255]};
+let at = -1, paint, drawn = [], changed, next = [], watched = true;
+let records = [];
+const style = (color) => ({backgroundColor: 'none', backgroundImage: 'none',
+  opacity: '1', visibility: 'visible', color, fill: color});
+const element = (color) => ({style: style(color), getClientRects: () => [1]});
+const document = {currentScript: {remove() {}}, body: element('black'),
+  readyState: 'loading',
+  createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
+    set fillStyle(colour) { paint = colours[colour]; },
+    getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
+  querySelectorAll: (named) => drawn.filter((it) => named.includes(it.named)),
+  createTreeWalker: () => (at = -1, {nextNode: () => texts[++at],
+    get currentNode() { return texts[at]; }})};
+new Function('document', 'parent', 'addEventListener', 'matchMedia',
+  'getComputedStyle', 'MutationObserver', 'requestAnimationFrame',
+  ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
+  document, {postMessage: ({darkest, lightest}) => told.push(
+    [darkest, lightest].map(Math.round))},
+  (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
+  (element) => element.style,
+  class { constructor(hear) { changed = hear; }
+    // Only what is asked for is heard of.
+    observe(_, {characterData, characterDataOldValue}) {
+      const hear = changed;
+      changed = (records) => hear(records.filter(({type}) =>
+        type !== 'characterData' || characterData && characterDataOldValue));
+    }
+    disconnect() { watched = false; } },
+  (run) => next.push(run));
+const change = (addedNodes, removedNodes = []) =>
+  records.push({addedNodes, removedNodes});
+const text = (data = 'Tide') => ({nodeType: 3, data});
+const one = (inside = 0) => ({nodeType: 1, inside,
+  getElementsByTagName() { return {length: this.inside}; }});
+const put = (color, removed) => {
+  texts.push({data: 'Tide', parentElement: element(color)});
+  change([text()], removed); };
+const write = (color) => { change([one()]); put(color); };
+const steps = {}, step = (name, act) => {
+  told.length = 0;
+  act();
+  if (watched) changed(records);
+  records = [];
+  const soon = told.length;
+  for (const run of next.splice(0)) run();
+  steps[name] = [soon, ...told];
+};
+step('nothing yet', () => {});
+step('a canvas', () => {
+  drawn = [{...element('black'), named: 'canvas'}];
+  change([one()]);
+});
+step('text', () => write('white'));
+step('it moves', () => {
+  const moving = one();
+  change([moving]);
+  changed(records);
+  for (const run of next.splice(0)) run();
+  told.length = 0;
+  records = [];
+  change([], [moving]);
+  change([moving]);
+});
+step('it comes back with more in it', () => {
+  const list = one(2);
+  change([list]);
+  changed(records);
+  for (const run of next.splice(0)) run();
+  told.length = 0;
+  records = [];
+  change([], [list]);
+  list.inside = 5;
+  change([list]);
+});
+step('a clock ticks', () => change([text('12:01')], [text('12:00')]));
+step('blank text', () => change([text(' ')]));
+// As frameworks write: into the text node that is there.
+const fill = (oldValue, data) => records.push({type: 'characterData', oldValue,
+  target: text(data), addedNodes: [], removedNodes: []});
+step('a clock writes into its text', () => fill('12:00', '12:01'));
+step('text is emptied', () => fill('12:01', ' '));
+step('an empty text is filled', () => fill(' ', 'Tide'));
+step('text in an element that is there', () => put('white'));
+step('text in place of blanks', () => put('white', [text(' ')]));
+step('an element in place of another', () =>
+  change([one()], [one()]));
+step('more text', () => { write('black'); changed(records); });
+step('a sheet', () => {
+  for (const text of texts) text.parentElement = element('black');
+  hears.load({target: {localName: 'link'}});
+});
+step('a picture', () => hears.load({target: {localName: 'img'}}));
+step('all of it', () => {
+  document.readyState = 'interactive';
+  hears.DOMContentLoaded();
+});
+step('loaded', () => {
+  document.readyState = 'complete';
+  hears.load({target: document});
+});
+step('more by a script', () => write('white'));
+console.log(JSON.stringify(steps));
+''');
+      if (did == null) return;
+      // What was told at once, then what was told before the next paint.
+      check(did as Map<String, dynamic>).deepEquals({
+        'nothing yet': [0],
+        'a canvas': [0],
+        'text': [0, [255, 255]],
+        'it moves': [0],
+        'it comes back with more in it': [0, [255, 255]],
+        'a clock ticks': [0],
+        'blank text': [0],
+        'a clock writes into its text': [0],
+        'text is emptied': [0],
+        'an empty text is filled': [0, [255, 255]],
+        'text in an element that is there': [0, [255, 255]],
+        'text in place of blanks': [0, [255, 255]],
+        'an element in place of another': [0, [255, 255]],
+        'more text': [0, [0, 255]],
+        'a sheet': [0, [0, 0]],
+        'a picture': [0],
+        'all of it': [0, [0, 0]],
+        'loaded': [1, [0, 0]],
+        'more by a script': [0],
+      });
+    });
   });
 
   test('a page is as high as its content, and one that goes by the window is '
@@ -273,6 +410,8 @@ console.log(JSON.stringify([
     const pages = {
       'one line': '() => [34, 34]',
       'long': '() => [700, 700]',
+      'a line over the limit': '() => [922, 922]',
+      'far over it': '() => [1500, 1500]',
       'window and margin': '(h) => [h + 16, h + 16]',
       'half the window': '(h) => [h / 2, h / 2]',
       'header and the rest': '(h) => [h, h]',
@@ -283,6 +422,19 @@ console.log(JSON.stringify([
       'grows while it hangs': '(h, late) => late ? [700, 700] : [50, 50], true',
     };
     final did = runNode('''
+// What the page around the frame gives it.
+const shown = (told) => {
+  const hears = [];
+  const window = {addEventListener: (_, hear) => hears.push(hear)};
+  const frame = {contentWindow: {}, style: {}};
+  new Function('window', 'document', ${jsonEncode(_frameScript)})(
+    window, {getElementById: () => frame});
+  for (const hear of hears) {
+    hear({source: frame.contentWindow,
+      data: {type: 'conduit-embed-height', height: told}});
+  }
+  return parseFloat(frame.style.height);
+};
 const run = (page, hangs = false) => {
   let late = false, height = $kWebEmbedDefaultHeight, waits = [], asked = [];
   const heights = [height], hears = {}, looks = [];
@@ -298,8 +450,7 @@ const run = (page, hangs = false) => {
     (hears[type] ??= []).push(hear), ResizeObserver: true};
   const settle = () => {
     for (let n = 0; asked.length && n < 9; n++) {
-      const next = Math.min(Math.max(asked.shift(), $kWebEmbedMinHeight),
-        $kWebEmbedMaxHeight);
+      const next = shown(asked.shift());
       if (next === height) continue;
       heights.push(height = next);
       for (const hear of hears.resize ?? []) hear();
@@ -328,6 +479,8 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
     check(did as Map<String, dynamic>).deepEquals({
       'one line': [360, 48],
       'long': [360, 700],
+      'a line over the limit': [360, 922],
+      'far over it': [360, 900],
       'window and margin': [360, 376],
       'half the window': [360, 180],
       'header and the rest': [360],
@@ -336,6 +489,40 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       'one line, hanging': [360, 48],
       'grows while it hangs': [360, 50, 700],
     });
+  });
+
+  test('a page a little over the limit is shown whole', () {
+    final file = File('test/fixtures/web_embed/shown_height.json');
+    final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+    for (final {'name': name, 'height': num height, 'shown': num shown}
+        in cases.cast<Map<String, dynamic>>()) {
+      check(because: '$name', webEmbedShownHeight(height.toDouble()))
+          .equals(shown.toDouble());
+    }
+    // A chart's page, by its own limits.
+    for (final (height, shown) in [
+      (200.0, 320.0),
+      (1247.0, 1247.0),
+      (1500.0, 1500.0),
+      (1501.0, 1200.0),
+    ]) {
+      check(
+        because: 'a chart $height high',
+        webEmbedShownHeight(height, min: 320, max: 1200),
+      ).equals(shown);
+    }
+  });
+
+  test("the Mac app's copies of the scripts are the core's", () {
+    for (final (name, script) in [
+      ('height', webEmbedAllFrameBootstrapScript),
+      ('text', webEmbedTextScript),
+      ('ground', webEmbedGroundScript(false)),
+    ]) {
+      final file = File('../../desktop/crates/app/assets/embed/$name.js');
+      check(because: 'copy the script to ${file.path}', file.readAsStringSync())
+          .equals(script);
+    }
   });
 
   group('webEmbedBaseUrl', () {
@@ -368,3 +555,17 @@ String _attributeText(String value) => value
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&');
+
+/// The script of the page around an embed's frame.
+final String _frameScript = () {
+  final page = wrapSandboxedHtmlDocument(
+    '<p>Tides</p>',
+    network: WebEmbedNetwork.allowed,
+    dark: false,
+  );
+  final start = page.indexOf('<script nonce=');
+  return page.substring(
+    page.indexOf('>', start) + 1,
+    page.indexOf('</script>', start),
+  );
+}();

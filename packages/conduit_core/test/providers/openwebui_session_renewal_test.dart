@@ -76,7 +76,9 @@ ProviderContainer _container({List<Override> overrides = const []}) {
 /// What the auth state manager publishes for a session: the bearer the live
 /// client is built with, then the token and user.
 void _publish(ProviderContainer container, String token, String userId) {
-  container.read(apiAuthTokenMirrorProvider.notifier).set(token);
+  container
+      .read(apiAuthTokenMirrorProvider.notifier)
+      .set(token, account: _server.id);
   container.read(_signedProvider.notifier).set((token: token, userId: userId));
 }
 
@@ -109,6 +111,19 @@ void main() {
     check(api.authToken).equals(renewed);
   });
 
+  test('a client built while the session in use is another account\'s has '
+      'none', () async {
+    final container = _container();
+    await container.read(activeServerProvider.future);
+    final token = sessionToken(user: 'user-2', session: 'session-b');
+    final session = container.read(apiAuthTokenMirrorProvider.notifier);
+    session.set(token, account: 'other');
+    check(container.read(apiServiceProvider)!.authToken).isNull();
+    session.set(token, account: _server.id);
+    container.invalidate(apiServiceProvider);
+    check(container.read(apiServiceProvider)!.authToken).equals(token);
+  });
+
   test('another session, another user, or tokens naming no session start '
       'a new session as before', () async {
     final container = _container();
@@ -124,6 +139,7 @@ void main() {
     for (final (token, userId) in steps.skip(1)) {
       final epoch = container.read(openWebUiAuthSessionEpochProvider);
       final api = container.read(apiServiceProvider);
+      final sync = container.read(syncApiClientProvider);
       _publish(container, token, userId);
       check(
         container.read(openWebUiAuthSessionEpochProvider),
@@ -131,6 +147,9 @@ void main() {
       check(
         container.read(apiServiceProvider),
       ).not((it) => it.identicalTo(api));
+      check(
+        container.read(syncApiClientProvider),
+      ).not((it) => it.identicalTo(sync));
     }
   });
 
@@ -245,4 +264,73 @@ void main() {
     check(await db.outboxDao.pendingForChat('local:c1')).isEmpty();
     await engine.drainOutbox();
   });
+
+  test("a note's 404 for one account does not count for another, signed in "
+      'throughout', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = FakeOpenWebUiServer();
+    void seed(String id, int date) => server.seedNote(
+      id: id,
+      title: 'Tide tables',
+      data: const <String, dynamic>{},
+      createdAt: 1,
+      updatedAt: date,
+    );
+    seed('today', 6000 * 1000000000);
+    var answer = 500;
+    final asks = <String>[];
+    final container = _container(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        socketServiceProvider.overrideWithValue(null),
+        isOnlineProvider.overrideWith((ref) => true),
+        legacyConversationCachePurgerProvider.overrideWith(
+          (ref) => () async {},
+        ),
+        syncApiClientProvider.overrideWith((ref) {
+          if (ref.watch(apiServiceProvider) == null) return null;
+          final client = _NoteReads(server, asks);
+          (answer == 500 ? client.failNoteIds : client.nullNoteIds).add('n');
+          return client;
+        }),
+      ],
+    );
+    await container.read(activeServerProvider.future);
+    void signIn(String userId) => _publish(
+      container,
+      sessionToken(user: userId, session: 'session-$userId'),
+      userId,
+    );
+    signIn('user-1');
+    container.listen(syncEngineProvider, (_, _) {});
+    final engine = container.read(syncEngineProvider.notifier);
+    await engine.requestPull(reason: 'start');
+    seed('n', 1);
+    // Queued for the first account, unread for another reason.
+    await engine.reconcileNow();
+    // The first 404 is the second account's.
+    answer = 404;
+    signIn('user-2');
+    await engine.reconcileNow();
+
+    signIn('user-1');
+    asks.clear();
+    for (var i = 0; i < 3; i++) {
+      await engine.requestPull(reason: 'next $i');
+    }
+    check(asks.where((id) => id == 'n')).length.equals(2);
+  });
+}
+
+final class _NoteReads extends FakeSyncApiClient {
+  _NoteReads(super.server, this.asks);
+
+  final List<String> asks;
+
+  @override
+  Future<Map<String, dynamic>?> getNoteRaw(String id) {
+    asks.add(id);
+    return super.getNoteRaw(id);
+  }
 }

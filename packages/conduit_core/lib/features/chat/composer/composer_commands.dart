@@ -286,17 +286,46 @@ typedef ComposerContextSearch = ({
   List<Map<String, dynamic>> bases,
   List<Map<String, dynamic>> files,
 
-  /// Notes answered 401 or 403: the caller turns the notes feature off.
+  /// The account may not have notes: the caller turns the feature off.
   bool notesForbidden,
 });
 
+/// The searches behind one list that failed, of several made together.
+final class ComposerSearchFailures {
+  ComposerSearchFailures(this._api);
+
+  final ApiService _api;
+  (Object, StackTrace)? _first;
+
+  /// Whether the server refuses the account this search. Then, and where it
+  /// has no such search, it has nothing to offer there: that is an answer. A
+  /// session that has ended is a failure.
+  Future<bool> add(Object error, StackTrace stack) async {
+    if (error is DioException) {
+      if (await _api.refusesTheFeature(error)) return true;
+      final status = error.response?.statusCode;
+      if (const {403, 404, 405}.contains(status)) return false;
+    }
+    _first ??= (error, stack);
+    return false;
+  }
+
+  /// Throws the first failure unless the others [found] something to show.
+  void throwUnless({required bool found}) {
+    if (_first case (final error, final stack) when !found) {
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+}
+
 /// Searches notes (when [includeNotes]), knowledge bases and knowledge files
 /// for [query] (all of them for an empty query) in parallel. A failed
-/// search contributes no rows.
+/// search contributes no rows; with none found by the others it is thrown,
+/// since then nobody knows that nothing matches.
 ///
-/// [onNotesForbidden] runs as soon as the notes search is refused (401 or
-/// 403), without waiting for the slower searches, so notes stop being offered
-/// as soon as the server has said no.
+/// [onNotesForbidden] runs as soon as the notes search is refused for the
+/// account's lack of them, without waiting for the slower searches, so notes
+/// stop being offered as soon as the server has said no.
 Future<ComposerContextSearch> searchComposerContext(
   ApiService api, {
   required String query,
@@ -308,13 +337,15 @@ Future<ComposerContextSearch> searchComposerContext(
   var bases = const <Map<String, dynamic>>[];
   var files = const <Map<String, dynamic>>[];
   var notesForbidden = false;
+  final failures = ComposerSearchFailures(api);
 
   Future<List<Map<String, dynamic>>> safe(
     Future<List<Map<String, dynamic>>> Function() load,
   ) async {
     try {
       return await load();
-    } catch (_) {
+    } catch (error, stack) {
+      await failures.add(error, stack);
       return const <Map<String, dynamic>>[];
     }
   }
@@ -324,11 +355,10 @@ Future<ComposerContextSearch> searchComposerContext(
       () async {
         try {
           notes = await api.searchNotes(query: normalized);
-        } on DioException catch (error) {
-          final status = error.response?.statusCode;
-          notesForbidden = status == 401 || status == 403;
+        } catch (error, stack) {
+          notesForbidden = await failures.add(error, stack);
           if (notesForbidden) onNotesForbidden?.call();
-        } catch (_) {}
+        }
       }(),
     () async {
       bases = await safe(() => api.searchKnowledgeBases(query: normalized));
@@ -337,6 +367,7 @@ Future<ComposerContextSearch> searchComposerContext(
       files = await safe(() => api.searchKnowledgeFiles(query: normalized));
     }(),
   ]);
+  failures.throwUnless(found: [notes, bases, files].any((r) => r.isNotEmpty));
   return (
     notes: notes,
     bases: bases,

@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -35,11 +34,14 @@ import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
 import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/web_embed/chart_markup.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show webEmbedShownHeight;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
 import 'package:conduit/shared/services/raster_media_policy.dart';
 import 'package:conduit/shared/utils/platform_utils.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 
@@ -259,6 +261,7 @@ class _DeferredEmbeddedPreviewState extends State<_DeferredEmbeddedPreview> {
   }
 
   void _activate() {
+    const PageOpenedNotification().dispatch(context);
     if (widget.requiresExplicitActivation) {
       _explicitlyActivated = true;
       _embeddedPreviewBudget.update(_budgetToken, eligible: _eligible);
@@ -2487,7 +2490,7 @@ class ChartJsDiagram extends StatefulWidget {
   State<ChartJsDiagram> createState() => _ChartJsDiagramState();
 }
 
-class _ChartJsDiagramState extends State<ChartJsDiagram> {
+class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   InAppWebViewController? _controller;
   String? _script;
   bool _refused = false;
@@ -2496,10 +2499,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
   int _loadRequestId = 0;
   bool _loadScheduled = false;
   bool _retryLoadScheduled = false;
-  final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
-      <Factory<OneSequenceGestureRecognizer>>{
-        Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
-      };
+  late final _touches = PageTouches(this);
 
   bool get _isRunningInTestEnvironment => _isRunningInWidgetTest();
 
@@ -2571,33 +2571,40 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: InAppWebView(
-              gestureRecognizers: _gestureRecognizers,
-              initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                transparentBackground: true,
+            child: HorizontalGestureExclusion(
+              excludePrioritizedGestures: true,
+              child: InAppWebView(
+                gestureRecognizers: _touches.recognizers,
+                initialUserScripts: UnmodifiableListView([
+                  heldNetworkScript(),
+                  PageTouches.script,
+                ]),
+                initialSettings: InAppWebViewSettings(
+                  javaScriptEnabled: true,
+                  transparentBackground: true,
+                ),
+                onWebViewCreated: (controller) {
+                  _controller = controller;
+                  _touches.listen(controller);
+                  unawaited(_loadHtml());
+                },
+                onLoadStop: (controller, _) async {
+                  if (!mounted || controller != _controller) {
+                    return;
+                  }
+                  await _scheduleHeightUpdates(_loadRequestId);
+                },
+                onReceivedError: (controller, request, error) {
+                  if (!mounted ||
+                      controller != _controller ||
+                      !(request.isForMainFrame ?? false)) {
+                    return;
+                  }
+                  setState(() {
+                    _isLoading = false;
+                  });
+                },
               ),
-              onWebViewCreated: (controller) {
-                _controller = controller;
-                unawaited(_loadHtml());
-              },
-              onLoadStop: (controller, _) async {
-                if (!mounted || controller != _controller) {
-                  return;
-                }
-                await _scheduleHeightUpdates(_loadRequestId);
-              },
-              onReceivedError: (controller, request, error) {
-                if (!mounted ||
-                    controller != _controller ||
-                    !(request.isForMainFrame ?? false)) {
-                  return;
-                }
-                setState(() {
-                  _isLoading = false;
-                });
-              },
             ),
           ),
           if (_isLoading)
@@ -2664,6 +2671,9 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       setState(() {
         mayLoad ? _script = value : _refused = true;
       });
+      if (!mayLoad) {
+        openOnceRuleTaken(() => setState(() => _refused = false));
+      }
     } finally {
       _loadScheduled = false;
     }
@@ -2676,6 +2686,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       return;
     }
     final requestId = ++_loadRequestId;
+    _touches.parts = const [];
     if (mounted) {
       setState(() {
         _height = _chartPreviewMinHeight;
@@ -2737,11 +2748,12 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
         return;
       }
 
-      final clampedHeight = measuredHeight
-          .clamp(_chartPreviewMinHeight, _embeddedPreviewMaxHeight)
-          .toDouble();
       setState(() {
-        _height = clampedHeight;
+        _height = webEmbedShownHeight(
+          measuredHeight,
+          min: _chartPreviewMinHeight,
+          max: _embeddedPreviewMaxHeight,
+        );
         _isLoading = false;
       });
     } catch (_) {}

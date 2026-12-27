@@ -208,6 +208,25 @@ void main() {
       };
     }
 
+    // The chat on show, as the phone's page asks.
+    for (final (chat, permitted) in [
+      (null, true),
+      (_chat('c1', ChatStorageKind.openWebUi), false),
+      (_chat('c2', ChatStorageKind.directLocal), true),
+      (_chat('c3', ChatStorageKind.libreChat), true),
+    ]) {
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWithBuild((_, _) => chat),
+          openWebUiChatPermissionsProvider.overrideWithValue(nothing),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      check(container.read(activeChatPermissionsProvider))
+          .equals(permitted ? kEveryChatPermission : nothing);
+    }
+
     final own = _chat('c1', ChatStorageKind.openWebUi);
     const every = {'edit', 'regenerate', 'readAloud', 'rate', 'deleteMessages'};
     check(await offered(own, kEveryChatPermission)).deepEquals(every);

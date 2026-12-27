@@ -2295,6 +2295,11 @@ pub struct AuthSnapshot {
     /// in to again in place (`auth.renewProxy`) rather than signed out of.
     #[serde(default)]
     pub can_renew_proxy: bool,
+    /// That proxy asks for its sign-in now. The account stays signed in
+    /// (`isAuthenticated`): what is stored here can be read, and nothing reaches
+    /// the server until `auth.renewProxy`. `auth.changed` tells of it.
+    #[serde(default)]
+    pub proxy_asks: bool,
     /// Shown on the sign-in page until the next sign-in begins: why the
     /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
     /// recovery codes may have been made, but could not be shown). Unknown
@@ -2972,7 +2977,7 @@ pub struct AutomationDraftState {
 ///    `reasoning`, `toolCalls`, `codeInterpreter` and `details`, any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group (`MessageBlockDto.group`);
-/// 5. `madeArtifacts` -- at most one;
+/// 5. `madeArtifacts`, then `madeItems` -- at most one of each;
 /// 6. `error` -- at most one;
 /// 7. `codeExecution` -- one per execution;
 /// 8. `sources` -- at most one;
@@ -3072,10 +3077,49 @@ pub enum MessageBlockKind {
     /// into the answer's text.
     #[serde(rename = "madeArtifacts")]
     MadeArtifacts,
+    /// The notes and canvases the answer made or changed with Open WebUI's
+    /// `manage_note` and `manage_canvas` tools, which its server keeps
+    /// (`MessageBlockDto.madeItems`): one chip each, under those of
+    /// `madeArtifacts`.
+    #[serde(rename = "madeItems")]
+    MadeItems,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// What a `MadeItemDto` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MadeItemKindDto {
+    #[serde(rename = "note")]
+    Note,
+    #[serde(rename = "canvas")]
+    Canvas,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A note or a canvas Open WebUI's server keeps, as an answer names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MadeItemDto {
+    pub kind: MadeItemKindDto,
+    pub id: String,
+    /// The model's words: plain text on one line, never markdown. May be
+    /// empty.
+    pub title: String,
+    /// Whether a click opens it: a note in the app's own Notes, by `id`; a
+    /// canvas in the browser, at `webAddress`. Otherwise the chip is its title
+    /// alone, and not a button.
+    #[serde(default)]
+    pub opens: bool,
+    /// The canvas in the server's web client, which asks for a sign-in; null
+    /// for a note, and where no browser can reach the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_address: Option<String>,
 }
 
 /// An artifact Open WebUI's server keeps, as an answer names it.
@@ -3290,6 +3334,9 @@ pub struct MessageBlockDto {
     /// `madeArtifacts`: in the order the answer last changed them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_artifacts: Option<Vec<MadeArtifactDto>>,
+    /// `madeItems`: in the order the answer last changed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_items: Option<Vec<MadeItemDto>>,
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6279,21 +6326,12 @@ pub struct ChatMessageDto {
     /// own answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regenerate_from: Option<String>,
-}
-
-/// One model's column of a Compare Models answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComparisonSlotDto {
-    /// Open WebUI's `modelIdx`.
-    pub index: i64,
-    /// The column's answers, oldest first: regenerating one column adds to
-    /// its own. The last is the one it shows.
-    #[serde(default)]
-    pub answer_ids: Vec<String>,
-    /// The model that answered, by id.
+    /// When this message was written, where a line saying so stands above it:
+    /// the chat's first message, the first of a day, and one after a pause.
+    /// Null for every other message, and for one whose time isn't known. The
+    /// host words it, so that "Today" stays right after midnight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub time_line_ms: Option<i64>,
 }
 
 /// One source an answer cites.
@@ -7708,6 +7746,21 @@ pub struct ShownChat {
     pub chat_id: Option<String>,
 }
 
+/// One model's column of a Compare Models answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonSlotDto {
+    /// Open WebUI's `modelIdx`.
+    pub index: i64,
+    /// The column's answers, oldest first: regenerating one column adds to
+    /// its own. The last is the one it shows.
+    #[serde(default)]
+    pub answer_ids: Vec<String>,
+    /// The model that answered, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
 /// A tool the server offers for a turn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -8838,9 +8891,17 @@ pub struct DiagramGradientDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationTarget {
-    /// The chat's model, or null for the account's default.
+    /// The chat's model, or null for the one stored chat `chatId` was saved
+    /// with. Named neither, and no `note`, no server is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The stored chat, for a window that shows no model in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// Dictation into a note, which only its account's Open WebUI server may
+    /// write down, whatever else is named.
+    #[serde(default)]
+    pub note: bool,
 }
 
 /// Why transcribing on the device cannot run here now
@@ -8903,7 +8964,8 @@ pub struct DictationStatus {
     /// The whisper model chosen, by id (`base.en`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_model: Option<String>,
-    /// The transcription language (`de`, `pt-BR`), or null for automatic.
+    /// The transcription language (`de`, `pt-BR`), or null for automatic. With
+    /// `local` and an English-only model it is `en`, whatever is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     /// How long a pause ends dictation, in milliseconds.
@@ -9139,6 +9201,11 @@ pub struct DirectConnectionEdit {
     pub private_key_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
+    /// The user agreed to send this connection's key or headers unencrypted
+    /// (asked when the daemon refuses with `invalidParams` and
+    /// `reason: plainHttpConsent`).
+    #[serde(default)]
+    pub allow_plain_http: bool,
     /// The connection as the window was given it when its form was filled.
     /// The edit is refused (`resource.conflict`) once anything the form can
     /// edit is saved otherwise by now. Null asks nothing.
@@ -9564,6 +9631,26 @@ pub struct HeldFileIds {
     pub ids: Vec<String>,
 }
 
+/// Params for `files.resolveLink`: a link as the message holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLinkRef {
+    pub url: String,
+    /// The account the message is shown for, whose server the link can name:
+    /// no other account in charge is asked.
+    pub account_id: String,
+}
+
+/// Reply to `files.resolveLink`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLinkTarget {
+    /// The file to open, as one attached to a message; null for a link that
+    /// opens as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<ChatFileDto>,
+}
+
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
 /// `chat:handoff`) suggests carrying on in a new chat with another model.
 /// Nothing happens unless the user agrees, and then only this: a new chat
@@ -9951,6 +10038,12 @@ pub struct HermesSessionDto {
     /// Mark as Unread are not offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+    /// The gateway it was read from: a change to it is asked with this, so
+    /// that a session of the same id on another is never the one changed. An
+    /// opaque value of its own, not `HermesChanged.connection`: it stays the
+    /// same while that gateway is used, and when it is used again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.markAllRead`.
@@ -9991,6 +10084,18 @@ pub struct HermesSessions {
 #[serde(rename_all = "camelCase")]
 pub struct HermesRef {
     pub id: String,
+}
+
+/// Params for `hermes.deleteSession` and `hermes.forkSession`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSessionRef {
+    pub id: String,
+    /// As `HermesSessionDto.connection`, of the row the change was asked
+    /// on: refused once another gateway is in use. A delete, which can't
+    /// be undone, is refused without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
@@ -10039,6 +10144,9 @@ pub struct HermesSignInRequest {
 pub struct HermesRename {
     pub id: String,
     pub title: String,
+    /// As `HermesSessionRef.connection`. Null: not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params for `hermes.sessions.update`: the flags to change on session
@@ -10057,6 +10165,9 @@ pub struct HermesSessionUpdate {
     /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+    /// As `HermesSessionRef.connection`. Null: not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params for `hermes.sessions.search`: the gateway's full-text search of
@@ -10097,6 +10208,9 @@ pub struct HermesSessionSearchHitDto {
     /// Set aside in the list's Archived row: its menu offers Unarchive.
     #[serde(default)]
     pub archived: bool,
+    /// As `HermesSessionDto.connection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.sessions.search`.
@@ -14587,6 +14701,10 @@ pub struct ModelSummary {
     /// for every other model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Compare Models offers it (the core's `comparisonOffers`): one of the
+    /// account's own that the pickers show, which a comparison can hold.
+    #[serde(default)]
+    pub comparable: bool,
 }
 
 /// Reply to `models.list`.
@@ -16192,6 +16310,11 @@ pub struct QueueRetry {
     /// Refused without it, they stay as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earlier_messages: Option<String>,
+    /// The one draft of a `queue.sendNow` that ended in `admissionFailed`, to go
+    /// on with just that one: the others wait for its answer. Nothing goes when
+    /// it is not queued any more. Null sends everything that waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its
@@ -17003,7 +17126,7 @@ pub enum ServerAddressChangeOutcome {
     Unknown,
 }
 
-/// Reply to `servers.addresses.save`.
+/// Reply to `servers.addresses.save` and `servers.useHttps`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerAddressSaveResult {
@@ -17013,13 +17136,90 @@ pub struct ServerAddressSaveResult {
     /// The host `ServerAddressConfirmation.sendSession` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// What the question of `servers.useHttps` is about: a yes to it goes
+    /// back with this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_text: Option<String>,
-    /// The server's addresses after the change.
+    /// The server's addresses after the change; not told by
+    /// `servers.useHttps`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addresses: Option<ServerAddresses>,
+}
+
+/// Params for `servers.httpsOffer`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerHttpsOfferRequest {
+    pub url: String,
+    #[serde(default)]
+    pub allow_self_signed_certificates: bool,
+    #[serde(default = "default_server_https_offer_request_tailscale_routing")]
+    pub tailscale_routing: String,
+    /// The saved server the address is for; null for one being added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
+    /// The address of `serverId` it is, or is typed in place of; null for a
+    /// new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint_id: Option<String>,
+}
+
+fn default_server_https_offer_request_tailscale_routing() -> String {
+    "auto".to_owned()
+}
+
+/// Params for `servers.signInHttps`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInHttpsRequest {
+    /// The account that signs in.
+    pub account_id: String,
+    /// By LDAP rather than with the server's own password.
+    #[serde(default)]
+    pub ldap: bool,
+}
+
+/// Reply to `servers.httpsOffer` and `servers.signInHttps`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerHttpsAddress {
+    /// The full https address, or null for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// Params for `servers.useHttps`: `accountId` or `server`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerUseHttpsRequest {
+    /// The saved account whose server moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// The server about to be added, at its http address still.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerDraft>,
+    /// What `servers.signInHttps` or `servers.httpsOffer` gave for it: another
+    /// address is refused. Null for the https one of the address in use, as a
+    /// waiting message's card asks for it: the one saved beside it with the
+    /// same settings, which is used from then on, else the one those calls give
+    /// now. With none, nothing is saved (`ServerAddressProblemCode.unreachable`);
+    /// in use at https already, it is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// `ServerAddressSaveResult.confirmationId` of the last question. A yes
+    /// below counts only with it, for what was asked under it: with the address
+    /// in use or its https one another by now, it is asked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
+    /// As in `ServerAddressSaveRequest`.
+    #[serde(default)]
+    pub send_session_confirmed: bool,
+    #[serde(default)]
+    pub stop_replies: bool,
 }
 
 /// Params for `servers.addresses.remove`.
@@ -18150,8 +18350,8 @@ pub enum SharedLinkOutcome {
     /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
     #[serde(rename = "opened")]
     Opened,
-    /// The link is to a chat of the account's own that it may write in (its
-    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    /// The link is to a chat of the account's own, or to a share that goes on
+    /// in one it may write in: `SharedLinkOpened.chatId` opens as any chat.
     #[serde(rename = "ownChat")]
     OwnChat,
     /// The server is one another of the user's accounts is on
@@ -21992,6 +22192,51 @@ pub mod methods {
         type Result = super::ServerAddressEditResult;
     }
 
+    /// The https address to offer for an http one that is typed or saved, whose
+    /// server sends requests on there; none when there is nothing to offer. Asked
+    /// before the address is checked or an account added at it, which would take
+    /// the redirect for a sign-in proxy. Nothing of the user's is sent for it.
+    ///
+    /// `servers.httpsOffer`: ServerHttpsOfferRequest -> ServerHttpsAddress.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ServersHttpsOffer;
+
+    impl RpcMethod for ServersHttpsOffer {
+        const NAME: &'static str = "servers.httpsOffer";
+        type Params = super::ServerHttpsOfferRequest;
+        type Result = super::ServerHttpsAddress;
+    }
+
+    /// The https address an account's password has to go to, for a server that
+    /// sends requests on there from http: shown in place of the password's
+    /// fields, with `servers.useHttps` to go on. None when the password may be
+    /// sent. Asked for each way of signing in, and again after one failed.
+    ///
+    /// `servers.signInHttps`: SignInHttpsRequest -> ServerHttpsAddress.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ServersSignInHttps;
+
+    impl RpcMethod for ServersSignInHttps {
+        const NAME: &'static str = "servers.signInHttps";
+        type Params = super::SignInHttpsRequest;
+        type Result = super::ServerHttpsAddress;
+    }
+
+    /// Moves a saved http address to its https one, checked first, and asks as
+    /// `servers.addresses.save` does. For the account signing in, or for a server
+    /// about to be added, whose saved http address moves so that the account
+    /// joins it; with none saved it is done at once.
+    ///
+    /// `servers.useHttps`: ServerUseHttpsRequest -> ServerAddressSaveResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ServersUseHttps;
+
+    impl RpcMethod for ServersUseHttps {
+        const NAME: &'static str = "servers.useHttps";
+        type Params = super::ServerUseHttpsRequest;
+        type Result = super::ServerAddressSaveResult;
+    }
+
     /// Live state of the active server: capabilities, version, reachability.
     /// `accounts.list` reports what is stored; this asks the server.
     ///
@@ -23565,10 +23810,11 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
-    /// A shared chat's link (`https://server/s/{id}`): for a server the
-    /// account in charge is on, the chat read-only under a `shared:` id
-    /// (`chats.get` reads it); otherwise what keeps it from opening here.
-    /// Nothing is fetched from a server no account is on.
+    /// A link to a chat. For a server the account in charge is on: a shared
+    /// one (`https://server/s/{id}`) read-only under a `shared:` id
+    /// (`chats.get` reads it), one of its own (`https://server/c/{id}`) under
+    /// its id; otherwise what keeps it from opening here. Nothing is fetched
+    /// from a server no account is on.
     ///
     /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24292,6 +24538,23 @@ pub mod methods {
         const NAME: &'static str = "files.releaseHeld";
         type Params = super::HeldFileIds;
         type Result = super::OkResult;
+    }
+
+    /// The file on the account's own Open WebUI server that a link clicked in a
+    /// message names, with its name and type. Only reads: its bytes come from
+    /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+    /// may not see the file, or it is gone. Asked only for a link in words Open
+    /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+    /// the server wrote).
+    ///
+    /// `files.resolveLink`: FileLinkRef -> FileLinkTarget.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FilesResolveLink;
+
+    impl RpcMethod for FilesResolveLink {
+        const NAME: &'static str = "files.resolveLink";
+        type Params = super::FileLinkRef;
+        type Result = super::FileLinkTarget;
     }
 
     /// The account's saved prompts, for the composer's `/` menu.
@@ -26779,25 +27042,25 @@ pub mod methods {
         type Result = super::HermesSessions;
     }
 
-    /// `hermes.deleteSession`: HermesRef -> HermesSessions.
+    /// `hermes.deleteSession`: HermesSessionRef -> HermesSessions.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesDeleteSession;
 
     impl RpcMethod for HermesDeleteSession {
         const NAME: &'static str = "hermes.deleteSession";
-        type Params = super::HermesRef;
+        type Params = super::HermesSessionRef;
         type Result = super::HermesSessions;
     }
 
     /// A copy of a session to go on from; answers with the new one.
     ///
-    /// `hermes.forkSession`: HermesRef -> HermesSessionDto.
+    /// `hermes.forkSession`: HermesSessionRef -> HermesSessionDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesForkSession;
 
     impl RpcMethod for HermesForkSession {
         const NAME: &'static str = "hermes.forkSession";
-        type Params = super::HermesRef;
+        type Params = super::HermesSessionRef;
         type Result = super::HermesSessionDto;
     }
 
@@ -28456,6 +28719,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ServerAddressEditResult"),
     },
     MethodSpec {
+        name: "servers.httpsOffer",
+        params: Some("ServerHttpsOfferRequest"),
+        result: Some("ServerHttpsAddress"),
+    },
+    MethodSpec {
+        name: "servers.signInHttps",
+        params: Some("SignInHttpsRequest"),
+        result: Some("ServerHttpsAddress"),
+    },
+    MethodSpec {
+        name: "servers.useHttps",
+        params: Some("ServerUseHttpsRequest"),
+        result: Some("ServerAddressSaveResult"),
+    },
+    MethodSpec {
         name: "servers.status",
         params: None,
         result: Some("ServerStatus"),
@@ -29369,6 +29647,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "files.releaseHeld",
         params: Some("HeldFileIds"),
         result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "files.resolveLink",
+        params: Some("FileLinkRef"),
+        result: Some("FileLinkTarget"),
     },
     MethodSpec {
         name: "prompts.list",
@@ -30397,12 +30680,12 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "hermes.deleteSession",
-        params: Some("HermesRef"),
+        params: Some("HermesSessionRef"),
         result: Some("HermesSessions"),
     },
     MethodSpec {
         name: "hermes.forkSession",
-        params: Some("HermesRef"),
+        params: Some("HermesSessionRef"),
         result: Some("HermesSessionDto"),
     },
     MethodSpec {
@@ -32373,6 +32656,8 @@ pub mod conformance {
         "ExternalAuthCompletion",
         "FetchUrl",
         "FetchedUrl",
+        "FileLinkRef",
+        "FileLinkTarget",
         "FolderAutomationDto",
         "FolderContents",
         "FolderCreated",
@@ -32510,6 +32795,7 @@ pub mod conformance {
         "HermesRoomView",
         "HermesRooms",
         "HermesSessionDto",
+        "HermesSessionRef",
         "HermesSessionSearch",
         "HermesSessionSearchHitDto",
         "HermesSessionSearchResults",
@@ -32580,6 +32866,7 @@ pub mod conformance {
         "LocationCommand",
         "LocationReport",
         "MadeArtifactDto",
+        "MadeItemDto",
         "MarkUnread",
         "McpAppContext",
         "McpAppDto",
@@ -32746,9 +33033,12 @@ pub mod conformance {
         "ServerDraft",
         "ServerFile",
         "ServerFileList",
+        "ServerHttpsAddress",
+        "ServerHttpsOfferRequest",
         "ServerRef",
         "ServerStatus",
         "ServerSummary",
+        "ServerUseHttpsRequest",
         "ServerVersionRef",
         "ServerWrittenRowDto",
         "ServersChanged",
@@ -32775,6 +33065,7 @@ pub mod conformance {
         "SharedLinkRef",
         "ShownChat",
         "ShutdownResult",
+        "SignInHttpsRequest",
         "SignOutAll",
         "SkillList",
         "SkillSummary",
@@ -33260,6 +33551,8 @@ pub mod conformance {
             "ExternalAuthCompletion" => roundtrip::<super::ExternalAuthCompletion>(json),
             "FetchUrl" => roundtrip::<super::FetchUrl>(json),
             "FetchedUrl" => roundtrip::<super::FetchedUrl>(json),
+            "FileLinkRef" => roundtrip::<super::FileLinkRef>(json),
+            "FileLinkTarget" => roundtrip::<super::FileLinkTarget>(json),
             "FolderAutomationDto" => roundtrip::<super::FolderAutomationDto>(json),
             "FolderContents" => roundtrip::<super::FolderContents>(json),
             "FolderCreated" => roundtrip::<super::FolderCreated>(json),
@@ -33401,6 +33694,7 @@ pub mod conformance {
             "HermesRoomView" => roundtrip::<super::HermesRoomView>(json),
             "HermesRooms" => roundtrip::<super::HermesRooms>(json),
             "HermesSessionDto" => roundtrip::<super::HermesSessionDto>(json),
+            "HermesSessionRef" => roundtrip::<super::HermesSessionRef>(json),
             "HermesSessionSearch" => roundtrip::<super::HermesSessionSearch>(json),
             "HermesSessionSearchHitDto" => roundtrip::<super::HermesSessionSearchHitDto>(json),
             "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
@@ -33471,6 +33765,7 @@ pub mod conformance {
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
             "MadeArtifactDto" => roundtrip::<super::MadeArtifactDto>(json),
+            "MadeItemDto" => roundtrip::<super::MadeItemDto>(json),
             "MarkUnread" => roundtrip::<super::MarkUnread>(json),
             "McpAppContext" => roundtrip::<super::McpAppContext>(json),
             "McpAppDto" => roundtrip::<super::McpAppDto>(json),
@@ -33639,9 +33934,12 @@ pub mod conformance {
             "ServerDraft" => roundtrip::<super::ServerDraft>(json),
             "ServerFile" => roundtrip::<super::ServerFile>(json),
             "ServerFileList" => roundtrip::<super::ServerFileList>(json),
+            "ServerHttpsAddress" => roundtrip::<super::ServerHttpsAddress>(json),
+            "ServerHttpsOfferRequest" => roundtrip::<super::ServerHttpsOfferRequest>(json),
             "ServerRef" => roundtrip::<super::ServerRef>(json),
             "ServerStatus" => roundtrip::<super::ServerStatus>(json),
             "ServerSummary" => roundtrip::<super::ServerSummary>(json),
+            "ServerUseHttpsRequest" => roundtrip::<super::ServerUseHttpsRequest>(json),
             "ServerVersionRef" => roundtrip::<super::ServerVersionRef>(json),
             "ServerWrittenRowDto" => roundtrip::<super::ServerWrittenRowDto>(json),
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
@@ -33668,6 +33966,7 @@ pub mod conformance {
             "SharedLinkRef" => roundtrip::<super::SharedLinkRef>(json),
             "ShownChat" => roundtrip::<super::ShownChat>(json),
             "ShutdownResult" => roundtrip::<super::ShutdownResult>(json),
+            "SignInHttpsRequest" => roundtrip::<super::SignInHttpsRequest>(json),
             "SignOutAll" => roundtrip::<super::SignOutAll>(json),
             "SkillList" => roundtrip::<super::SkillList>(json),
             "SkillSummary" => roundtrip::<super::SkillSummary>(json),
@@ -33842,6 +34141,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x05f31cbe7323, // constant kEventNotification
     0x234107725f72, // constant kMaxUiFontSize
     0x61047fdbc0c6, // constant kMinUiFontSize
+    0xee4e3ef42a7a, // constant kWaitNotification
+    0xe52ecd8e16cd, // constant kWaitToken
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
     0xf87a215298e1, // constant reservedMethodPrefixes
@@ -33944,7 +34245,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9800219f642e, // dto ArtifactPageMessage
     0xcc44de578d52, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
-    0xb9c1431ca81a, // dto AuthSnapshot
+    0x6a1bf41088e1, // dto AuthSnapshot
     0xfbfcf623c66b, // dto AuthUser
     0x1d6c8ea73ad9, // dto AutomationDetail
     0x42525286adaf, // dto AutomationDraftEdit
@@ -34050,7 +34351,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x9814f10d4214, // dto ChatMessageDto
+    0x494600030f61, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
@@ -34123,10 +34424,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xefda541974e2, // dto DiagramQuery
     0x2d33ee41b8f6, // dto DiagramSceneDto
     0x26a13bf65f1b, // dto DictationStatus
-    0x94c74b64d5e5, // dto DictationTarget
+    0xc187bddf1cbb, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
-    0xe0e259967dce, // dto DirectConnectionEdit
+    0x3dde62c49084, // dto DirectConnectionEdit
     0x0785edf50bce, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
@@ -34153,6 +34454,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x62f848522534, // dto ExternalAuthCompletion
     0x4ebd93d6c606, // dto FetchUrl
     0x56e3925128c9, // dto FetchedUrl
+    0x736ecee38cb0, // dto FileLinkRef
+    0x637e5c29f80c, // dto FileLinkTarget
     0x347a147c5b36, // dto FolderAutomationDto
     0x4e5b21ccc10c, // dto FolderContents
     0xf8f1a2799393, // dto FolderCreated
@@ -34271,7 +34574,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9f9313ae485d, // dto HermesQueuedTurnEdit
     0x0048a2d1ba53, // dto HermesQueuedTurnRef
     0xb02d7ab62a17, // dto HermesRef
-    0xff46d6fc084d, // dto HermesRename
+    0xf0e1676169af, // dto HermesRename
     0x3f5212c48627, // dto HermesRoomActionDto
     0xa1dff598dd85, // dto HermesRoomAnswer
     0xb202c18e3fd4, // dto HermesRoomContextDto
@@ -34289,11 +34592,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0d1ad8850859, // dto HermesRoomStopped
     0x68fca178fd5b, // dto HermesRoomView
     0x58dddf87a30e, // dto HermesRooms
-    0xa9578d91ff8d, // dto HermesSessionDto
+    0x80b2502516e1, // dto HermesSessionDto
+    0x7a13e1d2801e, // dto HermesSessionRef
     0xed5a35a9173a, // dto HermesSessionSearch
-    0xaa992d1de32c, // dto HermesSessionSearchHitDto
+    0xf74930ac564a, // dto HermesSessionSearchHitDto
     0x54e49436bf73, // dto HermesSessionSearchResults
-    0xb60aeb065ec6, // dto HermesSessionUpdate
+    0xc8c9af6f7b29, // dto HermesSessionUpdate
     0xd79599d8c0aa, // dto HermesSessions
     0x9037816f95c8, // dto HermesSettingChange
     0xf505769c3ea7, // dto HermesSettingDto
@@ -34360,6 +34664,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
     0xc0098bb9f996, // dto MadeArtifactDto
+    0x9cf38f2ccc85, // dto MadeItemDto
     0x1563b49db164, // dto MarkUnread
     0x82b2b1d2e12b, // dto McpAppContext
     0x88e0fcae1bda, // dto McpAppDto
@@ -34394,7 +34699,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0x3e6d7abefb12, // dto MessageBlockDto
+    0xcd1447670715, // dto MessageBlockDto
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -34412,7 +34717,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xfc0bb9255144, // dto ModelSummary
+    0x9fe0856786d3, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport
@@ -34470,7 +34775,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
-    0xf914f1564f20, // dto QueueRetry
+    0x36287ce2d0ab, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
@@ -34521,14 +34826,17 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa18b9b49c231, // dto ServerAddressRemoveRequest
     0x73ecd2759094, // dto ServerAddressReorderRequest
     0x3b323fe349e2, // dto ServerAddressSaveRequest
-    0xc8695e9b7286, // dto ServerAddressSaveResult
+    0x884fce236e6f, // dto ServerAddressSaveResult
     0xb493e478180a, // dto ServerAddresses
     0x99a3c82ac044, // dto ServerDraft
     0xa73633c7fcf6, // dto ServerFile
     0x3523c80c2e85, // dto ServerFileList
+    0x1080aeb744aa, // dto ServerHttpsAddress
+    0x185c5f308f1f, // dto ServerHttpsOfferRequest
     0x4dd05af60b7d, // dto ServerRef
     0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
+    0x811b8fabe2bc, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
     0x9055f5085510, // dto ServerWrittenRowDto
     0x13b7186f2aad, // dto ServersChanged
@@ -34555,6 +34863,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x00284cd06b93, // dto SharedLinkRef
     0xec1190951960, // dto ShownChat
     0x2174348a872a, // dto ShutdownResult
+    0x01687655ad35, // dto SignInHttpsRequest
     0xaf1a29b777fa, // dto SignOutAll
     0x2292161bdeae, // dto SkillList
     0x51b3c5867d86, // dto SkillSummary
@@ -34800,10 +35109,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
     0x46e870e9663d, // enum LocationPermission
+    0xcfb09fb3dddd, // enum MadeItemKindDto
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0xcec97d8544ac, // enum MessageBlockKind
+    0x2894e1398b93, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel
@@ -35122,6 +35432,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
+    0x8b7316eb0c5b, // method files.resolveLink
     0x85f333764bf1, // method folders.create
     0x2091c554faef, // method folders.delete
     0x505a5f92aaff, // method folders.draftModel
@@ -35154,8 +35465,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x124714359c8b, // method hermes.dashboard.start
     0xa5ff9c0ff864, // method hermes.decisions.answer
     0x05d7cee2b62b, // method hermes.deleteJob
-    0xc7e223f9b35e, // method hermes.deleteSession
-    0xcf7532319c99, // method hermes.forkSession
+    0xa0c9103adc19, // method hermes.deleteSession
+    0x9e95cb4acfd7, // method hermes.forkSession
     0x3f6f033ac1b4, // method hermes.gatewayFallbacks.get
     0x2761c2176763, // method hermes.gatewayFallbacks.set
     0xbdaee73aea99, // method hermes.gatewayModel.get
@@ -35340,8 +35651,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x94bf731cf962, // method servers.addresses.reorder
     0x779aada036e4, // method servers.addresses.save
     0xd8c0dcd7d2c8, // method servers.dismissVersionNotice
+    0x152fd3ea0988, // method servers.httpsOffer
+    0xe0af4ff5dca5, // method servers.signInHttps
     0xf368fa557358, // method servers.status
     0x25a4cf5ffff0, // method servers.update
+    0x6e7478417d34, // method servers.useHttps
     0x29b65fe3cf6c, // method settings.about
     0xabf444dce81b, // method settings.get
     0x8b6738f685df, // method settings.getAccount
@@ -35789,6 +36103,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f9ffe22f422, // name ConduitMethods.filesList
     0x971f5138b1a1, // name ConduitMethods.filesPrefix
     0xd9afe08860d3, // name ConduitMethods.filesReleaseHeld
+    0x37d1e7b6e890, // name ConduitMethods.filesResolveLink
     0x112afcb5c713, // name ConduitMethods.foldersCreate
     0x33a96dafa72e, // name ConduitMethods.foldersDelete
     0xda809c4ad3bf, // name ConduitMethods.foldersDraftModel
@@ -36027,9 +36342,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7032e6af0bc8, // name ConduitMethods.serversAddressesReorder
     0x6c463157a5e6, // name ConduitMethods.serversAddressesSave
     0xb1cf5939989c, // name ConduitMethods.serversDismissVersionNotice
+    0x9ef5b8df305b, // name ConduitMethods.serversHttpsOffer
     0x2a78c5321a1c, // name ConduitMethods.serversPrefix
+    0xd4407968364b, // name ConduitMethods.serversSignInHttps
     0x752dae552af1, // name ConduitMethods.serversStatus
     0x561e046f7da2, // name ConduitMethods.serversUpdate
+    0x35d5481573f0, // name ConduitMethods.serversUseHttps
     0x541e6bb54df2, // name ConduitMethods.settingsAbout
     0x09ad6571ade8, // name ConduitMethods.settingsGet
     0x75fd5554b563, // name ConduitMethods.settingsGetAccount

@@ -18,7 +18,9 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
+import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/chat_purges.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -120,6 +122,7 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     db: db,
     api: api,
     locks: ref.watch(libreChatChatLocksProvider),
+    clock: ref.watch(syncClockProvider),
     isOnline: () => ref.mounted && ref.read(isOnlineProvider),
     retryGate: OutboxRetryGate(() => ref),
     isGenerating: (conversationId) =>
@@ -182,6 +185,7 @@ final class LibreChatPrimarySync implements PrimarySync {
   void _notePulled(LibreChatSyncEngine engine, PullResult result) {
     if (!_ref.mounted || !identical(engine, _engine)) return;
     _ref.read(libreChatListPullsProvider.notifier)._ran();
+    _ref.read(chatListFailedProvider.notifier).libreChatPulled(result);
     if (!result.success) return;
 
     // This server can come back without the device ever going offline.

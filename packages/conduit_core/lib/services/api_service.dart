@@ -70,6 +70,7 @@ import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/network/upload_timeout.dart';
 export 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show isCredentialSafeRedirectTarget, nextSameOriginRedirectRequest;
@@ -146,6 +147,7 @@ part 'api_service_code_execution.dart';
 part 'api_service_evaluations.dart';
 part 'api_service_files.dart';
 part 'api_service_folders_tags.dart';
+part 'api_service_gone.dart';
 part 'api_service_health.dart';
 part 'api_service_knowledge_bases.dart';
 part 'api_service_media_retrieval.dart';

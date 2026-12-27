@@ -13,6 +13,7 @@ extension _ChatsServiceMessage on ChatsService {
     QueuedCompletionDto? queued,
     List<String>? answerParts,
     String? regenerateFrom,
+    DateTime? timeLine,
     Map<String, AnswerState> states = const <String, AnswerState>{},
     required Set<String> written,
     required List<core.ChatSourceReference> carriedHere,
@@ -21,6 +22,7 @@ extension _ChatsServiceMessage on ChatsService {
     required List<ParsedBlocks?> parsedVersions,
   }) {
     final assistant = message.role == 'assistant';
+    final opening = _container.read(madeItemOpeningProvider);
     // A question more than one model answered: its answers, by column.
     final group = assistant && message.versions.isNotEmpty
         ? ChatComparisonGroup.fromMessage(message)
@@ -43,10 +45,11 @@ extension _ChatsServiceMessage on ChatsService {
       role: message.role,
       answerParts: answerParts,
       regenerateFrom: regenerateFrom,
+      timeLineMs: timeLine?.millisecondsSinceEpoch,
       content: message.content,
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,
-      modelName: answerModelNameOf(message),
+      modelName: answers.modelNameOf(message),
       questionActions: answers.questionActionsAt(index),
       streaming: written.contains(message.id),
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
@@ -74,7 +77,10 @@ extension _ChatsServiceMessage on ChatsService {
                 models,
               ),
             ),
-            blocks: parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
+            blocks: MessageBlocks.opened(
+              parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
+              opening,
+            ),
             artifacts:
                 parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
@@ -102,7 +108,10 @@ extension _ChatsServiceMessage on ChatsService {
         _ => null,
       },
       files: chatFileDtos(message.files),
-      blocks: parsedMessage?.blocks ?? const <MessageBlockDto>[],
+      blocks: MessageBlocks.opened(
+        parsedMessage?.blocks ?? const <MessageBlockDto>[],
+        opening,
+      ),
       artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],
       parentId: message.metadata?['parentId']?.toString(),
       slot: compared ? message.modelSlot : null,

@@ -4,6 +4,9 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/services/linked_file.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException, OpenWebUiNotConnectedException;
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
@@ -14,6 +17,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/image_compression.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
@@ -207,6 +211,51 @@ final class FilesService {
     ];
   }
 
+  /// What a clicked link opens here ([readLinkedFile]); no file for a link
+  /// that opens as any other.
+  Future<FileLinkTarget> resolveLink(FileLinkRef link) async {
+    final LinkedFile? file;
+    try {
+      file = await readLinkedFile(
+        _container,
+        link.url,
+        accountId: link.accountId,
+      );
+    } on LinkedFileUnavailableException catch (error) {
+      throw RpcError(code: ConduitErrorCodes.notFound, debugMessage: '$error');
+    } on OpenWebUiAccountChangedException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: const <String, String>{'reason': 'account'},
+        debugMessage: '$error',
+      );
+    } on OpenWebUiNotConnectedException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: '$error',
+      );
+    } on DioException catch (error) {
+      throw RpcError(
+        code: error.response == null
+            ? ConduitErrorCodes.connectionFailed
+            : ConduitErrorCodes.serverError,
+        debugMessage:
+            'the linked file was not read: '
+            '${error.response?.statusCode ?? error.type.name}',
+      );
+    }
+    return FileLinkTarget(
+      file: file == null
+          ? null
+          : ChatFileDto(
+              id: file.id,
+              name: file.name,
+              image: file.image,
+              contentType: file.type,
+            ),
+    );
+  }
+
   /// A file on the active server, for `GET /files/{server}/{file}`.
   ///
   /// Through the core's authenticated client, so an `<img>` in the window
@@ -384,13 +433,17 @@ final class FilesService {
 /// rules ([classifyUploadFailure], [uploadRetryDelay]): `retry` is
 /// `offline` (wait for the network), `indeterminate` (the server may hold
 /// the file: only the user retries), `retryable` (try again after
-/// `retryAfterMs`) or `exhausted` (try [attempt] was the last).
+/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
+/// work at the server's http address is `exhausted` at once, with `httpsOnly`.
 Map<String, String> uploadRetryArgs(Object error, int attempt) {
   final kind = classifyUploadFailure(error);
+  final needsHttps = kind == UploadFailureKind.needsHttps;
   final exhausted =
+      needsHttps ||
       kind == UploadFailureKind.retryable && attempt >= kUploadMaxRetries;
   return <String, String>{
     'retry': exhausted ? 'exhausted' : kind.name,
     'retryAfterMs': '${uploadRetryDelay(attempt).inMilliseconds}',
+    if (needsHttps) 'httpsOnly': 'true',
   };
 }

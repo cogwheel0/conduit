@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/chat/services/voice_input_service.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
 import 'package:conduit/features/notes/widgets/audio_player_dialog.dart';
@@ -24,6 +25,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatLink;
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
@@ -56,6 +59,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_platform_views.dart';
 import '../../../support/test_fonts.dart';
 
+part 'note_editor_fakes.dart';
 part 'note_editor_voice_fakes.dart';
 
 const _alice = User(
@@ -70,124 +74,6 @@ const _bob = User(
   email: 'bob@example.com',
   role: 'user',
 );
-
-/// The two accounts of one app session; switching the user rebuilds the auth
-/// epoch exactly as a real same-server account change does, while the API and
-/// database objects stay the same.
-class _CurrentUser extends Notifier<User?> {
-  @override
-  User? build() => _alice;
-
-  void switchTo(User user) => state = user;
-}
-
-final _currentUser = NotifierProvider<_CurrentUser, User?>(_CurrentUser.new);
-
-/// Keeps the drain kick a no-op so the queued outbox op stays observable.
-class _QuietSyncEngine extends SyncEngine {
-  static int restsEnded = 0;
-  @override
-  Future<void> sendRestingNotes() async => restsEnded++;
-  @override
-  Future<void> drainNow() async {}
-  @override
-  Future<void> drainOutbox() async {}
-  @override
-  Future<PullResult?> requestPull({required String reason}) async => null;
-  @override
-  Future<void> reconcileNow() async {}
-}
-
-class _DetailApi extends ApiService {
-  _DetailApi({this.detail, this.detailError})
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'test',
-          name: 'Test',
-          url: 'https://example.com',
-        ),
-        workerManager: WorkerManager(),
-      );
-
-  Map<String, dynamic>? detail;
-  Object? detailError;
-  int updates = 0;
-  final accessReads = <String>[];
-
-  /// While set, a detail read stays in flight until the test completes it.
-  Completer<Map<String, dynamic>>? heldDetail;
-
-  @override
-  Future<Map<String, dynamic>> getNoteForSession(
-    String noteId, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async {
-    accessReads.add(noteId);
-    return detail ?? (throw StateError('no detail'));
-  }
-
-  @override
-  Future<Map<String, dynamic>> getNoteById(String id) async {
-    final held = heldDetail;
-    if (held != null) return held.future;
-    final error = detailError;
-    if (error != null) throw error;
-    return detail ?? (throw StateError('no detail'));
-  }
-
-  @override
-  Future<Map<String, dynamic>?> getNoteRaw(
-    String id, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async => detail;
-
-  /// File ids whose content was asked for, and the size each could be.
-  final fileReads = <String>[];
-  final fileReadLimits = <int?>[];
-
-  /// Runs while a file is downloaded; with it the download succeeds.
-  void Function()? duringFileRead;
-
-  @override
-  Future<String> getFileContent(
-    String fileId, {
-    int? maxBytes,
-    ApiAuthSnapshot? authSnapshot,
-    CancelToken? cancelToken,
-  }) async {
-    fileReads.add(fileId);
-    fileReadLimits.add(maxBytes);
-    final during = duringFileRead;
-    if (during == null) throw StateError('offline');
-    during();
-    return 'JVBERi0='; // %PDF-
-  }
-
-  @override
-  Future<Map<String, dynamic>> updateNote(
-    String id, {
-    String? title,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? meta,
-    Map<String, dynamic>? accessControl,
-  }) async {
-    updates++;
-    throw StateError('the durable path must not call the REST update');
-  }
-}
-
-class _DelayedNoteDeleter extends NoteDeleter {
-  final result = Completer<bool>();
-  int calls = 0;
-  final ids = <String>[];
-
-  @override
-  Future<bool> deleteNote(String id) {
-    calls++;
-    ids.add(id);
-    return result.future;
-  }
-}
 
 Map<String, dynamic> _noteJson({
   required bool writeAccess,
@@ -224,6 +110,8 @@ void main() {
   setUpAll(loadTestFonts);
 
   setUp(() {
+    // Another file's router, closed since, can still be attached.
+    NavigationService.detachRouter();
     db = AppDatabase(NativeDatabase.memory());
   });
 
@@ -280,6 +168,7 @@ void main() {
     NoteDeleter? deleter,
     AppSettings settings = const AppSettings(),
     VoiceInputService? voice,
+    ConversationSelection? selection,
     bool nativeIOS26 = false,
   }) async {
     final container = ProviderContainer(
@@ -287,6 +176,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         if (deleter != null) noteDeleterProvider.overrideWith(() => deleter),
+        if (selection != null)
+          conversationSelectionProvider.overrideWith(() => selection),
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
@@ -352,7 +243,7 @@ void main() {
 
   Future<void> startDictation(WidgetTester tester) async {
     ignoreSheetInk();
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
+    await tester.tap(find.byIcon(Icons.mic_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n(tester).dictation).last);
     await tester.pumpAndSettle();
@@ -379,6 +270,59 @@ void main() {
     await expectNothingQueued();
     expect(api.updates, 0);
   });
+
+  for (final writeAccess in [false, true]) {
+    testWidgets('a link to a chat opens it, '
+        '${writeAccess ? 'from the text menu of a note being edited' : 'tapped in a read-only note'}', (
+      tester,
+    ) async {
+      const link = 'https://home.example.invalid/c/chat-1';
+      final note = _noteJson(
+        writeAccess: writeAccess,
+        md: 'Mended as in [the plan]($link) last week',
+      );
+      final links = _RefusedLinks();
+      await storeLocally(note);
+      await pumpEditor(
+        tester,
+        _DetailApi(detail: note),
+        selection: links,
+        nativeIOS26: true, // The text menu needs the app's own wrapper.
+      );
+
+      if (writeAccess) {
+        final editor = tester.state<EditorState>(
+          find.byWidgetPredicate((widget) => widget is RawEditor),
+        );
+        final text = contentController(tester).document.toPlainText();
+        Future<void> hold(String word) async {
+          final at = text.indexOf(word) + 1;
+          final caret = editor.renderEditor.getEndpointsForSelection(
+            TextSelection.collapsed(offset: at),
+          );
+          await tester.longPressAt(
+            editor.renderEditor.localToGlobal(caret.first.point) -
+                const Offset(0, 8),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await hold('last');
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text(l10n(tester).openLink), findsNothing);
+        await hold('plan');
+        expect(find.text('Copy'), findsOneWidget);
+        await tester.tap(find.text(l10n(tester).openLink));
+      } else {
+        await tester.tapOnText(find.textRange.ofSubstring('the plan'));
+      }
+      await tester.pumpAndSettle();
+      expect(links.asked, [link]);
+      expect(find.text(l10n(tester).chatLinkUnavailable), findsOneWidget);
+      await expectNothingQueued();
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 
   testWidgets('text typed before a sync brings new pages is still saved, to '
       'the main page', (tester) async {
@@ -1756,23 +1700,30 @@ void main() {
     },
   );
 
-  testWidgets('a 403 on open says access is gone, not that the note is gone', (
-    tester,
-  ) async {
-    final api = _DetailApi(
-      detailError: DioException(
-        requestOptions: RequestOptions(path: '/api/v1/notes/note-1'),
-        response: Response<void>(
-          requestOptions: RequestOptions(path: '/api/v1/notes/note-1'),
-          statusCode: 403,
-        ),
+  testWidgets('a refused opening says on the page alone whether the access or '
+      'the note is gone, and another failure in general words', (tester) async {
+    for (final status in [403, 404, 500]) {
+      final request = RequestOptions(path: '/api/v1/notes/note-1');
+      final refusal = DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status)
+          ..data = const {'detail': 'Refused'},
         type: DioExceptionType.badResponse,
-      ),
-    );
-    await pumpEditor(tester, api);
-
-    expect(find.text(l10n(tester).noteNoAccess), findsOneWidget);
-    expect(find.text(l10n(tester).noteNotFound), findsNothing);
+      );
+      await pumpEditor(tester, _DetailApi(detailError: refusal));
+      final l = l10n(tester);
+      final words = status == 403 ? l.noteNoAccess : l.noteNotFound;
+      expect(find.text(words), findsOneWidget);
+      if (status == 500) {
+        expect(
+          find.widgetWithText(SnackBar, l.errorMessage),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byType(SnackBar), findsNothing);
+      }
+      await closeEditor(tester);
+    }
   });
 
   testWidgets('an account switched while the note loads never hydrates it', (

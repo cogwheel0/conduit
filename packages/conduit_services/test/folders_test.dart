@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -508,14 +509,18 @@ void main() {
     Completer<void>? accessGate;
     Completer<void>? accessAsked;
 
-    FolderSettingsService settings(List<Folder> folders) {
+    /// [client] in place of the recorded routes.
+    FolderSettingsService settings(
+      List<Folder> folders, {
+      ApiService? client,
+    }) {
       api = _FolderApi();
       epoch = Object();
       listed = Completer<void>();
       container = ProviderContainer(
         overrides: [
           ...openWebUiStorageOpenOverrides(),
-          apiServiceProvider.overrideWith((ref) => api),
+          apiServiceProvider.overrideWith((ref) => client ?? api),
           isOnlineProvider.overrideWithValue(true),
           syncEngineProvider.overrideWith(_Engine.new),
           foldersProvider.overrideWith(
@@ -607,6 +612,36 @@ void main() {
       container.invalidate(openWebUiAuthSessionEpochProvider);
       gate.complete();
       await expectLater(reading, refused(ConduitErrorCodes.conflict));
+    });
+
+    test('a server that is not there is told as not reached', () async {
+      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final url = 'http://127.0.0.1:${socket.port}';
+      await socket.close();
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      final folders = settings(
+        const <Folder>[Folder(id: 'work', name: 'Work')],
+        client: ApiService(
+          serverConfig: _server.copyWith(url: url),
+          workerManager: workers,
+          authToken: 'token',
+        ),
+      );
+      await container.read(activeServerProvider.future);
+      listed.complete();
+      for (final asked in <Future<Object?> Function()>[
+        () => folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
+        () => folders.update(const FolderUpdate(id: 'work', icon: 'briefcase')),
+        () => folders.overview('work'),
+      ]) {
+        await expectLater(asked(), refused(ConduitErrorCodes.connectionFailed));
+      }
+      // What it says of itself is kept.
+      await expectLater(
+        folders.update(const FolderUpdate(id: 'gone', name: 'Field work')),
+        refused(ConduitErrorCodes.notFound),
+      );
     });
 
     // The prompt the form shows, unchanged, goes as no prompt: another

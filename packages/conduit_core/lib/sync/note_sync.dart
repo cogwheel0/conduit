@@ -74,6 +74,9 @@ class NotePullSync {
   final IdRemapper? _remapper;
   final void Function(bool enabled)? _onFeatureEnabled;
 
+  /// The notes on the pages read so far.
+  final Set<String> listedIds = {};
+
   /// Lock + one-transaction field-LWW merge of a full `NoteModel` map (D-11).
   /// On a merge that retained local-dirty content, enqueues a `noteUpdate`
   /// (mirrors the chat `mustPush` → updateChat enqueue). Public so the
@@ -93,6 +96,18 @@ class NotePullSync {
       );
       return write.mustPush;
     });
+  }
+
+  /// Whether the stored note is the server's as of [updatedAt], in
+  /// nanoseconds, with no change here still to send.
+  Future<bool> holdsNoteAt(String id, int updatedAt) async {
+    final local = await _db.notesDao.getNote(id);
+    return local != null &&
+        !local.deleted &&
+        !local.dirtyTitle &&
+        !local.dirtyData &&
+        !local.dirtyPinned &&
+        local.serverUpdatedAt == updatedAt;
   }
 
   /// Attempts the note-create crash-heal ([isSentNote]). Returns true when the
@@ -194,6 +209,10 @@ class NotePullSync {
     // with the same early-stop semantics as chat pull.
     final (items, featureEnabled) = await _client.getNoteListRaw(page: page);
     _onFeatureEnabled?.call(featureEnabled);
+    listedIds.addAll([
+      for (final item in items)
+        if (item['id'] case final String id when id.isNotEmpty) id,
+    ]);
     await _recordListedReadEvidence(items);
     return items;
   }
@@ -433,7 +452,10 @@ class NotePushSync {
         // A build before page-aware edits changed the combined view of every
         // page, which belongs to no page: it is kept as a note of its own, and
         // the pages edited here are sent as usual.
-        data = await _db.notesDao.keepCombinedEditAsCopy(note);
+        data = await _db.notesDao.keepCombinedEditAsCopy(
+          note,
+          accountId: accountId,
+        );
       }
       final saves = includeData
           ? _contentSaves(noteId, data)

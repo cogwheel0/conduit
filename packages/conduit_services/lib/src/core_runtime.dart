@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_manager.dart'
     show DatabaseManager;
@@ -48,6 +49,7 @@ import 'package:conduit_core/services/settings_service.dart'
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show readAloudLiveDeviceSpeechProvider;
+import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/tailscale_release_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
@@ -58,9 +60,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show textToSpeechServiceProvider;
+import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart'
+    show serverSpeechProviderProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
     show voiceModeSpeechProvider;
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
+import 'package:conduit_core/providers/unanswered_reads.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
@@ -294,9 +299,10 @@ final class CoreRuntime {
     );
 
     final refusedReads = TailscaleRefusedReads();
+    final unansweredReads = UnansweredReads();
     late final ProviderContainer container;
     container = ProviderContainer(
-      observers: [...observers, refusedReads],
+      observers: [...observers, refusedReads, unansweredReads],
       retry: daemonProviderRetry,
       overrides: <Override>[
         databaseOpenerProvider.overrideWithValue(host.databaseOpener),
@@ -362,6 +368,10 @@ final class CoreRuntime {
         voiceModeSpeechProvider.overrideWith(
           (ref) => ref.watch(textToSpeechServiceProvider),
         ),
+        // Several chats are open at once here: each reading and call names
+        // whose server speaks it, and what names none is said on this
+        // computer, not by the server of the model selected in the app.
+        serverSpeechProviderProvider.overrideWithValue(null),
         ...window.overrides(),
         // `clipboardPortProvider` keeps the core's default: the clipboard
         // belongs to the window's process, so it crosses as RPC.
@@ -370,6 +380,7 @@ final class CoreRuntime {
     );
     holdCoreSession(container);
     refusedReads.readAgainIn(container);
+    unansweredReads.readAgainIn(container);
     // Riverpod pauses a provider's listeners when nothing holds it.
     container.listen(hostPostCertificationSyncProvider, (_, _) {});
     return CoreRuntime._(container: container, window: window, host: host);
@@ -610,6 +621,51 @@ void holdCoreSession(ProviderContainer container) {
       unawaited(_afterTailscaleReady(container));
     }
   });
+  _sendOnceProxyLetsThrough(container);
+}
+
+/// A sign-in proxy lets the app through again: what waited for that goes, and
+/// the chat list catches up, once there is a client. A renewed sign-in there
+/// brings another one.
+void _sendOnceProxyLetsThrough(ProviderContainer container) {
+  var awaited = false;
+  void send() {
+    if (!awaited ||
+        !container.read(isAuthenticatedProvider2) ||
+        container.read(appDatabaseProvider) == null ||
+        container.read(syncApiClientProvider) == null) {
+      return;
+    }
+    awaited = false;
+    unawaited(_afterProxyLetThrough(container));
+  }
+
+  container.listen(proxySignInNeededProvider, (previous, next) {
+    if (previous == null || next != null) return;
+    awaited = true;
+    scheduleMicrotask(send);
+  });
+  container.listen(appDatabaseProvider, (_, _) => scheduleMicrotask(send));
+  container.listen(syncApiClientProvider, (_, _) => scheduleMicrotask(send));
+}
+
+Future<void> _afterProxyLetThrough(ProviderContainer container) async {
+  await Future.wait<void>([
+    _drainAfterReconnect(container),
+    () async {
+      try {
+        await container
+            .read(primarySyncProvider)
+            .requestPull(reason: 'proxy-let-through');
+      } on Object catch (error) {
+        DebugLogger.error(
+          'proxy-let-through-pull-failed',
+          scope: 'daemon/runtime',
+          error: error,
+        );
+      }
+    }(),
+  ]);
 }
 
 Future<void> _afterTailscaleReady(ProviderContainer container) async {

@@ -357,7 +357,7 @@ void main() {
     const description =
         'Run code on the server to analyze data and make files.';
     const browserExplanation =
-        "This server runs code in the browser, which Conduit can't do.";
+        "This server runs code in the web browser, which Conduit can't do yet.";
     const unavailableExplanation =
         'Not available for this server, account, or model.';
     final states =
@@ -678,6 +678,8 @@ void main() {
             isButton: true,
             hasEnabledState: true,
             isEnabled: true,
+            hasToggledState: true,
+            isToggled: true,
             hasTapAction: true,
             label: 'Code Interpreter',
             hint: l10n.codeInterpreterUnavailable,
@@ -702,12 +704,14 @@ void main() {
         final container = await pump(
           tester,
           block: CodeInterpreterBlock.unsupportedEngine,
+          advanced: false,
         );
         await openPanel(tester);
 
         expect(
           find.text(
-            "This server runs code in the browser, which Conduit can't do.",
+            "This server runs code in the web browser, which Conduit can't do "
+            'yet.',
           ),
           findsOneWidget,
         );
@@ -716,20 +720,6 @@ void main() {
 
         expect(container.read(codeInterpreterEnabledProvider), isFalse);
       });
-
-      testWidgets(
-        'a browser-engine server is explained only with Advanced on',
-        (tester) async {
-          await pump(
-            tester,
-            block: CodeInterpreterBlock.unsupportedEngine,
-            advanced: false,
-          );
-          await openPanel(tester);
-
-          expect(find.text('Code Interpreter'), findsNothing);
-        },
-      );
 
       testWidgets('Hermes never shows it', (tester) async {
         final container = await pump(

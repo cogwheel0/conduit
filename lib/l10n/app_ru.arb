@@ -155,6 +155,7 @@
   "recordingDiscardFailed": "Не удалось удалить эту запись. Повторите попытку.",
   "recordingCaptureInterrupted": "Запись прервана. Сохранённое аудио может быть неполным.",
   "transcribeOnDeviceNeedsNewerIos": "Требуется iOS 26 или новее",
+  "transcribeOnDeviceNeedsNewerAndroid": "Требуется Android 12 или новее",
   "transcribeOnDeviceLanguageNotSupported": "Недоступно для этого языка",
   "transcribeOnDeviceNotAvailable": "Недоступно на этом устройстве",
   "transcribeOnDeviceSpeechRecognitionOff": "Распознавание речи для Conduit отключено в Настройках",
@@ -188,7 +189,6 @@
   "apiUnavailable": "Служба API недоступна",
   "unableToLoadImage": "Не удалось загрузить изображение",
   "notAnImageFile": "Не является файлом изображения: {fileName}",
-  "failedToLoadImage": "Не удалось загрузить изображение: {error}",
   "invalidDataUrl": "Неверный формат data URL",
   "failedToDecodeImage": "Не удалось декодировать изображение",
   "invalidImageFormat": "Неверный формат изображения",
@@ -249,13 +249,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "Китайский (упрощённый)",
-  "chineseTraditional": "Китайский (традиционный)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "Польский",
+  "polish": "Polski",
   "deleteMessagesTitle": "Удалить сообщения",
   "deleteMessagesMessage": "Удалить {count, plural, one{{count} сообщение} few{{count} сообщения} other{{count} сообщений}}?",
   "@deleteMessagesMessage": {
@@ -868,15 +868,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -959,6 +950,8 @@
   "voiceInputUnavailable": "Голосовой ввод недоступен",
   "failedToStartDictation": "Не удалось начать диктовку",
   "noteNotFound": "Заметка не найдена",
+  "noteNotOnDevice": "Этой заметки ещё нет на этом устройстве. Подключитесь, чтобы открыть её.",
+  "madeItemCanvas": "Холст",
   "untitled": "Без названия",
   "today": "Сегодня",
   "yesterday": "Вчера",
@@ -1183,6 +1176,9 @@
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
+  "noteSaveFailed": "Не удалось сохранить заметку. Ваш текст всё ещё здесь. Не закрывайте заметку и повторите попытку.",
+  "noteRefreshFailed": "Не удалось обновить заметку.",
+  "noteFileRemoveFailed": "Не удалось убрать файл.",
   "playAudio": "Воспроизвести аудио",
   "removeFile": "Удалить файл",
   "audioFileType": "Аудио",
@@ -1459,6 +1455,8 @@
   "channelTypingMany": "Несколько человек печатают…",
   "channelMembers": "{count} {count, plural, =1{участник} few{участника} many{участников} other{участников}}",
   "channelMessageReply": "Ответить",
+  "channelReplies": "{count, plural, one{{count} ответ} few{{count} ответа} many{{count} ответов} other{{count} ответа}}",
+  "channelNoReplies": "Ответов пока нет",
   "channelMessageReact": "Реагировать",
   "channelMessageEdit": "Изменить",
   "channelMessageDelete": "Удалить",
@@ -3924,6 +3922,10 @@
   "sharedLinkUnavailable": "Не удаётся открыть этот чат. Возможно, он удалён или им не поделились с вами.",
   "sharedLinkOtherAccountTitle": "Общий чат в другой учётной записи",
   "sharedLinkOtherAccountMessage": "Этот чат находится на {server}, где вы используете другую учётную запись. Переключитесь на неё в разделе Настройки › Учётные записи, чтобы открыть чат здесь, или откройте его в браузере.",
+  "openLink": "Открыть ссылку",
+  "chatLinkUnavailable": "Не удаётся открыть этот чат. Возможно, он удалён или недоступен вашей учётной записи.",
+  "chatLinkOtherAccountTitle": "Чат в другой учётной записи",
+  "chatLinkNotOnDevice": "Этого чата нет на устройстве, а связаться с {server} не удалось. Проверьте подключение и повторите попытку.",
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Общий",
   "sharedFolderOwner": "Поделился {name}",
@@ -4093,7 +4095,7 @@
   "chatForkFailed": "Не удалось создать ветку этого чата. Попробуйте ещё раз.",
   "codeInterpreter": "Интерпретатор кода",
   "codeInterpreterDescription": "Запускайте код на сервере, чтобы анализировать данные и создавать файлы.",
-  "codeInterpreterBrowserEngine": "Этот сервер выполняет код в браузере, а Conduit этого не умеет.",
+  "codeInterpreterBrowserEngine": "Этот сервер выполняет код в веб-браузере, а Conduit этого пока не умеет.",
   "codeInterpreterUnavailable": "Недоступно для этого сервера, учётной записи или модели.",
   "folderProjectSettings": "Настройки проекта",
   "folderProjectSettingsDescription": "Параметры по умолчанию для новых чатов в этой папке. Сервер применяет её знания и системный промпт к каждому чату в ней.",
@@ -5589,6 +5591,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Сообщение в папке {folderName}",
   "showModelNameInComposer": "Показывать название модели в поле сообщения",
   "showModelNameInComposerDescription": "В пустом поле сообщения указывается выбранная модель вместо Conduit.",
   "workspaceEditorAccountChanged": "Аккаунт, в который выполнен вход, изменился, поэтому изменение не было сохранено.",
@@ -5860,6 +5863,7 @@
   "fileRefusalAttachedElsewhere": "Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.",
   "queuedFileForAnotherModel": "Файл {name} был приложен для другой модели. Выберите ту модель снова или удалите файл.",
   "fileRefusalAttachedForAnotherModel": "Файл {name} был приложен для другой модели. Удалите его и приложите ещё раз.",
+  "fileRefusalUploadsNotAllowed": "Вашей учётной записи Open WebUI нельзя добавлять файлы. Обратитесь к администратору.",
   "fileRefusalNotSentWithEdit": "Файл {name} нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.",
   "fileRefusalNotRegenerated": "Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.",
   "attachmentLeftOut": "Модель не получила файл {name}, отправленный ранее в чате.",
@@ -5882,7 +5886,7 @@
   "artifactSaveDeclined": "Изменения не сохраняются, как вы выбрали. Чтобы разрешить это, закройте страницу и откройте её снова.",
   "artifactSaveFailed": "Одно из изменений не сохранено.",
   "artifactSaveTitle": "Разрешить странице «{title}» сохранять изменения?",
-  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу.",
+  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Это сможет прочитать и модель, если кто-то использует страницу в чате. Ваш ответ действует, пока вы не закроете страницу.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
   "answerErrorCutOff": "Ответ прервался, не закончившись. Повторите попытку.",
@@ -5911,6 +5915,7 @@
   "answerErrorCallCutOff": "Звонок прервался. Чтобы продолжить, начните новый.",
   "answerErrorCallRefused": "Голосовая служба не приняла звонок. Проверьте её модели и голос в настройках.",
   "answerErrorServerSays": "{name} сообщает: «{words}»",
+  "answerErrorProvider": "«Провайдер»",
   "labsTitle": "Лаборатория",
   "labsArchivedChats": "Нативные архивные чаты",
   "labsFooter": "Попробуйте нативные версии некоторых экранов. Они могут измениться или исчезнуть. У сеансов Hermes свой список «Архивировано».",
@@ -6036,6 +6041,9 @@
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
   "savedServersUnread": "Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».",
   "webPageServersUnread": "Эту страницу нельзя показать, потому что не удалось прочитать список сохранённых серверов. Перезапустите Conduit.",
+  "tailscaleAlwaysNotSavedNotConnected": "Не изменено: для варианта «Всегда» нужен Tailscale, а Tailscale не подключён.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Не изменено: для варианта «Всегда» нужен Tailscale, который не включён в эту сборку.",
+  "tailscaleAlwaysNotSavedNoRoute": "Не изменено: для варианта «Всегда» нужен Tailscale, но у Tailscale нет маршрута к этому серверу.",
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе. Некоторые живые видео на его веб-страницах не работают.",
   "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
   "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента.",
@@ -6043,5 +6051,10 @@
   "toolSignInsDescription": "Инструменты этого сервера, в которые вы вошли сами",
   "toolSignInsNone": "Вы не вошли ни в один инструмент.",
   "toolSignOutConfirm": "Выйти из {tool}? Чтобы снова использовать инструмент, нужно будет войти.",
-  "toolSignOutFailed": "Не удалось выйти. Попробуйте ещё раз."
+  "toolSignOutFailed": "Не удалось выйти. Попробуйте ещё раз.",
+  "earlierMessagesTitle": "Отправить предыдущие сообщения на {server}?",
+  "earlierMessagesMessage": "{model} работает на сервере {server}. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате.",
+  "earlierMessagesStaysTemporary": "Чат останется временным.",
+  "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве.",
+  "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его."
 }

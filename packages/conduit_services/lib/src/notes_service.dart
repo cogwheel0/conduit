@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart';
@@ -449,11 +450,13 @@ final class NotesService {
     );
   }
 
-  /// A note the server no longer has: gone, not an error.
+  /// A note the server no longer has: gone, not an error. A 404 that isn't Open
+  /// WebUI's own is a proxy's, while the server is stopped.
   static bool _notFound(Object error) => switch (error) {
     ApiError(type: ApiErrorType.notFound) => true,
+    DioException(response: Response(statusCode: 404) && final response) =>
+      isOpenWebUiError(response),
     DioException(error: ApiError(type: ApiErrorType.notFound)) => true,
-    DioException(response: Response(statusCode: 404)) => true,
     _ => false,
   };
 
@@ -831,9 +834,19 @@ final class NotesService {
     final account = _recordingAccount(noteId);
     final recorder = await _recorderFor(noteId);
     _requireRecordingStill(noteId, account);
-    await recorder.controller.loadPending();
+    await recorder.controller.loadPending(retryFailed: _firstListing(recorder));
     _requireRecordingStill(noteId, account);
     return _recordingsOf(noteId, recorder);
+  }
+
+  /// Whether [recorder]'s recordings are listed for the first time over this
+  /// connection to the server. An editor lists them again at each change, and
+  /// a recording that fails is one: tried again then, it would be without end.
+  bool _firstListing(_NoteRecorder recorder) {
+    final api = _container.read(apiServiceProvider);
+    if (identical(recorder.listedOver, api)) return false;
+    recorder.listedOver = api;
+    return true;
   }
 
   /// Keeps the audio file at [request.path] for the note (the core moves it
@@ -1176,6 +1189,9 @@ final class _NoteRecorder {
   String noteId;
   Note? note;
   NoteAudioNotice? lastNotice;
+
+  /// The server's client they were last listed over.
+  Object? listedOver;
 
   /// The list as last announced with `notes.changed`.
   NoteRecordings? announced;

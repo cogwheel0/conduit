@@ -12,6 +12,8 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/integrations/personal_tool_admissions.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
+import 'package:conduit_core/models/backend_config.dart'
+    show codeRunsInBrowserMessage;
 import 'package:conduit_core/models/chat_handoff.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/socket_health.dart';
@@ -1709,10 +1711,7 @@ class SocketService {
       },
       'execute:python' => const <String, dynamic>{
         'stdout': '',
-        'stderr':
-            'Conduit does not support client-side Python execution. '
-            'Configure a server-side Jupyter code interpreter or use the '
-            'Open WebUI browser client.',
+        'stderr': codeRunsInBrowserMessage,
         'result': null,
       },
       // Conduit runs no terminal of its own, so there is no AGENTS.md to

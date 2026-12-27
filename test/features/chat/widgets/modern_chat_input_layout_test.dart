@@ -1,8 +1,11 @@
 import 'package:conduit/features/chat/services/voice_input_service.dart';
+import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/features/prompts/providers/prompts_providers.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,6 +244,80 @@ void main() {
       variant: mobilePlatforms,
     );
   }
+
+  testWidgets('what is switched off for the account leaves the open + panel', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          voiceInputAvailableProvider.overrideWith((ref) async => false),
+          selectedModelProvider.overrideWithValue(
+            const Model(id: 'harbour', name: 'Harbour'),
+          ),
+          userPermissionsProvider.overrideWith(
+            (ref) async => ref.watch(_permissions),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ModernChatInput(
+              onSendMessage: (_) {},
+              onFileAttachment: () {},
+              onImageAttachment: () {},
+              onWebAttachment: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizationsEn();
+    final files = [
+      l10n.files,
+      l10n.composerAttachServerFiles,
+      l10n.composerAttachPhotos,
+      l10n.camera,
+    ];
+    List<String> shown() => [
+      for (final label in [...files, l10n.webPage])
+        if (find.text(label).evaluate().isNotEmpty) label,
+    ];
+    final row = find.byKey(const ValueKey('composer-attachment-action-grid'));
+
+    // Camera has no picker here: off for that, it is still shown.
+    expect(shown(), [...files, l10n.webPage]);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ModernChatInput)),
+    );
+    for (final (chat, left) in [
+      ({'file_upload': false}, [l10n.webPage]),
+      ({'web_upload': false}, files),
+      ({'file_upload': false, 'web_upload': false}, const <String>[]),
+      (const <String, bool>{}, [...files, l10n.webPage]),
+    ]) {
+      container.read(_permissions.notifier).set({'chat': chat});
+      await tester.pumpAndSettle();
+      expect(shown(), left, reason: '$chat');
+      expect(row, left.isEmpty ? findsNothing : findsOneWidget);
+    }
+  });
+}
+
+final _permissions = NotifierProvider<_Permissions, Map<String, dynamic>>(
+  _Permissions.new,
+);
+
+class _Permissions extends Notifier<Map<String, dynamic>> {
+  @override
+  Map<String, dynamic> build() => const {};
+
+  void set(Map<String, dynamic> permissions) => state = permissions;
 }
 
 class _NotesEnabled extends NotesFeatureEnabledNotifier {

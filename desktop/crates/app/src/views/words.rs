@@ -130,6 +130,20 @@ impl AlwaysReason {
     }
 }
 
+/// Why Always, just picked for a server, was not saved. The setting shows the
+/// saved one again by then, so [`tailscale_always_refusal`]'s "this server is
+/// set to" would contradict it.
+pub fn tailscale_always_not_saved(error: &RpcError, l10n: &L10n) -> Option<String> {
+    let words = tailscale_always_refusal(error, l10n)?;
+    let reason = AlwaysReason::of(error.args.get("reason").map(String::as_str));
+    Some(match reason {
+        AlwaysReason::NotConnected => l10n.tailscale_always_not_saved_not_connected(),
+        AlwaysReason::NotInBuild => l10n.tailscale_always_not_saved_not_in_build(),
+        AlwaysReason::NoRoute => l10n.tailscale_always_not_saved_no_route(),
+        AlwaysReason::ListUnread => words,
+    })
+}
+
 /// What an answer waiting for its server, set to Always, says: the waiting
 /// title (`offline` or not), and why ([`tailscale_always_said`]).
 pub fn queued_always(offline: bool, reason: AlwaysReason, l10n: &L10n) -> (String, String) {
@@ -200,6 +214,15 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
         ErrorCode::Timeout => l10n.connection_timed_out(),
         ErrorCode::TlsUntrusted => l10n.desktop_certificate_untrusted(),
         _ => l10n.could_not_connect_generic(),
+    }
+}
+
+/// A change to a chat or a folder that failed: that the server was not reached
+/// when `error` is that, else `failed`, as the phones say it.
+pub fn failed_or_not_reached(error: &RpcError, failed: String, l10n: &L10n) -> String {
+    match error.code {
+        ErrorCode::ConnectionFailed => l10n.desktop_couldnt_reach_server(),
+        _ => failed,
     }
 }
 

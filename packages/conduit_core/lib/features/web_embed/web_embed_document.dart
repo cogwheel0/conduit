@@ -13,6 +13,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'html_tags.dart' show leadingDoctype;
 import 'page_scripts.dart';
@@ -27,10 +28,25 @@ const double kWebEmbedDefaultHeight = 360.0;
 /// The loading and fallback card's height.
 const double kWebEmbedFallbackHeight = 160.0;
 
-/// Reported heights are clamped into [kWebEmbedMinHeight],
-/// [kWebEmbedMaxHeight].
+/// The least height of an embed.
 const double kWebEmbedMinHeight = 48.0;
+
+/// The height a page is cut to that is higher than [kWebEmbedWholeHeight].
 const double kWebEmbedMaxHeight = 900.0;
+
+/// Up to this a page is shown whole: what a cut hides, which only scrolling
+/// inside the page brings up, is worth it then.
+const double kWebEmbedWholeHeight = kWebEmbedMaxHeight * _wholeUpTo;
+
+const double _wholeUpTo = 1.25;
+
+/// How high a page is shown that says it is [height] high. A page of another
+/// kind has its own [min] and [max], and the same rule.
+double webEmbedShownHeight(
+  double height, {
+  double min = kWebEmbedMinHeight,
+  double max = kWebEmbedMaxHeight,
+}) => height > max * _wholeUpTo ? max : math.max(height, min);
 
 // ---------------------------------------------------------------------------
 // Sources.
@@ -108,8 +124,9 @@ enum WebEmbedNetwork {
   /// ([pageScriptPolicy], which takes the host's [pageScriptNoncesScript]),
   /// and its frame inherits that. A web page's frame may show only that page's
   /// origin. The policy covers loads alone: that no host is connected to ahead
-  /// of one takes the web view's own rules (`webViewHostRules`), which
-  /// Android's has none of.
+  /// of one takes the web view's own rules (`webViewHostRules`). Android's has
+  /// none; from version 152 on, a page the app answers for is held by a header
+  /// instead (the app's `heldPageAnswer`).
   blocked,
 }
 
@@ -260,13 +277,53 @@ final String webEmbedBlockedLinksScript = _blockedLinksScript('url');
 /// hears of a mail address: it goes inside one of a page
 /// ([webEmbedWindowLink]).
 final String webEmbedBlockedLinksScriptForAndroid = _blockedLinksScript(
-  "/^mailto:/i.test(url) ? '$_mailWindow' + encodeURIComponent(url) : url",
+  _androidWindow,
 );
+
+/// For every frame of a [WebEmbedNetwork.allowed] page on Android: a tapped link
+/// that leads out of the page asks for a window ([pageLinksFunction]).
+///
+/// Its web view asks the host about the page around the frame alone. A link in
+/// the frame would load there, whatever `web_embed_policy.dart` says of it.
+///
+/// Only while the browser itself counts a tap or a key, which no script can
+/// make up. Without one the web view would refuse the window, and what a script
+/// does to go on by itself loads in the frame, as elsewhere.
+final String webEmbedLinksScriptForAndroid =
+    '''
+(() => {
+  const open = window.open.bind(window);
+  // Only a site has addresses beside its own. The app's page has none.
+  const site = /^https?:\$/.test(location.protocol);
+  const start = document.baseURI;
+  const base = () => site || document.baseURI !== start
+    ? document.baseURI : undefined;
+  const page = (address) => String(address).split('#')[0];
+  const takes = (event, link) =>
+    (navigator.userActivation?.isActive ?? event.isTrusted) &&
+    page(link.href) !== page(location.href);
+  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes);
+})();
+''';
+
+/// The script for every frame of a page that says what a tapped link does, or
+/// null where the web view asks the host. [held], for a page whose links it
+/// never gets to ask about ([WebEmbedNetwork.blocked]).
+String? webEmbedLinksScript({required bool held, required bool android}) =>
+    switch ((held, android)) {
+      (true, true) => webEmbedBlockedLinksScriptForAndroid,
+      (true, false) => webEmbedBlockedLinksScript,
+      (false, true) => webEmbedLinksScriptForAndroid,
+      (false, false) => null,
+    };
 
 const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
 
-/// Where a window at [address] leads: the mail address that
-/// [webEmbedBlockedLinksScriptForAndroid] put inside, or [address] itself.
+const String _androidWindow =
+    "/^mailto:/i.test(url) ? '$_mailWindow' + encodeURIComponent(url) : url";
+
+/// Where a window at [address] leads: the mail address that a page's script on
+/// Android put inside, or [address] itself.
 String webEmbedWindowLink(String address) {
   if (!address.startsWith(_mailWindow)) return address;
   try {
@@ -292,7 +349,12 @@ String _blockedLinksScript(String address) =>
 /// light its text gets, of what stands on the ground around the page. Where all
 /// of it stands on grounds of the page's own, any ground does. A page without
 /// text, or one that draws there, goes by the body's colour, as a drawing may.
-const String _embedTextScript = '''
+///
+/// It is told before the first text is painted, not once the page is there: a
+/// script the page waits for can take its time, and the text above it shows
+/// meanwhile. Until the page has loaded it is told again as more of it arrives,
+/// but not for what only moves.
+const String webEmbedTextScript = '''
 (() => {
   document.currentScript.remove();
   const paint = document.createElement('canvas')
@@ -339,15 +401,57 @@ const String _embedTextScript = '''
     // Nothing but faded text is a page that is still to fade in.
     const read = shown.length ? shown : faded;
     const told = read.filter(({bare}) => bare).map(({lightness}) => lightness);
-    if (!told.length && (!read.length ||
-      [...document.querySelectorAll('canvas, svg')].some((e) => seen(e)?.bare))) {
-      told.push(painted(getComputedStyle(document.body).color).lightness);
+    if (!told.length) {
+      // Nothing is drawn on a canvas before the page's scripts have run.
+      const drawn = [...document.querySelectorAll(
+        document.readyState === 'loading' ? 'svg' : 'canvas, svg',
+      )].some((e) => seen(e)?.bare);
+      // Nothing to see yet: what comes says which ground it needs.
+      if (!read.length && !drawn && document.readyState !== 'complete') return;
+      if (!read.length || drawn) {
+        told.push(painted(getComputedStyle(document.body).color).lightness);
+      }
     }
     parent.postMessage({type: 'conduit-embed-text',
       darkest: Math.min(255, ...told), lightest: Math.max(0, ...told)}, '*');
   };
-  addEventListener('DOMContentLoaded', look);
-  addEventListener('load', look);
+  // Just before the next paint, once for all that came since the last one: no
+  // sooner, as a page is not painted while a style sheet of its head is out.
+  let asked = false;
+  const lookSoon = () => {
+    if (asked) return;
+    asked = true;
+    requestAnimationFrame(() => { asked = false; look(); });
+  };
+  // An element that was not here before, or text where there was none: not one
+  // that moves, unless it was given more meanwhile, nor a clock that writes
+  // another time.
+  const known = new WeakMap();
+  const isText = (node) => node.nodeType === 3 && node.data.trim();
+  const arriving = new MutationObserver((records) => {
+    for (const {type, target, oldValue, addedNodes, removedNodes} of records) {
+      if (type === 'characterData' && !oldValue.trim() && isText(target)) {
+        lookSoon();
+      }
+      for (const node of addedNodes) {
+        const size = node.getElementsByTagName?.('*').length ?? 0;
+        if (known.get(node) >= size) continue;
+        known.set(node, size);
+        if (node.nodeType === 1 ||
+          isText(node) && ![...removedNodes].some(isText)) lookSoon();
+      }
+    }
+  });
+  arriving.observe(document, {childList: true, subtree: true,
+    characterData: true, characterDataOldValue: true});
+  addEventListener('DOMContentLoaded', lookSoon);
+  // Of what the page loads, too: with a style sheet come other colours.
+  addEventListener('load', ({target}) => {
+    if (target.localName === 'link') lookSoon();
+    if (target !== document) return;
+    arriving.disconnect();
+    look();
+  }, true);
   // One that follows the system's look by itself has another text then: at once,
   // once its own scripts have heard of it, or as its colours have moved over.
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -369,7 +473,7 @@ const String kWebEmbedDarkFunction = 'conduitEmbedDark';
 /// In the page around an inline one: a ground its text shows on. The app's,
 /// unless some of the text is lost there and the other ground is better for what
 /// it suits least. One the page draws itself covers it.
-String _embedGroundScript(bool? dark) =>
+String webEmbedGroundScript(bool? dark) =>
     '''
       (() => {
         const system = matchMedia('(prefers-color-scheme: dark)');
@@ -409,7 +513,7 @@ String _withFirstScript(String source, String script) {
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
-/// navigation rules by themselves.
+/// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
   final start = leadingDoctype.firstMatch(source)?.end ?? 0;
   final script = '($pageLinksFunction)(null);'.replaceAll('</', r'<\/');
@@ -438,7 +542,7 @@ String wrapSandboxedHtmlDocument(
 }) {
   final own = _injectSandboxBootstrap(source, argsText: argsText);
   final sandboxedSource = onAppGround
-      ? _withFirstScript(own, _embedTextScript)
+      ? _withFirstScript(own, webEmbedTextScript)
       : own;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
@@ -453,7 +557,7 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
-    script: onAppGround ? _embedGroundScript(dark) : '',
+    script: onAppGround ? webEmbedGroundScript(dark) : '',
     fillAvailableHeight: fillAvailableHeight,
   );
 }
@@ -510,6 +614,7 @@ $policyMeta    <style>
       (() => {
         const minHeight = $kWebEmbedMinHeight;
         const maxHeight = $kWebEmbedMaxHeight;
+        const wholeHeight = $kWebEmbedWholeHeight;
         const fillAvailableHeight = $fillAvailableHeight;
         window.addEventListener('message', (event) => {
           const data = event.data || {};
@@ -523,8 +628,9 @@ $policyMeta    <style>
 
           if (fillAvailableHeight) return;
 
-          const clamped = Math.min(Math.max(height, minHeight), maxHeight);
-          frame.style.height = `\${clamped}px`;
+          const shown = height > wholeHeight
+            ? maxHeight : Math.max(height, minHeight);
+          frame.style.height = `\${shown}px`;
           window.flutter_inappwebview?.callHandler?.('$kWebEmbedHeightHandler');
         });
       })();

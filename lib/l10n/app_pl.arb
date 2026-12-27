@@ -790,6 +790,7 @@
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
   "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceNeedsNewerAndroid": "Wymaga systemu Android 12 lub nowszego",
   "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
   "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
@@ -956,16 +957,6 @@
       "fileName": {
         "type": "String",
         "example": "image.txt"
-      }
-    }
-  },
-  "failedToLoadImage": "Nie udało się wczytać obrazu: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
       }
     }
   },
@@ -1247,11 +1238,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Chiński (uproszczony)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Chiński (tradycyjny)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1342,6 +1333,14 @@
   "sharedLinkUnavailable": "Nie można otworzyć tego udostępnionego czatu. Mógł zostać usunięty lub nie został Ci udostępniony.",
   "sharedLinkOtherAccountTitle": "Udostępniony czat na innym koncie",
   "sharedLinkOtherAccountMessage": "Ten czat jest na {server}, gdzie używasz innego konta. Przełącz się na nie w Ustawienia › Konta, aby otworzyć czat tutaj, albo otwórz go w przeglądarce.",
+  "openLink": "Otwórz link",
+  "chatLinkUnavailable": "Nie można otworzyć tego czatu. Mógł zostać usunięty lub Twoje konto nie ma do niego dostępu.",
+  "chatLinkOtherAccountTitle": "Czat na innym koncie",
+  "chatLinkNotOnDevice": "Tego czatu nie ma na tym urządzeniu, a z {server} nie można się połączyć. Sprawdź połączenie i spróbuj ponownie.",
+  "@chatLinkNotOnDevice": {
+    "description": "Message when the link to a chat was opened without a connection and the chat is not stored on the device. {server} is the link's server.",
+    "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
+  },
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Udostępniony",
   "@sharedBadge": {
@@ -2471,6 +2470,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -2996,6 +3003,18 @@
   "fileRemoved": "Usunięto plik",
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
+  },
+  "noteSaveFailed": "Nie można zapisać tej notatki. Twój tekst nadal tu jest. Pozostaw notatkę otwartą i spróbuj ponownie.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Nie można odświeżyć notatki.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Nie można usunąć pliku.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
   },
   "playAudio": "Odtwórz audio",
   "@playAudio": {
@@ -3617,6 +3636,19 @@
   "channelMessageReply": "Odpowiedz",
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
+  },
+  "channelReplies": "{count, plural, =1{1 odpowiedź} few{{count} odpowiedzi} many{{count} odpowiedzi} other{{count} odpowiedzi}}",
+  "@channelReplies": {
+    "description": "Link under a channel message that opens its thread, with how many replies it has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelNoReplies": "Brak odpowiedzi",
+  "@channelNoReplies": {
+    "description": "Shown in a channel message's thread while nobody has replied."
   },
   "channelMessageReact": "Zareaguj",
   "@channelMessageReact": {
@@ -7844,7 +7876,7 @@
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
-  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce, czego Conduit nie potrafi.",
+  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia projektu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
@@ -10332,6 +10364,16 @@
       }
     }
   },
+  "messageHintTextForFolder": "Wiadomość w folderze {folderName}",
+  "@messageHintTextForFolder": {
+    "description": "Hint in the empty message box on a folder's page: a message starts a chat in the folder.",
+    "placeholders": {
+      "folderName": {
+        "type": "String",
+        "example": "Garden"
+      }
+    }
+  },
   "showModelNameInComposer": "Pokazuj nazwę modelu w polu wiadomości",
   "@showModelNameInComposer": {
     "description": "Switch in Settings > Chat, with the message box settings: whether the empty message box names the selected model instead of Conduit."
@@ -10713,6 +10755,7 @@
       }
     }
   },
+  "fileRefusalUploadsNotAllowed": "Twoje konto Open WebUI nie może dodawać plików. Zapytaj administratora.",
   "fileRefusalNotSentWithEdit": "Pliku {name} nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.",
   "@fileRefusalNotSentWithEdit": {
     "placeholders": {
@@ -10766,7 +10809,7 @@
       }
     }
   },
-  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Może to też odczytać model, gdy ktoś użyje strony w czacie. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -10906,6 +10949,7 @@
   "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
   "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
+  "answerErrorProvider": "„Dostawca”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
     "placeholders": {
@@ -11063,6 +11107,9 @@
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
+  "tailscaleAlwaysNotSavedNotConnected": "Nie zmieniono: opcja Zawsze wymaga Tailscale, a Tailscale nie jest połączony.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Nie zmieniono: opcja Zawsze wymaga Tailscale, który nie jest dołączony do tej kompilacji.",
+  "tailscaleAlwaysNotSavedNoRoute": "Nie zmieniono: opcja Zawsze wymaga Tailscale, ale Tailscale nie ma trasy do tego serwera.",
   "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale. Niektóre transmisje wideo na żywo na jego stronach internetowych nie działają.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
@@ -11086,5 +11133,32 @@
       }
     }
   },
-  "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie."
+  "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",
+  "earlierMessagesTitle": "Wysłać wcześniejsze wiadomości do {server}?",
+  "@earlierMessagesTitle": {
+    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesMessage": "{model} działa na serwerze {server}. Aby kontynuować tutaj, zostanie tam wysłane wszystko, co dotąd powiedziano w tym czacie.",
+  "@earlierMessagesMessage": {
+    "description": "Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesStaysTemporary": "Czat pozostaje tymczasowy.",
+  "earlierMessagesDocuments": "Tekst Twoich dokumentów pozostaje na tym urządzeniu.",
+  "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
+  "@terminalFileTooLongToCopy": {
+    "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  }
 }

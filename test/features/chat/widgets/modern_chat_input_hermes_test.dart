@@ -261,6 +261,8 @@ void main() {
         tester.getSemantics(steer).getSemanticsData().hint,
         offered ? en.hermesTurnSteerMenuHint : en.hermesTurnSteerDetail,
       );
+      // Its fill is a look, not a state.
+      expect(tester.getSemantics(steer), isSemantics(hasToggledState: false));
 
       await tester.tap(steer);
       await tester.pumpAndSettle();

@@ -9,6 +9,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../../shared/utils/not_reached_message.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
 /// Handles showing the create-folder dialog and persisting the result.
@@ -59,7 +60,7 @@ class CreateFolderDialog {
         error: e,
         stackTrace: stackTrace,
       );
-      await onError(l10n.failedToCreateFolder);
+      await onError(failedOrNotReached(l10n, e, l10n.failedToCreateFolder));
       return null;
     }
   }

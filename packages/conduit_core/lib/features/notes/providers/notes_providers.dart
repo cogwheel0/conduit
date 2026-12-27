@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
@@ -14,6 +15,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show tailscaleRefusalIn;
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -106,9 +109,26 @@ bool _canUseCachedNoteAfterDetailError(Object error) {
   if (error.type == DioExceptionType.cancel) return false;
 
   final statusCode = error.response?.statusCode;
-  if (statusCode != null) return statusCode >= 500;
+  if (statusCode != null) {
+    return statusCode >= 500 ||
+        // A proxy's, while the server behind it is stopped.
+        statusCode == 404 && !isOpenWebUiError(error.response);
+  }
 
   return error.type != DioExceptionType.badResponse;
+}
+
+/// Whether [error], from reading a note, says only that its server was not
+/// reached: nobody knows then whether the note is there.
+bool noteServerNotReached(Object error) {
+  if (error is! DioException || error.type == DioExceptionType.cancel) {
+    return false;
+  }
+  final status = error.response?.statusCode;
+  return status == null
+      ? error.type != DioExceptionType.badResponse
+      // A proxy's word, while the server behind it is stopped.
+      : (status == 404 || status >= 500) && !isOpenWebUiError(error.response);
 }
 
 /// A 403 on the note detail is the server withdrawing this account's read
@@ -822,8 +842,21 @@ class NotesList extends _$NotesList {
   }
 }
 
+// While Riverpod retries, the note counts as loading, so only a dropped
+// connection is tried again, twice and soon: an answer stands, and a timeout
+// has kept the reader waiting already. Each opening asks anew.
+Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
+    retryCount < 2 &&
+        error is DioException &&
+        error.response == null &&
+        (error.type == DioExceptionType.connectionError ||
+            error.type == DioExceptionType.unknown) &&
+        tailscaleRefusalIn(error) == null
+    ? Duration(milliseconds: 200 * (retryCount + 1))
+    : null;
+
 /// Provider for a single note by ID.
-@Riverpod(keepAlive: true)
+@Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)
 Future<Note?> noteById(Ref ref, String id) async {
   if (!ref.watch(isAuthenticatedProvider2)) {
     return null;

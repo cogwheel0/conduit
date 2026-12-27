@@ -369,6 +369,10 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     return (chatId: outcome.chatId, opened: false);
   }
   clearSelectedFiltersForConversationBoundary(ref);
+  _readProvider(ref, attachedFilesProvider.notifier).chatChanged(
+    from: _readProvider(ref, activeConversationProvider)?.id,
+    to: fork.id,
+  );
   _readProvider(ref, activeConversationProvider.notifier).set(fork);
   return (chatId: outcome.chatId, opened: true);
 }
@@ -403,7 +407,10 @@ Future<String> cloneChatOnServer(
 
   await refuseWhileOneIsOwed();
   if (ref.read(isOnlineProvider) == false) {
-    throw const ChatBranchException(ChatBranchFailure.offline);
+    throw const ChatBranchException(
+      ChatBranchFailure.offline,
+      notReached: true,
+    );
   }
   if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);

@@ -4,7 +4,7 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show loadConversationProvider;
+    show loadConversationOnce, loadConversationProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:riverpod/riverpod.dart';
@@ -14,11 +14,12 @@ import 'settled.dart';
 /// Chat [chatId] as the core loads it, once the account's store is open to
 /// the sign-in that just ended ([accountStoreForRead]). One that isn't kept
 /// there doesn't wait for it: a chat of this device's, or any while LibreChat
-/// has the chats.
+/// has the chats. [once], a failure is answered at once, not tried again.
 Future<Conversation> readStoredChat(
   ProviderContainer container,
-  String chatId,
-) async {
+  String chatId, {
+  bool once = false,
+}) async {
   final ChatStorageIdentity(:rawId, :storage) = ChatStorageIdentity.parse(
     chatId,
   );
@@ -29,5 +30,7 @@ Future<Conversation> readStoredChat(
           PrimaryAccountKind.openWebUi) {
     await accountStoreForRead(container);
   }
-  return readSettled(container, loadConversationProvider(chatId).future);
+  return once
+      ? loadConversationOnce(container, chatId)
+      : readSettled(container, loadConversationProvider(chatId).future);
 }

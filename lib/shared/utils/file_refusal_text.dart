@@ -1,4 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
@@ -19,6 +21,7 @@ String failedFileText(AppLocalizations l10n, FileUploadState file) {
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
     kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
     kTemporaryChatNotAllowedMessage => l10n.temporaryChatFileNotUploaded,
+    kHttpsOnlyError => l10n.serverTakesHttpsOnly,
     '' => 'Upload failed',
     _ => error,
   };
@@ -57,6 +60,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.attachedForAnotherModel =>
       l10n.fileRefusalAttachedForAnotherModel(name),
     FileRefusalReason.notSentWithEdit => l10n.fileRefusalNotSentWithEdit(name),
+    FileRefusalReason.uploadsNotAllowed => l10n.fileRefusalUploadsNotAllowed,
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };
 }

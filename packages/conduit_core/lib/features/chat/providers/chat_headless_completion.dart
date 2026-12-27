@@ -842,14 +842,22 @@ Future<void> settleHeldOpenWebUiCompletion(
       try {
         // As the owner's session: one that replaced it meanwhile refuses it
         // unsent, and the delete waits in the outbox as one that failed.
-        await api.deleteConversationMessage(
+        await deleteKeepingRepliesWith(
+          api,
           owner.chatId,
-          id,
+          [id],
           authSnapshot: owner.authSnapshot,
+          delete: (id) => api.deleteConversationMessage(
+            owner.chatId,
+            id,
+            authSnapshot: owner.authSnapshot,
+          ),
         );
       } catch (error) {
         // Already gone, with its chat.
-        if (error is! DioException || error.response?.statusCode != 404) {
+        if (error is! DioException ||
+            error.response?.statusCode != 404 ||
+            !isOpenWebUiError(error.response)) {
           DebugLogger.warning(
             'held-answer-delete-failed',
             scope: 'chat/completion',

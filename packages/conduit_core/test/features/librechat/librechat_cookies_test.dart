@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -105,6 +107,44 @@ void main() {
           because: row['name'] as String,
           LibreChatServer.normalizeBaseUrl(row['typed'] as String),
         ).equals(row['baseUrl'] as String?);
+      }
+    });
+
+    test('a sign-in goes by the setting of the server saved where it goes', () {
+      const routings = [
+        ServerTailscaleRouting.always,
+        ServerTailscaleRouting.never,
+      ];
+      final file = jsonDecode(
+        File('test/fixtures/librechat_server_addresses.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final row
+          in (file['savedCases'] as List).cast<Map<String, dynamic>>()) {
+        final saved = (row['saved'] as List).cast<String>();
+        final registry = LibreChatRegistry(
+          accounts: [
+            for (final (i, baseUrl) in saved.indexed)
+              LibreChatAccount(
+                id: 'librechat:$i',
+                server: LibreChatServer(
+                  baseUrl: baseUrl,
+                  tailscaleRouting: routings[i],
+                ),
+                userId: '$i',
+              ),
+          ],
+        );
+        final typed = LibreChatServer.normalizeBaseUrl(row['typed'] as String)!;
+        final goesBy = row['goesBy'] as String?;
+        final routing = goesBy == null ? null : routings[saved.indexOf(goesBy)];
+        check(
+          because: row['name'] as String,
+          registry.savedRoutingAt(typed),
+        ).equals(routing);
+        final asked = registry.asSaved(LibreChatServer(baseUrl: typed));
+        check(because: row['name'] as String, asked.baseUrl).equals(typed);
+        check(because: row['name'] as String, asked.tailscaleRouting)
+            .equals(routing ?? ServerTailscaleRouting.auto);
       }
     });
 

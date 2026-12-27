@@ -863,6 +863,7 @@ impl ChannelPane {
             div()
                 .id("channel-replying")
                 .role(Role::Status)
+                .aria_label(SharedString::from(l.replying_to_user(&name)))
                 .mx(px(4.))
                 .mb(px(6.))
                 .px(px(10.))
@@ -1073,6 +1074,7 @@ impl Render for ChannelPane {
             return div()
                 .id("channel-unavailable")
                 .role(Role::Status)
+                .aria_label(SharedString::from(l.desktop_channel_unavailable()))
                 .flex_1()
                 .min_h_0()
                 .flex()
@@ -1338,6 +1340,8 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
     view.read(cx).area_pane.read(cx).channel.clone()
 }
 
+#[cfg(test)]
+mod day_tests;
 #[cfg(test)]
 mod kept_words_tests;
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //!
 //! * **HTML a tool returned:** the Preview window's page and rules ([`super::preview::embed_document`]):
 //!   no network, a sandboxed frame, the tool's arguments as `window.args`.
-//!   The page reports its height (kept within 220–900 pt, as on the
+//!   The page reports its height (kept within 48–900 pt, as on the
 //!   phone); a link the user clicks opens in the browser.
 //! * **A page by its address:** the page in a sandboxed frame; it may load
 //!   what it needs, as on the phone. Nothing else is reachable.
@@ -51,7 +51,7 @@ use gpui_kit::{
 
 use super::held_page::frame_may_show;
 use super::inline_web::{InlineWebView, inline_web};
-use super::preview::{self, EMBED_DEFAULT_HEIGHT, EMBED_MAX_HEIGHT, EMBED_MIN_HEIGHT};
+use super::preview::{self, EMBED_DEFAULT_HEIGHT};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent};
 
@@ -288,6 +288,9 @@ impl EmbedView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self
+            .store
+            .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
         match self.embed.kind {
             EmbedKind::McpApp => self.open_app(window, cx),
             EmbedKind::Html | EmbedKind::Url => self.open_page(window, cx),
@@ -326,7 +329,7 @@ impl EmbedView {
                 }
             },
             _ => (
-                preview::embed_document(&source, &self.embed.args_text, &theme),
+                preview::embed_document(&source, &self.embed.args_text, theme.dark),
                 false,
             ),
         };
@@ -449,6 +452,8 @@ impl EmbedView {
         };
         match view {
             Some(view) => {
+                // Inside the card's border.
+                view.round(cx.conduit().card_radius() - px(1.));
                 #[cfg(target_os = "macos")]
                 {
                     if !tailscale_proxy::attach(view.webview(), rule.as_ref()) {
@@ -539,7 +544,7 @@ impl EmbedView {
         }
         match page_message(&body) {
             Some(PageMessage::Height(h)) => {
-                let h = h.clamp(EMBED_MIN_HEIGHT, EMBED_MAX_HEIGHT);
+                let h = preview::shown_height(h);
                 if (h - self.height).abs() >= 1. {
                     self.height = h;
                     cx.notify();

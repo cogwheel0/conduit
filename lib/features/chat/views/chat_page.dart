@@ -27,6 +27,7 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 
 import 'dart:async';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
@@ -130,18 +131,19 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_send_refusal_notice.dart';
+import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
-import '../widgets/temporary_chat_refused_notice.dart';
 import '../services/once_stored.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
-import '../widgets/chat_comparison_widgets.dart';
 import '../widgets/model_selector_sheet.dart';
 import '../widgets/openwebui_chat_settings_sheet.dart';
 import '../widgets/modern_chat_input.dart';
 import '../widgets/chat_send_flight.dart';
+import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
@@ -185,6 +187,8 @@ import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/measure_size.dart';
+import '../../../shared/widgets/page_touches.dart'
+    show PageOpenedNotification;
 import '../../../shared/widgets/server_version_warning_card.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
@@ -884,8 +888,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _isSavingTemporary = true;
     });
     try {
+      // Not `ref`: the chat is saved also when this page is gone by then.
       final outcome = await saveTemporaryChat(
-        ref,
+        _providers,
         isCurrentOwner: () =>
             mounted &&
             _conversationOwnerGeneration == sourceConversationGeneration,
@@ -893,7 +898,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       switch (outcome) {
         case TemporaryChatSaveOutcome.saved:
-          if (ref.read(activeConversationProvider) case final saved?) {
+        case TemporaryChatSaveOutcome.savedAside:
+          if (ref.read(activeConversationProvider) case final saved?
+              when outcome == TemporaryChatSaveOutcome.saved) {
             ref
                 .read(screenRequestProvider)
                 ?.chatMoved(from: sourceId, to: conversationScopedId(saved));
@@ -1320,7 +1327,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 merged.raw,
                 modelId: model.id,
                 trustedLocalDocumentKeys: trustedKeys,
-                sensitiveValues: service.config.sensitiveValues,
+                sensitiveValues: hermesSentSecrets(service),
               ),
               shownBefore,
             ),
@@ -1521,7 +1528,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
@@ -1534,7 +1541,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
@@ -1848,16 +1855,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (mounted) setState(() {});
     late final bool? dispatched;
     try {
-      dispatched = await _sendMessageAfterAdmission(
-        text,
-        owner: owner,
-        sentFiles: sentFiles,
-        contextAttachments: contextAttachments,
-        sendOwner: sendOwner,
-        compareModels: compareModels,
-        onSendPrepared: onSendPrepared,
-        onDraftCommitted: onDraftCommitted,
-      );
+      // Its model and its backend are waited for before the core's send counts
+      // it itself.
+      dispatched = await ref
+          .read(messagesOnTheirWayProvider)
+          .during(
+            () => _sendMessageAfterAdmission(
+              text,
+              owner: owner,
+              sentFiles: sentFiles,
+              contextAttachments: contextAttachments,
+              sendOwner: sendOwner,
+              compareModels: compareModels,
+              onSendPrepared: onSendPrepared,
+              onDraftCommitted: onDraftCommitted,
+            ),
+          );
     } finally {
       _releaseMessageSendAdmission(sendOwner);
     }
@@ -1875,6 +1888,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     final settlePinImmediately = debugShouldSettlePinImmediatelyForTesting(
       transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
     );
@@ -1885,15 +1899,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // knows why it can't be had.
     if (selectedModel == null) {
       final model = await takeModelForSend(
-        ProviderScope.containerOf(context, listen: false),
+        container,
         owner,
         stillSends: () =>
             mounted &&
             (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
       );
       if (!mounted || model == ModelForSend.overtaken) return null;
-      if (model == ModelForSend.none) {
-        showNoModelToSendWith(context);
+      if (model != ModelForSend.taken) {
+        showNoModelToSendWith(context, unread: model == ModelForSend.unread);
         return false;
       }
       selectedModel = ref.read(selectedModelProvider);
@@ -1902,17 +1916,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ChatSendPlaceholderHandle? pendingSend;
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
+    EarlierMessagesYes? agreed;
     try {
       if (compareModels == null) {
-        final preparing = prepareChatTurnBackend(
-          ref,
-          temporary: owner.temporary,
+        final asked = await runAskingForEarlierMessages(
+          context,
+          container,
+          (yes) async {
+            agreed = yes;
+            final preparing = prepareChatTurnBackend(
+              container,
+              temporary: owner.temporary,
+              agreed: yes,
+              question: owner.question,
+            );
+            if (preparing != null) await preparing;
+          },
         );
-        if (preparing != null) await preparing;
+        if (!asked) return false;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return null;
         }
-        selectedModel = ref.read(selectedModelProvider);
+        selectedModel = turnModelNow(ref, agreed);
       }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
@@ -2002,6 +2027,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           contextAttachments: contextAttachments,
           askedBy: owner,
           backendPrepared: true,
+          agreed: agreed,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
@@ -2057,53 +2083,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           duration: const Duration(seconds: 3),
         );
       }
-    } on ChatBackendNotReadyException catch (error) {
-      // Refused before anything was written; the draft stays for once the
-      // backend is signed in or set up.
-      if (mounted) showChatBackendNotReady(context, error.reason);
-      return false;
-    } on HermesFilesRefusedException catch (error) {
-      // Refused before anything was written; the draft and its files stay.
-      if (mounted) showHermesFilesRefused(context, error.reason);
-      return false;
-    } on ComparisonAdmissionException catch (error) {
-      // Refused before anything was written; the composer text is still there
-      // for the user to adjust and try again.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: comparisonAdmissionMessage(
-            AppLocalizations.of(context)!,
-            error,
-            models: ref.read(modelsProvider).asData?.value,
-          ),
-          type: AdaptiveSnackBarType.error,
-        );
-      }
-      return false;
-    } on ChatContextNotTakenException {
-      // Refused before anything was written; the draft and its context stay
-      // for the context to be removed or another model chosen.
-      if (mounted) showChatContextNotTaken(context);
-      return false;
-    } on TemporaryChatRefused catch (error) {
-      // Refused before anything was sent; the draft stays for once temporary
-      // chat is off.
-      if (mounted) showTemporaryChatRefused(context, error);
-      return false;
-    } on LibreChatReplyRunningException {
-      // Refused before anything was written; the draft stays for once the
-      // reply is done or stopped.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!
-              .chatDataControlsResponseRunning,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
-      return false;
     } catch (e, stackTrace) {
+      // Refused before anything was written: the draft and its files stay.
+      if (chatSendRefusalNotice(ref, e) case final say?) {
+        if (mounted) say(context);
+        return false;
+      }
       // With no turn in the chat, it was refused before anything was written.
       // Said only in the chat it was asked for, while that is on screen.
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;
@@ -2838,9 +2823,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _handleVoiceCall() async {
     try {
-      await ref
-          .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: false);
+      final launcher = ref.read(voiceCallLauncherProvider);
+      await runAskingForEarlierMessages(
+        context,
+        ProviderScope.containerOf(context, listen: false),
+        (agreed) =>
+            launcher.launch(startNewConversation: false, agreed: agreed),
+        // Only the system's own alert shows over the native page.
+        onAsk: () {
+          if (!PlatformUiCapabilities.usesNativeIOS26) {
+            _nativePage?.flutterPageNeeded();
+          }
+        },
+        tell: _nativePage?.composerNotice,
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'launch-failed',
@@ -3373,6 +3369,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scheduleScrollToBottomVisibilitySync();
   }
 
+  /// A page opened in an answer grows downwards from where it is. Following the
+  /// chat's end would take its top out of view at once.
+  void _stayWherePageOpened() {
+    _cancelPinnedTurnAutomaticFollow();
+    _bottomAnchorController.detachByUser();
+    _scheduleScrollToBottomVisibilitySync();
+  }
+
   void _releasePinForUserDrag() {
     _cancelExplicitLatestNavigation();
     final shouldReleasePin =
@@ -3555,7 +3559,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Builds a styled container with high-contrast background for app bar
   /// widgets, matching the floating chat input styling.
-  Widget _buildScrollToBottomButton(BuildContext context) {
+  Widget _buildScrollToBottomButton(BuildContext context, String name) {
     final icon = Platform.isIOS
         ? CupertinoIcons.chevron_down
         : Icons.keyboard_arrow_down;
@@ -3576,6 +3580,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           color: theme.textPrimary,
         ),
         dimension: buttonSize,
+        semanticLabel: name,
       );
     }
 
@@ -3590,7 +3595,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       padding: EdgeInsets.zero,
       borderRadius: BorderRadius.circular(buttonSize),
       useSmoothRectangleBorder: false,
-      child: Icon(icon, size: iconSize, color: theme.textPrimary),
+      child: Icon(
+        icon,
+        size: iconSize,
+        color: theme.textPrimary,
+        semanticLabel: name,
+      ),
     );
   }
 
@@ -3836,7 +3846,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       extentMemory.record(extentKeyFor(message), extent);
     }
 
-    return ChatTimelineViewport(
+    final viewport = ChatTimelineViewport(
       controller: _timelineViewportController,
       ownerGeneration: _conversationOwnerGeneration,
       messageIds: messageIds,
@@ -3932,6 +3942,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onTrailingRefresh: _refreshActiveConversation,
       onNativeScrollToTop: _handleNativeScrollToTop,
       rowBuilder: rowBuilder,
+    );
+    return NotificationListener<PageOpenedNotification>(
+      onNotification: (_) {
+        _stayWherePageOpened();
+        return true;
+      },
+      child: viewport,
     );
   }
 
@@ -4166,7 +4183,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           );
           if (latestMessage == null) return const SizedBox.shrink();
           final serverRows = serverWrittenRowsFor(latestMessage);
-          if (serverRows != null) return serverRows;
+          if (serverRows != null) {
+            return ContextCompactionLine.above(latestMessage, serverRows);
+          }
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
@@ -4193,11 +4212,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
-            allowsEdit: chatMessagesEditable(
-              terminalAgentChat: rowRef.watch(
-                activeChatUsesTerminalAgentProvider,
-              ),
-            ),
+            allowsEdit:
+                rowRef.watch(activeChatPermissionsProvider).edit &&
+                chatMessagesEditable(
+                  terminalAgentChat: rowRef.watch(
+                    activeChatUsesTerminalAgentProvider,
+                  ),
+                ),
           );
           // An edited message keeps each version as a sibling in the stored
           // graph. The branch controls offer a way to continue from another
@@ -4310,11 +4331,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onRegenerate: () => _regenerateMessage(rowMetadata.regenerateFrom),
       onRegenerateColumn: (answerId) =>
           _regenerateMessage(messageId, columnAnswerId: answerId),
-      allowsRegenerate: assistantAllowsRegenerate(
-        terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
-        answerModel: latestMessage.model,
-        error: latestMessage.error,
-      ),
+      allowsReadAloud: rowRef.watch(activeChatPermissionsProvider).readAloud,
+      allowsRegenerate:
+          rowRef.watch(activeChatPermissionsProvider).regenerate &&
+          assistantAllowsRegenerate(
+            terminalAgentChat: rowRef.watch(
+              activeChatUsesTerminalAgentProvider,
+            ),
+            answerModel: latestMessage.model,
+            error: latestMessage.error,
+          ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
               groupIds.isEmpty ? <String>[messageId] : groupIds,
@@ -4326,11 +4352,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Whether the open chat's messages can be deleted here: not a LibreChat
   /// chat's, which a delete here would not take off its server.
-  bool _messagesDeletable(WidgetRef rowRef) => chatMessagesDeletable(
-    libreChatChat: rowRef.watch(
-      activeConversationProvider.select(isLibreChatConversation),
-    ),
-  );
+  bool _messagesDeletable(WidgetRef rowRef) =>
+      rowRef.watch(activeChatPermissionsProvider).deleteMessage &&
+      chatMessagesDeletable(
+        libreChatChat: rowRef.watch(
+          activeConversationProvider.select(isLibreChatConversation),
+        ),
+      );
 
   ChatMessage _messageWithGroupedHermesToolStatuses(
     WidgetRef rowRef,
@@ -4451,18 +4479,37 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     String assistantMessageId, {
     String? columnAnswerId,
   }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      await regenerateHistoricalMessageById(
-        ref,
-        assistantMessageId,
-        columnAnswerId: columnAnswerId,
+      await runAskingForEarlierMessages(
+        context,
+        container,
+        (agreed) => regenerateHistoricalMessageById(
+          container,
+          assistantMessageId,
+          agreed: agreed,
+          columnAnswerId: columnAnswerId,
+        ),
       );
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
     } catch (e) {
-      if (mounted && _onScreen) showFilesRefused(context, e);
+      if (mounted && _onScreen && !showFilesRefused(context, e)) {
+        _sayHermesHistoryChanged(e);
+      }
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
+  }
+
+  /// The answer asked for again is as it was, so nothing in the chat says
+  /// that the new one was not asked for.
+  void _sayHermesHistoryChanged(Object error) {
+    if (error is! HermesHistoryChanged) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.channelSendError,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   // Inline editing handled by UserMessageBubble. Dialog flow removed.
@@ -5217,7 +5264,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         dimension: _kScrollToLatestButtonSize,
                         child: AdaptiveTooltip(
                           message: l10n.scrollToBottom,
-                          child: _buildScrollToBottomButton(context),
+                          excludeFromSemantics: true,
+                          child: _buildScrollToBottomButton(
+                            context,
+                            l10n.scrollToBottom,
+                          ),
                         ),
                       );
                     },
@@ -5347,9 +5398,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       pageTextColor: theme.textPrimary.toARGB32(),
       sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
       regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
-      deletes: chatMessagesDeletable(
-        libreChatChat: isLibreChatConversation(activeConversation),
-      ),
+      deletes: _messagesDeletable(ref),
       inlineActions: ref.watch(
         appSettingsProvider.select((s) => s.inlineMessageActions),
       ),

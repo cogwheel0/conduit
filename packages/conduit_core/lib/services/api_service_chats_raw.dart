@@ -7,6 +7,15 @@ mixin _ChatsRawApi on _ApiServiceBase {
   // read-only GETs through the existing Dio instance, so ApiAuthInterceptor
   // bearer/custom-header behavior applies unchanged.
 
+  /// Whether the server is [ServerVersionCompat.chatListReadVersion] or later;
+  /// false while its version is not known.
+  bool get pagesChatsAsKnown =>
+      ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.chatListReadVersion,
+      ) ??
+      false;
+
   /// GET `/api/v1/chats/?page={page}&include_pinned={..}&include_folders={..}`
   ///
   /// Raw `ChatTitleIdResponse` maps: `{id, title, updated_at, created_at,
@@ -100,13 +109,15 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     DebugLogger.log('fetch-raw', scope: 'api/chat', data: {'id': id});
     try {
-      final response = await _dio.get(
-        '/api/v1/chats/$id',
-        options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.get(
+          '/api/v1/chats/$id',
+          options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
+        ),
       );
       return await _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
     } on DioException catch (e) {
-      if (e.response?.statusCode == 404) {
+      if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
         return null;
       }
       rethrow;
@@ -257,15 +268,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
+      Future<Response<dynamic>> send() => _dio.post(
         '/api/v1/chats/new',
         data: {'chat': chatBlob, 'folder_id': ?folderId},
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
+      final response = await (folderId == null ? send() : sureOf404(send));
       return _requireResponseMap(response.data, 'createChatRaw');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404 && folderId != null) {
+      if (code == 404 && folderId != null && isOpenWebUiError(e.response)) {
         throw ChatFolderGoneException(folderId);
       }
       if ((code == 401 || code == 403) &&
@@ -290,15 +302,17 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/chats/$id',
-        data: {'chat': chat},
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/chats/$id',
+          data: {'chat': chat},
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'updateChatRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -337,7 +351,18 @@ mixin _ChatsRawApi on _ApiServiceBase {
         if (again) rethrow;
       }
     }
-    return _keepsAnswersLeftOut;
+    return ServerVersionCompat.keepsAnswersLeftOut(_saidVersion);
+  }
+
+  /// [ServerVersionCompat.keepsMessagesLeftOut] of the server, asked now as the
+  /// session of [authSnapshot]. Null as well when it can't be asked.
+  Future<bool?> keepsMessagesLeftOut({ApiAuthSnapshot? authSnapshot}) async {
+    try {
+      await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
+      return ServerVersionCompat.keepsMessagesLeftOut(_saidVersion);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// [ServerVersionCompat.mergesMessageFields] of the server, asked now as the
@@ -345,7 +370,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   Future<bool> mergesMessageFields({ApiAuthSnapshot? authSnapshot}) async {
     try {
       await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
-      return _mergesMessageFields;
+      return ServerVersionCompat.mergesMessageFields(_saidVersion);
     } catch (_) {
       return false;
     }
@@ -411,14 +436,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
   @override
   Future<bool> deleteChatRaw(String id, {ApiAuthSnapshot? authSnapshot}) async {
     try {
-      await _dio.delete(
-        '/api/v1/chats/$id',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      await sureOf404(
+        () => _dio.delete(
+          '/api/v1/chats/$id',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -436,14 +463,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.get(
-        '/api/v1/chats/$id/pinned',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.get(
+          '/api/v1/chats/$id/pinned',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return response.data == true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -467,14 +496,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/chats/$id/pin',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/chats/$id/pin',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'togglePinRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -498,14 +529,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/chats/$id/archive',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/chats/$id/archive',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'toggleArchiveRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -525,15 +558,17 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/chats/$id/folder',
-        data: {'folder_id': folderId},
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/chats/$id/folder',
+          data: {'folder_id': folderId},
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'moveChatToFolderRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -559,15 +594,17 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      await _dio.delete(
-        '/api/v1/folders/$id',
-        queryParameters: {'delete_contents': deleteContents},
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      await sureOf404(
+        () => _dio.delete(
+          '/api/v1/folders/$id',
+          queryParameters: {'delete_contents': deleteContents},
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,

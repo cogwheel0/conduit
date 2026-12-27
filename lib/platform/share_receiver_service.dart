@@ -468,7 +468,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     }
 
     if (await revealChatForIncomingShare(ref)) {
-      startNewChat(ref);
+      startNewChat(ref, fromOutside: true);
       if (importId != null) {
         preparedShareImportIds.add(importId);
       }
@@ -507,7 +507,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           return;
         }
         final link = imports.linkToOpen(pending);
-        if (link != null && await _openSharedChat(link)) {
+        if (link != null && await _openLinkedChat(link)) {
           result = SharedPayloadProcessResult.consumed;
         } else {
           if (link != null) imports.leaveAsText(pending);
@@ -810,26 +810,25 @@ String? _normalizeSharedFilePath(String? value) {
   return trimmed;
 }
 
-/// Opens [link]'s shared chat, or says why it does not open. False when none
+/// Opens [link]'s chat, or says why it does not open. False when none
 /// of the user's servers has it: it is then text for a message, as any share,
 /// and no server was asked.
-Future<bool> _openSharedChat(SharedChatLink link) async {
+Future<bool> _openLinkedChat(ChatLink link) async {
   final context = NavigationService.context;
   return context != null &&
-      await openSharedChat(context, link, scope: 'share/receiver');
+      await openLinkedChat(context, link, scope: 'share/receiver');
 }
 
 /// Says which shared files were left out of a new temporary chat the account
 /// may not have.
-void _showTemporaryChatNotAllowed(List<String> names) {
+void _showFilesLeftOut(List<String> names, String why) {
   final context = NavigationService.context;
   if (context == null) return;
-  final l10n = currentAppLocalizations();
   AdaptiveSnackBar.show(
     context,
     message:
-        '${l10n.shareImportFailed(names.join(', '))}\n'
-        '${l10n.temporaryChatNotAllowed}',
+        '${currentAppLocalizations().shareImportFailed(names.join(', '))}\n'
+        '$why',
     type: AdaptiveSnackBarType.error,
     duration: const Duration(seconds: 5),
   );
@@ -850,7 +849,14 @@ Future<SharedPayloadProcessResult> _processPayload(
         attachmentsAvailable: () =>
             ref.read(fileAttachmentServiceProvider) != null,
         uploads: () => ref.read(mediaUploadControllerProvider),
-        onTemporaryChatNotAllowed: _showTemporaryChatNotAllowed,
+        onTemporaryChatNotAllowed: (names) => _showFilesLeftOut(
+          names,
+          currentAppLocalizations().temporaryChatNotAllowed,
+        ),
+        onUploadsNotAllowed: (names) => _showFilesLeftOut(
+          names,
+          currentAppLocalizations().fileRefusalUploadsNotAllowed,
+        ),
         nativeStagingRootResolver: nativeStagingRootResolver,
         incomingFileStager: incomingFileStager,
         stagedFileRollback: stagedFileRollback,

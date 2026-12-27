@@ -16,11 +16,13 @@
 //! turn it on.
 
 pub mod editor;
+mod gate;
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::focus::{ControlExt as _, Ring};
 use conduit_components::views::kit::{
@@ -724,6 +726,8 @@ impl TasksPane {
             div()
                 .id("tasks-empty")
                 .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
+                .when_some(hint.clone(), |d, h| d.aria_description(h))
                 .flex_1()
                 .flex()
                 .flex_col()
@@ -814,6 +818,7 @@ impl TasksPane {
                     div()
                         .id("tasks-stale")
                         .role(Role::Status)
+                        .aria_label(SharedString::from(l.desktop_tasks_stale()))
                         .flex_none()
                         .px(px(14.))
                         .py(px(8.))
@@ -883,7 +888,7 @@ impl TasksPane {
                 .text_size(px(t.metrics.small + 0.5))
                 .line_height(relative(1.4))
                 .text_color(if error { r.danger } else { r.text_subtle })
-                .child(SharedString::from(text))
+                .says(SharedString::from(text))
                 .into_any_element(),
         )
     }
@@ -897,6 +902,8 @@ impl TasksPane {
             return div()
                 .id("tasks-no-selection")
                 .role(Role::Status)
+                .aria_label(l.desktop_tasks_select())
+                .aria_description(crate::l10n::scheduled_tasks_description(&l))
                 .flex_1()
                 .min_w_0()
                 .h_full()
@@ -939,7 +946,7 @@ impl TasksPane {
                 .justify_center()
                 .text_size(px(t.metrics.control))
                 .text_color(r.text_subtle)
-                .child(SharedString::from(text))
+                .says(SharedString::from(text))
                 .into_any_element();
         };
         let progress = store.progress.get(&id).cloned();
@@ -1372,72 +1379,6 @@ impl TasksPane {
             cx,
         )
         .into_any_element()
-    }
-
-    /// What the pane shows when Advanced is off, or the server does not
-    /// allow scheduled tasks.
-    fn gate(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.conduit().clone();
-        let r = t.roles;
-        let l = cx.l10n().clone();
-        let c = self.stores.session.read(cx).capabilities();
-        let app_settings = self.stores.app_settings.clone();
-        let mut page = div()
-            .id("tasks-gate")
-            .role(Role::Status)
-            .flex_1()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .px(px(40.))
-            .pb(px(40.))
-            .text_center()
-            .child(icon(IconName::CalendarClock, 28., r.text_faint));
-        if c.automations {
-            page = page
-                .child(
-                    div()
-                        .text_size(px(t.metrics.body + 2.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(SharedString::from(l.advanced_required_title())),
-                )
-                .child(
-                    div()
-                        .max_w(px(420.))
-                        .text_size(px(t.metrics.control))
-                        .line_height(relative(1.4))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(
-                            l.advanced_required_message(&l.scheduled_tasks_title()),
-                        )),
-                )
-                .child(
-                    Button::new("tasks-turn-on-advanced", l.advanced_turn_on())
-                        .primary()
-                        .on_click(Rc::new(move |_, _, cx| {
-                            app_settings.update(cx, |s, cx| {
-                                s.set(
-                                    AppSettingsPatch {
-                                        advanced_features_enabled: Some(true),
-                                        ..Default::default()
-                                    },
-                                    cx,
-                                )
-                            })
-                        })),
-                );
-        } else {
-            page = page.child(
-                div()
-                    .max_w(px(420.))
-                    .text_size(px(t.metrics.control))
-                    .text_color(r.text_subtle)
-                    .child(SharedString::from(l.scheduled_tasks_unavailable())),
-            );
-        }
-        page.into_any_element()
     }
 }
 

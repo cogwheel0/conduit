@@ -49,20 +49,100 @@ void main() {
     expect(attached.id, 'base-garden');
     expect(find.text('Entire Knowledge Base'), findsNothing);
   });
+
+  testWidgets('a # search that failed says so, until typing on asks again', (
+    tester,
+  ) async {
+    final api = _SearchlessApi()..fails = true;
+    await _pumpComposer(tester, api: api);
+    Future<void> type(String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    final failed = find.text('Something went wrong. Please try again.');
+    await type('#t');
+    expect(failed, findsOneWidget);
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+    api.fails = false;
+    await type('#ti');
+    expect(failed, findsNothing);
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+  });
+
+  testWidgets('a screen reader hears which row of the # list Return takes', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final api = _SearchlessApi()
+      ..found = const [
+        {'id': 'tides', 'name': 'Tide Tables'},
+        {'id': 'seeds', 'name': 'Seed Lists'},
+      ];
+    await _pumpComposer(tester, api: api);
+    await tester.enterText(find.byType(TextField), '#');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    for (final name in ['Tide Tables', 'Seed Lists']) {
+      expect(
+        tester.getSemantics(find.text(name)),
+        isSemantics(
+          isButton: true,
+          isSelected: name == 'Tide Tables',
+          hasTapAction: true,
+        ),
+      );
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('an open # list closes when the account may add no files any '
+      'more', (tester) async {
+    final container = await _pumpComposer(tester);
+    await tester.enterText(find.byType(TextField), '#');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+
+    container.read(_permissions.notifier).noFiles();
+    await tester.pumpAndSettle();
+    expect(find.text('Browse Knowledge Base'), findsNothing);
+  });
 }
 
-Future<ProviderContainer> _pumpComposer(WidgetTester tester) async {
+final _permissions = NotifierProvider<_Permissions, Map<String, dynamic>>(
+  _Permissions.new,
+);
+
+final class _Permissions extends Notifier<Map<String, dynamic>> {
+  @override
+  Map<String, dynamic> build() => const {};
+
+  void noFiles() => state = const {
+    'chat': {'file_upload': false},
+  };
+}
+
+Future<ProviderContainer> _pumpComposer(
+  WidgetTester tester, {
+  ApiService? api,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         selectedModelProvider.overrideWith(_SelectedServerModel.new),
-        apiServiceProvider.overrideWithValue(_SearchlessApi()),
+        apiServiceProvider.overrideWithValue(api ?? _SearchlessApi()),
         authTokenProvider3.overrideWithValue('token'),
         isAuthenticatedProvider2.overrideWithValue(true),
         isChatStreamingProvider.overrideWithValue(false),
         webSearchAvailableProvider.overrideWithValue(false),
         imageGenerationAvailableProvider.overrideWithValue(false),
         knowledgeCacheProvider.overrideWith(_OneEmptyBase.new),
+        userPermissionsProvider.overrideWith(
+          (ref) async => ref.watch(_permissions),
+        ),
       ],
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
@@ -95,7 +175,8 @@ final class _OneEmptyBase extends KnowledgeCacheNotifier {
   Future<void> fetchFilesForBase(String baseId) async {}
 }
 
-/// Finds nothing for `#`, so the composer offers to browse the bases.
+/// Finds no base for `#` but [found]: with none, the composer offers to browse
+/// the bases.
 final class _SearchlessApi extends ApiService {
   _SearchlessApi()
     : super(
@@ -106,6 +187,9 @@ final class _SearchlessApi extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  bool fails = false;
+  List<Map<String, dynamic>> found = const [];
 
   @override
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
@@ -122,7 +206,7 @@ final class _SearchlessApi extends ApiService {
     String? query,
     String? viewOption,
     int? page,
-  }) async => const [];
+  }) async => fails ? throw StateError('away') : found;
 
   @override
   Future<List<Map<String, dynamic>>> searchKnowledgeFiles({

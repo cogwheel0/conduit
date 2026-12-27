@@ -47,6 +47,7 @@ use crate::views::forms::{
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
 
+mod plain_http;
 mod refused;
 
 /// OpenRouter's API root, which its connections must use.
@@ -243,6 +244,8 @@ pub struct DirectView {
     pub error: Option<String>,
     pub invalid: Option<Invalid>,
     pub note: Option<DirectNote>,
+    /// The addresses the key or headers may go to unencrypted.
+    plain_http_agreed: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -363,6 +366,7 @@ impl DirectView {
             error: None,
             invalid: None,
             note: None,
+            plain_http_agreed: Vec::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -701,6 +705,7 @@ impl DirectView {
         let (private_key_pem, private_key_label) = self.private_key_edit();
         let password = forms::raw(&self.key_password, cx);
         self.invalid = None;
+        let allow_plain_http = self.agreed_to(&base_url);
         Some(DirectConnectionEdit {
             id: self.editing.as_ref().map(|c| c.id.clone()),
             name,
@@ -731,6 +736,7 @@ impl DirectView {
             private_key_password: (private_key_pem.is_some_and(|p| !p.is_empty())
                 && !password.is_empty())
             .then_some(password),
+            allow_plain_http,
             filled_with: self.editing.clone(),
         })
     }
@@ -779,6 +785,8 @@ impl DirectView {
                     s.testing = false;
                     match result {
                         Ok(r) => s.note = Some(DirectNote::Tested(r)),
+                        Err(e) if s.asks_plain_http(&e, &edit.base_url, Self::test, window, cx) => {
+                        }
                         Err(e) => s.refused(words::connection_error(&e, &l10n), &e, window, cx),
                     }
                     cx.notify();
@@ -840,6 +848,8 @@ impl DirectView {
                         Ok(_) => {
                             s.note = Some(DirectNote::Saved);
                             cx.emit(DirectEvent::Saved);
+                        }
+                        Err(e) if s.asks_plain_http(&e, &edit.base_url, Self::save, window, cx) => {
                         }
                         Err(e) => s.refused(refused::save_error(&e, &l10n), &e, window, cx),
                     }

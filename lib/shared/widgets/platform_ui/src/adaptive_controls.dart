@@ -1024,12 +1024,11 @@ class AdaptivePopupMenuButton<T> {
         ),
       );
     }
-    final flat = _flatEntries<T>(items);
-    return PopupMenuButton<int>(
+    return _MaterialMenuButton<T>(
       key: key,
       tooltip: semanticLabel ?? label,
-      onSelected: (position) => _dispatch<T>(flat, position, onSelected),
-      itemBuilder: (context) => _materialMenuEntries<T>(flat),
+      items: _flatEntries<T>(items),
+      onSelected: onSelected,
       child: SizedBox(
         height: height,
         width: icon == null ? null : height,
@@ -1215,4 +1214,42 @@ class AdaptivePopupMenuButton<T> {
       ],
     );
   }
+}
+
+/// Opens a Material menu. Its rows stay as they were when it opened, so the
+/// row chosen is looked up among those, though the button has other [items]
+/// by then.
+class _MaterialMenuButton<T> extends StatefulWidget {
+  const _MaterialMenuButton({
+    super.key,
+    required this.tooltip,
+    required this.items,
+    required this.onSelected,
+    required this.child,
+  });
+
+  final String? tooltip;
+  final List<({int index, AdaptivePopupMenuItem<T>? item})> items;
+  final void Function(int index, AdaptivePopupMenuItem<T> entry) onSelected;
+  final Widget child;
+
+  @override
+  State<_MaterialMenuButton<T>> createState() => _MaterialMenuButtonState<T>();
+}
+
+class _MaterialMenuButtonState<T> extends State<_MaterialMenuButton<T>> {
+  late var _shown = widget.items;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<int>(
+    tooltip: widget.tooltip,
+    onSelected: (position) => AdaptivePopupMenuButton._dispatch<T>(
+      _shown,
+      position,
+      widget.onSelected,
+    ),
+    itemBuilder: (_) =>
+        AdaptivePopupMenuButton._materialMenuEntries<T>(_shown = widget.items),
+    child: widget.child,
+  );
 }

@@ -112,6 +112,11 @@ class AndroidDictationRoute {
   Future<void>? _released;
   var _linkFailed = false;
 
+  /// Whether Android refused to take a route back. Of the app, not of one
+  /// route: the next dictation may use another one, and finds the audio mode as
+  /// this one left it.
+  static var _owed = false;
+
   /// Whether a headset was there and its link did not come up. The recorder
   /// must not try for it once more: dictation would start that much later.
   bool get linkFailed => _linkFailed;
@@ -127,6 +132,7 @@ class AndroidDictationRoute {
     if (!_isAndroid) return false;
     await released;
     final manager = AndroidAudioManager();
+    if (_owed) await _handBack(manager);
     final devices = await safeAndroidRouteCall(
       () => manager.getAvailableCommunicationDevices(),
       operation: 'get-communication-devices',
@@ -215,16 +221,17 @@ class AndroidDictationRoute {
     if (await taking) await _handBack(AndroidAudioManager());
   }
 
-  Future<void> _handBack(AndroidAudioManager manager) async {
-    await safeAndroidRouteCall(
+  static Future<void> _handBack(AndroidAudioManager manager) async {
+    final cleared = await safeAndroidRouteAction(
       () => manager.clearCommunicationDevice(),
       operation: 'clear-communication-device',
       phase: _phase,
     );
-    await safeAndroidRouteAction(
+    final restored = await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.normal),
       operation: 'restore-mode',
       phase: _phase,
     );
+    _owed = !cleared || !restored;
   }
 }

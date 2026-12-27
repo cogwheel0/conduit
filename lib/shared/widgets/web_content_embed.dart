@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -21,13 +20,15 @@ import '../../features/direct_connections/widgets/direct_mcp_app_view.dart'
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
 import 'held_web_view.dart';
+import 'horizontal_gesture_ownership.dart';
+import 'page_touches.dart';
 import 'web_embed_media_player.dart';
 import 'webview_content_height.dart';
 
+part 'web_content_embed_cards.dart';
+
 const _embedDefaultHeight = kWebEmbedDefaultHeight;
 const _embedFallbackHeight = kWebEmbedFallbackHeight;
-const _embedMinHeight = kWebEmbedMinHeight;
-const _embedMaxHeight = kWebEmbedMaxHeight;
 
 class WebContentEmbed extends StatefulWidget {
   const WebContentEmbed({
@@ -383,10 +384,9 @@ class WebContentFrame extends StatefulWidget {
        channel = null;
 
   /// An untrusted file's page, filling the space it is given and loading
-  /// nothing from the network. On Android it can still have a host looked up
-  /// or connected to ahead of a load, with no request: the web view has no
-  /// setting for that. [document] is the whole page, made ahead
-  /// (`htmlFilePage` in the core): a file's own text is never given here.
+  /// nothing from the network. Android's web view before version 152 may still
+  /// look up or connect to a host ahead of a load ([heldPageAnswer]). [document]
+  /// is the whole page, made by the core's `htmlFilePage`, never a file's text.
   const WebContentFrame.offline({
     super.key,
     required String document,
@@ -461,11 +461,11 @@ class WebContentFrame extends StatefulWidget {
   State<WebContentFrame> createState() => _WebContentFrameState();
 }
 
-class _WebContentFrameState extends State<WebContentFrame> {
-  final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
-      <Factory<OneSequenceGestureRecognizer>>{
-        Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
-      };
+class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
+  late final _touches = PageTouches(
+    this,
+    fills: () => widget.fillAvailableHeight,
+  );
 
   InAppWebViewController? _controller;
   final Set<HeadlessInAppWebView> _popupWebViews = {};
@@ -516,6 +516,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
   /// WebKit from connecting to a host for `<link rel="preconnect">`.
   bool get _rulesHoldTheNetwork =>
       widget.offline && !widget.anySite && webViewTakesHostRules;
+
+  /// Whether the page is the app's answer to its own address
+  /// ([heldPageAnswer]), rather than text given to the web view.
+  bool get _isAnswered =>
+      widget.offline &&
+      widget.address == null &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   bool get _isRemoteUrl => isRemoteWebEmbedSource(widget.source);
 
@@ -704,6 +711,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;
+      openOnceRuleTaken(() {
+        if (requestId == _loadRequestId) unawaited(_initializeController());
+      });
       return setState(() {
         _isLoading = false;
         _loadError = const _EmbedLoadFailure();
@@ -743,6 +753,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
     if (_rulesHoldTheNetwork) return;
 
     try {
+      if (_isAnswered) {
+        await controller.loadUrl(
+          urlRequest: URLRequest(url: WebUri(_address)),
+        );
+        return;
+      }
       final remoteUri = _resolvedRemoteUri;
       if (_isRemoteUrl && remoteUri == null) {
         throw StateError('Invalid embed URL');
@@ -1002,12 +1018,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
           measuredHeight <= 0) {
         return;
       }
-      final clampedHeight = widget.fillAvailableHeight
+      final shownHeight = widget.fillAvailableHeight
           ? _height
-          : measuredHeight.clamp(_embedMinHeight, _embedMaxHeight).toDouble();
-      if (clampedHeight == _height && !_isLoading) return;
+          : webEmbedShownHeight(measuredHeight);
+      if (shownHeight == _height && !_isLoading) return;
       setState(() {
-        _height = clampedHeight;
+        _height = shownHeight;
         _isLoading = false;
       });
     } catch (_) {}
@@ -1047,6 +1063,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
           if (!mounted) {
             return;
           }
+          const PageOpenedNotification().dispatch(context);
           setState(() {
             _isExpanded = true;
           });
@@ -1065,7 +1082,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
     final requestId = _loadRequestId;
     Widget page([VoidCallback? loading]) => InAppWebView(
       key: ValueKey<int>(requestId),
-      gestureRecognizers: _gestureRecognizers,
+      gestureRecognizers: _touches.recognizers,
       initialUserScripts: UnmodifiableListView([
         UserScript(
           // This script reaches remote frames too, so it must not contain
@@ -1076,22 +1093,24 @@ class _WebContentFrameState extends State<WebContentFrame> {
           forMainFrameOnly: false,
           allowedOriginRules: const {'*'},
         ),
+        if (!widget.fillAvailableHeight) PageTouches.script,
         // A page held to its own files is without WebRTC anyway.
         if (!widget.offline || widget.anySite)
           ...tailscalePageScripts(
             _hasHosts ? Uri.parse(widget.hosts.first) : _resolvedRemoteUri,
           ),
-        if (widget.offline) ...[
-          if (!widget.anySite) heldNetworkScript(),
+        if (widget.offline && !widget.anySite) heldNetworkScript(),
+        if (webEmbedLinksScript(
+              held: widget.offline,
+              android: defaultTargetPlatform == TargetPlatform.android,
+            )
+            case final script?)
           UserScript(
-            source: defaultTargetPlatform == TargetPlatform.android
-                ? webEmbedBlockedLinksScriptForAndroid
-                : webEmbedBlockedLinksScript,
+            source: script,
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
             forMainFrameOnly: false,
             allowedOriginRules: const {'*'},
           ),
-        ],
       ]),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
@@ -1131,6 +1150,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
           : null,
       onWebViewCreated: (controller) {
         if (!widget.fillAvailableHeight) {
+          _touches.listen(controller);
           controller.addJavaScriptHandler(
             handlerName: kWebEmbedHeightHandler,
             callback: (_) => _heightChanged(controller, requestId),
@@ -1138,6 +1158,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
         }
         unawaited(_handleWebViewCreated(controller, requestId));
       },
+      shouldInterceptRequest: _isAnswered
+          ? (_, request) async => heldPageAnswer(
+              request,
+              address: _address,
+              document: widget.source,
+            )
+          : null,
       onLoadStart: (_, _) => loading?.call(),
       onLoadStop: (controller, _) async {
         if (requestId != _loadRequestId) {
@@ -1180,16 +1207,19 @@ class _WebContentFrameState extends State<WebContentFrame> {
     final webView = Stack(
       children: [
         Positioned.fill(
-          child: widget.offline
-              ? HeldWebViewTurn(
-                  key: ValueKey<int>(requestId),
-                  onTurn: () => _failUnlessLoading(requestId),
-                  builder: (_, loading) => page(() {
-                    _startTimer?.cancel();
-                    loading();
-                  }),
-                )
-              : page(),
+          child: HorizontalGestureExclusion(
+            excludePrioritizedGestures: true,
+            child: widget.offline
+                ? HeldWebViewTurn(
+                    key: ValueKey<int>(requestId),
+                    onTurn: () => _failUnlessLoading(requestId),
+                    builder: (_, loading) => page(() {
+                      _startTimer?.cancel();
+                      loading();
+                    }),
+                  )
+                : page(),
+          ),
         ),
         if (_isLoading)
           const Positioned.fill(
@@ -1338,46 +1368,6 @@ class _WebContentFrameState extends State<WebContentFrame> {
   }
 }
 
-class _EmbedLoadingCard extends StatelessWidget {
-  const _EmbedLoadingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.cardBackground,
-        border: Border.all(color: theme.cardBorder),
-        borderRadius: BorderRadius.circular(AppBorderRadius.md),
-      ),
-      child: const SizedBox(
-        height: _embedFallbackHeight,
-        child: Center(child: AdaptiveProgressIndicator()),
-      ),
-    );
-  }
-}
-
-/// Why embedded content did not load: what the web view said, the status
-/// the server answered with, or neither.
-class _EmbedLoadFailure {
-  const _EmbedLoadFailure({this.description, this.statusCode});
-
-  /// The web view's own words for a failed load, in the system's language.
-  final String? description;
-  final int? statusCode;
-
-  String message(AppLocalizations? l10n) {
-    if (description case final said? when said.isNotEmpty) return said;
-    if (statusCode case final status?) {
-      return l10n?.embedLoadFailedWithStatus(status) ??
-          'Unable to load embedded content (HTTP $status).';
-    }
-    return l10n?.embedLoadFailed ?? 'Unable to load embedded content.';
-  }
-}
-
 class _EmbedDeferredCard extends StatelessWidget {
   const _EmbedDeferredCard({
     required this.title,
@@ -1427,49 +1417,6 @@ class _EmbedDeferredCard extends StatelessWidget {
                 child: Text(l10n?.openPreview ?? 'Open preview'),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EmbedFallbackCard extends StatelessWidget {
-  const _EmbedFallbackCard({required this.source, required this.message});
-
-  final String source;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.cardBackground,
-        border: Border.all(color: theme.cardBorder),
-        borderRadius: BorderRadius.circular(AppBorderRadius.md),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              message,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
-              ),
-            ),
-            if (webEmbedRemoteAddress(source) case final address?) ...[
-              const SizedBox(height: Spacing.xs),
-              SelectableText(
-                address,
-                magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                style: AppTypography.codeStyle.copyWith(color: theme.codeText),
-                contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
-              ),
-            ],
           ],
         ),
       ),

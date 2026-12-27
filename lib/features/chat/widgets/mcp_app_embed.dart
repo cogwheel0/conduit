@@ -5,7 +5,6 @@ import 'dart:math';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
@@ -24,6 +23,7 @@ import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
@@ -59,7 +59,8 @@ class McpAppEmbed extends ConsumerStatefulWidget {
   ConsumerState<McpAppEmbed> createState() => _McpAppEmbedState();
 }
 
-class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
+class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
+    with OpensLater {
   bool _opened = false;
   bool _started = false;
   String? _failure;
@@ -113,25 +114,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
     _deliverName = '__conduitMcpDeliver_${_randomHex(12)}';
   }
 
-  List<Rect> _canvasRects = const [];
-  late final Set<Factory<OneSequenceGestureRecognizer>> _gestures = {
-    Factory<OneSequenceGestureRecognizer>(
-      () => _McpAppDragGestureRecognizer(_ownsDrag),
-    ),
-  };
-
-  // A region as tall as the chat's viewport, such as an app-wide wrapper,
-  // could fill the screen and leave the reader nowhere to scroll the chat
-  // past the app, so only a shorter one keeps vertical drags.
-  bool _ownsDrag(Offset position) {
-    final chat = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
-    final limit = chat != null && chat.hasViewportDimension
-        ? chat.viewportDimension
-        : double.infinity;
-    return _canvasRects.any(
-      (rect) => rect.height < limit && rect.contains(position),
-    );
-  }
+  late final _touches = PageTouches(this);
 
   @override
   void didChangeDependencies() {
@@ -194,7 +177,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       _failure = null;
       _resource = null;
       _controller = null;
-      _canvasRects = const [];
+      _touches.parts = const [];
       _documentLoaded = false;
       _height = _cachedHeight;
     }
@@ -219,7 +202,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       // host of its own like any other page.
       _documentLoaded = false;
       _controller = null;
-      _canvasRects = const [];
+      _touches.parts = const [];
       _newPage();
     });
     if (api == null) {
@@ -244,6 +227,11 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
         ),
       );
       final mayLoad = await TailscaleWebViewGate.embedReady();
+      if (!mayLoad && mounted && attempt == _attempt) {
+        openOnceRuleTaken(() {
+          if (attempt == _attempt) unawaited(_open());
+        });
+      }
       final held =
           await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;
@@ -294,9 +282,17 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
             cache.put(key, (resource: resource, height: nextHeight));
           }
         },
-        onCanvasRects: (rects) => _canvasRects = [
-          for (final rect in rects)
-            Rect.fromLTWH(rect.left, rect.top, rect.width, rect.height),
+        onCanvasRects: (rects) => _touches.parts = [
+          for (final (:left, :top, :width, :height) in rects)
+            (
+              left: left,
+              top: top,
+              width: width,
+              height: height,
+              holds: true,
+              up: false,
+              down: false,
+            ),
         ],
         onInitialized: () {
           _startTimer?.cancel();
@@ -494,7 +490,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       ...resource.declaredDomains('baseUriDomains'),
     ];
     return InAppWebView(
-      gestureRecognizers: _gestures,
+      gestureRecognizers: _touches.recognizers,
       initialData: InAppWebViewInitialData(
         data: mcpAppHostPage(
           resource,
@@ -602,20 +598,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
 @visibleForTesting
 Uri mcpAppDocumentUrl(String token) =>
     Uri.parse('https://mcp-app-$token.invalid/index.html');
-
-// Maps and other interactive canvases need vertical/diagonal drags and pinch.
-// Everywhere else, retain horizontal controls while the chat owns vertical drags.
-class _McpAppDragGestureRecognizer extends HorizontalDragGestureRecognizer {
-  _McpAppDragGestureRecognizer(this.isCanvas);
-
-  final bool Function(Offset position) isCanvas;
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    super.addAllowedPointer(event);
-    if (isCanvas(event.localPosition)) resolve(GestureDisposition.accepted);
-  }
-}
 
 String _randomHex(int bytes) {
   final random = Random.secure();

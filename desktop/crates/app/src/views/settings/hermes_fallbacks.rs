@@ -17,14 +17,14 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, SharedString, div, px};
 
-use conduit_components::ActiveConduitTheme as _;
-
 use crate::actions::SettingsChoice;
 use crate::l10n::L10n;
 use crate::stores::Stores;
 use crate::stores::hermes_admin::Opened;
 use crate::stores::hermes_agent_settings::Section;
 use crate::stores::hermes_fallbacks::{FALLBACK_LIMIT, FallbackEdit};
+
+use super::controls;
 
 /// A row menu's pick: `hermes-fallback:<epoch>`, the value
 /// `<action>\u{1f}<place>\u{1f}<provider>\u{1f}<model>` (the row as drawn).
@@ -68,14 +68,14 @@ pub fn fallback_section(
     let options = admin.model.options();
     let names = |c: &HermesGatewayModelChoiceDto| fallback_label(c, options);
     if let Some(notice) = list.notice() {
-        rows.push(note(
+        rows.push(controls::note_row(
             super::hermes_model::notice_text(notice, &title, l),
             cx,
         ));
     }
     let lines = fallback_lines(list.entries().len(), list.legacy());
     if lines.contains(&FallbackLine::Empty) {
-        rows.push(note(l.desktop_hermes_fallback_empty(), cx));
+        rows.push(controls::note_row(l.desktop_hermes_fallback_empty(), cx));
     }
     let epoch = drawn.agent_epoch();
     for (i, choice) in list.entries().iter().enumerate() {
@@ -126,10 +126,11 @@ pub fn fallback_section(
     }
     for line in lines {
         match line {
-            FallbackLine::Legacy(legacy) => {
-                rows.push(note(l.desktop_hermes_fallback_legacy(&names(legacy)), cx))
-            }
-            FallbackLine::Limit => rows.push(note(
+            FallbackLine::Legacy(legacy) => rows.push(controls::note_row(
+                l.desktop_hermes_fallback_legacy(&names(legacy)),
+                cx,
+            )),
+            FallbackLine::Limit => rows.push(controls::note_row(
                 l.desktop_hermes_fallback_limit(FALLBACK_LIMIT as i64),
                 cx,
             )),
@@ -281,17 +282,6 @@ pub fn choose(stores: &Stores, epoch: &str, value: &str, cx: &mut App) {
     stores
         .hermes_admin
         .update(cx, |a, cx| a.change_fallbacks(&drawn, &edit, cx));
-}
-
-fn note(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
-        .into_any_element()
 }
 
 #[cfg(test)]

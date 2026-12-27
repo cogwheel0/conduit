@@ -18,6 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -73,9 +74,14 @@ final class _Client extends ApiService {
 
   final changes = <String>[];
 
+  /// What pinning fails with, when it does.
+  Object? pinFails;
+
   @override
-  Future<void> pinConversation(String id, bool pinned) async =>
-      changes.add('Pin $pinned');
+  Future<void> pinConversation(String id, bool pinned) async {
+    if (pinFails case final error?) throw error;
+    changes.add('Pin $pinned');
+  }
 
   @override
   Future<void> archiveConversation(String id, bool archived) async =>
@@ -119,7 +125,7 @@ void main() {
     );
 
     expect(find.text('Child'), findsOneWidget);
-    expect(find.byType(GestureDetector), findsOneWidget);
+    expect(find.byType(AdaptiveContextMenu), findsOneWidget);
   });
 
   testWidgets('secondary click opens and runs the existing action on iOS', (
@@ -283,6 +289,58 @@ void main() {
     return (container: container, action: action);
   }
 
+  testWidgets('Delete and Share go while the account may not', (tester) async {
+    var permissions = kEveryChatPermission;
+    var labels = <String>[];
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiChatPermissionsProvider.overrideWith((_) => permissions),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) {
+              labels = [
+                for (final action in buildConversationActionsWithFolders(
+                  context: context,
+                  ref: ref,
+                  conversation: _chat,
+                  folders: const [],
+                ))
+                  action.label,
+              ];
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(labels, containsAll(['Delete', 'Share Chat', 'Rename']));
+
+    permissions = (
+      delete: false,
+      deleteMessage: true,
+      edit: true,
+      rate: true,
+      readAloud: true,
+      regenerate: true,
+      share: false,
+    );
+    container.invalidate(openWebUiChatPermissionsProvider);
+    await tester.pump();
+    expect(labels, contains('Rename'));
+    expect(labels, isNot(anyOf(contains('Delete'), contains('Share Chat'))));
+  });
+
   testWidgets('a rename whose client is rebuilt as the server takes it shows '
       'in the open chat and the list', (tester) async {
     final sent = <String?>[];
@@ -343,6 +401,40 @@ void main() {
     await pumpDatabaseOperation(tester, () => marking);
 
     expect(client.changes, ['Unread']);
+  });
+
+  testWidgets('a pin the server gave no answer to says that, one it refused '
+      'that the pin failed', (tester) async {
+    final client = _Client((_) {});
+    addTearDown(client.dispose);
+    final (container: _, action: pin) = await pumpAction(
+      tester,
+      'Pin',
+      (_) => client,
+    );
+    final request = RequestOptions(path: '/api/v1/chats/srv-chat/pin');
+    for (final (error, said) in [
+      (
+        DioException.connectionError(requestOptions: request, reason: 'away'),
+        'Unable to connect to server. Please check your connection.',
+      ),
+      (
+        DioException.badResponse(
+          statusCode: 401,
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 401),
+        ),
+        'Failed to update pin',
+      ),
+    ]) {
+      client.pinFails = error;
+      final pinning = pin.onSelected();
+      await tester.pumpAndSettle();
+      expect(find.text(said), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await pinning;
+    }
   });
 
   for (final label in ['Pin', 'Archive']) {

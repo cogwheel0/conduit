@@ -46,7 +46,10 @@ class _MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final timestamp = _formatTimestamp(message.createdDateTime);
+    final created = message.createdDateTime;
+    final timestamp = created == null
+        ? ''
+        : LocaleDisplayFormatters.compactRelativeTime(context, created);
 
     return ConduitContextMenu(
       actions: contextMenuActions,
@@ -221,8 +224,9 @@ class _MessageBubble extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '${message.replyCount} '
-                              '${message.replyCount == 1 ? "reply" : "replies"}',
+                              AppLocalizations.of(
+                                context,
+                              )!.channelReplies(message.replyCount),
                               style: AppTypography.bodySmallStyle.copyWith(
                                 color: theme.textPrimary.withValues(alpha: 0.6),
                                 height: 1.3,
@@ -300,18 +304,5 @@ class _MessageBubble extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  String _formatTimestamp(DateTime? dateTime) {
-    if (dateTime == null) return '';
-    final now = DateTime.now();
-    final diff = now.difference(dateTime);
-
-    if (diff.inMinutes < 1) return 'now';
-    if (diff.inHours < 1) return '${diff.inMinutes}m';
-    if (diff.inDays < 1) return '${diff.inHours}h';
-    if (diff.inDays < 7) return '${diff.inDays}d';
-
-    return '${dateTime.month}/${dateTime.day}';
   }
 }

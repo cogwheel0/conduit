@@ -1064,6 +1064,11 @@ abstract base class CoreStrings {
   /// Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.
   String fileRefusalNotSentWithEdit(Object name);
 
+  /// Your Open WebUI account may not add files. Ask its administrator.
+  ///
+  /// Shown on a file that was attached, pasted or shared, or as a notice. The administrator of the Open WebUI server has switched file uploads off for this account.
+  String get fileRefusalUploadsNotAllowed;
+
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
@@ -1985,6 +1990,9 @@ final class _CoreStringsEn extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '$name can\'t go with an edit to this model. Send a new message with the file attached.';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'Your Open WebUI account may not add files. Ask its administrator.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 
   @override
@@ -2785,6 +2793,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => 'Soubor $name nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => 'Váš účet Open WebUI nesmí přidávat soubory. Zeptejte se správce.';
 
   @override
   String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
@@ -3589,6 +3600,9 @@ final class _CoreStringsDe extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '$name kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'Dein Open WebUI-Konto darf keine Dateien hinzufügen. Frag den Administrator.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 
   @override
@@ -4389,6 +4403,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => '$name no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => 'Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador.';
 
   @override
   String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
@@ -5193,6 +5210,9 @@ final class _CoreStringsFr extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '$name ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'Votre compte Open WebUI ne peut pas ajouter de fichiers. Demandez à l\'administrateur.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 
   @override
@@ -5993,6 +6013,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => '$name non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => 'Il tuo account Open WebUI non può aggiungere file. Chiedi all\'amministratore.';
 
   @override
   String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
@@ -6797,6 +6820,9 @@ final class _CoreStringsJa extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '編集したメッセージでは $name をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'この Open WebUI アカウントではファイルを追加できません。管理者にお問い合わせください。';
+
+  @override
   String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 
   @override
@@ -7597,6 +7623,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => '수정한 메시지로는 $name 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => '이 Open WebUI 계정으로는 파일을 추가할 수 없습니다. 관리자에게 문의하세요.';
 
   @override
   String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
@@ -8401,6 +8430,9 @@ final class _CoreStringsNl extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '$name kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 
   @override
@@ -9201,6 +9233,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => 'Pliku $name nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => 'Twoje konto Open WebUI nie może dodawać plików. Zapytaj administratora.';
 
   @override
   String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
@@ -10005,6 +10040,9 @@ final class _CoreStringsRu extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => 'Файл $name нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.';
 
   @override
+  String get fileRefusalUploadsNotAllowed => 'Вашей учётной записи Open WebUI нельзя добавлять файлы. Обратитесь к администратору.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 
   @override
@@ -10805,6 +10843,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => 'Súbor $name nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => 'Váš účet Open WebUI nesmie pridávať súbory. Opýtajte sa správcu.';
 
   @override
   String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
@@ -11609,6 +11650,9 @@ final class _CoreStringsZh extends CoreStrings {
   String fileRefusalNotSentWithEdit(Object name) => '编辑消息时无法将 $name 发送给此模型。请附加该文件并发送新消息。';
 
   @override
+  String get fileRefusalUploadsNotAllowed => '你的 Open WebUI 账户不能添加文件。请联系管理员。';
+
+  @override
   String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 
   @override
@@ -12409,6 +12453,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String fileRefusalNotSentWithEdit(Object name) => '編輯訊息時無法將 $name 傳送給此模型。請附加該檔案並傳送新訊息。';
+
+  @override
+  String get fileRefusalUploadsNotAllowed => '你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。';
 
   @override
   String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';

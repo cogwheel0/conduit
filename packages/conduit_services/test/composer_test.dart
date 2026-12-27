@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart' show BoolChecks, CoreChecks, check;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -46,6 +47,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/network/unanswered.dart' show UnansweredRequest;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show ToolsList, toolsListProvider;
@@ -258,6 +262,69 @@ void main() {
     }
   });
 
+  test("the code interpreter is offered by the window's model, whatever the app "
+      'has selected', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'tide',
+        name: 'Tide server',
+        url: 'https://tide.invalid',
+      ),
+      workerManager: WorkerManager(),
+    );
+    api.dio.interceptors.clear();
+    api.dio.httpClientAdapter = _NotFound();
+    const able = core.Model(id: 'heron', name: 'Heron');
+    const plain = core.Model(
+      id: 'pebble',
+      name: 'Pebble',
+      capabilities: {'code_interpreter': false},
+    );
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('token'),
+        currentUserProvider2.overrideWithValue(null),
+        optimizedStorageServiceProvider.overrideWithValue(_KeptTools()),
+        modelsProvider.overrideWithBuild((_, _) => const [able, plain]),
+        userPermissionsProvider.overrideWith(
+          (ref) async => const {
+            'features': {'code_interpreter': true},
+          },
+        ),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => const BackendConfig(
+            serverId: 'tide',
+            enableCodeInterpreter: true,
+            codeInterpreterEngine: 'pyodide',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    for (final selected in [null, able, plain]) {
+      container.read(selectedModelProvider.notifier).set(selected);
+      for (final (shown, offered, why) in [
+        (able, true, 'unsupportedEngine'),
+        (plain, false, 'modelUnsupported'),
+      ]) {
+        final options = await ComposerService(
+          container,
+        ).options(ComposerOptionsQuery(modelId: shown.id));
+        expect(
+          (options.codeInterpreter, options.codeInterpreterBlock),
+          (offered, why),
+          reason: '${shown.id} shown, ${selected?.id} selected',
+        );
+      }
+    }
+  });
+
   test(
     'Send Link says what it could not read, and whether it is a video',
     () async {
@@ -393,11 +460,15 @@ void main() {
     const plain = core.Model(
       id: 'pebble',
       name: 'Pebble',
-      capabilities: {'image_generation': false, 'web_search': false},
+      capabilities: {
+        'image_generation': false,
+        'web_search': false,
+        'file_upload': false,
+      },
     );
     const able = core.Model(id: 'tide', name: 'Tide');
     final hermes = hermesSyntheticModel();
-    Future<(bool, bool, bool)> offered(
+    Future<(bool, bool, bool, {bool files, bool images})> offered(
       core.Model selected,
       core.Model? shown,
     ) async {
@@ -434,14 +505,26 @@ void main() {
       final options = await ComposerService(
         container,
       ).options(ComposerOptionsQuery(modelId: shown?.id));
-      return (options.imageGeneration, options.webSearch, options.voiceCall);
+      return (
+        options.imageGeneration,
+        options.webSearch,
+        options.voiceCall,
+        files: options.attachments.files,
+        images: options.attachments.images,
+      );
     }
 
-    expect(await offered(able, plain), (false, false, false));
-    expect(await offered(plain, able), (true, true, false));
+    const none = (false, false, false, files: false, images: true);
+    const all = (true, true, false, files: true, images: true);
+    expect(await offered(able, plain), none);
+    expect(await offered(plain, able), all);
     // A Hermes turn takes neither: its agent has tools of its own.
-    expect(await offered(able, hermes), (false, false, true));
-    expect(await offered(hermes, able), (true, true, false));
+    final (draws, searches, calls, files: _, images: _) = await offered(
+      able,
+      hermes,
+    );
+    expect((draws, searches, calls), (false, false, true));
+    expect(await offered(hermes, able), all);
     // A call in a window without a model starts with the app's.
     expect((await offered(hermes, null)).$3, isTrue);
   });
@@ -814,6 +897,52 @@ void main() {
       uploadRetryArgs(dio(DioExceptionType.badResponse), 4)['retry'],
       'exhausted',
     );
+    check(refused.containsKey('httpsOnly')).isFalse();
+
+    // Sent on from http to https, a file is not tried a second time.
+    final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
+    final needsHttps = uploadRetryArgs(
+      DioException.badResponse(
+        statusCode: 301,
+        requestOptions: sentOn,
+        response: Response<void>(
+          requestOptions: sentOn,
+          statusCode: 301,
+          headers: Headers.fromMap({
+            'location': ['https://chat.example/api/v1/files/'],
+          }),
+        ),
+      ),
+      1,
+    );
+    check(needsHttps['retry']).equals('exhausted');
+    check(needsHttps['httpsOnly']).equals('true');
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'refused', needsHttps: true),
+        1,
+      )['retry'],
+    ).equals('exhausted');
+    // Never sent, a file for LibreChat waits, however often it was tried.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(
+          message: 'away',
+          unanswered: UnansweredRequest.neverSent,
+        ),
+        4,
+      )['retry'],
+    ).equals('offline');
+    // LibreChat may have it: only the user sends it again.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(
+          message: 'late',
+          unanswered: UnansweredRequest.mayHaveArrived,
+        ),
+        1,
+      )['retry'],
+    ).equals('indeterminate');
   });
 
   test("a draft asked for under one account is not the next one's", () async {

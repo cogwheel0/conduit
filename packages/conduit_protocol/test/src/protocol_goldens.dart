@@ -708,6 +708,67 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'serverHttpsOfferRequest': r'''
+{
+  "url": "http://chat.example",
+  "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "never",
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "endpointId": "route-home"
+}''',
+
+  'signInHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "ldap": true
+}''',
+
+  'serverHttpsAddress': r'''
+{
+  "address": "https://chat.example"
+}''',
+
+  'serverHttpsAddressNone': r'''
+{}''',
+
+  'serverUseHttpsAsks': r'''
+{
+  "outcome": "needsConfirmation",
+  "confirmation": "sendSession",
+  "host": "chat.example",
+  "confirmationId": "d1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64"
+}''',
+
+  'serverUseHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "address": "https://chat.example",
+  "confirmationId": "d1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64",
+  "sendSessionConfirmed": true,
+  "stopReplies": true
+}''',
+
+  'serverUseHttpsRequestInUse': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
+  'serverUseHttpsRequestAdding': r'''
+{
+  "server": {
+    "name": "Lab",
+    "url": "http://chat.example",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "clearMutualTls": false
+  },
+  "address": "https://chat.example",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
   'serversChanged': r'''
 {
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d"
@@ -863,7 +924,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hasToken": false,
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotSignedOutNotice': r'''
@@ -875,6 +937,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorArgs": {},
   "isReviewerMode": false,
   "canRenewProxy": false,
+  "proxyAsks": false,
   "notice": "twoStepCodesNotShown"
 }''',
 
@@ -893,7 +956,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotError': r'''
@@ -907,7 +971,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "attempt": "3"
   },
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotTwoStep': r'''
@@ -924,7 +989,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "expiresInSeconds": 300,
     "recoveryCodes": []
   },
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }''',
 
   'authSnapshotConnectionIssue': r'''
@@ -936,7 +1002,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorCode": "net.connectionFailed",
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": true
+  "canRenewProxy": true,
+  "proxyAsks": false
 }''',
 
   'authUser': r'''
@@ -1044,7 +1111,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tools",
     "vision"
   ],
-  "fromDevice": false
+  "fromDevice": false,
+  "comparable": false
 }''',
 
   'modelList': r'''
@@ -1055,7 +1123,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "GPT-4o",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -1068,7 +1137,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "profileId": "home",
         "remoteModelId": "llama3"
       },
-      "logo": "meta"
+      "logo": "meta",
+      "comparable": false
     },
     {
       "id": "qwen3:8b",
@@ -1076,7 +1146,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
-      "device": "Studio Mac · Garage lab"
+      "device": "Studio Mac · Garage lab",
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -1525,6 +1596,22 @@ const Map<String, String> protocolGoldens = <String, String>{
   "path": "/home/demo/tides.html"
 }''',
 
+  'fileLinkRef': r'''
+{
+  "url": "/api/v1/files/file-2/content",
+  "accountId": "garden"
+}''',
+
+  'fileLinkTarget': r'''
+{
+  "file": {
+    "id": "file-2",
+    "name": "Tide table.pdf",
+    "image": false,
+    "contentType": "application/pdf"
+  }
+}''',
+
   'chatUsage': r'''
 {
   "generationPerSecond": 42.5,
@@ -1666,6 +1753,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "certificatePem": "-----BEGIN CERTIFICATE-----",
   "certificateLabel": "client.pem",
+  "allowPlainHttp": false,
   "filledWith": {
     "id": "azure",
     "name": "Azure",
@@ -4031,7 +4119,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pinned": true,
   "archived": false,
   "hidden": false,
-  "running": false
+  "running": false,
+  "connection": "run1:2"
 }''',
 
   'hermesSessions': r'''
@@ -4130,16 +4219,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1"
 }''',
 
+  'hermesSessionRef': r'''
+{
+  "id": "s1",
+  "connection": "run1:2"
+}''',
+
   'hermesRename': r'''
 {
   "id": "s1",
-  "title": "Trip"
+  "title": "Trip",
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdate': r'''
 {
   "id": "s1",
-  "archived": true
+  "archived": true,
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdatePin': r'''
@@ -4183,7 +4280,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
       "updatedAtMs": 1767225600000,
-      "archived": false
+      "archived": false,
+      "connection": "run1:2"
     }
   ],
   "offered": true
@@ -5921,7 +6019,14 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'dictationTarget': r'''
 {
-  "modelId": "fake-model"
+  "modelId": "fake-model",
+  "chatId": "chat-1",
+  "note": false
+}''',
+
+  'dictationTargetNote': r'''
+{
+  "note": true
 }''',
 
   'dictationStatus': r'''
@@ -8293,7 +8398,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "siblingIds": [],
       "held": false,
       "serverRows": [],
-      "hidden": false
+      "hidden": false,
+      "timeLineMs": 1700000000000
     }
   ],
   "readOnly": true,
@@ -9696,6 +9802,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "title": "Gift card"
 }''',
 
+  'madeItem': r'''
+{
+  "kind": "canvas",
+  "id": "canvas-1",
+  "title": "Harbour plan",
+  "opens": true,
+  "webAddress": "https://chat.example.com/canvases/canvas-1"
+}''',
+
   'artifactDocumentQuery': r'''
 {
   "artifact": {
@@ -10582,7 +10697,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": true,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -12486,6 +12602,19 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'messageBlockMadeItems': r'''
+{
+  "kind": "madeItems",
+  "madeItems": [
+    {
+      "kind": "note",
+      "id": "note-1",
+      "title": "Tide times",
+      "opens": true
+    }
+  ]
+}''',
+
   'hermesError': r'''
 {
   "kind": "rateLimit",
@@ -14092,7 +14221,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -14113,7 +14243,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "agent": "codex",
         "agentName": "Codex",
         "model": "gpt-5.1"
-      }
+      },
+      "comparable": false
     }
   ],
   "agentNames": {

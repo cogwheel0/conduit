@@ -1,4 +1,5 @@
 {
   "id": "s1",
-  "archived": true
+  "archived": true,
+  "connection": "run1:2"
 }

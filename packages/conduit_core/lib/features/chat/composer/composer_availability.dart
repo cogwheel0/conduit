@@ -7,6 +7,8 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -69,15 +71,11 @@ ComposerAttachmentKinds composerAttachmentKinds(
     );
   }
   final directMode = model != null && hasReservedDirectIdentity(model);
-  final attaching = attachingAllowedFor(read, model);
-  final imageInput =
-      attaching &&
-      model != null &&
-      read(visionCapableModelsProvider).contains(model.id);
-  final fileInput =
-      attaching &&
-      model != null &&
-      read(fileUploadCapableModelsProvider).contains(model.id);
+  // Read for its changes: the registry of Direct models announces none itself.
+  if (directMode) read(directModelDiscoveryProvider);
+  final attaching = model != null && attachingAllowedFor(read, model);
+  final imageInput = attaching && modelTakesImages(read, model);
+  final fileInput = attaching && modelTakesFiles(read, model);
   final mcpContent =
       directMode &&
       read(directMcpServersProvider).maybeWhen(
@@ -141,9 +139,13 @@ bool composerSkillsAvailable(ComposerAvailabilityRead read, Model? model) {
 }
 
 /// Whether `#` lists context for [model]: Open WebUI notes, knowledge and
-/// files, which a Hermes or LibreChat turn cannot resolve.
-bool composerContextAvailable(Model? model) =>
-    model == null || (!isHermesModel(model) && !isLibreChatModel(model));
+/// files, which a Hermes or LibreChat turn cannot resolve, and an account may
+/// have switched off ([attachingAllowedFor]).
+bool composerContextAvailable(ComposerAvailabilityRead read, Model? model) =>
+    model == null ||
+    (!isHermesModel(model) &&
+        !isLibreChatModel(model) &&
+        attachingAllowedFor(read, model));
 
 /// Whether [model] sends to a Hermes Desktop Gateway, which takes a busy
 /// turn's messages itself: to steer it, or as the next message.

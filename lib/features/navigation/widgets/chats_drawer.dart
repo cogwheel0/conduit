@@ -26,6 +26,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/utils/conversation_context_menu.dart';
+import '../../../shared/utils/not_reached_message.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
@@ -36,6 +37,7 @@ import 'conversation_tile.dart';
 import 'create_folder_dialog.dart';
 import 'folder_tree_guides.dart';
 import 'sidebar_date_sections.dart';
+import 'sidebar_disclosure.dart';
 import 'sidebar_section_header.dart';
 
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
@@ -52,16 +54,6 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
 
 import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../../platform/native_screen_launch.dart' show openSwitchableScreen;
-
-/// Chevron / expand icon for section headers — matches folder row disclosure.
-IconData sidebarSectionDisclosureIcon(bool isExpanded) {
-  if (Platform.isIOS) {
-    return isExpanded
-        ? CupertinoIcons.chevron_down
-        : CupertinoIcons.chevron_right;
-  }
-  return isExpanded ? Icons.expand_more : Icons.chevron_right_rounded;
-}
 
 /// Shows the folder page of [folderId], as the sidebar's folder row does;
 /// false when it is already shown.
@@ -1236,16 +1228,12 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                     ),
                   ],
                   const SizedBox(width: Spacing.sm),
-                  ConduitIconButton(
+                  FolderDisclosureButton(
                     key: ValueKey<String>('folder-expand-$folderId'),
-                    icon: sidebarSectionDisclosureIcon(isExpanded),
-                    iconColor: theme.iconSecondary,
-                    tooltip: name,
-                    isCompact: true,
-                    onPressed: () {
-                      ConduitHaptics.selectionClick();
-                      _toggleFolderExpanded(folderId, !isExpanded);
-                    },
+                    name: name,
+                    isExpanded: isExpanded,
+                    onToggle: () =>
+                        _toggleFolderExpanded(folderId, !isExpanded),
                   ),
                 ],
               ),
@@ -1289,7 +1277,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
-  Future<void> _showDrawerError(String message) async {
+  Future<void> _showDrawerError(String message, [Object? error]) async {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
@@ -1297,14 +1285,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       context,
       title: l10n.errorMessage,
       content: Text(
-        message,
+        failedOrNotReached(l10n, error, message),
         style: AppTypography.bodyMediumStyle.copyWith(
           color: theme.textSecondary,
         ),
       ),
       actions: [
         AdaptiveButton(
-          onPressed: () => Navigator.of(context).pop(),
+          // The dialog is on the root navigator, not on the drawer's.
+          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
           label: l10n.ok,
           style: AdaptiveButtonStyle.plain,
         ),
@@ -1454,7 +1443,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToMoveFolder);
+      await _showDrawerError(l10n.failedToMoveFolder, e);
     }
   }
 
@@ -1596,7 +1585,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToRenameFolder);
+      await _showDrawerError(l10n.failedToRenameFolder, e);
     }
   }
 
@@ -1615,7 +1604,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     if (!mounted) return;
     if (!confirmed) return;
 
-    final deleteFolderError = l10n.failedToDeleteFolder;
     try {
       await ref.read(foldersProvider.notifier).deleteFolder(folder.id);
       // Back no longer returns to the deleted folder.
@@ -1629,7 +1617,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(deleteFolderError);
+      await _showDrawerError(l10n.failedToDeleteFolder, e);
     }
   }
 

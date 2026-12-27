@@ -177,9 +177,9 @@ void main() {
       final request = adapter.requests.single;
       check(request.method).equals('POST');
       check(request.path).equals('/api/v1/folders/p/update/expanded');
-      check(
-        request.data,
-      ).isA<Map<String, dynamic>>().deepEquals({'is_expanded': false});
+      check(request.data)
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'is_expanded': false});
       check((await db.foldersDao.getFolder('p'))!.dirty).isFalse();
     });
   });
@@ -198,9 +198,8 @@ void main() {
         _FixedAdapter(statusCode: 403, body: {'detail': 'Forbidden'}),
       );
 
-      await check(
-        client.updateFolderExpanded('p', false),
-      ).throws<SyncTerminalException>();
+      await check(client.updateFolderExpanded('p', false))
+          .throws<SyncTerminalException>();
     });
   });
 
@@ -224,24 +223,94 @@ void main() {
 
     // Open WebUI 0.13.4 answers 401 for a delete whose write failed, as for
     // one the session may not make (routers/chats.py:1683-1687).
-    for (final (label, sessionStatus, owner, terminal) in const [
-      ('tried again while the session owns the chat', 200, 'user-1', false),
-      ('terminal once the chat is another account\'s', 200, 'user-2', true),
-      ('terminal once the session is refused', 401, 'user-1', true),
-      ('tried again while the session can\'t be read', 503, 'user-1', false),
+    // Parked, it holds up nothing in its chat, and is asked about again.
+    for (final (label, sessionStatus, owner, mayRecover) in const [
+      ('tried again while the session owns the chat', 200, 'user-1', null),
+      ('terminal once the chat is another account\'s', 200, 'user-2', false),
+      ('terminal once the session is refused', 401, 'user-1', false),
+      ('parked while the session can\'t be read', 503, 'user-1', true),
+      ('parked while a proxy answers for the chat', 200, null, true),
     ]) {
       test('a 401 is $label', () async {
+        final server = _heldChatServer(
+          sessionStatus: sessionStatus,
+          owner: owner,
+        );
+        var chatReads = 0;
         final client = _buildClient(
-          _heldChatServer(sessionStatus: sessionStatus, owner: owner),
+          _RoutedAdapter(
+            (method, path) => path == '/api/v1/chats/c1' && chatReads++ == 0
+                ? (200, {'id': 'c1', 'chat': <String, dynamic>{}})
+                : server.answer(method, path),
+          ),
         );
 
         final deleting = client.deleteChatMessages('c1', ['a1']);
 
-        if (terminal) {
-          await check(deleting).throws<SyncTerminalException>();
-        } else {
+        if (mayRecover == null) {
           await check(deleting).throws<DioException>();
+        } else {
+          await check(deleting).throws<SyncTerminalException>(
+            (it) =>
+                it.has((it) => it.mayRecover, 'may recover').equals(mayRecover),
+          );
         }
+      });
+    }
+
+    // The move of the next question, before the delete, is refused by the same
+    // rule.
+    for (final (label, sessionStatus, owner, mayRecover) in const [
+      ('tried again while the session owns the chat', 200, 'user-1', null),
+      ('terminal once the chat is another account\'s', 200, 'user-2', false),
+      ('parked while the session can\'t be read', 503, 'user-1', true),
+    ]) {
+      test('a 401 to the move is $label', () async {
+        final server = _heldChatServer(
+          sessionStatus: sessionStatus,
+          owner: owner,
+        );
+        Map<String, Object?> message(String id, String role, String? parent) =>
+            {'id': id, 'role': role, 'content': id, 'parentId': parent};
+        final adapter = _RoutedAdapter(
+          (method, path) => switch ((method, path)) {
+            ('GET', '/api/v1/chats/c1') => (
+              200,
+              {
+                'id': 'c1',
+                'user_id': owner,
+                'chat': {
+                  'history': {
+                    'messages': {
+                      'q1': message('q1', 'user', null),
+                      'a1': message('a1', 'assistant', 'q1'),
+                      'q2': message('q2', 'user', 'a1'),
+                    },
+                    'currentId': 'q2',
+                  },
+                },
+              },
+            ),
+            ('POST', '/api/v1/chats/c1') => (401, {'detail': 'access prohibited'}),
+            _ => server.answer(method, path),
+          },
+        );
+
+        final deleting = _buildClient(adapter).deleteChatMessages('c1', ['a1']);
+
+        if (mayRecover == null) {
+          await check(deleting).throws<DioException>(
+            (it) => it
+                .has((it) => it.response?.statusCode, 'status')
+                .equals(401),
+          );
+        } else {
+          await check(deleting).throws<SyncTerminalException>(
+            (it) =>
+                it.has((it) => it.mayRecover, 'may recover').equals(mayRecover),
+          );
+        }
+        check(adapter.requests).not((it) => it.contains(_deleteA1));
       });
     }
   });
@@ -396,10 +465,12 @@ void main() {
         deleteStatus: 200,
       );
       var healthy = false;
+      var chatReads = 0;
       final server = _RoutedAdapter(
+        // It is read once before the delete, and then to tell whose it is.
         (method, path) => healthy
             ? owned.answer(method, path)
-            : path == '/api/v1/chats/c1'
+            : path == '/api/v1/chats/c1' && chatReads++ > 0
             ? throw _timeout(path)
             : refusing.answer(method, path),
       );
@@ -443,8 +514,9 @@ void main() {
       clock.now += _pastAnyBackoff;
       await drainer.drain();
 
+      // Before the delete, and to tell whose it is.
       check(server.requests.where((r) => r == 'GET /api/v1/chats/c1')).length
-          .equals(1);
+          .equals(2);
       check((await db.outboxDao.opBySeq(seq))?.status)
           .equals(OutboxStatus.failed);
     });
@@ -515,7 +587,7 @@ void main() {
       final server = _RoutedAdapter(
         (method, path) => switch (path) {
           '/api/v1/chats/c1' when c1Reads == 1 => throw _timeout(path),
-          '/api/v1/chats/c2' when c2Reads == 1 => throw _timeout(path),
+          '/api/v1/chats/c2' when c2Reads == 2 => throw _timeout(path),
           '/api/v1/chats/c2/messages/b1' when c2Deletes == 1 => (
             401,
             {'detail': 'access prohibited'},
@@ -612,7 +684,7 @@ void main() {
       await drained;
 
       check(whileHeld).isEmpty();
-      check(chatReads).equals(3);
+      check(chatReads).equals(4);
       check(server.requests.where((r) => r == _deleteA1)).length.equals(1);
       check((await db.outboxDao.opBySeq(seq))?.status).isNull();
     });
@@ -891,10 +963,10 @@ class _RecordingAdapter implements HttpClientAdapter {
 
 /// A server holding chat `c1`, owned by [owner], for a session that
 /// [sessionStatus] lets in as `user-1`. A message delete answers
-/// [deleteStatus].
+/// [deleteStatus]. Without an [owner], a proxy answers for the chat.
 _RoutedAdapter _heldChatServer({
   required int sessionStatus,
-  required String owner,
+  required String? owner,
   int deleteStatus = 401,
 }) => _RoutedAdapter(
   (method, path) => switch ((method, path)) {
@@ -910,6 +982,7 @@ _RoutedAdapter _heldChatServer({
           ? {'id': 'user-1', 'email': 'ada@example.test', 'role': 'user'}
           : {'detail': 'Not authenticated'},
     ),
+    ('GET', '/api/v1/chats/c1') when owner == null => (404, null),
     ('GET', '/api/v1/chats/c1') => (
       200,
       {'id': 'c1', 'user_id': owner, 'chat': <String, dynamic>{}},

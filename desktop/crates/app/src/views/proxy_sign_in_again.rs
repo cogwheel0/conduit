@@ -1,0 +1,298 @@
+//! The sign-in proxy in front of the account's server asks for its sign-in
+//! (`AuthSnapshot.proxyAsks`): the account stays signed in and its chats stay
+//! open, a banner over them says so in the phone's words, and Sign In to Proxy
+//! Again opens the proxy's page in its own window (`shell/sso.rs`). What waited
+//! goes out once the proxy lets the app through: the daemon sees to that.
+
+use std::rc::Rc;
+
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::assets::{IconName, icon};
+use conduit_components::views::kit::Button;
+use conduit_daemon::RpcError;
+use conduit_protocol::{AuthSnapshot, ExternalAuthCompletion, methods};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, AsyncWindowContext, Context, Div, Entity, Task, WeakEntity, Window};
+
+use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::{SsoOutcome, run_proxy_sso};
+use crate::stores::Stores;
+use crate::stores::rpc::Rpc;
+use crate::views::status::notice_banner;
+use crate::views::words;
+
+/// What a sign-in at the proxy came to.
+pub enum Renewal {
+    /// The window was closed, or nobody waits for it any more.
+    Cancelled,
+    /// The proxy's page failed.
+    Failed,
+    Answered(Box<Result<AuthSnapshot, RpcError>>),
+}
+
+/// Saves what the proxy's window `captured` into `account`, unless it is no
+/// longer `wanted`: a sign-in there can take minutes. The daemon refuses it for
+/// any other account.
+pub async fn renew(
+    captured: Task<SsoOutcome>,
+    account: Option<String>,
+    rpc: Rpc,
+    wanted: impl FnOnce() -> bool,
+) -> Renewal {
+    let completion = match captured.await {
+        SsoOutcome::Captured {
+            origin,
+            cookies,
+            token,
+        } => ExternalAuthCompletion {
+            origin,
+            cookies,
+            token,
+            account,
+        },
+        SsoOutcome::Cancelled => return Renewal::Cancelled,
+        _ => return Renewal::Failed,
+    };
+    if !wanted() {
+        return Renewal::Cancelled;
+    }
+    let answer = rpc.call::<methods::AuthRenewProxy>(&completion).await;
+    Renewal::Answered(Box::new(answer))
+}
+
+pub struct ProxySignInAgain {
+    stores: Stores,
+    /// The sign-in under way, and the account it is for.
+    trying: Option<(u64, Option<String>)>,
+    tries: u64,
+    /// Why the last one didn't work.
+    pub failed: Option<String>,
+}
+
+impl ProxySignInAgain {
+    pub fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
+        cx.observe(&stores.session, |s: &mut Self, session, cx| {
+            if !session.read(cx).proxy_asks(cx) {
+                s.failed = None;
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&stores.accounts, |s: &mut Self, _, cx| {
+            // Another account took over: that sign-in is not this one's.
+            let account = s.account(cx);
+            if s.trying.as_ref().is_some_and(|(_, of)| *of != account) {
+                s.trying = None;
+                s.failed = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            stores,
+            trying: None,
+            tries: 0,
+            failed: None,
+        }
+    }
+
+    fn account(&self, cx: &App) -> Option<String> {
+        let accounts = self.stores.accounts.read(cx);
+        accounts.active().map(|a| a.id.clone())
+    }
+
+    fn running(&self, id: u64) -> bool {
+        self.trying.as_ref().is_some_and(|(now, _)| *now == id)
+    }
+
+    /// Sign In to Proxy Again.
+    pub fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.trying.is_some() {
+            return;
+        }
+        let Some((name, url)) = self
+            .stores
+            .accounts
+            .read(cx)
+            .active()
+            .map(|a| (a.connection.name.clone(), a.connection.url.clone()))
+        else {
+            return;
+        };
+        let title = cx.l10n().desktop_sso_window_title(&name);
+        let captured = run_proxy_sso(&url, None, title, cx);
+        self.follow(captured, window, cx);
+    }
+
+    fn follow(&mut self, captured: Task<SsoOutcome>, window: &mut Window, cx: &mut Context<Self>) {
+        self.tries += 1;
+        let id = self.tries;
+        let account = self.account(cx);
+        self.trying = Some((id, account.clone()));
+        self.failed = None;
+        cx.notify();
+        let rpc = self.stores.connection.read(cx).rpc();
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let renewal = renew(captured, account, rpc, || {
+                    this.update(cx, |s, _| s.running(id)).unwrap_or(false)
+                })
+                .await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.running(id) {
+                        s.settle(renewal, cx);
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    fn settle(&mut self, renewal: Renewal, cx: &mut Context<Self>) {
+        self.trying = None;
+        cx.notify();
+        let answer = match renewal {
+            Renewal::Cancelled => return,
+            Renewal::Failed => None,
+            Renewal::Answered(answer) => Some(*answer),
+        };
+        let l10n = cx.l10n();
+        self.failed = match &answer {
+            Some(Ok(snapshot)) if snapshot.is_authenticated && !snapshot.proxy_asks => None,
+            Some(Err(e)) => Some(
+                words::tailscale_always_refusal(e, l10n)
+                    .unwrap_or_else(|| l10n.desktop_proxy_sign_in_failed()),
+            ),
+            _ => Some(l10n.desktop_proxy_sign_in_failed()),
+        };
+        if let Some(Ok(snapshot)) = answer {
+            self.stores
+                .session
+                .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
+        }
+    }
+}
+
+/// The banner over the main frame while the proxy asks.
+pub fn banner(view: &Entity<ProxySignInAgain>, cx: &App) -> Option<Div> {
+    let s = view.read(cx);
+    if !s.stores.session.read(cx).proxy_asks(cx) {
+        return None;
+    }
+    let l10n = cx.l10n();
+    let busy = s.trying.is_some();
+    let button = Button::new(
+        "proxy-sign-in-again",
+        if busy {
+            l10n.desktop_signing_in()
+        } else {
+            l10n.proxy_auth_sign_in_again()
+        },
+    )
+    .ghost()
+    .disabled(busy)
+    .on_click(Rc::new({
+        let view = view.clone();
+        move |_, window, cx| view.update(cx, |s, cx| s.sign_in(window, cx))
+    }));
+    let text = s
+        .failed
+        .clone()
+        .unwrap_or_else(|| l10n.proxy_sign_in_ended());
+    Some(notice_banner(
+        "proxy-sign-in-banner",
+        icon(IconName::TriangleAlert, 14., cx.conduit().roles.warning),
+        text.into(),
+        Some(button.into_any_element()),
+        cx,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::stores::session::Route;
+
+    fn snapshot(proxy_asks: bool) -> AuthSnapshot {
+        serde_json::from_value(json!({
+            "phase": "authenticated", "isAuthenticated": true, "hasToken": true,
+            "isLoading": false, "canRenewProxy": true, "proxyAsks": proxy_asks,
+        }))
+        .unwrap()
+    }
+
+    fn captured() -> SsoOutcome {
+        SsoOutcome::Captured {
+            origin: "https://harbour.example".into(),
+            cookies: BTreeMap::from([("proxy_session".into(), "invented".into())]),
+            token: None,
+        }
+    }
+
+    /// The proxy asking for its sign-in keeps the chats in the main window,
+    /// under a banner that offers the sign-in; a try that fails says so and can
+    /// be made again, and the banner goes with the one that works.
+    #[gpui_kit::test]
+    fn the_chats_stay_and_the_proxys_sign_in_is_offered(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon
+            .returns::<methods::AuthStatus>(snapshot(true))
+            .once::<methods::AuthRenewProxy>(Err(RpcError {
+                code: conduit_protocol::ErrorCode::ConnectionFailed,
+                args: Default::default(),
+                debug_message: None,
+                retryable: true,
+            }))
+            .once::<methods::AuthRenewProxy>(Ok(snapshot(false)));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let s = stores.clone();
+        let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+        let view = vcx.update(|_, cx| cx.new(|cx| ProxySignInAgain::new(s, cx)));
+        stores.session.update(vcx, |s, cx| {
+            s.auth = Some(snapshot(true));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let shows =
+            |vcx: &mut gpui_kit::VisualTestContext| vcx.update(|_, cx| banner(&view, cx).is_some());
+        assert_eq!(
+            stores.session.read_with(vcx, |s, cx| s.route(cx)),
+            Route::Main
+        );
+        assert!(shows(vcx));
+
+        view.update_in(vcx, |v, window, cx| {
+            v.follow(Task::ready(captured()), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(shows(vcx));
+        let failed = vcx.update(|_, cx| cx.l10n().desktop_proxy_sign_in_failed());
+        assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(failed));
+
+        daemon.returns::<methods::AuthStatus>(snapshot(false));
+        view.update_in(vcx, |v, window, cx| {
+            v.follow(Task::ready(captured()), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(!shows(vcx));
+        let sent = daemon.calls::<methods::AuthRenewProxy>();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1]["account"], "a");
+    }
+}

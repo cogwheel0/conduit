@@ -756,6 +756,28 @@ after''';
       check(result).equals('First paragraph\nSecond paragraph');
       check(result).contains('\n');
     });
+
+    test('says links and images as their text', () {
+      const cases = {
+        'See [the plan](https://example.com/a) now': 'See the plan now',
+        'A ![red kite](kite.png), then [a][1] and [b][]':
+            'A red kite, then a and b',
+        'Wow![x](y)![](z)!': 'Wowx!',
+        '[a]() [b] (c) [d](e': '[a]() [b] (c) [d](e',
+        '[open [the plan](a)': 'open [the plan',
+        '[a] [b](c)': '[a] b',
+      };
+      for (final MapEntry(key: input, value: said) in cases.entries) {
+        check(ConduitMarkdownPreprocessor.cleanText(input)).equals(said);
+      }
+    });
+
+    test('leaves a long text of brackets that nothing closes as it is', () {
+      for (final opening in ['[', '![', '[a](']) {
+        final text = opening * (24000 ~/ opening.length);
+        check(ConduitMarkdownPreprocessor.cleanText(text)).equals(text);
+      }
+    });
   });
 
   group('ConduitMarkdownPreprocessor.removeAllDetails', () {

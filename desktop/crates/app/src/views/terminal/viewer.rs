@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::theme::mono_font;
 use conduit_components::views::kit::{Button, Segment, Segmented};
 use conduit_protocol::{TerminalFileContent, TerminalHtmlFile, TerminalPath, methods};
@@ -292,6 +293,9 @@ const FRAME: f32 = 420.;
 /// sheet however it is laid out, so its rows need no height worked out first.
 const SHORT: usize = 10_000;
 
+/// The longest part of a line that is one row of a long file.
+const PIECE: usize = 2_000;
+
 /// A text file's lines. Of one over [`SHORT`] bytes only those shown are made.
 struct Lines {
     text: SharedString,
@@ -304,6 +308,24 @@ struct LongLines {
     /// How many were made so far.
     #[cfg(test)]
     made: Rc<std::cell::Cell<usize>>,
+}
+
+/// The lines of `text`, those over [`PIECE`] bytes cut into rows of their
+/// own: laid out whole, a line of megabytes takes as long as the file did.
+fn pieces(text: &str) -> Vec<Range<usize>> {
+    let start = text.as_ptr() as usize;
+    let mut pieces = vec![];
+    for line in text.lines() {
+        let mut from = line.as_ptr() as usize - start;
+        let end = from + line.len();
+        while end - from > PIECE {
+            let cut = text.floor_char_boundary(from + PIECE);
+            pieces.push(from..cut);
+            from = cut;
+        }
+        pieces.push(from..end);
+    }
+    pieces
 }
 
 /// A line's row, wrapped to the sheet; the last one can be found by a test.
@@ -319,14 +341,7 @@ fn row(line: &str, last: bool, height: Pixels) -> AnyElement {
 impl Lines {
     fn new(text: SharedString) -> Self {
         let long = (text.len() > SHORT).then(|| {
-            let start = text.as_ptr() as usize;
-            let at: Rc<[Range<usize>]> = text
-                .lines()
-                .map(|line| {
-                    let from = line.as_ptr() as usize - start;
-                    from..from + line.len()
-                })
-                .collect();
+            let at: Rc<[Range<usize>]> = pieces(&text).into();
             LongLines {
                 list: ListState::new(at.len(), ListAlignment::Top, px(400.)),
                 at,
@@ -600,7 +615,7 @@ impl Render for FileSheet {
                 .role(Role::Status)
                 .text_size(px(m.control))
                 .text_color(r.text_subtle)
-                .child(SharedString::from(l.terminal_preview_unavailable()))
+                .says(SharedString::from(l.terminal_preview_unavailable()))
                 .into_any_element(),
         };
         div()
@@ -745,6 +760,52 @@ mod tests {
             assert_eq!(at.len(), 100_000);
             assert_eq!(&all[at[99_999].clone()], "High water 99999");
             assert_eq!(all, text);
+        });
+    }
+
+    /// A line of megabytes is made in short rows, only those shown; Copy still
+    /// takes it as it is.
+    #[gpui_kit::test]
+    fn one_very_long_line_is_made_in_parts(cx: &mut gpui_kit::TestAppContext) {
+        let (_, stores, _) = crate::views::sheet::bench::bench(cx);
+        // Three bytes to a letter: no part ends within one.
+        let text = format!("{}\n\nRidge", "潮位表".repeat(500_000));
+        let shown = text.clone();
+        let (sheet, vcx) = cx.add_window_view(move |window, cx| {
+            let of = Source {
+                handle: "h1".into(),
+                path: None,
+                began: InSession::now(&stores.accounts, cx),
+            };
+            FileSheet::new(
+                stores,
+                of,
+                "tides.txt".into(),
+                Some(shown),
+                None,
+                window,
+                cx,
+            )
+        });
+        for to_end in [false, true] {
+            sheet.update(vcx, |s, cx| {
+                let lines = long(s);
+                lines.made.set(0);
+                if to_end {
+                    lines.list.scroll_to_end();
+                }
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let made = sheet.read_with(vcx, |s, _| long(s).made.get());
+            assert!((1..100).contains(&made), "to its end {to_end}: {made} rows");
+        }
+        sheet.read_with(vcx, |s, _| {
+            let rows: Vec<&str> = long(s).at.iter().map(|at| &text[at.clone()]).collect();
+            assert!(rows.iter().all(|row| row.len() <= 2_000));
+            assert_eq!(rows.concat(), text.replace('\n', ""));
+            assert_eq!(rows[rows.len() - 2..], ["", "Ridge"]);
+            assert_eq!(s.text().unwrap(), text);
         });
     }
 

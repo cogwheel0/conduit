@@ -14,6 +14,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         captureOpenWebUiReasoningPickTargetFor,
         chatModelOf,
         chatOwnsSelection,
+        comparisonOffers,
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
@@ -46,8 +47,6 @@ import 'package:conduit_core/features/direct_connections/services/model_logo_cat
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesFastTierSelectionProvider;
-import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
-    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -967,10 +966,7 @@ final class ModelsService {
     if (answer.refusal case final refusal?) throw refusal;
     final runs = answer.runs;
     if (runs == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
-        debugMessage: 'no model this chat can run with',
-      );
+      throw noModelRefusal(_container, 'no model this chat can run with');
     }
     return runs;
   }

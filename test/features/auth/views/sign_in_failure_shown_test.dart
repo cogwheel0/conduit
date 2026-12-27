@@ -30,11 +30,17 @@ void main() {
     (signInUnreachableMessage, 'Unable to connect to server', true),
     (signInTimedOutMessage, 'The request timed out', true),
     (openWebUiAccountArchivedMessage, 'Your account has been archived', true),
-    // It is reached even when what the server offers cannot be saved first.
+    // It is reached even when what the server offers cannot be saved first, or
+    // the save never ends.
     (openWebUiAccountArchivedMessage, 'Your account has been archived', false),
+    (openWebUiAccountArchivedMessage, 'Your account has been archived', null),
   ]) {
     testWidgets('a sign-in that fails with "$failure" says so'
-        '${settingsKept ? '' : ', the server\'s settings not saved'}', (
+        '${switch (settingsKept) {
+          true => '',
+          false => ', the server\'s settings not saved',
+          null => ', the server\'s settings still being saved',
+        }}', (
       tester,
     ) async {
       debugIsWebViewSupportedOverride = false;
@@ -43,7 +49,11 @@ void main() {
         server: server,
         backendConfig: const BackendConfig(enableLdap: true),
         authActions: _FailingAuthActions(failure),
-        serverSettingsKept: settingsKept,
+        saveServerSettings: switch (settingsKept) {
+          true => null,
+          false => () async => throw StateError('nothing can be saved'),
+          null => () => Completer<void>().future,
+        },
       );
       addTearDown(harness.dispose);
 
@@ -287,7 +297,7 @@ void main() {
                       'authentication-password-visibility',
                     ),
                   )
-                : find.byTooltip('Show Password'),
+                : find.bySemanticsLabel('Show Password'),
           );
       }
       await tester.pumpAndSettle();

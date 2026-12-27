@@ -449,32 +449,36 @@ class _AudioPlayerDialogState extends State<AudioPlayerDialog> {
               const SizedBox(height: Spacing.md),
 
               // Play/Pause button
-              GestureDetector(
-                onTap: _togglePlayPause,
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.orange,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.orange.withValues(alpha: 0.3),
-                        blurRadius: 12,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    _isPlaying
-                        ? (Platform.isIOS
-                              ? CupertinoIcons.pause_fill
-                              : Icons.pause_rounded)
-                        : (Platform.isIOS
-                              ? CupertinoIcons.play_fill
-                              : Icons.play_arrow_rounded),
-                    color: Colors.white,
-                    size: 32,
+              Semantics(
+                button: true,
+                label: _isPlaying ? l10n.videoPause : l10n.videoPlay,
+                child: GestureDetector(
+                  onTap: _togglePlayPause,
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.orange,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.orange.withValues(alpha: 0.3),
+                          blurRadius: 12,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      _isPlaying
+                          ? (Platform.isIOS
+                                ? CupertinoIcons.pause_fill
+                                : Icons.pause_rounded)
+                          : (Platform.isIOS
+                                ? CupertinoIcons.play_fill
+                                : Icons.play_arrow_rounded),
+                      color: Colors.white,
+                      size: 32,
+                    ),
                   ),
                 ),
               ),

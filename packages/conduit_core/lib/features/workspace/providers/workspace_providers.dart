@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -287,9 +288,12 @@ class WorkspaceModels extends _$WorkspaceModels {
     String id,
   ) async {
     try {
-      return await api.getWorkspaceModel(id);
+      return await api.sureOf404(() => api.getWorkspaceModel(id));
     } on DioException catch (error) {
-      if (error.response?.statusCode == 404) return null;
+      if (error.response?.statusCode == 404 &&
+          isOpenWebUiError(error.response)) {
+        return null;
+      }
       rethrow;
     }
   }

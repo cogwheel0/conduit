@@ -8,6 +8,8 @@ import '../../../../shared/services/navigation_service.dart';
 import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show EarlierMessagesYes, requireEarlierMessagesSent;
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 
@@ -40,7 +42,11 @@ class VoiceCallLauncher {
 
   final Ref _ref;
 
-  Future<void> launch({required bool startNewConversation}) async {
+  /// [agreed] is the person's yes to what a call in the open chat takes along.
+  Future<void> launch({
+    required bool startNewConversation,
+    EarlierMessagesYes? agreed,
+  }) async {
     // Another account can come in charge during the waits below: the call is
     // the one's it was asked for under.
     final accounts = chatAccountsNow(_ref.read);
@@ -52,6 +58,8 @@ class VoiceCallLauncher {
     if (!eligibility.canStart) {
       throw VoiceCallStartException.refused(eligibility.refusal!);
     }
+    // A call in the open chat sends all that was said in it.
+    if (!startNewConversation) requireEarlierMessagesSent(_ref, agreed);
 
     final socketService = _ref.read(socketServiceProvider);
     if (socketService != null && !socketService.isConnected) {
@@ -73,6 +81,7 @@ class VoiceCallLauncher {
           startNewConversation: startNewConversation,
           admittedModel: eligibility.model!,
           accounts: accounts,
+          agreed: agreed,
         );
     // Ended while it started: by the user, or with its account.
     if (result == ChatVoiceModeStartResult.cancelled) return;

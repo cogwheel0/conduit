@@ -653,6 +653,7 @@ fn the_chat_menu_follows_the_open_chat() {
                 source: None,
                 running: false,
                 unread: None,
+                connection: None,
             }),
             hermes_context: true,
             ..MenuState::default()

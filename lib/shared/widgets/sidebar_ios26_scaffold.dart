@@ -196,6 +196,7 @@ class _NativeToolbarActions extends StatelessWidget {
                       size: kConduitNativeSingleActionSymbolExtent,
                     ),
               customIcon: action.iosSymbol == null ? action.icon : null,
+              semanticLabel: action.semanticLabel,
               onPressed: action.onPressed,
               tint: action.tintColor,
               config: CNButtonConfig(

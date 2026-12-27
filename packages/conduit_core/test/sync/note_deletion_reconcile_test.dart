@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -13,9 +14,17 @@ import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
-import 'package:conduit_core/sync/deletion_reconcile.dart' show ReconcileReason;
+import 'package:conduit_core/sync/deletion_reconcile.dart'
+    show ReconcileReason, ReconcileResult;
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/note_adapter.dart';
+import 'package:conduit_core/sync/missing_chat_bodies.dart'
+    show kMostUnreadable;
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
+import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -140,6 +149,26 @@ class _FeatureDisabledExpiredSessionClient extends FakeSyncApiClient {
   }
 }
 
+/// A client whose reads of a note fail as [failures] says, or take a while.
+class _Reads extends FakeSyncApiClient {
+  _Reads(super.server);
+
+  final failures = <String, Object Function()>{};
+  int Function() turns = () => 0;
+
+  @override
+  Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    for (var left = turns(); left > 0; left--) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (failures[id] case final failure?) {
+      noteFetchStarts.add(id);
+      throw failure();
+    }
+    return super.getNoteRaw(id);
+  }
+}
+
 Map<String, dynamic> serverNote(String id, int ns) => <String, dynamic>{
   'id': id,
   'title': 'Note $id',
@@ -195,6 +224,7 @@ void main() {
     db: db,
     locks: locks,
     clock: clock,
+    goneOnce: {},
     readerAccountId: reader,
   );
 
@@ -210,6 +240,377 @@ void main() {
     check(result.purged).equals(0);
     check(result.candidates).equals(0); // all three are on the server list
   });
+
+  test('an old note shared with the account since is read and stored; one '
+      'deleted here is not, and a failed read is tried again', () async {
+    final client = FakeSyncApiClient(server);
+    await seedSyncedNote('waits');
+    await db.notesDao.tombstoneWithOutbox('waits', askedBy: 'reader');
+    server.seedNote(
+      id: 'waits',
+      title: 'Changed since',
+      createdAt: 1,
+      updatedAt: 1718000000000000001,
+    );
+    server.seedNote(
+      id: 'shared',
+      title: 'Tide tables',
+      data: {
+        'content': {'md': 'High water at six.'},
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    Future<ReconcileResult> run() => NoteDeletionReconcile(
+      client: client,
+      db: db,
+      locks: locks,
+      clock: clock,
+      goneOnce: {},
+      adapter: NoteAdapter(
+        pull: NotePullSync(client: client, db: db, locks: locks),
+        push: NotePushSync(
+          client: client,
+          db: db,
+          noteLocks: locks,
+          remapper: IdRemapper(db),
+        ),
+      ),
+    ).run(ReconcileReason.background);
+
+    client.failNoteIds.add('shared');
+    await run();
+    check(await db.notesDao.getNote('shared')).isNull();
+
+    client.failNoteIds.clear();
+    await run();
+    check((await db.notesDao.getNote('shared'))!.title).equals('Tide tables');
+    check((await db.notesDao.getNote('waits'))!.deleted).isTrue();
+    check(client.noteFetchStarts).not((it) => it.contains('waits'));
+    // Without the list: the day's pass is done.
+    check(client.noteListRequests).equals(1);
+  });
+
+  group('listed notes that are not here', () {
+    late _Reads client;
+    late Set<String> goneOnce;
+    NoteDeletionReconcile reconcile({String reader = 'reader'}) =>
+        NoteDeletionReconcile(
+          client: client,
+          db: db,
+          locks: locks,
+          clock: clock,
+          readerAccountId: () => reader,
+          goneOnce: goneOnce,
+          adapter: NoteAdapter(
+            pull: NotePullSync(
+              client: client,
+              db: db,
+              locks: locks,
+              readerAccountId: () => reader,
+            ),
+            push: NotePushSync(
+              client: client,
+              db: db,
+              noteLocks: locks,
+              remapper: IdRemapper(db),
+            ),
+          ),
+        );
+
+    /// What a sync asks for.
+    Future<List<String>> asked({String reader = 'reader'}) async {
+      client.noteFetchStarts.clear();
+      await reconcile(reader: reader).run(ReconcileReason.background);
+      return client.noteFetchStarts.toList();
+    }
+
+    Future<Set<String>> held() async =>
+        (await db.notesDao.heldNoteDates()).keys.toSet();
+
+    setUp(() {
+      client = _Reads(server);
+      goneOnce = {};
+      for (var i = 0; i < 40; i++) {
+        server.seedNote(
+          id: 'n$i',
+          title: 'Note $i',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 1000 - i,
+        );
+      }
+    });
+
+    test('one that always fails is asked for alone, and the list is read once '
+        'a day', () async {
+      client.failures['n0'] = () => StateError('broken');
+      check(await asked()).length.equals(40);
+      check(await held()).length.equals(39);
+      check(client.noteListRequests).equals(1);
+
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).deepEquals(['n0']);
+      check(client.noteListRequests).equals(1);
+
+      clock.now += 25 * 60 * 60;
+      await asked();
+      check(client.noteListRequests).equals(2);
+
+      client.failures.clear();
+      check(await asked()).deepEquals(['n0']);
+      check(await held()).length.equals(40);
+      check(await asked()).isEmpty();
+      check(client.noteListRequests).equals(2);
+    });
+
+    test('without a connection the rest waits, and comes with the next syncs '
+        'whatever fails first', () async {
+      for (var i = 0; i < 40; i++) {
+        client.failures['n$i'] = () => DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'offline',
+        );
+      }
+      final first = await asked();
+      check(first.length).isLessThan(2 * kAdapterPullFetchConcurrency);
+
+      client.failures.removeWhere((id, _) => !first.contains(id));
+      final second = await asked();
+      check(second.take(40 - first.length).toSet().intersection(first.toSet()))
+          .isEmpty();
+      check(await held()).length.equals(40 - first.length);
+      check(client.noteListRequests).equals(1);
+    });
+
+    test("a 404 is asked about once more, and a refusal is the server's word",
+        () async {
+      client
+        ..nullNoteIds.addAll(['n0', 'n1'])
+        ..forbiddenNoteReadIds.add('n2');
+      check(await asked()).length.equals(40);
+      client.nullNoteIds.remove('n1');
+      check((await asked()).toSet()).deepEquals({'n0', 'n1'});
+      check(await held()).contains('n1');
+      check(await asked()).isEmpty();
+
+      // Read since: the next 404 is a first one again.
+      server.seedNote(
+        id: 'n1',
+        title: 'Changed',
+        data: const <String, dynamic>{},
+        createdAt: 1,
+        updatedAt: 5000,
+      );
+      client.nullNoteIds.add('n1');
+      clock.now += 25 * 60 * 60;
+      check((await asked()).toSet()).deepEquals({'n0', 'n1', 'n2'});
+      check((await asked()).toSet()).deepEquals({'n0', 'n1'});
+      check(await asked()).isEmpty();
+    });
+
+    for (final (between, answer) in <(String, Future<void> Function())>[
+      (
+        'an ordinary pull read it',
+        () => db.notesDao.mergeServerNote(serverRaw: serverNote('n0', 1000)),
+      ),
+      (
+        'it was refused',
+        () async {
+          client.forbiddenNoteReadIds.add('n0');
+          check(await asked()).deepEquals(['n0']);
+          client.forbiddenNoteReadIds.remove('n0');
+        },
+      ),
+    ]) {
+      test('a 404 says nothing of a later version once $between', () async {
+        client.nullNoteIds.add('n0');
+        check(await asked()).length.equals(40);
+        client.nullNoteIds.remove('n0');
+        await answer();
+        server.seedNote(
+          id: 'n0',
+          title: 'Changed',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 5000,
+        );
+        client.nullNoteIds.add('n0');
+        clock.now += 25 * 60 * 60;
+        check(await asked()).deepEquals(['n0']);
+        client.nullNoteIds.remove('n0');
+        check(await asked()).deepEquals(['n0']);
+        check((await db.notesDao.getNote('n0'))!.title).equals('Changed');
+      });
+    }
+
+    test('a 404 after a restart is a first one', () async {
+      client.nullNoteIds.add('n0');
+      check(await asked()).length.equals(40);
+      goneOnce = {};
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).isEmpty();
+    });
+
+    // The first 404 of a note that failed otherwise before is its first.
+    test('a note that failed before is not gone at its first 404', () async {
+      client.failures['n0'] = () => StateError('broken');
+      check(await asked()).length.equals(40);
+      client.failures.clear();
+      client.nullNoteIds.add('n0');
+      check(await asked()).deepEquals(['n0']);
+      // A failure in between says nothing about it.
+      client.failures['n0'] = () => StateError('broken');
+      check(await asked()).deepEquals(['n0']);
+      client.failures.clear();
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).isEmpty();
+    });
+
+    test('a server that has none of the notes it lists is not asked for all of '
+        'them at once', () async {
+      client.nullNoteIds.addAll([for (var i = 0; i < 40; i++) 'n$i']);
+      // Twice each, so four times the most of one pass.
+      var asks = 0;
+      for (var pass = 0; pass < 4; pass++) {
+        final now = (await asked()).length;
+        check(because: 'pass $pass', now)
+            .isLessThan(kMostUnreadable + kAdapterPullFetchConcurrency);
+        asks += now;
+      }
+      check(asks).equals(80);
+      check(await asked()).isEmpty();
+    });
+
+    test("another account's sync neither asks for them nor forgets them",
+        () async {
+      client.failures['n0'] = () => StateError('broken');
+      await asked();
+      check(await asked(reader: 'other')).isEmpty();
+      check(await asked()).deepEquals(['n0']);
+    });
+
+    test('in whatever order the answers come, only what failed is asked for '
+        'again', () async {
+      final failing = {for (var i = 0; i < 40; i += 3) 'n$i'};
+      for (final id in failing) {
+        client.failures[id] = () => StateError('broken');
+      }
+      for (var seed = 0; seed < 30; seed++) {
+        final random = Random(seed);
+        client.turns = () => random.nextInt(5);
+        await db.customStatement('DELETE FROM notes');
+        clock.now += 25 * 60 * 60;
+        check(because: 'seed $seed', await asked()).length.equals(40);
+        check(because: 'seed $seed', (await asked()).toSet())
+            .deepEquals(failing);
+        check(await held()).length.equals(40 - failing.length);
+      }
+    });
+  });
+
+  // Sharing leaves a note's date alone, so the pull stops before both.
+  for (final (before, changed) in [
+    ('it was refused in between', false),
+    ('it was refused in between, and changed since,', true),
+    ('reading was recorded', false),
+  ]) {
+    test('a note shared with the account that was stored before $before is '
+        'shown again once the server lists it', () async {
+      const reader = 'reader';
+      final client = _NoteListGapClient(server, {});
+      final adapter = NoteAdapter(
+        pull: NotePullSync(
+          client: client,
+          db: db,
+          locks: locks,
+          readerAccountId: () => reader,
+        ),
+        push: NotePushSync(
+          client: client,
+          db: db,
+          noteLocks: locks,
+          remapper: IdRemapper(db),
+        ),
+      );
+      Future<List<String>> shown() async => [
+        for (final note in await db.notesDao.watchNotes(userId: reader).first)
+          note.id,
+      ];
+      Future<void> run() => NoteDeletionReconcile(
+        client: client,
+        db: db,
+        locks: locks,
+        clock: clock,
+        goneOnce: {},
+        readerAccountId: () => reader,
+        adapter: adapter,
+      ).run(ReconcileReason.manualRefresh);
+
+      server.seedNote(
+        id: 'old',
+        title: 'Tide tables',
+        data: {
+          'content': {'md': 'High water at six.'},
+        },
+        createdAt: 1,
+        updatedAt: 1,
+        extra: const {'user_id': 'friend'},
+      );
+      // Newer ones, for two pages of the list.
+      for (var i = 0; i < 130; i++) {
+        server.seedNote(
+          id: 'mine-$i',
+          title: 'Mine $i',
+          data: const <String, dynamic>{},
+          createdAt: 1000 + i,
+          updatedAt: 1718000000000000000 + i * 1000000000000,
+          extra: const {'user_id': reader},
+        );
+      }
+      if (before == 'reading was recorded') {
+        client.hiddenIds.add('old');
+        await runPullFor(adapter, db: db);
+        await db.notesDao.mergeServerNote(
+          serverRaw: {
+            ...serverNote('old', 1),
+            'title': 'Tide tables',
+            'user_id': 'friend',
+          },
+        );
+      } else {
+        await runPullFor(adapter, db: db);
+        check(await shown()).contains('old');
+        // No longer shared: the pass hears a 403 for it.
+        client.hiddenIds.add('old');
+        client.forbiddenNoteReadIds.add('old');
+        await run();
+      }
+      client.hiddenIds.clear();
+      client.forbiddenNoteReadIds.clear();
+      await runPullFor(adapter, db: db);
+      check(await shown()).not((it) => it.contains('old'));
+      if (changed) {
+        server.seedNote(
+          id: 'old',
+          title: 'Tide tables of March',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 2,
+          extra: const {'user_id': 'friend'},
+        );
+      }
+      client.noteFetchStarts.clear();
+
+      await run();
+      check(await shown()).contains('old');
+      check((await db.notesDao.getNote('old'))!.title)
+          .equals(changed ? 'Tide tables of March' : 'Tide tables');
+      // Read only where the list has a newer one.
+      check(client.noteFetchStarts).deepEquals([if (changed) 'old']);
+    });
+  }
 
   test('a confirmed-gone note is purged after probe', () async {
     final client = FakeSyncApiClient(server);

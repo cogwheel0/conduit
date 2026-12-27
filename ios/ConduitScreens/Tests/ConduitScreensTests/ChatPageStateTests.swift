@@ -371,6 +371,7 @@ final class ChatComposerRulesTests: XCTestCase {
       "not a missing model")
     XCTAssertEqual(
       reason(.unsupported, ["reason": "temporaryChatNotAllowed"]), .temporaryNotAllowed)
+    XCTAssertEqual(reason(.unsupported, ["reason": "temporaryChatCannotGoOn"]), .temporaryChatCannotGoOn)
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unsupported, ["reason": "aLaterReason"]), .failed, "not a missing model")
     XCTAssertEqual(reason(.unauthenticated), .notReady)
@@ -403,7 +404,7 @@ final class ChatComposerRulesTests: XCTestCase {
       (.directChatOtherModel, .unsupported, ["reason": "directChatOtherModel"],
         polish.chatStaysOnDeviceNeedsDirectModel, false),
       (.modelCannotAnswer, .unsupported, ["reason": "modelCannotAnswer"], polish.chatModelCannotAnswer, false),
-      (.modelsUnread, .serverError, ["reason": "modelsUnread"], polish.errorMessage, false),
+      (.modelsUnread, .serverError, ["reason": "modelsUnread"], polish.unableToLoadModels, false),
       (.modelGone, .notFound, ["model": "retired"], polish.chatBackendModelUnavailable, false),
     ]
     XCTAssertEqual(cases.map(\.0), BackendRefusal.allCases)
