@@ -60,6 +60,7 @@
 "native.remove" = "移除";
 "native.save" = "保存";
 "native.saveProfile" = "儲存個人資料";
+"native.search" = "搜尋";
 "native.select" = "選擇";
 "native.selectDate" = "選擇日期";
 "native.selectDateTitle" = "選擇日期";

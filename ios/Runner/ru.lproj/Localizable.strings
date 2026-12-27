@@ -60,6 +60,7 @@
 "native.remove" = "Удалить";
 "native.save" = "Сохранить";
 "native.saveProfile" = "Сохранить профиль";
+"native.search" = "Поиск";
 "native.select" = "Выбрать";
 "native.selectDate" = "Выберите дату";
 "native.selectDateTitle" = "Выбрать дату";

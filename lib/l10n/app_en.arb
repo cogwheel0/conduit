@@ -12538,6 +12538,10 @@
   "@iosProfileSave": {
     "description": "iPhone: the button that saves the native profile sheet."
   },
+  "iosSearch": "Search",
+  "@iosSearch": {
+    "description": "Placeholder of the search field over a long list on the iPhone, such as the languages or the voices."
+  },
   "iosSelect": "Select",
   "@iosSelect": {
     "description": "iPhone: the title of a native list to choose from, and its field while nothing is chosen."

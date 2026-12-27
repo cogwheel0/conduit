@@ -340,15 +340,26 @@ Future<void> settleNativeAccountsDetail(NativeSheetProviderReader read) async {
   }
 }
 
+/// What the Settings sheet took as it opened besides its first page, in the
+/// language of the [AppLocalizations] given.
+typedef NativeProfileSheetPages =
+    ({
+      List<NativeSheetDetailConfig> details,
+      NativeEditProfileSheetConfig editors,
+    })
+    Function(AppLocalizations l10n);
+
 /// The native Settings root on screen and the account it was built for.
 final class _NativeProfileRoot {
   const _NativeProfileRoot({
     required this.account,
+    required this.pages,
     required this.api,
     required this.userId,
   });
 
   final NativeProfileRootAccount? account;
+  final NativeProfileSheetPages? pages;
   final Object? api;
   final String? userId;
 }
@@ -418,10 +429,15 @@ class NativeSheetHydrationService {
   MemoryOwner? get memoryOwner => _memoryOwner;
 
   /// Records the native Settings root that was just presented, with the
-  /// account it was built for, so [refreshProfileRoot] can rebuild it.
-  void rememberProfileRoot(NativeProfileRootAccount? account) {
+  /// account it was built for, so [refreshProfileRoot] can rebuild it, and
+  /// the [pages] it leads to.
+  void rememberProfileRoot(
+    NativeProfileRootAccount? account, {
+    NativeProfileSheetPages? pages,
+  }) {
     _profileRoot = _NativeProfileRoot(
       account: account,
+      pages: pages,
       api: _ref.read(apiServiceProvider),
       userId: _ref.read(currentUserProvider2)?.id,
     );
@@ -431,7 +447,8 @@ class NativeSheetHydrationService {
   /// it shows (Advanced, the language) changed while it was up. Nothing is
   /// sent once another account has taken over: the sheet on screen belongs to
   /// the one it was built for. Returns whether the sheet took the new rows.
-  Future<bool> refreshProfileRoot() async {
+  /// In a [newLanguage] the pages it leads to are handed over again, too.
+  Future<bool> refreshProfileRoot({bool newLanguage = false}) async {
     final root = _profileRoot;
     if (root == null) return false;
     if (!identical(_ref.read(apiServiceProvider), root.api) ||
@@ -443,6 +460,7 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return false;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return false;
+    final pages = newLanguage ? root.pages?.call(l10n) : null;
     final applied = await _surface.applyDetailPatch(
       detailId: NativeSheetRoutes.profileMenu,
       title: nativeSettingsTitle(l10n),
@@ -464,7 +482,11 @@ class NativeSheetHydrationService {
         appLanguageTag: readNativeAppLanguageTag(_ref.read),
         otherAccountCount: readNativeOtherAccountCount(_ref.read),
       ),
+      detailSheets: pages?.details ?? const [],
     );
+    if (applied && pages != null) {
+      await NativeSheetBridge.instance.updateProfileEditors(pages.editors);
+    }
     // The sheet is gone (or never took a root patch); stop rebuilding it.
     if (!applied && identical(_profileRoot, root)) _profileRoot = null;
     return applied;
@@ -892,7 +914,7 @@ class NativeSheetHydrationService {
       if (_appearanceDetailPresented) {
         await hydrateDetail(NativeSheetRoutes.appearance);
       }
-      await refreshProfileRoot();
+      await refreshProfileRoot(newLanguage: true);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'native-sheet-locale-rehydrate-failed',

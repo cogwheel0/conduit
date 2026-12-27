@@ -1005,7 +1005,7 @@ private struct NativeSheetConfiguration {
     var profile: NativeSheetProfile
     var profileMenuTitle: String
     let editProfileLabel: String
-    let editProfileSheet: NativeEditProfileSheetCopy
+    var editProfileSheet: NativeEditProfileSheetCopy
     let supportTitle: String?
     let supportSubtitle: String?
     let menuItems: [NativeSheetItem]
@@ -1553,7 +1553,12 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
               var configuration,
               let controller = activeProfileMenuController
         else { return false }
-        configuration.profile = NativeSheetProfile(payload: payload)
+        // The words of its editors come alone, for a new language.
+        if let copy = payload["editProfileSheet"] as? [String: Any] {
+            configuration.editProfileSheet = NativeEditProfileSheetCopy(copy)
+        } else {
+            configuration.profile = NativeSheetProfile(payload: payload)
+        }
         self.configuration = configuration
         controller.applyUpdatedConfiguration(configuration)
         return true

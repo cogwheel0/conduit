@@ -60,6 +60,7 @@
 "native.remove" = "Entfernen";
 "native.save" = "Speichern";
 "native.saveProfile" = "Profil speichern";
+"native.search" = "Suchen";
 "native.select" = "Auswählen";
 "native.selectDate" = "Datum auswählen";
 "native.selectDateTitle" = "Datum auswählen";
