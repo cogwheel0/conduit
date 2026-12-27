@@ -170,7 +170,8 @@ void main() {
         '${fails ? 'no page when it can not be set' : 'the page then'}', (
       tester,
     ) async {
-      final read = holdEmbedsAsAtStart(fails: () => fails);
+      var failing = fails;
+      final read = holdEmbedsAsAtStart(fails: () => failing);
       final preview0 = TerminalPortPreview(
         port: 5173,
         // Set to Always: the page itself needs the rule.
@@ -193,7 +194,46 @@ void main() {
         find.text(l10n(tester).terminalPortPreviewLoadFailed),
         fails ? findsOneWidget : findsNothing,
       );
+      if (!fails) return;
+
+      // Reload asks again, and a rule set later opens the page by itself.
+      final reload = find.byTooltip(l10n(tester).terminalPortPreviewReload);
+      await tester.tap(reload);
+      await settle(tester);
+      expect(host, isNull);
+      failing = false;
+      askForEmbedRule();
+      await settle(tester);
+      expect(host, isNotNull);
+      expect(find.text(l10n(tester).terminalPortPreviewLoadFailed), findsNothing);
     });
+
+  testWidgets('Reload shows a page once the Tailscale rule can be set', (
+    tester,
+  ) async {
+    var failing = true;
+    holdEmbedsAsAtStart(fails: () => failing)();
+    await tester.pumpWidget(
+      page(
+        TerminalPortPreview(
+          port: 5173,
+          terminalBaseUri: Uri.parse(
+            'https://ai.internal.lan/api/v1/terminals/t1',
+          ),
+          routes: TerminalPreviewRoute.values.toSet(),
+          bearerToken: 'jwt',
+          openSession: () async => session,
+          closeSession: (_) async {},
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(host, isNull);
+    failing = false;
+    await tester.tap(find.byTooltip(l10n(tester).terminalPortPreviewReload));
+    await settle(tester);
+    expect(host, isNotNull);
+  });
 
   testWidgets('says when a page cannot be reached', (tester) async {
     await tester.pumpWidget(page(preview()));
