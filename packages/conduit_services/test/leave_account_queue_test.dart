@@ -1,0 +1,169 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider, durableSend, isChatStreamingProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show accountChangeStopRepliesProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// A message that waits behind an answer, as that answer is stopped to leave
+/// the account. Leaving can take a while from there (another server is asked
+/// for a sign-in), with the account still in charge.
+void main() {
+  const chatId = 'chat-kitchen';
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late EventBus events;
+  late TurnsService turns;
+
+  setUp(() async {
+    final temporary = Directory.systemTemp.createTempSync('leave-account');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    owui =
+        await FakeOwuiAuthServer.start(
+            users: const {
+              'ada@example.com': (
+                id: 'user-ada',
+                name: 'Ada',
+                password: 'pw-ada',
+              ),
+            },
+          )
+          ..models = const ['kettle-model'];
+    addTearDown(owui.close);
+    events = EventBus();
+    turns = TurnsService(runtime.container, events);
+    addTearDown(turns.dispose);
+    final accounts = AccountsService(
+      runtime.container,
+      events: events,
+      turns: turns,
+    );
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final ada = (await accounts.list()).activeAccountId;
+    await until(
+      runtime.container,
+      openWebUiCertifiedDatabaseServerProvider,
+      (server) => server == ada,
+    );
+    owui.chats
+      ..seed(chatId, userId: 'user-ada')
+      ..holdStream = Completer<void>();
+  });
+
+  List<Object?> asked() => [
+    for (final request in owui.chats.completions)
+      (request['user_message'] as Map?)?['content'],
+  ];
+
+  test("in the app's own chat, it stays there until it is asked for", () async {
+    final app = runtime.container;
+    for (final kept in [
+      app.listen(activeChatIdsProvider, (_, _) {}),
+      app.listen(chatMessagesProvider, (_, _) {}),
+      app.listen(chatDraftQueueProvider, (_, _) {}),
+    ]) {
+      addTearDown(kept.close);
+    }
+    await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
+    final models = await readSettled(app, modelsProvider.future);
+    app.read(selectedModelProvider.notifier).set(models.single);
+    app
+        .read(activeConversationProvider.notifier)
+        .set(await readSettled(app, loadConversationProvider(chatId).future));
+    final first = durableSend(app, 'Is the kettle on?', null);
+    await owui.chats.taskStarted.future;
+    await until(app, isChatStreamingProvider, (streaming) => streaming);
+    final queue = app.read(chatDraftQueueProvider.notifier);
+    check(queue.enqueue('And the lid?')).isNotNull();
+
+    app.read(accountChangeStopRepliesProvider)();
+    // Sent, or held.
+    await until(
+      app,
+      chatDraftQueueProvider,
+      (queues) => queues.every((queue) => queue.admissionFailed),
+    );
+    await first;
+    check(asked()).deepEquals(['Is the kettle on?']);
+    check(app.read(chatDraftQueueProvider).single.drafts.single.text)
+        .equals('And the lid?');
+
+    // The account was not left after all.
+    owui.chats.taskStarted = Completer<void>();
+    queue.retryAdmission();
+    await owui.chats.taskStarted.future;
+    await until(app, isChatStreamingProvider, (streaming) => !streaming);
+    check(asked()).deepEquals(['Is the kettle on?', 'And the lid?']);
+  });
+
+  test("in a window's chat, too", () async {
+    await turns.send(
+      const SendTurn(
+        chatId: chatId,
+        model: 'kettle-model',
+        text: 'Is the kettle on?',
+      ),
+    );
+    final settled = Completer<void>();
+    events.attach('window', (event) {
+      if (event.event != ConduitEvents.queueChanged || settled.isCompleted) {
+        return;
+      }
+      final queue = QueueState.fromJson(event.payload);
+      if (queue.admissionFailed || queue.drafts.isEmpty) settled.complete();
+    });
+    turns.queueAdd(const QueueAdd(chatId: chatId, text: 'And the lid?'));
+    subscribeWindow(events, turns, 'window', [chatId]);
+
+    await turns.stopAnswersAnAccountChangeEnds();
+    await settled.future;
+    check(asked()).deepEquals(['Is the kettle on?']);
+    check(turns.queueGet(chatId).drafts.single.text).equals('And the lid?');
+  });
+}
+
+/// Once [ok] holds for what [provider] says.
+Future<void> until<T>(
+  ProviderContainer container,
+  ProviderListenable<T> provider,
+  bool Function(T value) ok,
+) async {
+  final done = Completer<void>();
+  final watch = container.listen(provider, (_, value) {
+    if (ok(value) && !done.isCompleted) done.complete();
+  }, fireImmediately: true);
+  await done.future;
+  watch.close();
+}

@@ -488,7 +488,7 @@ void main() {
 
   group('owner', () {
     test('another LibreChat account neither sees nor sends the queue, '
-        'which comes back with its own', () async {
+        'which comes back with its own and goes once it is asked for', () async {
       final q = _Queue.start(routes['LibreChat']!.chat);
       q.queue.enqueue('Mine');
       q.libreChatAccount.use(_account('lc-other'));
@@ -498,10 +498,33 @@ void main() {
       check(q.sent).isEmpty();
 
       q.libreChatAccount.use(_account('lc-acct'));
-      check(q.active!.drafts.single.text).equals('Mine');
+      await pumpEventQueue();
+      check(q.sent).isEmpty();
+      check(q.active!)
+        ..has((queue) => queue.drafts.single.text, 'text').equals('Mine')
+        ..has((queue) => queue.admissionFailed, 'waits').isTrue();
+      q.queue.retryAdmission();
       await q.sentOnce;
       check(q.sent).deepEquals(['Mine']);
     });
+
+    for (final name in ['a Direct model in an Open WebUI chat', 'LibreChat']) {
+      test('$name: what waits as the account is left does not follow the '
+          'answer stopped for that, until it is asked for', () async {
+        final q = _Queue.start(routes[name]!.chat, model: routes[name]!.model);
+        q.queue
+          ..enqueue('Mine')
+          ..leaveAccount();
+        q.finishAnswer();
+        await q.settled();
+        check(q.sent).isEmpty();
+        check(q.active!.admissionFailed).isTrue();
+
+        q.queue.retryAdmission();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['Mine']);
+      });
+    }
 
     test('another Hermes connection neither sees nor sends the queue', () {
       final q = _Queue.start(

@@ -59,6 +59,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'chat_draft_queue_model.dart';
+part 'chat_draft_queue_send.dart';
 
 /// Whether the visible Open WebUI conversation is still producing its main
 /// answer. A queue drains only once this is false.
@@ -237,77 +238,6 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
 
-/// How a queue hands its batch over: the send every ordinary message uses
-/// ([durableSend]), with [ref] the queue's own. [attachmentStates] are the
-/// batch's files, held by the queue, whose ids are [fileIds]: the send checks
-/// and takes those, not the composer's. [onCommitted] runs once the send
-/// has committed the batch ([durableSend]'s own): from then on the batch is
-/// the send's, whatever becomes of its answer.
-typedef ChatDraftQueueSend = Future<void> Function(
-  dynamic ref,
-  String text,
-  List<String>? fileIds, {
-  required List<FileUploadState> attachmentStates,
-  List<String>? toolIds,
-  List<ChatContextAttachment>? contextAttachments,
-  void Function(ChatSendPlaceholderHandle handle)?
-  onAssistantPlaceholderCreated,
-  void Function()? onCommitted,
-  EarlierMessagesYes? agreed,
-  ChatSendOwner? askedBy,
-});
-
-/// The send a queue's batch goes through. [durableSend] everywhere mobile
-/// runs; a host that follows each turn it starts (the desktop daemon, which
-/// projects a chat scope's turns onto its windows) overrides it in its chat
-/// scopes, so a turn the queue starts is followed like any other.
-final chatDraftQueueSendProvider = Provider<ChatDraftQueueSend>(
-  (_) => _durableQueueSend,
-);
-
-/// What a queue's batch waits for before it is admitted, once the stop or the
-/// stopped answers the chat owed are settled; null when it waits for nothing.
-typedef ChatDraftQueueAdmissionWait = Future<void>? Function();
-
-/// What a batch waits for before it is admitted: it runs after the batch's
-/// answer has ended and before the batch is admitted, and is the chat's turn
-/// gate ([untilChatQuietForTurn]) as the host's [chatTurnGateSettingsProvider]
-/// tunes it. On the phone that is a delete, merge or Save Chat still out, and
-/// otherwise nothing, so the batch goes the moment its answer ends. The
-/// composer is free meanwhile, as while a Stop waits on the server: a message
-/// sent then goes first, and the batch follows that answer. A wait that fails
-/// admits nothing, and the drafts stay.
-final chatDraftQueueAdmissionWaitProvider =
-    Provider<ChatDraftQueueAdmissionWait>(_turnGateAdmissionWait);
-
-ChatDraftQueueAdmissionWait _turnGateAdmissionWait(Ref ref) =>
-    () => untilChatQuietForTurn(ref);
-
-Future<void> _durableQueueSend(
-  dynamic ref,
-  String text,
-  List<String>? fileIds, {
-  required List<FileUploadState> attachmentStates,
-  List<String>? toolIds,
-  List<ChatContextAttachment>? contextAttachments,
-  void Function(ChatSendPlaceholderHandle handle)?
-  onAssistantPlaceholderCreated,
-  void Function()? onCommitted,
-  EarlierMessagesYes? agreed,
-  ChatSendOwner? askedBy,
-}) => durableSend(
-  ref,
-  text,
-  fileIds,
-  attachmentStates: attachmentStates,
-  toolIds: toolIds,
-  contextAttachments: contextAttachments,
-  onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
-  onCommitted: onCommitted,
-  agreed: agreed,
-  askedBy: askedBy,
-);
-
 /// What the user was asked before a batch goes, and answered.
 typedef _BatchAnswers = ({
   EarlierMessagesYes? agreed,
@@ -330,6 +260,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// (reading the queue can itself ask for one) never sends the same drafts
   /// again once the host's wait lets both through.
   final Set<String> _admitting = <String>{};
+
+  /// The queues whose account is left: they go only once the user asks for it.
+  final Set<String> _left = <String>{};
   bool _lifetimeNoticeShown = false;
 
   /// True the first time it is asked in a session. Queued drafts do not survive
@@ -364,8 +297,13 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     });
     ref.listen(isNextMessageHeldProvider, reevaluate);
     ref.listen(chatsAwaitingCopyProvider, reevaluate);
-    ref.listen(primaryAccountKindProvider, reevaluate);
-    ref.listen(activeLibreChatAccountProvider, reevaluate);
+    void inCharge(dynamic previous, dynamic next) {
+      _leaveLibreChat();
+      reevaluate(previous, next);
+    }
+
+    ref.listen(primaryAccountKindProvider, inCharge);
+    ref.listen(activeLibreChatAccountProvider, inCharge);
     ref.listen(hermesActiveConnectionIdProvider, reevaluate);
     ref.listen(isLoadingConversationProvider, reevaluate);
     ref.listen(queuedDraftAttachmentsProvider, reevaluate);
@@ -384,6 +322,30 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ChatDraftQueue? get _active => _queueForActive(ref.read, state);
 
   bool get _waits => _queueWaits(ref.read) || _awaitsCopy;
+
+  /// The account is about to be left, and its answers stopped for that: what
+  /// waits for them does not follow.
+  void leaveAccount() => _left.addAll([
+    ?_active?.id,
+    for (final queue in state)
+      if (queue.kind == ChatDraftQueueChat.openWebUi ||
+          queue.kind == ChatDraftQueueChat.libreChat)
+        queue.id,
+  ]);
+
+  /// Another account has the chats now. One not known yet is no other.
+  void _leaveLibreChat() {
+    final other = ref.read(primaryAccountKindProvider) !=
+        PrimaryAccountKind.libreChat;
+    final account = ref.read(activeLibreChatAccountProvider)?.id;
+    if (!other && account == null) return;
+    for (final queue in state) {
+      if (queue.kind == ChatDraftQueueChat.libreChat &&
+          (other || queue.account != account)) {
+        _left.add(queue.id);
+      }
+    }
+  }
 
   int _indexOf(String queueId) =>
       state.indexWhere((queue) => queue.id == queueId);
@@ -680,6 +642,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
     if (queueId != null && queue.id != queueId) return;
     if (draftId != null && queue.draftById(draftId) == null) return;
+    _left.remove(queue.id);
     _answered[queue.id] = (agreed: agreed, question: question);
     if (draftId == null) {
       _alone.remove(queue.id);
@@ -739,6 +702,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       ref.read(activeConversationProvider),
     );
     final queueId = queue.id;
+    _left.remove(queueId);
     _replace(
       queueId,
       (queue) => queue._copyWith(
@@ -871,7 +835,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// nothing.
   bool holdsNow() {
     final queue = _active;
-    return queue != null && (_awaitsCopy || _holds(queue));
+    return queue != null &&
+        (_awaitsCopy || _left.contains(queue.id) || _holds(queue));
   }
 
   bool get _awaitsCopy =>
@@ -1089,6 +1054,13 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
     if (_holds(queue)) return;
     if (queue.admissionFailed) return;
+    if (_left.contains(queue.id)) {
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(admissionFailed: true, refusal: () => null),
+      );
+      return;
+    }
     final alone = queue.draftById(_alone[queue.id] ?? '');
     final batch = alone == null ? queue.drafts : [alone];
     // One file that is still uploading, or failed, holds the whole batch.
@@ -1227,6 +1199,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // chat's, and waits for it. An answer that failed meanwhile holds it.
     if (_active?.id != queueId ||
         _waits ||
+        _left.contains(queueId) ||
         _holds(_active!)) {
       return _unfreeze(queueId);
     }
