@@ -126,6 +126,47 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     )..where((r) => r.scope.equals(scope) & r.chatId.equals(resolved))).go();
   }
 
+  /// The scopes of the new chats that have recordings.
+  Future<List<String>> newChatScopes() =>
+      (selectOnly(composerRecordings, distinct: true)
+            ..addColumns([composerRecordings.scope])
+            ..where(composerRecordings.chatId.equals('')))
+          .map((row) => row.read(composerRecordings.scope)!)
+          .get();
+
+  /// Puts the new chats' recordings of [scopes] in [from] into scope [to] here.
+  /// From another database they are copied, one that is here already left out.
+  Future<void> bring(
+    ComposerRecordingsDao from, {
+    required Set<String> scopes,
+    required String to,
+  }) async {
+    if (identical(from.attachedDatabase, attachedDatabase)) {
+      await (update(composerRecordings)
+            ..where((r) => r.chatId.equals('') & r.scope.isIn(scopes)))
+          .write(ComposerRecordingsCompanion(scope: Value(to)));
+      return;
+    }
+    final rows = await (from.select(from.composerRecordings)
+          ..where((r) => r.chatId.equals('') & r.scope.isIn(scopes)))
+        .get();
+    for (final row in rows) {
+      await into(composerRecordings).insert(
+        row.copyWith(scope: to),
+        mode: InsertMode.insertOrIgnore,
+      );
+      final chunks = await (from.select(from.composerRecordingChunks)
+            ..where((r) => r.recordingId.equals(row.id)))
+          .get();
+      for (final chunk in chunks) {
+        await into(composerRecordingChunks).insert(
+          chunk,
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+    }
+  }
+
   Future<void> remap(String scope, String from, String to) async {
     await (update(composerRecordings)
           ..where((r) => r.scope.equals(scope) & r.chatId.equals(from)))

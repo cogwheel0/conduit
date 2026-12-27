@@ -154,6 +154,47 @@ class ComposerDraftStore {
     ),
   );
 
+  /// Moves the new chats' drafts of [from] whose scope is one [where] takes, and
+  /// their recordings, to scope [to] here: plain texts, the newest first, below
+  /// what is there. They are gone from [from] only once they are kept here; one
+  /// moved before that was cut off isn't added again.
+  Future<void> bring(
+    ComposerDraftStore from, {
+    required bool Function(String scope) where,
+    required String to,
+  }) => _queue(() async {
+    final kept = from._database;
+    if (!identical(from, this)) await from._pending;
+    final moving = await kept.composerDraftsDao.newChatsWhere(where);
+    if (moving.scopes.isEmpty) return;
+    await _database.transaction(() async {
+      final there = await _database.composerDraftsDao.readDraft(to, '');
+      var text = there?.content ?? '';
+      for (final draft in moving.drafts) {
+        if ('\n\n$text\n\n'.contains('\n\n${draft.content}\n\n')) continue;
+        text = text.isEmpty ? draft.content : '$text\n\n${draft.content}';
+      }
+      if (text.isNotEmpty && text != there?.content) {
+        await _database.composerDraftsDao.saveDraft(
+          scope: to,
+          chatId: '',
+          content: text,
+          updatedAt: _stamp(),
+        );
+      }
+      await _database.composerRecordingsDao.bring(
+        kept.composerRecordingsDao,
+        scopes: moving.scopes,
+        to: to,
+      );
+    });
+    await kept.transaction(() async {
+      for (final scope in moving.scopes) {
+        await kept.composerDraftsDao.deleteDraft(scope, '');
+      }
+    });
+  });
+
   Future<void> _queue(Future<void> Function() operation) {
     return _database.trackComposerDraftWrite(() {
       final write = _pending.then((_) => operation());

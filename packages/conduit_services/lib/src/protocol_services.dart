@@ -273,7 +273,11 @@ final class ProtocolServices {
       claims: (chatId) => turns.hasScope(chatId) || events.watches(chatId),
     );
     ports.window.handoff.attach(handoff);
-    _drafts = DraftsService(container, temporary: temporary);
+    _drafts = DraftsService(
+      container,
+      temporary: temporary,
+      windowsPickModels: !shared,
+    );
     _mcpApps = McpAppsService(
       container,
       events,

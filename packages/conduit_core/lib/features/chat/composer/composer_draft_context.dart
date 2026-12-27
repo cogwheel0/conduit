@@ -154,6 +154,48 @@ ComposerDraftContext resolveComposerDraftContext(
   );
 }
 
+/// Where a host whose windows each show a model of their own keeps a new chat's
+/// draft in [folderId]: in one place, whatever model that is.
+ComposerDraftContext newChatDraftOfAnyModel(
+  ComposerDraftRead read, {
+  required String? folderId,
+}) {
+  final database = _newChatDatabase(
+    read,
+    hermes: false,
+    onDevice: () => _accountsSettled(read),
+  );
+  return (
+    owner: _accountDraftOwner(read),
+    scope: 'new:${folderId ?? ''}',
+    chatId: '',
+    store: database == null
+        ? null
+        : read(_composerDraftStoreProvider(database)),
+    temporary: false,
+  );
+}
+
+/// Brings what was kept apart for new chats of Hermes models into [draft]
+/// ([newChatDraftOfAnyModel]), below what is there.
+Future<void> bringHermesNewChatDrafts(
+  ComposerDraftRead read,
+  ComposerDraftContext draft,
+) async {
+  final database = _newChatDatabase(
+    read,
+    hermes: true,
+    onDevice: () => _accountsSettled(read),
+  );
+  if (database == null) return;
+  final folder = draft.scope.substring('new'.length);
+  await draft.store?.bring(
+    read(_composerDraftStoreProvider(database)),
+    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    to: draft.scope,
+  );
+}
+
 String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';
 
 bool _isDirect(ComposerDraftRead read, Model? model) =>
