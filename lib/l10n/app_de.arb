@@ -1719,6 +1719,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Anderes Emoji",
+  "folderIconOtherHint": "Ein Emoji eingeben oder einsetzen",
+  "folderIconOtherDescription": "Wird anstelle des Symbols oben verwendet.",
   "folderIconDescription": "Wähle das Ordnersymbol.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

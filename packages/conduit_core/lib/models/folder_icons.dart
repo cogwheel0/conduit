@@ -3,6 +3,7 @@
 /// as, and what any other saved icon draws as. Shared by every host.
 library;
 
+import 'package:characters/characters.dart';
 import 'package:conduit_core/utils/emoji_shortcodes.dart';
 
 /// A curated server-compatible folder icon choice.
@@ -154,6 +155,21 @@ String? folderIconEmoji(String? alias) {
       emojiForShortcode(normalized) ??
       (_looksLikeRenderedGlyph(normalized) ? normalized : null);
 }
+
+/// The last emoji in [typed], as one glyph: a flag, a skin tone or a joined
+/// sequence counts whole. Null when there is none. A field for one emoji holds
+/// it, so the rule runs in every UI's field (`folder_emoji.json`).
+String? lastEmojiIn(String typed) {
+  for (final glyph in typed.characters.toList().reversed) {
+    if (_looksLikeRenderedGlyph(glyph)) return glyph;
+  }
+  return null;
+}
+
+/// What a folder's `meta.icon` holds for [emoji]: the name Open WebUI's picker
+/// saves it under, or the glyph itself when it has none there (one with a skin
+/// tone, or newer than its list), which the web shows as it is.
+String folderIconForEmoji(String emoji) => shortcodeForEmoji(emoji) ?? emoji;
 
 /// A saved icon alias that none of [folderIconOptions] is, but that still
 /// draws an emoji (one chosen on the web), so an icon picker can offer it
