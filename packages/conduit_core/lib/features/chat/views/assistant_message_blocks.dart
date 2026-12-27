@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../../../models/chat_message.dart';
 import '../../../utils/source_reference_helper.dart';
 import '../../artifacts/made_artifact.dart';
+import '../../artifacts/made_item.dart';
 import '../../direct_connections/services/direct_left_out_attachments.dart'
     show splitAttachmentsLeftOut;
 import '../../hermes/models/hermes_error_surface.dart';
@@ -27,6 +28,7 @@ import '../../../services/structured_output.dart'
         displayedChatFiles,
         displayedTerminalFiles,
         madeArtifacts,
+        madeItems,
         outputCompactions,
         parseOpenWebUIStructuredOutput;
 import '../../../services/structured_output_renderer.dart'
@@ -55,7 +57,8 @@ import 'chat_turn_render_state.dart';
 ///    alerts, reasoning, tool calls, code-interpreter runs and other
 ///    sections, as `segmentAssistantMessage` splits the content, normalised
 ///    for a plain markdown renderer;
-/// 5. [AssistantArtifactsBlock]: the artifacts the answer made or changed;
+/// 5. [AssistantArtifactsBlock]: the artifacts the answer made or changed,
+///    then [AssistantMadeItemsBlock]: the notes and canvases;
 /// 6. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
 /// 7. [AssistantCodeExecutionBlock]s, one per code execution;
 /// 8. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
@@ -102,6 +105,15 @@ final class AssistantArtifactsBlock extends AssistantBlock {
     : artifacts = List<MadeArtifact>.unmodifiable(artifacts);
 
   final List<MadeArtifact> artifacts;
+}
+
+/// The notes and canvases an answer made or changed ([madeItems]): each its
+/// title, with nothing asked of the server before a tap.
+final class AssistantMadeItemsBlock extends AssistantBlock {
+  AssistantMadeItemsBlock(List<MadeItem> items)
+    : items = List<MadeItem>.unmodifiable(items);
+
+  final List<MadeItem> items;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -643,6 +655,8 @@ List<AssistantBlock> _assemble({
 
   final artifacts = madeArtifacts(output);
   if (artifacts.isNotEmpty) blocks.add(AssistantArtifactsBlock(artifacts));
+  final items = madeItems(output);
+  if (items.isNotEmpty) blocks.add(AssistantMadeItemsBlock(items));
 
   if (error != null) {
     blocks.add(

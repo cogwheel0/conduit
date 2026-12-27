@@ -10,6 +10,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_protocol/conduit_protocol.dart'
+    show LocalTranscriptionUnavailable;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,6 +85,7 @@ void main() {
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
         serverSpeechProviderProvider.overrideWithValue(null),
+        recordingLocalUnavailableProvider.overrideWith((_) async => null),
       ],
     );
     Future<void> settle() async {
@@ -215,6 +218,7 @@ void main() {
           composerDraftContextProvider.overrideWithValue(owner),
           appSettingsProvider.overrideWith(_Settings.new),
           serverSpeechProviderProvider.overrideWithValue(null),
+          recordingLocalUnavailableProvider.overrideWith((_) async => null),
         ],
       );
       Future<void> settle() async {
@@ -329,6 +333,7 @@ void main() {
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
         serverSpeechProviderProvider.overrideWithValue(null),
+        recordingLocalUnavailableProvider.overrideWith((_) async => null),
         recordingShareProvider.overrideWithValue((_) async {
           shared.complete();
           throw StateError('the share sheet could not open');
@@ -496,6 +501,94 @@ void main() {
       await tester.pump();
       await pumpDatabaseOperation(tester, db.close);
       messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
+
+  testWidgets('Transcribe on Device is dimmed with why where it cannot run, '
+      'and offered once it can', (tester) async {
+    const ComposerDraftContext owner = (
+      owner: (
+        backend: 'account',
+        account: 'sample',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: 'chat',
+      chatId: 'kites',
+      store: null,
+      temporary: false,
+    );
+    LocalTranscriptionUnavailable? reason;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          composerDraftContextProvider.overrideWithValue(owner),
+          appSettingsProvider.overrideWith(_Settings.new),
+          recordingLocalUnavailableProvider.overrideWith((_) async => reason),
+          composerRecordingsProvider(owner).overrideWith(
+            (_) => Stream.value([
+              const ComposerRecording(
+                id: 'red-kite',
+                scope: 'chat',
+                chatId: 'kites',
+                createdAt: 1,
+                byteCount: 32000,
+              ),
+            ]),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ComposerRecordings(owner: owner, onInsert: (_) {}),
+          ),
+        ),
+      ),
+    );
+
+    // Each time as the app comes back, as from the system's Settings.
+    for (final (why, words) in [
+      (
+        LocalTranscriptionUnavailable.needsNewerSystem,
+        'Needs Android 12 or later',
+      ),
+      (
+        LocalTranscriptionUnavailable.languageNotSupported,
+        'Not available for this language',
+      ),
+      (
+        LocalTranscriptionUnavailable.permissionDenied,
+        'Speech Recognition is off for Conduit in Settings',
+      ),
+      (
+        LocalTranscriptionUnavailable.notInThisBuild,
+        'Not available on this device',
+      ),
+      (null, null),
+    ]) {
+      reason = why;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      final item = find.ancestor(
+        of: find.text('Transcribe on Device'),
+        matching: find.byWidgetPredicate((it) => it is PopupMenuItem),
+      );
+      expect(
+        tester.widget<PopupMenuItem<Object?>>(item).enabled,
+        words == null,
+        reason: why?.name,
+      );
+      if (words != null) expect(find.text(words), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
     }
   });
 }
