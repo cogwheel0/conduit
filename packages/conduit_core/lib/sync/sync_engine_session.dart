@@ -70,3 +70,17 @@ extension _SyncSession on SyncEngine {
     _drainerStaleAfterDrain = false;
   }
 }
+
+/// What the engine asks its server, as long as it is there.
+extension _ServerAsked on Ref {
+  Future<bool> _needsHttps() async =>
+      mounted && await read(proxySignInNeededProvider.notifier).needsHttps();
+
+  Future<bool> _serverAnswers({
+    bool refused = true,
+    bool sentOn = false,
+  }) async =>
+      mounted &&
+      await read(proxySignInNeededProvider.notifier)
+          .serverAnswers(refused: refused, sentOn: sentOn);
+}

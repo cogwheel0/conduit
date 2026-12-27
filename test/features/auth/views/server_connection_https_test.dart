@@ -117,6 +117,51 @@ void main() {
     });
   }
 
+  testWidgets('typed without a scheme, an address that leads to https on '
+      'another port is asked about before a header goes there', (tester) async {
+    final network = _RedirectsToHttps();
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = network;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final harness = AdaptiveAuthHarness(
+      server: const ServerConfig(
+        id: 'server-1',
+        name: 'Open WebUI',
+        url: 'http://chat.example:8080',
+        isActive: true,
+        customHeaders: {'X-Team': 'blue'},
+      ),
+    );
+    addTearDown(harness.dispose);
+    saved(harness, OpenWebUiRegistry.empty);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.serverConnection),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('server-url-field')),
+        matching: find.byType(EditableText),
+      ),
+      'chat.example:8080',
+    );
+    final connect = find.byType(ConduitButton).last;
+    await tester.ensureVisible(connect);
+    await tester.tap(connect);
+    await answered(tester);
+
+    expect(
+      find.text(l10n.serverHttpsOfferMessage('https://chat.example:8080')),
+      findsOneWidget,
+    );
+    expect(network.headersAtHttps, 0);
+    await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+    await answered(tester);
+    expect(network.headersAtHttps, isPositive);
+    expect(network.inTheClear, isEmpty);
+    await harness.unmount(tester);
+  });
+
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('on ${platform.name} the sign-in page has no fields for a '
         'password that http would only send on, and goes on at '
@@ -422,6 +467,9 @@ final class _RedirectsToHttps extends InMemoryHttp {
   /// Requests over http that carried a header of the account's.
   final inTheClear = <Uri>[];
 
+  /// How many requests to https carried a header of the account's.
+  var headersAtHttps = 0;
+
   /// The cookies sent to https.
   final cookies = <String>[];
 
@@ -435,6 +483,9 @@ final class _RedirectsToHttps extends InMemoryHttp {
   @override
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
     final cookie = headers.value(HttpHeaders.cookieHeader);
+    if (url.isScheme('https') && headers.value('X-Team') != null) {
+      headersAtHttps++;
+    }
     if (url.isScheme('http')) {
       if (cookie != null || headers.value('X-Team') != null) {
         inTheClear.add(url);

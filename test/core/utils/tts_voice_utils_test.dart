@@ -98,7 +98,7 @@ void main() {
       check(options.single.subtitle).equals('en-US · Enhanced');
     });
 
-    test('includes native iOS voice metadata in subtitles', () {
+    test('says the kind of a native iOS voice under its name alone', () {
       final options = buildTtsVoiceOptions(l10n, TtsEngine.device, [
         {
           'identifier': 'com.apple.voice.personal.en-US.Example',
@@ -112,7 +112,7 @@ void main() {
       ]);
 
       check(options).length.equals(1);
-      check(options.single.label).equals('Example (Personal Voice)');
+      check(options.single.label).equals('Example');
       check(options.single.subtitle)
           .equals('English (United States) · Premium · Personal Voice');
     });

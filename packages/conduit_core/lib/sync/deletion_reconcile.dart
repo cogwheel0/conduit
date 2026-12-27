@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
@@ -120,14 +120,20 @@ class DeletionReconcile {
     required ConversationLocks locks,
     required SyncClock clock,
     void Function(String chatId)? onPurged,
+    bool Function(String chatId)? boxHolds,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
-       _onPurged = onPurged;
+       _onPurged = onPurged,
+       _boxHolds = boxHolds;
 
   /// Told of each chat purged, for what else holds something of it.
   final void Function(String chatId)? _onPurged;
+
+  /// Whether files, web pages, notes or knowledge wait in a chat's message box,
+  /// which holds them in memory.
+  final bool Function(String chatId)? _boxHolds;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -291,8 +297,11 @@ class DeletionReconcile {
       }
       await _locks.runExclusive(id, () async {
         bool gone;
+        var onlySeems = false;
         try {
           gone = !await _client.probeChatExists(id);
+        } on ChatSeemsGone {
+          gone = onlySeems = true;
         } catch (error, stackTrace) {
           if (_isTerminalProbeError(error)) {
             DebugLogger.warning(
@@ -344,7 +353,15 @@ class DeletionReconcile {
           return;
         }
         // Confirmed gone with a verified-live session: purge rows + drop ops.
-        await _db.chatsDao.purgeReconciledChat(id);
+        final stays = await _db.transaction(() async {
+          if (onlySeems && await _holdsUnsent(id)) return true;
+          await _db.chatsDao.purgeReconciledChat(id);
+          return false;
+        });
+        if (stays) {
+          skipped++;
+          return;
+        }
         purged++;
         _onPurged?.call(id);
         DebugLogger.log(
@@ -437,6 +454,25 @@ class DeletionReconcile {
     return outdated() ? null : stored;
   }
 
+  /// Whether chat [id] has something here that the server never got: a change
+  /// or a message still to be sent or set aside, or input not sent.
+  Future<bool> _holdsUnsent(String id) async {
+    if (_boxHolds?.call(id) ?? false) return true;
+    if ((await _db.chatsDao.getChat(id))?.dirty ?? false) return true;
+    final waiting = _db.select(_db.outboxOps)
+      ..where((t) => t.chatId.equals(id))
+      ..limit(1);
+    final draft = _db.select(_db.composerDrafts)
+      ..where((t) => t.chatId.equals(id) & t.content.equals('').not())
+      ..limit(1);
+    final recording = _db.select(_db.composerRecordings)
+      ..where((t) => t.chatId.equals(id))
+      ..limit(1);
+    return (await waiting.get()).isNotEmpty ||
+        (await draft.get()).isNotEmpty ||
+        (await recording.get()).isNotEmpty;
+  }
+
   /// Whether every probe in [reconcileValveSample] of [candidates] reports
   /// its chat gone. A chat that still exists or any probe failure, an auth
   /// 401 or 403 included, means no.
@@ -446,6 +482,8 @@ class DeletionReconcile {
       try {
         if (!await _client.probeChatExists(id)) continue;
         probe = 'exists';
+      } on ChatSeemsGone {
+        continue;
       } catch (error) {
         probe = _probeStatusCode(error) ?? error.runtimeType.toString();
       }

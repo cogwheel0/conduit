@@ -126,7 +126,7 @@ Future<void> openMessageLink(
     if (!context.mounted || !stillOpen()) return;
     AdaptiveSnackBar.show(
       context,
-      message: AppLocalizations.of(context)!.errorMessage,
+      message: AppLocalizations.of(context)!.nativeChatPageFileNotOpened,
       type: AdaptiveSnackBarType.error,
     );
   }

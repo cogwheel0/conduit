@@ -4,12 +4,25 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show
+        ChatDraftQueueController,
+        ChatsAwaitingCopy,
+        activeChatDraftQueueProvider,
+        chatDraftQueueProvider,
+        chatsAwaitingCopyProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show MessageBoxes, messageBoxesProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show resolveComposerDraftContext;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
     show directMessageRow;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelSource, directBindingOf;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -18,6 +31,8 @@ import 'package:conduit_core/services/conversation_parsing.dart'
     show storedMessagesById;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/sync_api_client.dart'
+    show SyncApiClient, syncApiClientProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
@@ -58,6 +73,7 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 /// it. [isCurrentOwner] is the page's check that the chat it started saving
 /// is still the one on screen (the Flutter page's conversation generation).
 /// A chat the user deleted meanwhile ([isDeleted]) is no longer open.
+/// It is saved with [model], the one selected when not given.
 ///
 /// The save is dropped ([TemporaryChatSaveOutcome.skipped]) if the API client
 /// or the Open WebUI session changes on the way, or the chat before the server
@@ -73,6 +89,7 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 /// account that may not delete chats keeps the first, and a deleted message.
 Future<TemporaryChatSaveOutcome> saveTemporaryChat(
   dynamic ref, {
+  Model? model,
   bool Function()? isCurrentOwner,
   bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
@@ -81,33 +98,43 @@ Future<TemporaryChatSaveOutcome> saveTemporaryChat(
       ref.read(apiServiceProvider) == null) {
     return Future.value(TemporaryChatSaveOutcome.skipped);
   }
-  return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
-    (ref.read(activeConversationProvider) as Conversation?)?.id,
-    // Held: what must go again is put into this account's database, which may
-    // be another's turn to be in use by then.
-    () {
-      final outcome = Completer<TemporaryChatSaveOutcome>();
-      OpenWebUiAccountHold.during(ref, (account) async {
-        Future<void> Function()? lastCopyGoes;
-        outcome.complete(
-          await _saveTemporaryChat(
-            ref,
-            account,
-            isCurrentOwner,
-            isDeleted,
-            onSavedAside,
-            (discard) => lastCopyGoes = discard,
-          ),
+  final chatId = (ref.read(activeConversationProvider) as Conversation?)?.id;
+  if (chatId == null) return Future.value(TemporaryChatSaveOutcome.skipped);
+  final ChatTurnHolds holds = ref.read(chatTurnHoldsProvider.notifier);
+  final ChatDraftQueueController queue = ref.read(
+    chatDraftQueueProvider.notifier,
+  );
+  return holds.holding(
+    chatId,
+    () => queue.whileSaved(
+      chatId,
+      // Held: what must go again is put into this account's database, which may
+      // be another's turn to be in use by then.
+      () {
+        final outcome = Completer<TemporaryChatSaveOutcome>();
+        OpenWebUiAccountHold.during(ref, (account) async {
+          Future<void> Function()? lastCopyGoes;
+          outcome.complete(
+            await _saveTemporaryChat(
+              ref,
+              account,
+              model,
+              isCurrentOwner,
+              isDeleted,
+              onSavedAside,
+              (discard) => lastCopyGoes = discard,
+            ),
+          );
+          await lastCopyGoes?.call();
+        }).then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stackTrace) => outcome.isCompleted
+              ? _notDiscarded(error, stackTrace)
+              : outcome.completeError(error, stackTrace),
         );
-        await lastCopyGoes?.call();
-      }).then<void>(
-        (_) {},
-        onError: (Object error, StackTrace stackTrace) => outcome.isCompleted
-            ? _notDiscarded(error, stackTrace)
-            : outcome.completeError(error, stackTrace),
-      );
-      return outcome.future;
-    },
+        return outcome.future;
+      },
+    ),
   );
 }
 
@@ -117,6 +144,7 @@ Future<TemporaryChatSaveOutcome> saveTemporaryChat(
 Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   dynamic ref,
   OpenWebUiAccountHold account,
+  Model? model,
   bool Function()? isCurrentOwner,
   bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
@@ -132,8 +160,14 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   bool sameSession() =>
       identical(ref.read(apiServiceProvider), api) && account.isCurrent;
 
+  bool deleted() =>
+      (isDeleted?.call() ?? false) ||
+      (ref.read(deletedTemporaryChatsProvider) as Set<String>).contains(
+        source.id,
+      );
+
   bool isOpen() {
-    if (isDeleted?.call() ?? false) return false;
+    if (deleted()) return false;
     final active = ref.read(activeConversationProvider);
     return active != null && conversationScopedId(active) == sourceId;
   }
@@ -155,11 +189,14 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       return TemporaryChatSaveOutcome.failed;
     }
 
-    final Model? selectedModel = ref.read(selectedModelProvider);
+    final Model? selectedModel = model ?? ref.read(selectedModelProvider);
+    final direct = directBindingOf(selectedModel);
     Future<Conversation> create() => api.createConversation(
       title: temporaryChatTitle(messages),
       messages: messages,
-      model: selectedModel?.id ?? '',
+      // A connection the account keeps is known there by its provider's id.
+      model: direct?.openWebUiModelId ?? selectedModel?.id ?? '',
+      onDirectConnection: direct?.source == DirectModelSource.device,
       systemPrompt: source.systemPrompt,
       folderId: folder.id,
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
@@ -235,6 +272,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       conversationScopedId(created),
     );
     if (!isOpen()) {
+      // What was written in a deleted chat went with it.
+      if (!deleted()) temporaryChatSavedAside(ref, from: source, to: created);
       _list(ref, created);
       onSavedAside?.call(created);
       return TemporaryChatSaveOutcome.savedAside;
@@ -249,8 +288,19 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           : created.chatParams,
     );
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
+    // The same chat under another id: its queue, draft, picked model and
+    // place follow it.
+    ref
+        .read(activeConversationInPlaceRemapProvider.notifier)
+        .mark(fromId: source.id, toId: saved.id);
+    final IsManualModelSelection pick = ref.read(
+      isManualModelSelectionProvider.notifier,
+    );
+    final picked = pick.pickIn(source) != null;
     ref.read(activeConversationProvider.notifier).set(saved);
+    if (picked) pick.set(true);
     _list(ref, saved);
+    _waitForFirstCopy(ref, account.database, saved.id);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -265,6 +315,109 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   } finally {
     transcript.close();
   }
+}
+
+/// The temporary chat [from] was saved as [to] when another chat was open by
+/// then: the messages that wait in it, and the words left in the message box,
+/// go along. No remap is marked, as that is the open chat's.
+void temporaryChatSavedAside(
+  dynamic ref, {
+  required Conversation from,
+  required Conversation to,
+}) {
+  (ref.read(chatDraftQueueProvider.notifier) as ChatDraftQueueController)
+      .savedAside(from.id, to);
+  unawaited(
+    (ref.read(messageBoxesProvider) as MessageBoxes).savedAside(
+      from.id,
+      resolveComposerDraftContext(
+        ref.read,
+        active: to,
+        selected: null,
+        pendingFolderId: null,
+        temporaryEnabled: false,
+      ),
+    ),
+  );
+}
+
+/// Where a message waits in the chat just saved as [chatId], it waits until the
+/// server's copy is stored here ([chatsAwaitingCopyProvider]).
+void _waitForFirstCopy(dynamic ref, AppDatabase? database, String chatId) {
+  if (ref.read(activeChatDraftQueueProvider) == null) return;
+  final ChatsAwaitingCopy awaiting = ref.read(
+    chatsAwaitingCopyProvider.notifier,
+  );
+  unawaited(awaiting.until(chatId, _firstCopy(ref, database, chatId)));
+}
+
+/// Ends once chat [chatId] is stored in [database], by its pull now or by a
+/// later sync, or is known to be gone, here or on the server.
+Future<void> _firstCopy(
+  dynamic ref,
+  AppDatabase? database,
+  String chatId,
+) async {
+  final ProviderContainer container = ref is ProviderContainer
+      ? ref
+      : ref.container;
+  final SyncApiClient? client = ref.read(syncApiClientProvider);
+  // Not here yet reads as gone does: the database knows what it deleted since.
+  final chats = database?.chatsDao;
+  final since = chats?.beginServerRead() ?? 0;
+  final over = Completer<void>();
+  void end() {
+    if (!over.isCompleted) over.complete();
+  }
+
+  /// Open WebUI answers 401 for a missing chat, and for an ended session too.
+  Future<void> askWhetherGone() async {
+    try {
+      if (client == null || await client.probeChatExists(chatId)) return;
+      await client.getChatListPage(1);
+      end();
+    } catch (_) {
+      // Not known.
+    }
+  }
+
+  try {
+    final copy = await container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    if (copy == null) await askWhetherGone();
+  } catch (error) {
+    DebugLogger.warning(
+      'saved-chat-first-copy-failed',
+      scope: 'chat/save',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    await askWhetherGone();
+  }
+  // Without one nothing is stored here that could take the transcript's place.
+  if (database == null || over.isCompleted) return;
+  // A sync that did not bring it may know why.
+  final synced = container.listen(syncEngineProvider, (before, now) {
+    if (before?.phase == SyncPhase.running && now.phase == SyncPhase.idle) {
+      unawaited(askWhetherGone());
+    }
+  });
+  final row = database.select(database.chats)
+    ..where((chat) => chat.id.equals(chatId));
+  final stored = row.watchSingleOrNull().listen(
+    (chat) {
+      final settled = chat == null
+          ? chats!.deletedAfterRead(chatId, since)
+          : chat.bodySynced || chat.deleted;
+      if (settled) end();
+    },
+    // Closed, with its account.
+    onError: (_) => end(),
+    onDone: end,
+  );
+  await over.future;
+  synced.close();
+  await stored.cancel();
 }
 
 /// The messages of the chat being saved, as they are while it is open and as

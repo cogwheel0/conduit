@@ -169,6 +169,31 @@ extension _ComposerBusyControls on _ModernChatInputState {
     await _sendDesktopBusyMessage(action);
   }
 
+  /// Says why words with a file stay in the box while a Hermes turn runs: the
+  /// turn takes words alone. Stop stands beside it.
+  Widget _buildKeptForFiles(AppLocalizations l10n) => ConstrainedBox(
+    // Past this height, at the largest text sizes, it scrolls.
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.12,
+    ),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(Spacing.md, 0, Spacing.md, Spacing.xs),
+      child: SizedBox(
+        width: double.infinity,
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            l10n.chatDataControlsResponseRunning,
+            key: const ValueKey('composer-kept-for-files'),
+            style: AppTypography.captionStyle.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   bool get _busyTurnActionEnabled =>
       widget.enabled && !_isRecording && !_desktopQueueActionBusy;
 
@@ -207,8 +232,11 @@ extension _ComposerBusyControls on _ModernChatInputState {
 
   Future<void> _sendDesktopBusyMessage(HermesBusyTurnAction action) async {
     if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
-    final text = _controller.toWireFormat().trim();
-    if (text.isEmpty) return;
+    // Hermes reads no Open WebUI markup.
+    final text = _controller.text.trim();
+    // A file can come while Steer's menu is open.
+    if (text.isEmpty || ref.read(attachedFilesProvider).isNotEmpty) return;
+    final draft = _controller.snapshotDraft();
     _setDesktopQueueActionBusy(true);
     try {
       final accepted = await ref
@@ -219,7 +247,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
             localStreaming: ref.read(isChatStreamingProvider),
           );
       if (!mounted || !accepted) return;
-      if (_controller.toWireFormat().trim() != text) return;
+      // Its names count too: another can stand there under the same words.
+      if (_controller.snapshotDraft() != draft) return;
       _controller.clearMentions();
       _controller.clear();
       _focusNode.requestFocus();

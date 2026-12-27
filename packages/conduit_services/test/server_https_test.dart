@@ -8,6 +8,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show openWebUiAccountUserBindProvider;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show HttpsOnlyOrigins;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -33,6 +35,8 @@ void main() {
   Completer<void>? recordsUser;
 
   setUp(() async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
     final folder = Directory.systemTemp.createTempSync('server-https-test');
     addTearDown(() => folder.deleteSync(recursive: true));
     network = await _RedirectsToHttps.start();
@@ -84,7 +88,10 @@ void main() {
         (http, https),
         ('$http/', https),
         (https, null),
-        ('$http:8080', null),
+        ('$http:8080', '$https:8080'),
+        // Taken there by itself.
+        ('chat.example', null),
+        ('chat.example:8080', '$https:8080'),
         ('http://ada:synthetic@chat.example', null),
         ('http://', null),
       ]) {

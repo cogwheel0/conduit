@@ -123,70 +123,114 @@ void main() {
     check(server.asked).deepEquals(['http://chat.example/api/v1/auths/']);
     check(server.saves).equals(0);
     check(container.read(proxySignInNeededProvider)).isNull();
+
+    // It says nothing of who refused another request.
+    check(
+      await container.read(proxySignInNeededProvider.notifier).serverAnswers(),
+    ).isFalse();
   });
 
-  // Open WebUI 0.14's access token lasts 15 minutes, and what renews it is held
-  // back from an address that only leads to https.
-  test('a session that has run out: the message says that it waits for https, '
-      'nobody is signed out, and it is renewed there', () async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    final device = await SignOutDevice.open();
-    addTearDown(() async {
-      await device.close();
-      PreferencesStore.debugReset();
-      OpenWebUiServerVersions.debugReset();
-    });
-    final openWebUi = FakeOpenWebUiSessions()
-      ..users['ada@example.test'] = (id: 'user-a', password: 'invented-word');
-    final front = _SendsOn(openWebUi);
-    await device.storage.saveServerConfigs([
-      const ServerConfig(id: 'a', name: 'Reef', url: 'http://chat.example'),
-    ]);
-    await device.storage.setActiveServerId('a');
-    final process = await device.start(openWebUi: front);
-    check(
-      await process.auth.login(
-        'ada@example.test',
-        'invented-word',
-        rememberCredentials: true,
-      ),
-    ).isTrue();
-    front.toHttps = true;
-    openWebUi.expireAccessTokens();
-
-    final container = process.container;
+  // Who is signed in is sent on, so that the refusal of what was sent may be a
+  // proxy's: it is not the server's own. Only the https address helps.
+  test('refused at http, by a server that leads to https on another port: the '
+      'message is not given up, and says that it waits for https', () async {
+    final server = _Server(
+      308,
+      (from) => ['${from.replace(scheme: 'https', port: 8443)}'],
+    )..answersAtHttp = (path) => path.startsWith('/api/v1/chats/');
+    final client = api('http://chat.example', server, cookie: true);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(client),
+        proxySignInShownInPlaceProvider.overrideWith((ref) => true),
+      ],
+    );
+    addTearDown(container.dispose);
     final needed = container.read(proxySignInNeededProvider.notifier);
     final outbox = await _Outbox.withMessage();
     await outbox
         .drainer(
-          container.read(apiServiceProvider)!,
+          client,
           serverAnswers: needed.serverAnswers,
           needsHttps: needed.needsHttps,
         )
         .drain();
 
-    check(front.sentOverHttp).isEmpty();
-    final shown = await outbox.shown();
-    check(shown).isNotNull();
-    check(shown!.httpsOnly).isTrue();
-    check(shown.isOffline).isFalse();
-    final token = process.current.token;
-    check(token).isNotNull();
-    check(await device.storage.getSavedCredentialsStrict()).isNotNull();
-
-    final registry = await device.storage.getOpenWebUiRegistryStrict();
-    await device.storage.editServerEndpoints(
-      registry.servers.single.id,
-      (endpoints) => [
-        OpenWebUiEndpoint(id: endpoints.single.id, url: 'https://chat.example'),
-      ],
-    );
-    container.invalidate(serverConfigsProvider);
-    await container.read(activeServerProvider.future);
-    final user = await container.read(apiServiceProvider)!.getCurrentUser();
-    check(user.id).equals('user-a');
-    check(process.current.token).isNotNull().not((it) => it.equals(token!));
+    check(await outbox.waiting()).isTrue();
+    check((await outbox.shown())?.httpsOnly).equals(true);
+    check(server.requests.map((request) => request.uri.scheme).toSet())
+        .deepEquals({'http'});
+    check(container.read(proxySignInNeededProvider)).isNull();
   });
+
+  // Open WebUI 0.14's access token lasts 15 minutes, and what renews it is held
+  // back from an address that only leads to https.
+  for (final to in ['https://chat.example', 'https://chat.example:8443']) {
+    test(
+      'a session that has run out: the message says that it waits for https, '
+      'nobody is signed out, and it is renewed at $to',
+      () async {
+        PreferencesStore.debugOverride(InMemoryKeyValueStore());
+        final device = await SignOutDevice.open();
+        addTearDown(() async {
+          await device.close();
+          PreferencesStore.debugReset();
+          OpenWebUiServerVersions.debugReset();
+        });
+        final openWebUi = FakeOpenWebUiSessions()
+          ..users['ada@example.test'] = (
+            id: 'user-a',
+            password: 'invented-word',
+          );
+        final front = _SendsOn(openWebUi, Uri.parse(to).port);
+        await device.storage.saveServerConfigs([
+          const ServerConfig(id: 'a', name: 'Reef', url: 'http://chat.example'),
+        ]);
+        await device.storage.setActiveServerId('a');
+        final process = await device.start(openWebUi: front);
+        check(
+          await process.auth.login(
+            'ada@example.test',
+            'invented-word',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        front.toHttps = true;
+        openWebUi.expireAccessTokens();
+
+        final container = process.container;
+        final needed = container.read(proxySignInNeededProvider.notifier);
+        final outbox = await _Outbox.withMessage();
+        await outbox
+            .drainer(
+              container.read(apiServiceProvider)!,
+              serverAnswers: needed.serverAnswers,
+              needsHttps: needed.needsHttps,
+            )
+            .drain();
+
+        check(front.sentOverHttp).isEmpty();
+        final shown = await outbox.shown();
+        check(shown).isNotNull();
+        check(shown!.httpsOnly).isTrue();
+        check(shown.isOffline).isFalse();
+        final token = process.current.token;
+        check(token).isNotNull();
+        check(await device.storage.getSavedCredentialsStrict()).isNotNull();
+
+        final registry = await device.storage.getOpenWebUiRegistryStrict();
+        await device.storage.editServerEndpoints(
+          registry.servers.single.id,
+          (endpoints) => [OpenWebUiEndpoint(id: endpoints.single.id, url: to)],
+        );
+        container.invalidate(serverConfigsProvider);
+        await container.read(activeServerProvider.future);
+        final user = await container.read(apiServiceProvider)!.getCurrentUser();
+        check(user.id).equals('user-a');
+        check(process.current.token).isNotNull().not((it) => it.equals(token!));
+      },
+    );
+  }
 
   for (final (port, https) in [(80, 443), (8080, 8443)]) {
     test('from port $port only an address that leads to the same one at https '
@@ -283,7 +327,7 @@ void main() {
     final answer = Completer<bool>();
     final old = outbox.drainer(
       api('http://chat.example', server),
-      serverAnswers: ({refused = true}) async => false,
+      serverAnswers: ({refused = true, sentOn = false}) async => false,
       needsHttps: () {
         asked++;
         return answer.future;
@@ -300,7 +344,7 @@ void main() {
     await outbox
         .drainer(
           api('http://chat.example', server),
-          serverAnswers: ({refused = true}) async => false,
+          serverAnswers: ({refused = true, sentOn = false}) async => false,
         )
         .drain();
     final decided = await outbox.ops();
@@ -313,7 +357,7 @@ void main() {
     await late
         .drainer(
           api('http://chat.example', server),
-          serverAnswers: ({refused = true}) async => false,
+          serverAnswers: ({refused = true, sentOn = false}) async => false,
           needsHttps: () async {
             asked++;
             return true;
@@ -331,7 +375,7 @@ void main() {
     final server = _Server(301, null);
     final drainer = outbox.drainer(
       api('http://chat.example', server),
-      serverAnswers: ({refused = true}) async => false,
+      serverAnswers: ({refused = true, sentOn = false}) async => false,
       needsHttps: () async {
         asked++;
         return false;
@@ -506,7 +550,7 @@ final class _Outbox {
   /// The engine makes one for each client, and so for each address.
   OutboxDrainer drainer(
     ApiService api, {
-    Future<bool> Function({bool refused})? serverAnswers,
+    Future<bool> Function({bool refused, bool sentOn})? serverAnswers,
     Future<bool> Function()? needsHttps,
     bool Function()? isCurrent,
   }) {
@@ -563,9 +607,12 @@ final class _Outbox {
 /// What stands in front of [server]: once [toHttps], it sends everything asked
 /// over http on there.
 final class _SendsOn implements HttpClientAdapter {
-  _SendsOn(this.server);
+  _SendsOn(this.server, this.port);
 
   final HttpClientAdapter server;
+
+  /// Of the https address.
+  final int port;
   bool toHttps = false;
 
   /// The paths of what was sent, not read, over http since.
@@ -585,7 +632,7 @@ final class _SendsOn implements HttpClientAdapter {
       '',
       301,
       headers: {
-        'location': ['${options.uri.replace(scheme: 'https')}'],
+        'location': ['${options.uri.replace(scheme: 'https', port: port)}'],
       },
     );
   }

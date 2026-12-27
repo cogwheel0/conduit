@@ -57,7 +57,8 @@ abstract class QueuedDraftDto with _$QueuedDraftDto {
   const factory QueuedDraftDto({
     required String id,
 
-    /// The text as it will be sent (mentions in Open WebUI's wire format).
+    /// The text as it will be sent (mentions in Open WebUI's wire format, for
+    /// a model on its server).
     required String text,
     @Default(<ChatFileDto>[]) List<ChatFileDto> files,
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,

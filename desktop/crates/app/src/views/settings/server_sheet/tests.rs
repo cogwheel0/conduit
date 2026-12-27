@@ -402,7 +402,7 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(asked[1]["endpointId"], "e2");
 
     daemon.on::<methods::ServersHttpsOffer>(|asked| {
-        let there = asked["url"] == "http://chat.example";
+        let there = asked["url"] == "http://chat.example" || asked["url"] == "chat.example:80";
         Ok(json!({"address": there.then_some("https://chat.example")}))
     });
     for _ in 0..2 {
@@ -434,17 +434,17 @@ fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
     assert_eq!(checked(), ["https://chat.example"]);
 
     // Typed in the editor.
-    for (yes, url) in [
-        (false, "http://chat.example"),
-        (true, "https://chat.example"),
+    for (typed, yes, url) in [
+        ("http://chat.example", false, "http://chat.example"),
+        ("http://chat.example", true, "https://chat.example"),
+        ("chat.example:80", true, "https://chat.example"),
     ] {
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(yes))));
         on_sheet::<ServerSheet>(vcx, |s, w, cx| {
             s.edit(None, w, cx);
             let editor = s.editor.clone().unwrap();
             editor.update(cx, |e, cx| {
-                e.url
-                    .update(cx, |i, cx| i.set_value("http://chat.example", w, cx));
+                e.url.update(cx, |i, cx| i.set_value(typed, w, cx));
                 e.save(w, cx);
             });
         });

@@ -857,6 +857,7 @@ final class ServersService {
         ),
         serverId: request.serverId,
         endpointId: request.endpointId,
+        typedScheme: core.hasExplicitHttpScheme(request.url),
       ),
     );
   }
@@ -903,19 +904,19 @@ final class ServersService {
     }
   }
 
-  /// The https addresses to use in place of [server]'s http one, each asked for
-  /// once the ones before were not it: the one saved beside it, what
-  /// [signInHttps] and [httpsOffer] give, and for an account's where its server
-  /// sends on to at another port.
-  Stream<String> _httpsOf(HttpsMove move, {String? accountId}) async* {
-    final server = move.server;
-    if (await savedHttpsAddress(_container, move) case final saved?) {
-      yield saved;
-    }
+  /// [address] as [server] was offered it in place of its http one, by
+  /// [signInHttps] or [httpsOffer]; null when neither offers it.
+  Future<String?> _offered(
+    ServerConfig server,
+    String address, {
+    String? accountId,
+  }) async {
+    String? it(String? https) =>
+        https != null && sameServerAddress(https, address) ? https : null;
     if (accountId != null) {
       for (final ldap in [false, true]) {
-        if (await _foundBySignIn(server, ldap: ldap) case final found?) {
-          yield found;
+        if (it(await _foundBySignIn(server, ldap: ldap)) case final found?) {
+          return found;
         }
       }
     }
@@ -934,17 +935,14 @@ final class ServersService {
                 ?.selectedEndpoint(_storage.endpointSelection[serverId])
                 .id,
     );
-    if (offered != null) yield offered;
-    if (accountId != null) {
-      for (final ldap in [false, true]) {
-        if (await _askedForSignIn(server, ldap: ldap) case final asked?) {
-          yield asked;
-        }
-      }
-      if (await httpsAddressSentOnTo(_container, move) case final other?) {
-        yield other;
+    if (it(offered) case final found?) return found;
+    if (accountId == null) return null;
+    for (final ldap in [false, true]) {
+      if (it(await _askedForSignIn(server, ldap: ldap)) case final found?) {
+        return found;
       }
     }
+    return null;
   }
 
   Future<ServerAddressSaveResult> useHttps(
@@ -969,11 +967,9 @@ final class ServersService {
       joining: added != null,
     );
     final address = request.address;
-    String? to;
-    await for (final https in _httpsOf(move, accountId: accountId)) {
-      if (address != null && !sameServerAddress(https, address)) continue;
-      to = https;
-      break;
+    var to = await httpsAddressInItsPlace(_container, move);
+    if (address != null && (to == null || !sameServerAddress(to, address))) {
+      to = await _offered(server, address, accountId: accountId);
     }
     if (to == null) {
       if (address != null) {

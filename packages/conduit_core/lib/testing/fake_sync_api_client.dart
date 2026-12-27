@@ -46,6 +46,9 @@ class FakeSyncApiClient implements SyncApiClient {
   /// (network/5xx) error, so the reconcile must SKIP (not purge) them.
   final Set<String> probeThrowIds = <String>{};
 
+  /// Ids whose [probeChatExists] throws [ChatSeemsGone].
+  final seemsGoneIds = <String>{};
+
   int probeChatExistsCalls = 0;
 
   /// §7.5 reconcile: ids hidden from BOTH list enumerations (main + archived)
@@ -186,6 +189,7 @@ class FakeSyncApiClient implements SyncApiClient {
     if (probeThrowIds.contains(id)) {
       throw StateError('injected probe transient failure ($id)');
     }
+    if (seemsGoneIds.contains(id)) throw const ChatSeemsGone();
     if (probe401GoneIds.contains(id)) {
       // Vendored normal-user not-ours 401 NOT_FOUND -> gone.
       return false;

@@ -7,6 +7,8 @@ pub mod accounts;
 pub mod add_account;
 pub mod admin;
 pub mod approvals;
+#[cfg(test)]
+mod attached_file_tests;
 pub mod calendar;
 pub mod channels;
 pub mod chat;

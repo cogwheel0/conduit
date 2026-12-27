@@ -196,6 +196,10 @@ enum CallCommandKind {
   /// Stop listen [CallCommand.listen] and drop what it heard.
   stopListen,
 
+  /// Stop listen [CallCommand.listen] at a mute, and still report the words
+  /// said in it, then its end. Another listen may begin before they come.
+  finishListen,
+
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.

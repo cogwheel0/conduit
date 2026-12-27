@@ -130,7 +130,7 @@ extension ComposerRules {
       } else if !draft || uploading {
         .nothing
       } else if facts.hermes != .none {
-        typed ? .sendNext : .nothing
+        files ? .nothing : .sendNext
       } else if facts.answering {
         .nothing
       } else {
@@ -139,7 +139,7 @@ extension ComposerRules {
     return BusyActions(
       stop: facts.answering && facts.stop,
       queue: draft && facts.answering && !sendingDraft && facts.queue && !waits,
-      steer: typed && facts.hermes == .steer && !waits,
+      steer: typed && !files && facts.hermes == .steer && !waits,
       returnKey: returnKey,
       voiceCall: voiceCall && !draft && !facts.answering)
   }

@@ -57,7 +57,7 @@ Locale? _parseLocaleTag(String code) {
   );
 }
 
-@visibleForTesting
+/// The app's language for a device set to [locales], with no widget asked.
 Locale? resolveCurrentAppLocale(List<Locale>? locales) {
   if (locales == null || locales.isEmpty) return null;
   final supported = AppLocalizations.supportedLocales;
