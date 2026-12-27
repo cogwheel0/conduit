@@ -37,7 +37,7 @@ String readAloudTextOf(String raw) {
     return '';
   }
 
-  final sanitized = ConduitMarkdownPreprocessor.sanitize(raw);
+  final sanitized = ConduitMarkdownPreprocessor.sanitize(raw, wordsOnly: true);
   final withoutDetails = withoutBlocks(sanitized, detailsBlocks);
   return ConduitMarkdownPreprocessor.cleanText(withoutDetails).trim();
 }

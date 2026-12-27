@@ -414,6 +414,12 @@ void main() {
         'The **lake** is [cold](https://example.com) today.';
     check(readAloudTextOf(raw)).equals('The lake is cold today.');
     check(readAloudTextOf('   ')).equals('');
+    check(
+      readAloudTextOf(
+        'See [the table][t] and [1].\n\n'
+        '[t]: https://a.example/table\n[1]: https://a.example/1',
+      ),
+    ).equals('See the table and [1].');
   });
 
   test('read-aloud text of a message, a grouped response or a version', () {
