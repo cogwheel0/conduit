@@ -51,7 +51,7 @@ extension _TurnColumns on TurnsService {
     chatId: turn.chatId,
     messageId: turn.messageId,
     openWebUiLinks: _openWebUiLinks(session, turn),
-    blocks: turn.lastBlocks,
+    blocks: _opened(session, turn.lastBlocks),
     artifacts: turn.lastArtifacts,
     tasks: _tasksOf(session),
   );
@@ -67,10 +67,20 @@ extension _TurnColumns on TurnsService {
       chatId: turn.chatId,
       messageId: id,
       openWebUiLinks: _openWebUiLinks(session, turn, id),
-      blocks: companion.lastBlocks,
+      blocks: _opened(session, companion.lastBlocks),
       artifacts: companion.lastArtifacts,
     );
   }
+
+  List<MessageBlockDto> _opened(
+    _ChatSession session,
+    List<MessageBlockDto> blocks,
+  ) => session.scope.isDisposed
+      ? blocks
+      : MessageBlocks.opened(
+          blocks,
+          session.scope.container.read(madeItemOpeningProvider),
+        );
 
   /// Whose the links in one of [turn]'s answers are ([answerLinksAreOpenWebUi]);
   /// null once that answer can't be read.

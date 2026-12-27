@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/features/artifacts/made_item.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:test/test.dart';
 
@@ -109,6 +110,61 @@ void main() {
       check(madeArtifacts(output)).deepEquals(shown);
     });
   }
+
+  test(
+    'notes and canvases by the same rule, each where it was changed last',
+    () {
+      List<Map<String, dynamic>> note(String method, Object? result) => _call(
+        method,
+        result,
+        toolId: 'builtin:manage_note',
+        name: 'manage_note',
+      );
+      List<Map<String, dynamic>> canvas(String method, Object? result) => _call(
+        method,
+        result,
+        toolId: 'builtin:manage_canvas',
+        name: 'manage_canvas',
+      );
+      final output = [
+        ...note('create', _made(_card, 'Tides')),
+        ...canvas('create', _made(_list, 'Harbour')),
+        ..._call('create', _made(_card)),
+        ...note('view', _made(_list)),
+        ...note('update', _made(_card, 'Tide\ntimes')),
+      ];
+      const harbour = MadeItem(
+        kind: MadeItemKind.canvas,
+        id: _list,
+        title: 'Harbour',
+      );
+      const tides = MadeItem(
+        kind: MadeItemKind.note,
+        id: _card,
+        title: 'Tide times',
+      );
+      check(madeItems(output)).deepEquals([harbour, tides]);
+      check(madeArtifacts(output)).deepEquals([card]);
+      // A note under the id of a deleted canvas stays.
+      check(
+        madeItems([
+          ...output,
+          ...note('create', _made(_list, 'Moorings')),
+          ...canvas('delete', {'status': 'success', 'id': _list}),
+        ]).map((item) => item.title),
+      ).deepEquals(['Tide times', 'Moorings']);
+      check(
+        madeItems(
+          _call(
+            'create',
+            _made(_card),
+            toolId: 'server:mcp:shed',
+            name: 'manage_note',
+          ),
+        ),
+      ).isEmpty();
+    },
+  );
 
   test('an answer without output shows none', () {
     check(madeArtifacts(null)).isEmpty();
