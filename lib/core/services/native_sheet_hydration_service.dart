@@ -390,11 +390,9 @@ class NativeSheetHydrationService {
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
 
-  /// The Auto-Send switch that counts, followed while Voice is on screen.
-  ProviderSubscription<AutoSendSwitch>? _autoSend;
-
-  /// The one for reading finished answers, followed for as long.
-  ProviderSubscription<AccountOrDeviceSwitch>? _readFinished;
+  /// The Auto-Send switch that counts, and the one for reading finished
+  /// answers, followed while Voice is on screen.
+  ProviderSubscription<AccountOrDeviceSwitch>? _autoSend, _readFinished;
 
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;
