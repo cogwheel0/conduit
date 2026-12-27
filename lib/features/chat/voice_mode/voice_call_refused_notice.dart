@@ -104,8 +104,7 @@ class VoiceCallRefusedNotice extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: _buttonPadding),
       child: Text(
         AppLocalizations.of(context)!.openSettings,
-        style: _label(style)
-            .copyWith(color: context.conduitTheme.buttonPrimary),
+        style: _label(style).copyWith(color: context.conduitTheme.accentText),
       ),
     );
     return LayoutBuilder(

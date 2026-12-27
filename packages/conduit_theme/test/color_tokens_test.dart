@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:conduit_theme/conduit_theme.dart';
 import 'package:test/test.dart';
 
@@ -43,6 +45,46 @@ void main() {
       }
     }
     expect(unrounded, _unrounded);
+  });
+
+  test('the accent reads as words and shows as a mark on every surface, and is '
+      'the primary itself where that does', () {
+    for (final palette in kConduitPalettes) {
+      for (final dark in <bool>[false, true]) {
+        final v = palette.variantFor(dark: dark);
+        final tokens = computedColorTokens(v, dark: dark);
+        final surfaces = [
+          v.background,
+          v.card,
+          v.popover,
+          v.muted,
+          v.sidebarBackground,
+        ];
+        for (final (token, ratio, layers) in [
+          ('accentText', 4.5, surfaces),
+          ('accentGraphic', 3.0, surfaces),
+          (
+            'accentTextOnTint',
+            4.5,
+            [
+              for (final layer in surfaces)
+                for (final tint in [0.08, 0.12, 0.15])
+                  mixColor(layer, v.primary, tint),
+            ],
+          ),
+        ]) {
+          double lowest(int color) => layers
+              .map((layer) => contrastRatio(color, layer))
+              .reduce(math.min);
+          final accent = tokens[token]!.argb;
+          final reason = '$token, ${palette.id} ${dark ? 'dark' : 'light'}';
+          expect(lowest(accent), greaterThanOrEqualTo(ratio), reason: reason);
+          if (token != 'accentTextOnTint' && lowest(v.primary) >= ratio) {
+            expect(accent, v.primary, reason: reason);
+          }
+        }
+      }
+    }
   });
 
   test('withMinContrast keeps a passing colour and moves a failing one', () {
@@ -126,6 +168,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFF000000,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFF000000,
+      'accentTextOnTint': 0xFF000000,
+      'accentGraphic': 0xFF000000,
       'accentIndigo60': 0xFFF4F4F4,
       'accentOnIndigo60': 0xFF000000,
       'accentTeal60': 0xFFECECEC,
@@ -160,6 +205,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFECECEC,
       'brandOn60': 0xFF000000,
       'brandOn90': 0xFF000000,
+      'accentText': 0xFFECECEC,
+      'accentTextOnTint': 0xFFECECEC,
+      'accentGraphic': 0xFFECECEC,
       'accentIndigo60': 0xFF1A1A1A,
       'accentOnIndigo60': 0xFFECECEC,
       'accentTeal60': 0xFF232323,
@@ -196,6 +244,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFC96442,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFFA84E2F,
+      'accentTextOnTint': 0xFF95452A,
+      'accentGraphic': 0xFFC96442,
       'accentIndigo60': 0xFFE9E6DC,
       'accentOnIndigo60': 0xFF535146,
       'accentTeal60': 0xFFE9E6DC,
@@ -230,6 +281,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFD97757,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFFDB7E5F,
+      'accentTextOnTint': 0xFFE2977E,
+      'accentGraphic': 0xFFD97757,
       'accentIndigo60': 0xFFFAF9F5,
       'accentOnIndigo60': 0xFF30302E,
       'accentTeal60': 0xFF1A1915,
@@ -266,6 +320,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFA84370,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFFA84370,
+      'accentTextOnTint': 0xFF903A5F,
+      'accentGraphic': 0xFFA84370,
       'accentIndigo60': 0xFFF1C4E6,
       'accentOnIndigo60': 0xFF77347C,
       'accentTeal60': 0xFFF1C4E6,
@@ -300,6 +357,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFA3004C,
       'brandOn60': 0xFFEFC0D8,
       'brandOn90': 0xFFEFC0D8,
+      'accentText': 0xFFFF4A9F,
+      'accentTextOnTint': 0xFFFF4EA1,
+      'accentGraphic': 0xFFE6006B,
       'accentIndigo60': 0xFF362D3D,
       'accentOnIndigo60': 0xFFD4C7E1,
       'accentTeal60': 0xFF463753,
@@ -336,6 +396,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFF8839EF,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFF7013E9,
+      'accentTextOnTint': 0xFF5F10C6,
+      'accentGraphic': 0xFF8839EF,
       'accentIndigo60': 0xFFCCD0DA,
       'accentOnIndigo60': 0xFF4C4F69,
       'accentTeal60': 0xFF04A5E5,
@@ -370,6 +433,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFCBA6F7,
       'brandOn60': 0xFF1E1E2E,
       'brandOn90': 0xFF1E1E2E,
+      'accentText': 0xFFCEAAF7,
+      'accentTextOnTint': 0xFFDDC5FA,
+      'accentGraphic': 0xFFCBA6F7,
       'accentIndigo60': 0xFF585B70,
       'accentOnIndigo60': 0xFFCDD6F4,
       'accentTeal60': 0xFF89DCEB,
@@ -406,6 +472,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFE05D38,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFFAD3B1B,
+      'accentTextOnTint': 0xFF9D3619,
+      'accentGraphic': 0xFFDA4B22,
       'accentIndigo60': 0xFFF3F4F6,
       'accentOnIndigo60': 0xFF4B5563,
       'accentTeal60': 0xFFD6E4F0,
@@ -440,6 +509,9 @@ const Map<String, Map<String, Map<String, int>>> _expected = {
       'brandTone60': 0xFFE05D38,
       'brandOn60': 0xFFFFFFFF,
       'brandOn90': 0xFFFFFFFF,
+      'accentText': 0xFFE67C5E,
+      'accentTextOnTint': 0xFFEA9078,
+      'accentGraphic': 0xFFE05D38,
       'accentIndigo60': 0xFF2A303E,
       'accentOnIndigo60': 0xFFE5E5E5,
       'accentTeal60': 0xFF2A3656,

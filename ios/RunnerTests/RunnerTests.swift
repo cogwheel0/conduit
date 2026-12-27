@@ -795,7 +795,7 @@ class RunnerTests: XCTestCase {
       iconArgb: 0xFFB3B3B8,
       borderArgb: 0xFF3A3A3C,
       accentArgb: 0xFFF2F2F2,
-      onAccentArgb: 0xFF111111,
+      accentFillArgb: 0xFFF2F2F2,
       destructiveArgb: 0xFFFF453A
     ))
     let control = UISegmentedControl(items: ["System", "Dark"])

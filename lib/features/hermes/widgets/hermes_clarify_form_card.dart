@@ -162,7 +162,7 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
               Icon(
                 Icons.help_outline_rounded,
                 size: 18,
-                color: theme.buttonPrimary,
+                color: theme.accentGraphic,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(
@@ -400,7 +400,7 @@ class _ChoiceRow extends StatelessWidget {
               Icon(
                 icon,
                 size: 20,
-                color: selected ? theme.buttonPrimary : theme.iconSecondary,
+                color: selected ? theme.accentText : theme.iconSecondary,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(
@@ -412,7 +412,7 @@ class _ChoiceRow extends StatelessWidget {
                         TextSpan(
                           text: '  ${l10n.hermesClarifyRecommended}',
                           style: AppTypography.labelSmallStyle.copyWith(
-                            color: theme.buttonPrimary,
+                            color: theme.accentText,
                           ),
                         ),
                     ],
