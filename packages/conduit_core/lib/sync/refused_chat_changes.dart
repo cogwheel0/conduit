@@ -107,13 +107,15 @@ class RefusedChatChanges {
       if (session == null || !identical(_session(), session)) {
         throw _Waits(refused);
       }
-      // Deleted here since.
+      // Deleted here since, or let go with the change by the full pass, which
+      // told of it.
       if (chat == null || chat.deleted) return;
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
           chat.title,
         );
+        _db.outboxDao.noteRefusalTold(op.seq);
         throw refused;
       }
       // What waits behind the update has what it needs on the server. The pin,
