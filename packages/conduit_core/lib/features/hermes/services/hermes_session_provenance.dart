@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -78,6 +79,11 @@ Map<String, String>? hermesSessionCandidate(Map<String, dynamic> metadata) {
       if (named[field] case final String value) field: value,
   };
 }
+
+/// The session [answer] names, read back from Open WebUI's store or not. A
+/// server can have written it: only for comparing with one this app trusts.
+String? hermesSessionNamedBy(ChatMessage answer) =>
+    hermesSessionCandidate(answer.metadata ?? const {})?['hermesSessionId'];
 
 /// Bounded, content-free proof for reusing a Hermes session embedded in an
 /// OpenWebUI-owned conversation.
