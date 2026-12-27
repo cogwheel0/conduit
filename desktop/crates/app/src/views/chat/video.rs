@@ -132,6 +132,16 @@ pub fn is_video(file: &ChatFileDto) -> bool {
         .any(|ext| name.ends_with(ext))
 }
 
+/// The room a picture of `size` takes, turned by the four numbers of an affine
+/// transform, by whatever angle.
+#[cfg(any(target_os = "macos", test))]
+fn room_for((width, height): (f64, f64), [a, b, c, d]: [f64; 4]) -> (f64, f64) {
+    (
+        (a * width).abs() + (c * height).abs(),
+        (b * width).abs() + (d * height).abs(),
+    )
+}
+
 /// How wide and high the film in the file at `path` is shown, turned as it was
 /// held. Reads the file.
 #[cfg(target_os = "macos")]
@@ -178,9 +188,11 @@ fn film_size(path: &std::path::Path) -> Option<(f32, f32)> {
                 msg_send![&*track, preferredTransform],
             )
         };
-        let width = (turned.a * size.width + turned.c * size.height).abs() as f32;
-        let height = (turned.b * size.width + turned.d * size.height).abs() as f32;
-        (width >= 1. && height >= 1.).then_some((width, height))
+        let (width, height) = room_for(
+            (size.width, size.height),
+            [turned.a, turned.b, turned.c, turned.d],
+        );
+        (width >= 1. && height >= 1.).then_some((width as f32, height as f32))
     })
 }
 
@@ -386,6 +398,21 @@ mod tests {
             } else {
                 row.child(files)
             }
+        }
+    }
+
+    #[test]
+    fn a_turned_film_takes_the_room_around_it() {
+        let film = (1920., 1080.);
+        for (turned, room) in [
+            ([1., 0., 0., 1.], (1920., 1080.)),
+            ([0., 1., -1., 0.], (1080., 1920.)),
+            ([-1., 0., 0., -1.], (1920., 1080.)),
+            ([0.6, 0.8, -0.8, 0.6], (2016., 2184.)),
+        ] {
+            let (width, height) = room_for(film, turned);
+            assert!((width - room.0).abs() < 0.01, "{turned:?}: {width}");
+            assert!((height - room.1).abs() < 0.01, "{turned:?}: {height}");
         }
     }
 

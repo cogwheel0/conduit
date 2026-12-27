@@ -395,8 +395,9 @@ pub const EMBED_FRAME_SCRIPT: &str = concat!(
     include_str!("../../../assets/embed/part.js"),
     ";\
 const partOf=(name)=>{let id=name;try{id=decodeURIComponent(name);}catch(_){}\
-return document.getElementById(name)||document.getElementById(id)||\
-document.getElementsByName(id)[0]||(/^(top)?$/i.test(id)?document.documentElement:null);};\
+const find=(id)=>document.getElementById(id)||\
+[...document.getElementsByName(id)].find((n)=>n.localName==='a');\
+return find(name)||find(id)||(/^(top)?$/i.test(name)?document.documentElement:null);};\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
 const url=a.href,at=String(url).indexOf('#');\

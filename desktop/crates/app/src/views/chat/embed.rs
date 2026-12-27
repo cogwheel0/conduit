@@ -43,6 +43,7 @@ use conduit_protocol::{
     McpAppRef, methods,
 };
 use futures::StreamExt as _;
+use futures::channel::oneshot;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, AsyncWindowContext, Context, ElementId, FontWeight, Role, SharedString,
@@ -174,6 +175,8 @@ pub struct EmbedView {
     app_id: Option<String>,
     /// The app finished its handshake.
     started: bool,
+    /// The chat was told that this page or this run of the app is shown.
+    told: bool,
     /// The app was last told of a dark theme (first as it opens).
     dark: bool,
     _theme: Subscription,
@@ -217,6 +220,7 @@ impl EmbedView {
             guard: None,
             app_id: None,
             started: false,
+            told: false,
             dark: false,
             _theme: cx.observe_global::<ConduitTheme>(|this, cx| this.tell_theme(cx)),
             _page: None,
@@ -301,17 +305,50 @@ impl EmbedView {
         }
     }
 
-    /// Its web view is there, and takes its room with the next frame. An app
-    /// may still not start: until it does, it only waits.
-    pub(super) fn opened(&mut self, cx: &mut Context<Self>) {
+    /// Its web view is there, and takes its room with the next frame. A page
+    /// held to rules loads once those are set, and goes where they are `refused`
+    /// ([`InlineWebView::refused`]). An app may still not start: until it does,
+    /// it only waits.
+    pub(super) fn opened(
+        &mut self,
+        refused: Option<oneshot::Receiver<()>>,
+        cx: &mut Context<Self>,
+    ) {
         self.state = State::Open;
-        if self.embed.kind != EmbedKind::McpApp {
-            self.tell_shown(cx);
+        self.told = false;
+        self._held = refused.map(|refused| {
+            cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    let refused = refused.await.is_ok();
+                    let _ = this.update(cx, |s, cx| {
+                        if refused {
+                            s.drop_view();
+                            s._page = None;
+                            s.failed(cx);
+                        } else {
+                            s.loads(cx);
+                        }
+                    });
+                },
+            )
+        });
+        if self._held.is_none() {
+            self.loads(cx);
         }
         cx.notify();
     }
 
-    fn tell_shown(&self, cx: &mut Context<Self>) {
+    fn loads(&mut self, cx: &mut Context<Self>) {
+        if self.embed.kind != EmbedKind::McpApp {
+            self.tell_shown(cx);
+        }
+    }
+
+    /// Once: somebody may have gone back to the chat's end since.
+    fn tell_shown(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.told, true) {
+            return;
+        }
         let _ = self
             .store
             .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
@@ -490,21 +527,9 @@ impl EmbedView {
                     drop(tx);
                     let _ = (document, target, rule);
                 }
-                self._held = view.refused().map(|refused| {
-                    cx.spawn(
-                        async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                            if refused.await.is_ok() {
-                                let _ = this.update(cx, |s, cx| {
-                                    s.drop_view();
-                                    s._page = None;
-                                    s.failed(cx);
-                                });
-                            }
-                        },
-                    )
-                });
+                let refused = view.refused();
                 self.view = Some(view);
-                self.opened(cx);
+                self.opened(refused, cx);
                 self._page = Some(cx.spawn_in(
                     window,
                     async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -583,7 +608,7 @@ impl EmbedView {
             // Which only the chat can bring into view: a page shown whole has
             // nothing to scroll. By the same click, and within the page.
             Some(PageMessage::Part(top)) => {
-                let Some(view) = self.view.clone().filter(|_| self.user_activated()) else {
+                let Some(view) = self.view.clone().filter(|_| self.led_to_part()) else {
                     return;
                 };
                 let y = view.top() + px(top.clamp(0., self.height));
@@ -603,6 +628,18 @@ impl EmbedView {
             self.view
                 .as_ref()
                 .is_some_and(|v| super::web_guard::take_activation(v.webview()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// [`Self::user_activated`], for a part of the page.
+    fn led_to_part(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.view
+                .as_ref()
+                .is_some_and(|v| super::web_guard::take_activation_for_part(v.webview()))
         }
         #[cfg(not(target_os = "macos"))]
         false
@@ -711,9 +748,7 @@ impl EmbedView {
             }
             McpAppEventKind::Resize => {
                 if let Some(h) = event.height {
-                    if !self.started {
-                        self.tell_shown(cx);
-                    }
+                    self.tell_shown(cx);
                     self.height = (h as f32).clamp(APP_MIN_HEIGHT, APP_MAX_HEIGHT);
                     cx.notify();
                 }
@@ -1112,6 +1147,7 @@ mod tests {
             (vec![Kind::Started, Kind::Closed], 1),
             (vec![Kind::Started, Kind::Resize, Kind::Resize], 1),
             (vec![Kind::Resize], 1),
+            (vec![Kind::Resize, Kind::Resize, Kind::Started], 1),
         ] {
             let daemon = FakeDaemon::new();
             let subscribe: Subscribe = Rc::new(|_, _| {});
@@ -1135,7 +1171,7 @@ mod tests {
             let view = cx.new(|cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
             view.update(cx, |v, cx| {
                 v.app_id = Some("app-1".into());
-                v.opened(cx);
+                v.opened(None, cx);
             });
             for kind in &kinds {
                 let event = McpAppEvent {

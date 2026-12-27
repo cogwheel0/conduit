@@ -151,7 +151,7 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
         let page = transcript
             .read_with(cx, |t, cx| t.embed_views(cx))
             .remove(0);
-        page.update(cx, |p, cx| p.opened(cx));
+        page.update(cx, |p, cx| p.opened(None, cx));
         cx.run_until_parked();
     };
     settle(&transcript, cx);
@@ -210,6 +210,44 @@ fn a_page_that_could_not_be_opened_leaves_the_following(cx: &mut TestAppContext)
             "the premise"
         );
         assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+    }
+}
+
+/// A page held to rules is loaded, and the chat stops following, only once they
+/// are set. Where they can't be, the page goes, and the chat goes on.
+#[gpui_kit::test]
+fn a_page_whose_rules_are_refused_leaves_the_following(cx: &mut TestAppContext) {
+    let mut last = answer("a1", 40, &[]);
+    last.blocks.push(MessageBlockDto {
+        embeds: Some(vec![
+            serde_json::from_value(serde_json::json!({
+                "kind": "html", "source": "<h1>Tide board</h1>",
+            }))
+            .unwrap(),
+        ]),
+        ..empty_block(MessageBlockKind::Embeds)
+    });
+    let (_, transcript, cx, _) = open_with(vec![message("u1", "user", "The board?"), last], cx);
+    settle(&transcript, cx);
+    let page = transcript
+        .read_with(cx, |t, cx| t.embed_views(cx))
+        .remove(0);
+    for refused in [true, false] {
+        let (answer, rules) = futures::channel::oneshot::channel();
+        page.update(cx, |p, cx| p.opened(Some(rules), cx));
+        cx.run_until_parked();
+        assert!(
+            transcript.read_with(cx, |t, _| t.follows_end()),
+            "nothing is loaded yet"
+        );
+        if refused {
+            answer.send(()).unwrap();
+        } else {
+            drop(answer);
+        }
+        cx.run_until_parked();
+        assert_eq!(page.read_with(cx, |p, _| p.failure().is_some()), refused);
+        assert_eq!(transcript.read_with(cx, |t, _| t.follows_end()), refused);
     }
 }
 
