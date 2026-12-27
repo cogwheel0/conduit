@@ -282,6 +282,7 @@ fn a_notification_is_not_posted_for_a_chat_seen_by_then(cx: &mut TestAppContext)
 
 /// macOS takes no notification (here there is none to give it to): the chat's
 /// next question, told by the server, shows its own banner.
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn an_alert_macos_refused_stands_for_no_other_question(cx: &mut TestAppContext) {
     let (daemon, stores, _view, vcx) = held(cx);

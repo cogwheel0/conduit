@@ -340,7 +340,8 @@ pub(super) fn posted(identifier: &str, cx: &mut App) {
 }
 
 /// macOS took no notification for the alert `identifier`. A banner that shows
-/// for its chat still stands for the chat's questions.
+/// for its chat still stands for the chat's questions. An earlier notification
+/// this one was to replace goes: nothing would take it away any more.
 #[cfg(target_os = "macos")]
 pub(super) fn refused(identifier: &str, cx: &mut App) {
     let banner = cx.try_global::<AppState>().is_some_and(|state| {
@@ -350,6 +351,7 @@ pub(super) fn refused(identifier: &str, cx: &mut App) {
             .any(|t| t.about.as_deref() == Some(identifier))
     });
     if !banner {
+        withdraw(identifier, cx);
         (cx.default_global::<WaitingQuestions>().0).refused(identifier);
     }
 }
