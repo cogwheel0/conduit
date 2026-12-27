@@ -20,6 +20,8 @@ import 'dart:io' show Platform;
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
+    show ServerSpeechProvider;
 import 'package:conduit_core/services/settings_service.dart' show TtsEngine;
 import 'package:conduit_core/voice/voice_events.dart';
 
@@ -109,8 +111,12 @@ abstract interface class VoiceModeSpeech {
   });
 
   /// Begins a reply. [again]: the last one begun, from its beginning, by the
-  /// server and in the voice it had then. Throws when it can't be.
-  Future<void> startStreamingTts({bool again = false});
+  /// server and in the voice it had then. Throws when it can't be. [speaker]:
+  /// whose server says a new one; none, and the device does.
+  Future<void> startStreamingTts({
+    bool again = false,
+    ServerSpeechProvider? speaker,
+  });
 
   /// Feeds the accumulated reply; complete sentences start speaking.
   Future<void> feedStreamingText(String accumulatedText);
@@ -326,7 +332,10 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
     TtsEngine engine = TtsEngine.device,
   }) async => false;
   @override
-  Future<void> startStreamingTts({bool again = false}) async {}
+  Future<void> startStreamingTts({
+    bool again = false,
+    ServerSpeechProvider? speaker,
+  }) async {}
   @override
   Future<void> feedStreamingText(String accumulatedText) async {}
   @override

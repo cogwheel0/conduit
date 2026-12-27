@@ -28,6 +28,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 import 'dart:async';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt;
@@ -202,7 +204,10 @@ import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
-    show readAloudTextOfMessages, textToSpeechControllerProvider;
+    show
+        readAloudTextOfMessages,
+        shownAnswerModel,
+        textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import '../widgets/streaming_turn_footer.dart';
@@ -5489,8 +5494,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (!mounted) return false;
           // What the answer's own footer reads, from the app's transcript,
           // by the id it reads by: its response's last row.
+          final messages = ref.read(chatMessagesProvider);
           final text = readAloudTextOfMessages(
-            ref.read(chatMessagesProvider),
+            messages,
             messageIds,
             version: version,
           );
@@ -5498,7 +5504,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           unawaited(
             ref
                 .read(textToSpeechControllerProvider.notifier)
-                .toggleForMessage(messageId: messageIds.last, text: text),
+                .readShown(
+                  messageId: messageIds.last,
+                  owner: AnswerOwner.open(
+                    ref.read,
+                    model: shownAnswerModel(messages, messageIds.last, version),
+                  ),
+                  text: text,
+                ),
           );
           return true;
         },
