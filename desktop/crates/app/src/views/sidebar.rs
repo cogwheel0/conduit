@@ -3191,7 +3191,7 @@ impl SidebarView {
             .collect();
         let (time, spoken) = room
             .updated_at_ms
-            .map(|ms| dates::stamp(ms, now, &l))
+            .map(|ms| dates::room_stamp(ms, now, &l))
             .unwrap_or_default();
         let mut description = vec![l.hermes_room_bot_count(room.members.len() as i64)];
         if !spoken.is_empty() {
