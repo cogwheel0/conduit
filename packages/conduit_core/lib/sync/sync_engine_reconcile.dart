@@ -16,12 +16,19 @@ extension _Reconcile on SyncEngine {
     if (db == null || client == null || chatLocks == null || clock == null) {
       return null;
     }
+    final boxes = ref.read(draftBoxesProvider);
     return DeletionReconcile(
       client: client,
       db: db,
       locks: chatLocks,
       clock: clock,
       onPurged: ref.read(chatPurgesProvider).report,
+      boxHolds: (id) => boxes.holds(
+        ChatStorageIdentity(
+          rawId: id,
+          storage: ChatStorageKind.openWebUi,
+        ).scopedId,
+      ),
     );
   }
 

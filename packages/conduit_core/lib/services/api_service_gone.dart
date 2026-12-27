@@ -14,8 +14,12 @@ final class _GoneCheck {
   _GoneCheck.by404(this._api)
     : status = 404,
       reason = 'Not Found',
-      _question = (() async =>
-          _isOpenWebUiConfig(await _api._dio.get<dynamic>('/api/config')));
+      _question = ((session) async => _isOpenWebUiConfig(
+        await _api._dio.get<dynamic>(
+          '/api/config',
+          options: _api._withAuthSnapshot(Options(), session),
+        ),
+      ));
 
   /// For a read of one chat. Open WebUI answers that with 401 for a chat that
   /// is gone or not the account's, and else only for want of a session it
@@ -26,13 +30,10 @@ final class _GoneCheck {
   _GoneCheck.ofChat(this._api)
     : status = 401,
       reason = "We could not find what you're looking for :/",
-      _question = (() async {
+      _question = ((session) async {
         final pinned = await _api._dio.get<dynamic>(
           '/api/v1/chats/pinned',
-          options: _api._withAuthSnapshot(
-            Options(),
-            _api.captureAuthSnapshot(),
-          ),
+          options: _api._withAuthSnapshot(Options(), session),
         );
         return pinned.data is List;
       });
@@ -43,8 +44,9 @@ final class _GoneCheck {
   final int status;
   final String reason;
 
-  /// Asks what the server answers only when [status] would mean "gone".
-  final Future<bool> Function() _question;
+  /// Asks, as a session, what the server answers only when [status] would mean
+  /// "gone".
+  final Future<bool> Function(ApiAuthSnapshot session) _question;
 
   /// Marks an answer in the server's words that it did not give itself.
   static const _workedOut = 'goneWorkedOut';
@@ -54,7 +56,7 @@ final class _GoneCheck {
 
   /// The question on its way, and the one that follows it.
   Future<bool>? _asked;
-  Future<bool>? _next;
+  ({ApiAuthSnapshot session, Future<bool> answer})? _next;
 
   /// Runs [send], which reads, or makes something new. A proxy's [status] comes out as Open WebUI's own when the
   /// question is answered, a second try gets the same, and the question is
@@ -66,7 +68,7 @@ final class _GoneCheck {
   Future<T> sure<T>(Future<T> Function() send) async {
     final session = _api.captureAuthSnapshot();
     Future<bool> answered() async =>
-        await _answered() && _api.authSnapshotIsCurrent(session);
+        await _answered(session) && _api.authSnapshotIsCurrent(session);
     try {
       return await send();
     } on DioException catch (error) {
@@ -116,22 +118,28 @@ final class _GoneCheck {
   bool _inDoubt(DioException error) =>
       error.response?.statusCode == status && !isOpenWebUiError(error.response);
 
-  /// Whether the question is answered, asked after this call: an earlier
-  /// answer says nothing of the moment of the error. Those who come while a
-  /// question is on its way share the next.
-  Future<bool> _answered() {
-    if (_asked case final asked?) {
-      return _next ??= asked.then((_) {
-        _next = null;
-        return _ask();
-      });
+  /// Whether the question is answered, asked after this call as [session]: an
+  /// earlier answer says nothing of the moment of the error. Those who come
+  /// while a question is on its way share the next. Nothing is asked once
+  /// another session has taken over.
+  Future<bool> _answered(ApiAuthSnapshot session) {
+    final asked = _asked;
+    if (asked == null) return _ask(session);
+    if (_next case final next? when _api.authSnapshotIsCurrent(next.session)) {
+      return next.answer;
     }
-    return _ask();
+    final answer = asked.then((_) {
+      if (_next?.session == session) _next = null;
+      return _ask(session);
+    });
+    _next = (session: session, answer: answer);
+    return answer;
   }
 
-  Future<bool> _ask() => _asked = () async {
+  Future<bool> _ask(ApiAuthSnapshot session) => _asked = () async {
     try {
-      return await _question().timeout(_patience);
+      if (!_api.authSnapshotIsCurrent(session)) return false;
+      return await _question(session).timeout(_patience);
     } catch (_) {
       return false;
     } finally {

@@ -3,9 +3,16 @@ import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/missing_chats.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
@@ -16,6 +23,7 @@ import 'package:conduit_core/sync/sync_api_client.dart' show ChatSeemsGone;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../support/chat_app.dart';
@@ -741,6 +749,67 @@ void main() {
         check(await kept()).equals(3);
       }),
     );
+
+    for (final (what, attach) in <(String, void Function(ProviderContainer))>[
+      (
+        'a file waits',
+        (container) => container
+            .read(attachedFilesProvider.notifier)
+            .addRemoteFile(
+              FileInfo(
+                id: 'f1',
+                filename: 'tides.pdf',
+                originalFilename: 'tides.pdf',
+                size: 3,
+                mimeType: 'application/pdf',
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            ),
+      ),
+      (
+        'a note waits',
+        (container) => container
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'n1', displayName: 'Tides'),
+      ),
+    ]) {
+      test(
+        'a chat that only seems gone stays while $what in its message box',
+        () => signedIn((app, sync) async {
+          server.deleteChat('own-3');
+          client
+            ..gone.add('own-3')
+            ..behindProxy = true;
+          final chats = app.container.read(activeConversationProvider.notifier);
+          final chat = withChatStorageProvenance(
+            Conversation(
+              id: 'own-3',
+              title: 'own 3',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+            ChatStorageKind.openWebUi,
+          );
+          chats.set(chat);
+          attach(app.container);
+          chats.set(null);
+          // The composer shows both.
+          app.container
+            ..read(attachedFilesProvider)
+            ..read(contextAttachmentsProvider);
+
+          await app.engine.reconcileNow();
+          check(await db.chatsDao.getChat('own-3')).isNotNull();
+
+          app.container
+              .read(draftBoxesProvider)
+              .forget(conversationScopedId(chat));
+          await app.engine.reconcileNow();
+          check(await db.chatsDao.getChat('own-3')).isNull();
+        }),
+      );
+    }
 
     test(
       'a note deleted here as the sync begins is none that this device lacks',

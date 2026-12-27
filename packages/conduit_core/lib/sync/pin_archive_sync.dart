@@ -26,8 +26,9 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// list leaves out (unpinned or archived elsewhere, or another user's chat,
 /// which keeps its owner's pin). Counts a complete reading could not bring
 /// together are not read for again while every cycle sees them unchanged
-/// ([PullFetchMemo.archivedCountsUnsettled]); a read that failed or a write
-/// held back leaves them to the next cycle.
+/// ([PullFetchMemo.archivedCountsUnsettled]), and only now and then while a
+/// chat in doubt seems gone without the server's word; a read that failed or a
+/// write held back leaves them to the next cycle.
 ///
 /// Nothing read is written over a chat changed here after the first request
 /// ([ChatsDao.envelopeChangedSince], checked under the chat's lock), or after
@@ -142,8 +143,11 @@ Future<int> syncServerPinsAndArchives({
     }
   }
 
+  var unsure = false;
+
   /// Reads chat [id] and takes its copy. False when the read failed and may
-  /// not next time; a chat the server no longer has leaves nothing to do.
+  /// not next time; a chat the server no longer has leaves nothing to do, and
+  /// one that only seems gone leaves it [unsure].
   Future<bool> adopt(String id) async {
     final Map<String, dynamic>? raw;
     try {
@@ -154,7 +158,7 @@ Future<int> syncServerPinsAndArchives({
       try {
         gone = !await client.probeChatExists(id);
       } on ChatSeemsGone {
-        gone = true;
+        gone = unsure = true;
       } catch (_) {
         gone = false;
       }
@@ -196,7 +200,11 @@ Future<int> syncServerPinsAndArchives({
     }
     final here = archivedHere();
     if (settled && here != archivedOnServer) {
-      memo?.noteArchivedCountsUnsettled(archivedOnServer!, here);
+      memo?.noteArchivedCountsUnsettled(
+        archivedOnServer!,
+        here,
+        unsure: unsure,
+      );
     }
   }
 

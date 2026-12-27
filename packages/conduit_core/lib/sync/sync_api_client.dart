@@ -419,14 +419,16 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
 
   @override
   Future<bool> probeChatExists(String id) async {
-    // §7.5 reconcile-only: 404 (getChatRaw -> null) AND the vendored
-    // normal-user 401 NOT_FOUND both mean "gone". Any other failure rethrows
-    // so the reconcile loop skips (does NOT purge) this candidate this run.
+    // §7.5 reconcile-only: 404 AND the vendored normal-user 401 NOT_FOUND both
+    // mean "gone". Any other failure rethrows so the reconcile loop skips
+    // (does NOT purge) this candidate this run.
     try {
-      final resp = await api.getChatRaw(id, authSnapshot: _session);
-      return resp != null;
+      await api.readChatRaw(id, authSnapshot: _session);
+      return true;
     } on DioException catch (e) {
-      if (!saysChatIsGone(e.response)) rethrow;
+      final notFound =
+          e.response?.statusCode == 404 && isOpenWebUiError(e.response);
+      if (!notFound && !saysChatIsGone(e.response)) rethrow;
       if (onlySeemsGone(e.response)) throw const ChatSeemsGone();
       return false;
     }

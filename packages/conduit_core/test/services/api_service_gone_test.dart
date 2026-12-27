@@ -8,7 +8,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
+import 'package:conduit_core/sync/sync_api_client.dart'
+    show ApiSyncApiClient, ChatSeemsGone, saysChatIsGone;
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -41,6 +42,14 @@ final class _Server implements HttpClientAdapter {
   /// What the second try of a request gets.
   int second = 404;
 
+  /// Runs as a request arrives, before its answer.
+  void Function()? meanwhile;
+
+  /// What the reads of a chat get, one after the other, the last one again
+  /// and again, and whether in the server's words. The questions between them
+  /// are all answered then.
+  List<({int status, bool own})>? reads;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -55,9 +64,11 @@ final class _Server implements HttpClientAdapter {
     );
     next.complete();
     next = Completer<void>();
+    meanwhile?.call();
+    final question = Completer<bool>();
     if (path == '/api/config' || path == '/api/v1/chats/pinned') {
-      final question = Completer<bool>();
       questions.add(question);
+      if (reads != null) question.complete(true);
       return !await question.future
           ? _page()
           : _json(
@@ -65,6 +76,16 @@ final class _Server implements HttpClientAdapter {
                   ? '{"status":true,"version":"0.14.2","features":{}}'
                   : '[]',
             );
+    }
+    if (reads case final reads?) {
+      final read = reads.length > 1 ? reads.removeAt(0) : reads.single;
+      status = read.status;
+      reason = !read.own
+          ? null
+          : status == 401
+          ? "We could not find what you're looking for :/"
+          : 'Not Found';
+      return _page();
     }
     if (path.startsWith('/api/v1/folders/') && folderWrites != null) {
       return _json('{"id":"f1","write_access":$folderWrites}');
@@ -189,6 +210,22 @@ void main() {
     await deleted;
     await asked(2);
   });
+
+  for (final (what, status, read)
+      in <(String, int, Future<Object?> Function())>[
+        ('a 404', 404, () => api.feedbackExists('one')),
+        ("a chat's 401", 401, () => api.getChatRaw('one')),
+      ]) {
+    test('$what that comes back to another account asks nothing', () async {
+      server
+        ..status = status
+        ..meanwhile = () => api.updateAuthToken('another-invented-token');
+      await check(read()).throws<DioException>(saysNothing);
+      await pumpEventQueue();
+      check(server.asked).deepEquals(['one']);
+      check(server.tokens).deepEquals(['Bearer invented-token']);
+    });
+  }
 
   test('what a second try leaves running is not held to its account', () async {
     final later = Completer<void>();
@@ -355,6 +392,40 @@ void main() {
       await gone;
       check(server.tokens.toSet())
           .deepEquals({'Bearer ${token(1)}', 'Bearer ${token(2)}'});
+    });
+
+    test('is gone for certain only in the words of the server, whatever a '
+        'proxy makes of the reads', () async {
+      Future<String> says(List<({int status, bool own})> reads) async {
+        server.reads = [...reads];
+        try {
+          return await ApiSyncApiClient(
+                api,
+                ownsDatabase: (_) => true,
+              ).probeChatExists('one')
+              ? 'there'
+              : 'gone';
+        } on ChatSeemsGone {
+          return 'seems gone';
+        } on DioException catch (error) {
+          return '${error.response?.statusCode}';
+        }
+      }
+
+      const answers = {
+        "proxy's 401": (status: 401, own: false),
+        "proxy's 404": (status: 404, own: false),
+        "server's 401": (status: 401, own: true),
+        "server's 404": (status: 404, own: true),
+      };
+      for (final MapEntry(key: one, value: first) in answers.entries) {
+        for (final MapEntry(key: two, value: second) in answers.entries) {
+          check(
+            because: '$one, then $two',
+            await says([first, second]),
+          ).equals(first.own || second.own ? 'gone' : 'seems gone');
+        }
+      }
     });
 
     test('asks nothing when the server gives its own reason', () async {

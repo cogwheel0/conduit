@@ -102,28 +102,40 @@ mixin _ChatsRawApi on _ApiServiceBase {
   /// A caller that already authorized this read for one account passes the
   /// [authSnapshot] it captured, so a token change that lands before the
   /// request is sent cannot read another account's chat with the new bearer.
+  ///
+  /// The null doesn't say whether the 404 was the server's or worked out behind
+  /// a proxy. [readChatRaw] does.
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    DebugLogger.log('fetch-raw', scope: 'api/chat', data: {'id': id});
     try {
-      final response = await _chatGone.sure(
-        () => sureOf404(
-          () => _dio.get(
-            '/api/v1/chats/$id',
-            options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
-          ),
-        ),
-      );
-      return await _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
+      return await readChatRaw(id, authSnapshot: authSnapshot);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
         return null;
       }
       rethrow;
     }
+  }
+
+  /// [getChatRaw] with its 404 thrown as its 401 is, so that a chat that only
+  /// seems gone ([onlySeemsGone]) is told from one that is.
+  Future<Map<String, dynamic>> readChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('fetch-raw', scope: 'api/chat', data: {'id': id});
+    final response = await _chatGone.sure(
+      () => sureOf404(
+        () => _dio.get(
+          '/api/v1/chats/$id',
+          options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
+        ),
+      ),
+    );
+    return _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
   }
 
   /// POST `/api/v1/chats/{id}/fork` body `{message_id: messageId}` — the raw

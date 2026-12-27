@@ -2887,6 +2887,35 @@ void main() {
           .equals(1);
     });
 
+    test('a chat that only seems gone is read for again: by the next pull, '
+        'then less and less often', () async {
+      var clock = 0;
+      pull = PullSync(
+        client: client,
+        db: db,
+        locks: locks,
+        readerAccountId: () => FakeOpenWebUiServer.userId,
+        fetchMemo: PullFetchMemo(elapsedMs: () => clock),
+      );
+      await seedOlderAndNewer(olderArchived: true);
+      server.toggleArchive('older');
+      client.failChatIds.add('older');
+      client.seemsGoneIds.add('older');
+      const min = 60000;
+      final asked = <int>[];
+      for (; clock <= 200 * min; clock += min) {
+        client.chatFetchStarts.clear();
+        await pull.run();
+        if (client.chatFetchStarts.contains('older')) asked.add(clock ~/ min);
+      }
+      check(asked).deepEquals([0, 1, 6, 16, 36, 76, 136, 196]);
+      client.failChatIds.clear();
+      client.seemsGoneIds.clear();
+      clock = 256 * min;
+      await pull.run();
+      check((await older()).archived).isFalse();
+    });
+
     // Qodo #1206: an older shared chat, stored with no owner, lost its pin.
     test("another user's chat keeps its owner's pin, its owner stored or "
         'not', () async {

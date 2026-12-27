@@ -120,14 +120,20 @@ class DeletionReconcile {
     required ConversationLocks locks,
     required SyncClock clock,
     void Function(String chatId)? onPurged,
+    bool Function(String chatId)? boxHolds,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
-       _onPurged = onPurged;
+       _onPurged = onPurged,
+       _boxHolds = boxHolds;
 
   /// Told of each chat purged, for what else holds something of it.
   final void Function(String chatId)? _onPurged;
+
+  /// Whether files, web pages, notes or knowledge wait in a chat's message box,
+  /// which holds them in memory.
+  final bool Function(String chatId)? _boxHolds;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -451,6 +457,7 @@ class DeletionReconcile {
   /// Whether chat [id] has something here that the server never got: a change
   /// or a message still to be sent or set aside, or input not sent.
   Future<bool> _holdsUnsent(String id) async {
+    if (_boxHolds?.call(id) ?? false) return true;
     if ((await _db.chatsDao.getChat(id))?.dirty ?? false) return true;
     final waiting = _db.select(_db.outboxOps)
       ..where((t) => t.chatId.equals(id))

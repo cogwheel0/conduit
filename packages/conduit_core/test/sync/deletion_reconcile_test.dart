@@ -136,6 +136,7 @@ void main() {
   late FakeSyncClock clock;
   late DeletionReconcile reconcile;
   late List<String> purgedIds;
+  late Set<String> inBox;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
@@ -144,12 +145,14 @@ void main() {
     locks = ConversationLocks();
     clock = FakeSyncClock()..now = 1_000_000;
     purgedIds = <String>[];
+    inBox = {};
     reconcile = DeletionReconcile(
       client: client,
       db: db,
       locks: locks,
       clock: clock,
       onPurged: purgedIds.add,
+      boxHolds: inBox.contains,
     );
   });
 
@@ -494,6 +497,7 @@ void main() {
               updatedAt: 60,
             ),
           ),
+          ('files or notes in its message box', (_) async => inBox.add('ghost')),
           (
             'a recording',
             (db) => db
