@@ -10517,7 +10517,7 @@
   "@accountsAddressConfirmTitle": {
     "description": "Title of the confirmation shown before a new address of a saved Open WebUI server, on a host none of its addresses uses, is checked with what is saved for the server."
   },
-  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it what is saved here for the server: an account's session, and its address's custom headers and client certificate, if there are any. Continue only if you trust this address.",
+  "accountsAddressConfirmMessage": "To check that {host} is this server, Conduit sends it whatever of this is saved here for the server: an account's session, and its address's custom headers and client certificate. Continue only if you trust this address.",
   "@accountsAddressConfirmMessage": {
     "description": "Body of the confirmation shown before a new address of a saved Open WebUI server gets a saved account's session, or the custom headers or client certificate of the server's address, to check that it reaches the same server. It is shown for each of them alone, too. {host} is the new address's host name, with its port when it has one.",
     "placeholders": {

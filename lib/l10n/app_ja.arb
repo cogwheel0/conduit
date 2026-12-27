@@ -6538,7 +6538,7 @@
   "accountsRemoveAddress": "アドレスを削除",
   "accountsRemoveAddressMessage": "Conduit はこのアドレスを試さなくなります。アカウントはサインインしたままです。",
   "accountsAddressConfirmTitle": "このアドレスを確認しますか？",
-  "accountsAddressConfirmMessage": "{host} がこのサーバーであることを確かめるため、Conduit はこのサーバー用にこのデバイスに保存されているもの（アカウントのセッションと、アドレスにカスタムヘッダーやクライアント証明書がある場合はそれら）をそこへ送信します。このアドレスを信頼できる場合のみ続行してください。",
+  "accountsAddressConfirmMessage": "{host} がこのサーバーであることを確かめるため、Conduit は次のうちこのサーバー用にこのデバイスに保存されているものをそこへ送信します：アカウントのセッション、アドレスのカスタムヘッダーとクライアント証明書。このアドレスを信頼できる場合のみ続行してください。",
   "accountsAddressConfirmAction": "アドレスを確認",
   "serverHttpsOfferTitle": "https を使用しますか？",
   "serverHttpsOfferMessage": "このサーバーは {address} で応答します。メッセージの送信と画像の表示はこのアドレスでのみ行え、サインイン情報は暗号化されて送信されます。",

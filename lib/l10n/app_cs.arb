@@ -6844,7 +6844,7 @@
   "accountsRemoveAddress": "Odebrat adresu",
   "accountsRemoveAddressMessage": "Conduit přestane tuto adresu zkoušet. Vaše účty zůstanou přihlášené.",
   "accountsAddressConfirmTitle": "Ověřit tuto adresu?",
-  "accountsAddressConfirmMessage": "Aby Conduit ověřil, že {host} je tento server, pošle mu to, co je zde pro server uloženo: relaci účtu a případné vlastní hlavičky a klientský certifikát jeho adresy. Pokračujte, jen pokud této adrese důvěřujete.",
+  "accountsAddressConfirmMessage": "Aby Conduit ověřil, že {host} je tento server, pošle mu to, co je z následujícího zde pro server uloženo: relaci účtu a vlastní hlavičky a klientský certifikát jeho adresy. Pokračujte, jen pokud této adrese důvěřujete.",
   "accountsAddressConfirmAction": "Ověřit adresu",
   "serverHttpsOfferTitle": "Použít https?",
   "serverHttpsOfferMessage": "Tento server odpovídá na adrese {address}. Jen tam lze odesílat zprávy a zobrazovat obrázky a vaše přihlášení se přenáší šifrovaně.",

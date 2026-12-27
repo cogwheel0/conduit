@@ -4703,7 +4703,7 @@
   "accountsRemoveAddress": "Adres verwijderen",
   "accountsRemoveAddressMessage": "Conduit probeert dit adres niet meer. Je accounts blijven ingelogd.",
   "accountsAddressConfirmTitle": "Dit adres controleren?",
-  "accountsAddressConfirmMessage": "Om te controleren of {host} deze server is, stuurt Conduit ernaartoe wat hier voor de server is opgeslagen: de sessie van een account en, als die er zijn, de aangepaste headers en het clientcertificaat van het adres. Ga alleen verder als je dit adres vertrouwt.",
+  "accountsAddressConfirmMessage": "Om te controleren of {host} deze server is, stuurt Conduit ernaartoe wat hiervan hier voor de server is opgeslagen: de sessie van een account en de aangepaste headers en het clientcertificaat van het adres. Ga alleen verder als je dit adres vertrouwt.",
   "accountsAddressConfirmAction": "Adres controleren",
   "serverHttpsOfferTitle": "https gebruiken?",
   "serverHttpsOfferMessage": "Deze server antwoordt op {address}. Alleen daar kun je berichten versturen en afbeeldingen bekijken, en gaat je aanmelding versleuteld over het netwerk.",

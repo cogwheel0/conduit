@@ -4704,7 +4704,7 @@
   "accountsRemoveAddress": "Adresse entfernen",
   "accountsRemoveAddressMessage": "Conduit versucht diese Adresse nicht mehr. Deine Konten bleiben angemeldet.",
   "accountsAddressConfirmTitle": "Diese Adresse prüfen?",
-  "accountsAddressConfirmMessage": "Um zu prüfen, ob {host} dieser Server ist, schickt Conduit dorthin, was hier für den Server gespeichert ist: die Sitzung eines Kontos und, falls vorhanden, die benutzerdefinierten Header und das Clientzertifikat seiner Adresse. Fahre nur fort, wenn du dieser Adresse vertraust.",
+  "accountsAddressConfirmMessage": "Um zu prüfen, ob {host} dieser Server ist, schickt Conduit dorthin, was davon hier für den Server gespeichert ist: die Sitzung eines Kontos sowie die benutzerdefinierten Header und das Clientzertifikat seiner Adresse. Fahre nur fort, wenn du dieser Adresse vertraust.",
   "accountsAddressConfirmAction": "Adresse prüfen",
   "serverHttpsOfferTitle": "https verwenden?",
   "serverHttpsOfferMessage": "Dieser Server antwortet unter {address}. Nur dort lassen sich Nachrichten senden und Bilder anzeigen, und deine Anmeldung wird verschlüsselt übertragen.",
