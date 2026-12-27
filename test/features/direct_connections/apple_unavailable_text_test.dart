@@ -61,6 +61,11 @@ void main() {
         false,
         l10n.applePccNotReady,
       ),
+      (
+        'The Apple Private Cloud Compute daily usage limit has been reached.',
+        false,
+        l10n.applePccQuotaReached,
+      ),
     ]) {
       check(because: sentence, bridge).contains('"$sentence"');
       check(say(sentence, onDevice: onDevice)).equals(expected);

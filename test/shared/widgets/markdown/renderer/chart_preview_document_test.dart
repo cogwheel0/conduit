@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,10 +39,8 @@ void main() {
       failure: "Entwurf d'essai </script>: {error}",
     );
 
-    expect(
-      document,
-      contains(r""""Entwurf d'essai <\/script>: {error}".split('{error}')"""),
-    );
+    check(document)
+        .contains(r""""Entwurf d'essai <\/script>: {error}".split('{error}')""");
   });
 
   test('adds the fallback canvas when preview markup has none', () {

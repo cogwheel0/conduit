@@ -3118,9 +3118,7 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
           )
         : _buildError(
             context,
-            _renderError ??
-                l10n?.mermaidRenderFailed ??
-                "Couldn't draw this Mermaid diagram.",
+            l10n?.mermaidRenderFailed ?? "Couldn't draw this Mermaid diagram.",
           );
 
     if (widget.allowFullscreen && widget.onRequestFullscreen != null) {
@@ -3166,12 +3164,14 @@ class _MermaidDiagramState extends State<MermaidDiagram> {
     );
   }
 
-  Widget _buildError(BuildContext context, Object error) {
+  /// [sentence], and what the parser said: it names the line that is wrong.
+  Widget _buildError(BuildContext context, String sentence) {
+    final said = _renderError;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(Spacing.md),
         child: SelectableText(
-          '$error',
+          said == null ? sentence : '$sentence\n$said',
           magnifierConfiguration: nativeIosTextMagnifierConfiguration,
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: Theme.of(context).colorScheme.error),

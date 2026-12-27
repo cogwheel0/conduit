@@ -24,5 +24,7 @@ String appleUnavailableText(
     l10n.applePccNotInBuild,
   'Apple Private Cloud Compute is not ready on this device.' =>
     l10n.applePccNotReady,
+  'The Apple Private Cloud Compute daily usage limit has been reached.' =>
+    l10n.applePccQuotaReached,
   _ => onDevice ? l10n.appleOnDeviceUnavailable : l10n.applePccUnavailable,
 };

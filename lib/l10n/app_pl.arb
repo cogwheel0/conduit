@@ -11181,11 +11181,56 @@
   "mermaidZoomOut": "Pomniejsz",
   "mermaidResetPosition": "Przywróć położenie diagramu",
   "chartRenderFailed": "Nie udało się narysować tego wykresu: {error}",
+  "@chartRenderFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "pdfFirstPagePreview": "Podgląd pierwszej strony: {title}",
+  "@pdfFirstPagePreview": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "pdfOpen": "Otwórz PDF: {title}",
+  "@pdfOpen": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "pdfLoadFailed": "Nie udało się wczytać PDF: {title}",
+  "@pdfLoadFailed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "pdfLoading": "Wczytywanie PDF: {title}",
+  "@pdfLoading": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "pdfPagePosition": "Strona {page} z {count}",
+  "@pdfPagePosition": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "pdfNoPages": "Brak stron do wyświetlenia.",
   "hermesDashboardHeadersUnsupported": "Logowanie do panelu nie może wysyłać własnych nagłówków na tym urządzeniu. Użyj natywnego PKCE lub usuń nagłówki.",
   "ttsVoicePersonal": "Głos osobisty",

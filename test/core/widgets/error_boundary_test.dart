@@ -64,6 +64,7 @@ void main() {
       for (final (locale, language) in const [
         (Locale('de', 'AT'), Locale('de')),
         (Locale('sw'), Locale('en')),
+        (Locale('zh', 'TW'), Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')),
       ]) {
         platform.localesTestValue = [locale];
         // No app around it: the fallback may stand in for the app itself.

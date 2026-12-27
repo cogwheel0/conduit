@@ -10,6 +10,7 @@ import '../services/enhanced_error_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../core/services/haptic_service.dart';
+import '../../core/utils/current_localizations.dart';
 
 void installConduitErrorWidgetBuilder() {
   ErrorWidget.builder = (details) => ConduitFriendlyErrorView(details: details);
@@ -28,10 +29,7 @@ class ConduitFriendlyErrorView extends StatelessWidget {
     // words are in the device's language, not in the one chosen in the app.
     final platform = WidgetsBinding.instance.platformDispatcher;
     final sentence = lookupAppLocalizations(
-      basicLocaleListResolution(
-        platform.locales,
-        AppLocalizations.supportedLocales,
-      ),
+      resolveCurrentAppLocale(platform.locales) ?? const Locale('en'),
     ).errorMessage;
     final dark = platform.platformBrightness == Brightness.dark;
     final background = dark ? const Color(0xFF111214) : const Color(0xFFF7F7F8);

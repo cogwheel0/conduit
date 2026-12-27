@@ -184,7 +184,12 @@ String ttsVoiceIdFor(TtsEngine engine, Map<String, dynamic> voice) {
 }
 
 String ttsVoiceNameFor(AppLocalizations l10n, Map<String, dynamic> voice) {
+  // The iPhone's bridge puts a voice's kind after its name, in English. The
+  // line under it says the kind.
+  final ofAKind =
+      voice['isPersonalVoice'] == true || voice['isNoveltyVoice'] == true;
   final raw =
+      (ofAKind ? _cleanVoiceValue(voice['name']) : null) ??
       _cleanVoiceValue(voice['displayName']) ??
       _cleanVoiceValue(voice['name']) ??
       _cleanVoiceValue(voice['id']) ??
