@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'markdown_preprocessor.dart';
+import 'markup_blocks.dart';
+import 'next_in_text.dart';
 
 /// Parsed representation of one tool call emitted as a `<details type="tool_calls" ...>` block
 class ToolCallEntry {
@@ -38,6 +40,12 @@ class ToolCallsContent {
 
 /// Utility to parse `<details type="tool_calls">` blocks from content.
 class ToolCallsParser {
+  static final _otherDetailsBlocks = [
+    MarkupBlock(
+      RegExp(r'<details(?!\s+type="tool_calls")'),
+      closing: '</details>',
+    ),
+  ];
   static final RegExp _summaryBlockPattern = RegExp(
     r'^\s*<summary>[\s\S]*?</summary>\s*',
     caseSensitive: false,
@@ -62,6 +70,8 @@ class ToolCallsParser {
   static List<ToolCallsSegment>? segments(String content) {
     if (content.isEmpty || !content.contains('<details')) return null;
 
+    final opens = NextInText(content, '<details');
+    final closes = NextInText(content, '</details>');
     final segs = <ToolCallsSegment>[];
     int index = 0;
 
@@ -99,17 +109,15 @@ class ToolCallsParser {
       int depth = 1;
       int i = openEnd + 1;
       while (i < content.length && depth > 0) {
-        final nextOpen = content.indexOf('<details', i);
-        final nextClose = content.indexOf('</details>', i);
-        if (nextClose == -1 && nextOpen == -1) break;
-        if (nextOpen != -1 && (nextClose == -1 || nextOpen < nextClose)) {
+        final nextOpen = opens.from(i);
+        final nextClose = closes.from(i);
+        if (nextClose == nextOpen) break; // Neither is there.
+        if (nextOpen < nextClose) {
           depth++;
           i = nextOpen + 8; // '<details'
         } else {
           depth--;
-          i = (nextClose != -1)
-              ? nextClose + 10
-              : content.length; // '</details>'
+          i = nextClose + 10; // '</details>'
         }
       }
 
@@ -213,14 +221,7 @@ class ToolCallsParser {
         String cleaned = text;
         if (text.contains('<details') && text.contains('tool_calls')) {
           // Remove any embedded tool_calls blocks that may have slipped into text
-          cleaned = text.replaceAll(
-            RegExp(
-              r'<details\s+type=\"tool_calls\"[^>]*>[\s\S]*?<\/details>',
-              multiLine: true,
-              dotAll: true,
-            ),
-            '',
-          );
+          cleaned = withoutBlocks(text, toolCallBlocks);
         }
         cleaned = cleaned.trim();
         if (cleaned.isNotEmpty) buf.write(cleaned);
@@ -314,14 +315,7 @@ class ToolCallsParser {
         String cleaned = text;
         if (text.contains('<details')) {
           // Keep the raw text, but also remove any stray non-tool_calls details blocks
-          cleaned = text.replaceAll(
-            RegExp(
-              r'<details(?!\s+type=\"tool_calls\")[^>]*>[\s\S]*?<\/details>',
-              multiLine: true,
-              dotAll: true,
-            ),
-            '',
-          );
+          cleaned = withoutBlocks(text, _otherDetailsBlocks);
         }
         if (cleaned.isNotEmpty) buf.write(cleaned);
       }

@@ -135,11 +135,14 @@ abstract class AccessPrincipalQuery with _$AccessPrincipalQuery {
       _$AccessPrincipalQueryFromJson(json);
 }
 
-/// Reply to `access.principals`.
+/// Reply to `access.principals`. Users and groups are looked up apart: the
+/// kinds (`user`, `group`) whose lookup didn't reach the server are in
+/// [notReached], beside what the other one found.
 @freezed
 abstract class AccessPrincipals with _$AccessPrincipals {
   const factory AccessPrincipals({
     @Default(<AccessPrincipal>[]) List<AccessPrincipal> items,
+    @Default(<String>[]) List<String> notReached,
   }) = _AccessPrincipals;
 
   factory AccessPrincipals.fromJson(Map<String, dynamic> json) =>

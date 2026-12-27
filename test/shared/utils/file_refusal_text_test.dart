@@ -68,7 +68,7 @@ void main() {
         refusal: refusal,
       ),
     );
-    expect(said(kHttpsOnlyError), l10n.serverTakesHttpsOnly);
+    expect(said(kHttpsOnlyError), l10n.serverTakesFilesHttpsOnly);
     expect(
       said('kept', const FileRefusal(FileRefusalReason.pdfNotTaken)),
       l10n.fileRefusalPdfNotTaken,

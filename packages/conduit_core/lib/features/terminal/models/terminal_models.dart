@@ -231,7 +231,12 @@ class TerminalListeningPort {
 
 /// A shell that runs on a terminal server, whether or not a page shows it.
 class TerminalLiveShell {
-  const TerminalLiveShell({required this.id, this.startedAt, this.program});
+  const TerminalLiveShell({
+    required this.id,
+    this.startedAt,
+    this.program,
+    this.chatId,
+  });
 
   final String id;
   final DateTime? startedAt;
@@ -239,6 +244,10 @@ class TerminalLiveShell {
   /// What runs in it now, such as `vim`, where the server says (Open
   /// Terminal 0.18.8).
   final String? program;
+
+  /// The session it was made in, as the server names it, where that isn't the
+  /// page's that asked; empty for none.
+  final String? chatId;
 }
 
 /// What a terminal server says it can do, from its `/api/config`.

@@ -4,6 +4,8 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart'
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage, kTemporaryChatNotAllowedMessage;
@@ -21,11 +23,16 @@ String failedFileText(AppLocalizations l10n, FileUploadState file) {
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
     kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
     kTemporaryChatNotAllowedMessage => l10n.temporaryChatFileNotUploaded,
-    kHttpsOnlyError => l10n.serverTakesHttpsOnly,
+    kHttpsOnlyError => l10n.serverTakesFilesHttpsOnly,
     '' => 'Upload failed',
     _ => error,
   };
 }
+
+/// Why sending a file failed with [error]: the server's address, or
+/// [otherwise].
+String fileNotSentText(AppLocalizations l10n, Object error, String otherwise) =>
+    failedForHttps(error) ? l10n.serverTakesFilesHttpsOnly : otherwise;
 
 /// What the user is told of [refusal], a file not taken for a message.
 String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {

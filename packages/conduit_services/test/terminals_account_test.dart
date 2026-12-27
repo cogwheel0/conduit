@@ -726,7 +726,7 @@ void main() {
         check((await listed()).any((s) => s.$3)).isFalse();
 
         await terminals.endShell(ref('s-1'));
-        await terminals.endShell(ref("another chat's"));
+        await terminals.endShell(ref("somebody else's"));
         check(server.ended).deepEquals(['s-1']);
 
         server.events = false;

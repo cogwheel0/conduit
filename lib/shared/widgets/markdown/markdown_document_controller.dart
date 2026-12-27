@@ -5,6 +5,7 @@ import 'markdown_compile_service.dart';
 
 import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
+import 'package:conduit_markdown/conduit_markdown.dart' show openingDetailsTags;
 
 typedef MarkdownDocumentControllerListener = void Function(
   CompiledMarkdownDocument? document,
@@ -31,22 +32,17 @@ final RegExp _streamingDetailsOpenPattern = RegExp(
   caseSensitive: false,
 );
 // The details parser counts nested opens ANYWHERE in a line with the
-// complete-tag pattern (details_block_syntax.dart _openingTagPattern), not
+// complete-tag rule ([openingDetailsTags]), not
 // just at line starts. Depth counting must match it, or an inline nested
 // open makes the first close exit scanner details mode one level early.
-final RegExp _streamingDetailsInlineOpenPattern = RegExp(
-  r'<details(?:\s+[^>]*)?>',
-  caseSensitive: false,
-);
-
+//
 // Complete tags only, exactly like the parser: crediting a partial
 // line-leading `<details` here left scanner depth permanently stale when a
 // body contained a literal `<details` that never completed, keeping the
 // scanner "inside" a block the parser had already closed. Incomplete ENTRY
 // tags are handled structurally instead (the tail stays mutable until the
 // tag completes).
-int _streamingDetailsOpenCount(String line) =>
-    _streamingDetailsInlineOpenPattern.allMatches(line).length;
+int _streamingDetailsOpenCount(String line) => openingDetailsTags(line).length;
 
 // Must match exactly what the details parser recognizes as a close
 // (details_block_syntax.dart uses the literal `</details>`): counting a

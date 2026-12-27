@@ -91,7 +91,7 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
         refusal = l10n.errorMessage;
       }
     } on ChatBranchException catch (error) {
-      refusal = chatBranchFailureMessage(l10n, error.reason);
+      refusal = chatBranchFailureMessage(l10n, error);
     } catch (_) {
       refusal = l10n.errorMessage;
     } finally {

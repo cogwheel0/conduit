@@ -1,6 +1,8 @@
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'markup_blocks.dart';
+
 final _detailsHtmlUnescape = HtmlUnescape();
 
 /// Parses Open WebUI-style `<details>` blocks as first-class markdown nodes.
@@ -14,10 +16,6 @@ class DetailsBlockSyntax extends md.BlockSyntax {
 
   static final RegExp _blockStartPattern = RegExp(
     r'^\s{0,3}<details(?:\s+[^>]*)?>',
-    caseSensitive: false,
-  );
-  static final RegExp _openingTagPattern = RegExp(
-    r'<details(?:\s+[^>]*)?>',
     caseSensitive: false,
   );
   static final RegExp _closingTagPattern = RegExp(
@@ -43,7 +41,7 @@ class DetailsBlockSyntax extends md.BlockSyntax {
     var depth = 0;
     for (final line in lines) {
       depth +=
-          _openingTagPattern.allMatches(line).length -
+          openingDetailsTags(line).length -
           _closingTagPattern.allMatches(line).length;
     }
     return depth;
@@ -61,7 +59,7 @@ class DetailsBlockSyntax extends md.BlockSyntax {
 
     while (!parser.isDone) {
       final line = parser.current.content;
-      final openingCount = _openingTagPattern.allMatches(line).length;
+      final openingCount = openingDetailsTags(line).length;
       final closingCount = _closingTagPattern.allMatches(line).length;
 
       if (!sawOpeningTag && openingCount == 0) {
@@ -79,14 +77,14 @@ class DetailsBlockSyntax extends md.BlockSyntax {
     }
 
     final rawBlock = lines.join('\n');
-    final openingMatch = _openingTagPattern.firstMatch(rawBlock);
+    final openingMatch = openingDetailsTags(rawBlock).firstOrNull;
     final closingIndex = rawBlock.toLowerCase().lastIndexOf('</details>');
 
     if (openingMatch == null || closingIndex == -1) {
       return md.Element('p', [md.Text(rawBlock)]);
     }
 
-    final openingTag = openingMatch.group(0)!;
+    final openingTag = rawBlock.substring(openingMatch.start, openingMatch.end);
     final attributes = <String, String>{};
     for (final match in _attributePattern.allMatches(openingTag)) {
       attributes[match.group(1)!] = match.group(2) ?? '';

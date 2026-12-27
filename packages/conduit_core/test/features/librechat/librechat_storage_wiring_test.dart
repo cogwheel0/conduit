@@ -15,6 +15,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -409,6 +410,30 @@ void main() {
     check(
       fake.requests.map((request) => request.path),
     ).contains('/api/messages/lc-2');
+  });
+
+  test('a chat named by its id alone opens from LibreChat, or from the chats '
+      'kept on the device alone', () async {
+    final selection =
+        NotifierProvider<
+          ConversationSelectionController,
+          ConversationSelectionState
+        >(ConversationSelectionController.new);
+    Future<SharedLinkOpening> open(String id) =>
+        container.read(selection.notifier).selectById(id);
+    String? shown() => container.read(activeConversationProvider)?.id;
+
+    check(await open('lc-2')).equals(SharedLinkOpening.opened);
+    check(shown()).equals('lc-2');
+
+    await directDb.chatsDao.upsertServerChat(rows: _owuiRows('kept-here'));
+    check(await open('kept-here')).equals(SharedLinkOpening.opened);
+    check(chatStorageKindOf(container.read(activeConversationProvider)!))
+        .equals(ChatStorageKind.directLocal);
+
+    // Open WebUI's store is open too, and is not this account's.
+    check(await open('owui-chat')).equals(SharedLinkOpening.unavailable);
+    check(shown()).equals('kept-here');
   });
 
   test('a long chat not stored yet is read on a worker', () async {

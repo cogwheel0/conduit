@@ -70,6 +70,9 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
   /// The switch is the user's own in this new chat: it follows nothing.
   bool _moved = false;
 
+  /// Whether the user turned the switch of this new chat themselves.
+  bool get setByHand => _moved;
+
   /// A new chat starts: what the switch showed is the last one's.
   bool _fresh = false;
 
@@ -84,14 +87,11 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
       activeConversationProvider.select((chat) => chat?.id),
     );
     final enforced = ref.watch(temporaryChatEnforcedProvider);
-    final hasContext = ref.watch(
-      contextAttachmentsProvider.select((items) => items.isNotEmpty),
-    );
     final boxes = ref.read(messageBoxesProvider);
     ref.onDispose(boxes.whenEmpty(ref.invalidateSelf));
-    // Asked, not watched: whose files the box holds depends on this switch.
-    final files = ref.read(draftBoxesProvider);
-    ref.onDispose(files.whenEmpty(ref.invalidateSelf));
+    // Asked, not watched: whose items the boxes hold depends on this switch.
+    final beside = ref.read(draftBoxesProvider);
+    ref.onDispose(beside.whenEmpty(ref.invalidateSelf));
 
     // Another chat on show ends the new one.
     if (openId != null && openId != _openId) _moved = false;
@@ -107,7 +107,7 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     // before its first message. What is in it by then was written for the
     // switch as it shows, which stays: nothing begun as temporary is ever saved
     // unasked. Emptied, it follows them again.
-    final begun = files.heldInNewChat || hasContext || boxes.beginNewChat;
+    final begun = beside.heldInNewChat || boxes.beginNewChat;
     if (shown != null && (openId != null || _moved || begun)) return shown;
     // Read, not watched: a change of the setting is for the next new chat.
     return ref.read(appSettingsProvider).temporaryChatByDefault &&

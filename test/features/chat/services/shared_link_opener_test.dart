@@ -29,6 +29,12 @@ class _Selection extends ConversationSelection {
     asked.add('${link.url}');
     return openings.removeAt(0);
   }
+
+  @override
+  Future<SharedLinkOpening> selectById(String chatId) async {
+    asked.add(chatId);
+    return openings.removeAt(0);
+  }
 }
 
 /// Answers once told to, or as soon as the opening is superseded.

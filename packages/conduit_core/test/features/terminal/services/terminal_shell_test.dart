@@ -189,11 +189,10 @@ void main() {
   });
 
   test('the shell somebody chose is shown, or none', () async {
-    final live = [
-      for (final id in ['newest', 'older']) TerminalLiveShell(id: id),
-    ];
-    when(() => service.liveShells(server, sessionScopeId: 'scope'))
-        .thenAnswer((_) async => live);
+    Future<String?> scopeOf(Invocation call) async =>
+        call.positionalArguments[1] == 'older' ? 'scope' : null;
+    when(() => service.scopeOfShell(server, any(), sessionScopeId: 'scope'))
+        .thenAnswer(scopeOf);
     await open(chosen: 'older');
     check(opened).deepEquals(['older']);
     opened.clear();
@@ -205,15 +204,15 @@ void main() {
     unreachable.add('older');
     await check(open(chosen: 'older')).throws<Object>();
     unreachable.clear();
-    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+    when(() => service.scopeOfShell(server, any(), sessionScopeId: 'scope'))
         .thenThrow(StateError('no answer'));
     await check(open(chosen: 'older')).throws<StateError>();
     check(opened).deepEquals(['older']);
     opened.clear();
 
     // It refuses without a word: another window has it.
-    when(() => service.liveShells(server, sessionScopeId: 'scope'))
-        .thenAnswer((_) async => live);
+    when(() => service.scopeOfShell(server, any(), sessionScopeId: 'scope'))
+        .thenAnswer(scopeOf);
     final shell = await open(chosen: 'older');
     final heard = <Object>[];
     final ended = Completer<void>();

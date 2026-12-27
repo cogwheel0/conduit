@@ -33,7 +33,7 @@ use gpui_kit::{
 
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::files::{FileRef, file_image_state, stage_bytes, stage_file};
+use crate::stores::files::{FileRef, file_image_state, save_marked, stage_bytes, stage_file};
 
 /// One picture the viewer can show.
 #[derive(Clone)]
@@ -238,7 +238,10 @@ impl ImageViewer {
                 return;
             };
             let failed = match staged.await {
-                Ok(from) => std::fs::copy(&from, &path).is_err(),
+                Ok(from) => {
+                    let copied = cx.background_spawn(async move { save_marked(&from, &path) });
+                    copied.await.is_err()
+                }
                 Err(e) => {
                     log::warn!("viewer: save: {e}");
                     true
@@ -314,13 +317,14 @@ pub fn save_image(image: ViewerImage, cx: &mut App) {
             gpui_kit::Task::ready(stage_bytes(image.bytes.clone(), &key, &name, cx))
         }
     };
-    cx.spawn(async move |_| {
+    cx.spawn(async move |cx| {
         let Ok(Ok(Some(path))) = asked.await else {
             return;
         };
         match staged.await {
             Ok(from) => {
-                if let Err(e) = std::fs::copy(&from, &path) {
+                let copied = cx.background_spawn(async move { save_marked(&from, &path) });
+                if let Err(e) = copied.await {
                     log::warn!("save image: {e}");
                 }
             }

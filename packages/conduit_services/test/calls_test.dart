@@ -613,28 +613,41 @@ void main() {
     await window.until(asked);
   });
 
-  test('words the window had not finished when the call is muted are sent, '
-      'and the call stays muted', () async {
-    await calls.start(CallStart(model: model));
-    await window.until(() => window.last?.phase == CallPhase.listening);
-    calls.report(
-      CallReport(
-        kind: CallReportKind.words,
-        listen: window.listens.single.listen,
-        text: 'when does the heron nest',
-      ),
-    );
-    await calls.mute();
-    await window.until(
-      () => provider.requests.any(
-        (messages) => messages.any(
-          (m) => '${m['content']}'.contains('when does the heron nest'),
-        ),
-      ),
-    );
-    expect(window.last?.muted, isTrue);
-    expect(window.listens, hasLength(1));
-  });
+  for (final (what, written, transcribed) in [
+    ('an engine that writes them as they are said', true, true),
+    ('an engine that never finishes them', true, false),
+    ('an engine that transcribes afterwards', false, true),
+  ]) {
+    test('words said just before a mute are sent once, with $what, and the '
+        'call stays muted', () async {
+      final said = 'when does the heron nest, $what';
+      await calls.start(CallStart(model: model));
+      await window.until(() => window.last?.phase == CallPhase.listening);
+      final listen = window.listens.single.listen;
+      if (written) {
+        calls.report(
+          CallReport(kind: CallReportKind.words, listen: listen, text: said),
+        );
+      }
+      await calls.mute();
+      await window.until(() => window.finished.isNotEmpty);
+      expect(window.finished, [listen]);
+      expect(window.stopped, isEmpty);
+      if (transcribed) {
+        window.say(listen, said);
+      } else {
+        calls.report(CallReport(kind: CallReportKind.ended, listen: listen));
+      }
+      Iterable<Object?> sent() => provider.requests.where(
+        (messages) => messages.last['content'] == said,
+      );
+      await window.until(() => sent().isNotEmpty);
+      await window.until(() => window.spoken.isNotEmpty);
+      expect(sent(), hasLength(1));
+      expect(window.last?.muted, isTrue);
+      expect(window.listens, hasLength(1));
+    });
+  }
 
   test('with barge-in the user talks over the answer', () async {
     await runtime.container

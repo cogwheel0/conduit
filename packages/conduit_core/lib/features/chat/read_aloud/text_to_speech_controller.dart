@@ -30,11 +30,6 @@ import 'tts_manager.dart';
 /// and moves from sentence to sentence. Server speech is clips either way.
 final readAloudLiveDeviceSpeechProvider = Provider<bool>((ref) => false);
 
-final _ttsDetailsPattern = RegExp(
-  r'<details[^>]*>[\s\S]*?<\/details>',
-  caseSensitive: false,
-);
-
 /// What reading [raw] (a reply's markdown) aloud says: the text without
 /// markup, folded sections (thoughts, tool calls) or code fences' syntax.
 String readAloudTextOf(String raw) {
@@ -43,7 +38,7 @@ String readAloudTextOf(String raw) {
   }
 
   final sanitized = ConduitMarkdownPreprocessor.sanitize(raw);
-  final withoutDetails = sanitized.replaceAll(_ttsDetailsPattern, '');
+  final withoutDetails = withoutBlocks(sanitized, detailsBlocks);
   return ConduitMarkdownPreprocessor.cleanText(withoutDetails).trim();
 }
 
@@ -502,19 +497,18 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       }
       if (!ref.mounted || epoch != _requestEpoch) return;
     }
-    final refused = anothers();
-    if (failed ||
-        refused ||
-        !_service.deviceEngineAvailable && speech?.canSynthesize != true) {
+    void refuse(String why) {
       _startingEpoch = null;
       state = state.copyWith(
         status: TtsPlaybackStatus.error,
-        errorMessage: refused
-            ? 'The account changed'
-            : 'Text-to-speech unavailable',
+        errorMessage: why,
         activeMessageId: messageId,
       );
-      return;
+    }
+
+    if (failed ||
+        !_service.deviceEngineAvailable && speech?.canSynthesize != true) {
+      return refuse('Text-to-speech unavailable');
     }
 
     // Finish the previous cancellation before publishing the playing state;
@@ -527,6 +521,8 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
       sample: sample,
       owner: owner,
     );
+    // Last, as the reading before this one can take a while to stop.
+    if (anothers()) return refuse('The account changed');
 
     _playbackClock.reset();
 

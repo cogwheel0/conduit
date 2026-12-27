@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use conduit_protocol::{SendTurn, SendTurnAccepted, methods};
+use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
 use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
@@ -74,6 +74,54 @@ impl ChatStore {
         }
     }
 
+    /// The question on its way, until the stored copy has it.
+    pub(super) fn pending_shown(&self) -> Option<&PendingMessage> {
+        let messages = self.messages();
+        self.pending.as_ref().filter(|p| {
+            p.message_id
+                .as_ref()
+                .is_none_or(|id| !messages.iter().any(|m| &m.id == id))
+        })
+    }
+
+    /// The stored messages that stay while a question is on its way: an edit
+    /// in flight hides the question it replaces and what follows.
+    pub(super) fn before_pending(&self) -> &[ChatMessageDto] {
+        let messages = self.messages();
+        let cut = self
+            .pending_shown()
+            .and_then(|p| p.replaces.as_ref())
+            .and_then(|id| messages.iter().position(|m| &m.id == id))
+            .unwrap_or(messages.len())
+            .min(self.unnamed_from());
+        &messages[..cut]
+    }
+
+    /// When the question on its way was sent, the messages before it, and
+    /// whether the server has earlier ones.
+    pub fn on_its_way(&self) -> Option<(i64, &[ChatMessageDto], bool)> {
+        let sent = self.pending_shown()?.sent_ms;
+        Some((sent, self.before_pending(), self.remote_has_older))
+    }
+
+    /// `page` is about to join the stored messages from above: what in it is
+    /// older than the send on its way did not come after that. The page can
+    /// bring the first message there was again, or the new question itself.
+    pub(super) fn older_known(&mut self, page: &[ChatMessageDto]) {
+        let Some(sent_ms) = self.pending.as_ref().map(|p| p.sent_ms) else {
+            return;
+        };
+        let held: HashSet<&str> = self.messages().iter().map(|m| m.id.as_str()).collect();
+        let older: Vec<String> = page
+            .iter()
+            .filter(|m| m.timestamp_ms < sent_ms && !held.contains(m.id.as_str()))
+            .map(|m| m.id.clone())
+            .collect();
+        if let Some(known) = &mut self.sent.known {
+            known.extend(older);
+        }
+    }
+
     /// Where the stored messages begin that came after the send still on its
     /// way, none of them named yet; their end when there are none.
     pub(super) fn unnamed_from(&self) -> usize {
@@ -106,10 +154,12 @@ impl ChatStore {
     pub fn send(
         &mut self,
         mut turn: SendTurn,
-        pending: PendingMessage,
+        mut pending: PendingMessage,
         cx: &mut Context<Self>,
     ) -> Task<Result<SendTurnAccepted, RpcError>> {
         turn.chat_id = Some(self.chat_id.clone());
+        // Now, not when it was written: the user may have been asked since.
+        pending.sent_ms = chrono::Local::now().timestamp_millis();
         let sent = self.send_begins(pending.clone(), cx);
         let call = self.rpc.call::<methods::TurnsSend>(&turn);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {

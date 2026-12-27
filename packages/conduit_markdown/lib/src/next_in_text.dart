@@ -15,8 +15,20 @@ final class NextInText {
   /// The first place of [pattern] at or after [start], or the text's length.
   int from(int start) {
     if (start >= _askedFrom && start <= _found) return _found;
-    final found = text.indexOf(pattern, start);
     _askedFrom = start;
-    return _found = found < 0 ? text.length : found;
+    return _found = _search(start);
+  }
+
+  int _search(int start) {
+    // `indexOf` tries a RegExp at one place after another, which is far slower
+    // than letting it search.
+    if (pattern case final RegExp pattern) {
+      for (final match in pattern.allMatches(text, start)) {
+        return match.start;
+      }
+      return text.length;
+    }
+    final found = text.indexOf(pattern, start);
+    return found < 0 ? text.length : found;
   }
 }

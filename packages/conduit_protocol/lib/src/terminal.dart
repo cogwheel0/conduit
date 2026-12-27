@@ -243,6 +243,23 @@ abstract class TerminalPorts with _$TerminalPorts {
       _$TerminalPortsFromJson(json);
 }
 
+/// The chat a shell was made in, when that isn't the page's.
+enum TerminalShellChat {
+  /// A saved chat, with its title where the core has it.
+  saved,
+
+  /// Gone from the server, which lets nobody join its shells: one can only be
+  /// ended.
+  deleted,
+  temporary,
+
+  /// None: a terminal page beside no chat.
+  none,
+
+  /// A channel, a folder, or a chat of another backend.
+  other,
+}
+
 /// A shell that runs on the terminal's server.
 @freezed
 abstract class TerminalShellDto with _$TerminalShellDto {
@@ -255,14 +272,21 @@ abstract class TerminalShellDto with _$TerminalShellDto {
 
     /// Whether the handle's page shows it.
     @Default(false) bool shown,
+
+    /// The chat it was made in, as the server names it, that chat's title and
+    /// what it is. All null for a shell of the handle's own page.
+    String? chatId,
+    String? chatTitle,
+    TerminalShellChat? chatKind,
   }) = _TerminalShellDto;
 
   factory TerminalShellDto.fromJson(Map<String, dynamic> json) =>
       _$TerminalShellDtoFromJson(json);
 }
 
-/// Reply to `terminal.shells`: the live shells of the handle's page, newest
-/// first. Empty without [TerminalAttached.listsShells].
+/// Reply to `terminal.shells`: the live shells of the handle's page, then the
+/// account's others ([TerminalShellDto.chatKind]), each newest first. Empty
+/// without [TerminalAttached.listsShells].
 @freezed
 abstract class TerminalShells with _$TerminalShells {
   const factory TerminalShells({

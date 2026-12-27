@@ -1,11 +1,14 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -36,6 +39,8 @@ void main() {
       overrides: [
         selectedModelProvider.overrideWith(_Picked.new),
         activeConversationProvider.overrideWith(_Open.new),
+        apiServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
       ],
     );
     addTearDown(container.dispose);
@@ -57,6 +62,26 @@ void main() {
     check(c.read(pendingFolderIdProvider)).isNull();
     check(c.read(isLoadingConversationProvider)).isFalse();
     check(c.read(selectedModelProvider)).isNull();
+  });
+
+  test('an account change takes the notes of every chat\'s message box', () {
+    final c = container();
+    final box = c.read(contextAttachmentsProvider.notifier);
+    final chats = c.read(activeConversationProvider.notifier);
+    final onDevice = _chat('direct-local:sample', ChatStorageKind.directLocal);
+    box.addNote(noteId: 'new', displayName: 'New');
+    c.read(draftBoxesProvider).opening(onDevice);
+    chats.set(onDevice);
+    c.read(contextAttachmentsProvider);
+    box.addNote(noteId: 'shown', displayName: 'Shown');
+    check(box.everywhere).length.equals(2);
+
+    resetOpenWebUiAccountState(c);
+
+    check(c.read(contextAttachmentsProvider)).isEmpty();
+    chats.clear();
+    check(c.read(contextAttachmentsProvider)).isEmpty();
+    check(c.read(contextAttachmentsProvider.notifier).everywhere).isEmpty();
   });
 
   test('an account change closes an open Open WebUI chat', () {
