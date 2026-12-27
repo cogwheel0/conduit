@@ -92,7 +92,7 @@ console.log(JSON.stringify({sent, watched}));
     final told = runNode('''
 $_browser
 const script = ${_asJavaScript(webEmbedTouchesScript)};
-const {window, document, Element: E, run, go, changed} = frame();
+const {window, document, Element: E, run, go, changed, observes} = frame();
 const sent = [];
 window.flutter_inappwebview = {callHandler: (_, parts) => sent.push(parts)};
 run(script);
@@ -104,18 +104,22 @@ const root = host.attachShadow({mode: 'open'});
 const list = new E([0, 50, 300, 80], {overflowY: 'auto'},
   {clientHeight: 80, scrollHeight: 400});
 root.elements = [within];
-within.attachShadow({mode: 'open'}).elements = [list];
+const deep = within.attachShadow({mode: 'closed'});
+deep.elements = [list];
 go();
-list.scrollTop = 100; within.shadowRoot.say('scroll'); go();
-within.shadowRoot.elements = []; changed(within.shadowRoot); go();
+list.scrollTop = 100; deep.say('scroll'); go();
+deep.elements = []; changed(deep); go();
 // Of all of them, no more than the first 5000.
 const map = new E([0, 0, 50, 60], {touchAction: 'none'});
 const plain = new E([0, 0, 1, 1]);
-within.shadowRoot.elements = [...Array(4997).fill(plain), map];
-changed(within.shadowRoot); go();
-within.shadowRoot.elements.unshift(plain);
-changed(within.shadowRoot); go();
-console.log(JSON.stringify(sent));
+deep.elements = [...Array(4997).fill(plain), map];
+changed(deep); go();
+deep.elements.unshift(plain);
+changed(deep); go();
+// Gone from the page, it is let go of.
+const before = observes(deep);
+root.elements = []; changed(root); go();
+console.log(JSON.stringify([...sent, before, observes(deep), observes(root)]));
 ''');
     if (told == null) return;
     check(told as List<Object?>).deepEquals([
@@ -131,6 +135,9 @@ console.log(JSON.stringify(sent));
         [0, 0, 50, 60, 0],
       ],
       <Object?>[],
+      true,
+      false,
+      true,
     ]);
   });
 
@@ -286,7 +293,11 @@ const frame = (parent, name) => {
   }
   class Element extends EventTarget {
     shadowRoot = null;
-    attachShadow() { return this.shadowRoot = new Root(); }
+    attachShadow({mode}) {
+      const root = Object.assign(new Root(), {mode});
+      if (mode === 'open') this.shadowRoot = root;
+      return root;
+    }
     constructor(rect, style = {}, more = {}) {
       super();
       this.rect = rect;
@@ -317,10 +328,12 @@ const frame = (parent, name) => {
     'Element', 'MutationObserver', 'getComputedStyle', 'setTimeout',
     'setInterval', 'clearInterval',
     'innerWidth', 'innerHeight', script)(window, document, EventTarget, Element,
-    class { constructor(run) { changed = run; } observe(root) { observed.add(root); } },
+    class { constructor(run) { changed = run; } observe(root) { observed.add(root); }
+      disconnect() { observed.clear(); } },
     (element) => element.style, (run) => waits.push(run),
     (run) => (tick = run, 1), () => { tick = null; }, 300, 500);
   return {window, document, root, Element, run, go, 
+    observes: (root) => observed.has(root),
     changed: (root = document) => observed.has(root) && changed(),
     watching: () => tick !== null, pass: () => tick?.()};
 };

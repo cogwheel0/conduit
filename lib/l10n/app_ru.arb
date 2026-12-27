@@ -4599,6 +4599,11 @@
   "queuedDraftStopFailed": "Не удалось остановить текущий ответ. Ваше сообщение по-прежнему в очереди.",
   "queuedDraftRemoved": "Удалено из очереди",
   "queuedDraftUndo": "Отменить",
+  "chatExportIncludeThinking": "Включить рассуждения в расшифровку",
+  "chatExportNoBackup": "Для чатов этого типа нельзя сделать резервную копию.",
+  "chatExportHermesBackupDescription": "Все сообщения сеанса в том виде, в каком их сохраняет Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Недоступно для чатов Hermes.",
+  "chatExportHermesNoFile": "Этот сервер Hermes не может экспортировать чаты. Desktop Gateway может.",
   "chatExportPreparing": "Подготовка экспорта…",
   "chatStopResponseFailed": "Не удалось остановить этот ответ.",
   "calendarStartsAt": "Начало в {time}",
@@ -4895,6 +4900,8 @@
   "libreChatInvalidAddress": "Введите адрес сервера, например chat.example.com.",
   "libreChatUnreachable": "Не удалось подключиться к серверу. Проверьте адрес и подключение.",
   "libreChatNotLibreChat": "Это не сервер LibreChat. Проверьте адрес.",
+  "libreChatRoutingNotSavedUnreachable": "Не изменено: с этой настройкой не удалось подключиться к серверу. Проверьте подключение.",
+  "libreChatRoutingNotSavedNotLibreChat": "Не изменено: с этой настройкой по этому адресу не отвечает ни один сервер LibreChat.",
   "libreChatIsOpenWebUi": "Это сервер Open WebUI. Добавьте его на вкладке Open WebUI.",
   "libreChatPasswordSignInOff": "Этот сервер разрешает вход только через единый вход (SSO).",
   "libreChatGoogleUnsupported": "Google не разрешает входить внутри приложений. Используйте другой способ входа.",
@@ -5643,6 +5650,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Срок этого вопроса истёк до того, как вы ответили.",
   "personalConnectionsMovedToTether": "Теперь этот сервер получает личные инструменты и терминалы с ваших устройств через Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."

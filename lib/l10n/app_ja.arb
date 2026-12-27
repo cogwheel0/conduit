@@ -6396,6 +6396,11 @@
   "queuedDraftStopFailed": "現在の回答を停止できませんでした。メッセージはキューに残っています。",
   "queuedDraftRemoved": "キューから削除しました",
   "queuedDraftUndo": "取り消す",
+  "chatExportIncludeThinking": "トランスクリプトに思考を含める",
+  "chatExportNoBackup": "この種類のチャットはバックアップできません。",
+  "chatExportHermesBackupDescription": "セッションのすべてのメッセージを、Hermes Desktopと同じ形式で保存します。",
+  "chatExportHermesNoTranscript": "Hermesのチャットでは利用できません。",
+  "chatExportHermesNoFile": "このHermesサーバーではチャットを書き出せません。Desktop Gatewayなら書き出せます。",
   "chatExportPreparing": "エクスポートを準備しています…",
   "chatStopResponseFailed": "この回答を停止できませんでした。",
   "calendarStartsAt": "{time} 開始",
@@ -6692,6 +6697,8 @@
   "libreChatInvalidAddress": "chat.example.com のようなサーバーアドレスを入力してください。",
   "libreChatUnreachable": "サーバーに接続できませんでした。アドレスと接続を確認してください。",
   "libreChatNotLibreChat": "このサーバーは LibreChat ではありません。アドレスを確認してください。",
+  "libreChatRoutingNotSavedUnreachable": "変更されていません。この設定ではサーバーに接続できませんでした。接続を確認してください。",
+  "libreChatRoutingNotSavedNotLibreChat": "変更されていません。この設定では、このアドレスで LibreChat サーバーが応答しません。",
   "libreChatIsOpenWebUi": "これは Open WebUI サーバーです。Open WebUI タブから追加してください。",
   "libreChatPasswordSignInOff": "このサーバーではシングルサインオンでのみサインインできます。",
   "libreChatGoogleUnsupported": "Google はアプリ内でのサインインを許可していません。別の方法でサインインしてください。",
@@ -7440,6 +7447,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "この質問は、回答する前に期限切れになりました。",
   "personalConnectionsMovedToTether": "このサーバーは、個人用のツールとターミナルを Tether 経由でお使いのデバイスから取得するようになりました。",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."

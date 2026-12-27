@@ -618,6 +618,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   static const double _composerControlSize = TouchTarget.minimum;
   static const double _composerPrimaryVisualSize = 32;
   static const double _composerActionRowBottomInset = 0;
+
+  /// What a text field keeps free at the end of a line for its cursor
+  /// (`RenderEditable`: the cursor's width and a gap of 1).
+  static const double _composerCursorRoom = 3;
   static const double _composerTrailingAccessoryInset =
       Spacing.xs + Spacing.xxs;
   static int _nextGeneratedInsertionTargetId = 0;
@@ -2094,7 +2098,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       maxLines: 4,
     );
     try {
-      painter.layout(maxWidth: _compactTextFieldWidth);
+      painter.layout(
+        maxWidth: math.max(0, _compactTextFieldWidth - _composerCursorRoom),
+      );
       final lineCount = painter.didExceedMaxLines
           ? 4
           : painter.computeLineMetrics().length;

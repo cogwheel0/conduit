@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/not_reached_message.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 
 /// Whether the stored graph may hold other versions of [message], so that
@@ -33,9 +34,9 @@ bool userMessageMayHaveVersions(ChatMessage message) =>
 /// What the user is told when a branch operation did not happen.
 String chatBranchFailureMessage(
   AppLocalizations l10n,
-  ChatBranchFailure failure,
+  ChatBranchException error,
 ) {
-  switch (failure) {
+  switch (error.reason) {
     case ChatBranchFailure.responseRunning:
     case ChatBranchFailure.forkConflict:
       return l10n.chatBranchWaitForResponse;
@@ -57,7 +58,7 @@ String chatBranchFailureMessage(
     case ChatBranchFailure.forkUnsupported:
       return l10n.chatForkUnsupported;
     case ChatBranchFailure.forkFailed:
-      return l10n.chatForkFailed;
+      return failedOrNotReached(l10n, error, l10n.chatForkFailed);
   }
 }
 
@@ -195,7 +196,7 @@ Future<void> _continueFromOpening(
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,
-      message: chatBranchFailureMessage(l10n, error.reason),
+      message: chatBranchFailureMessage(l10n, error),
       type: AdaptiveSnackBarType.error,
     );
   }
@@ -262,11 +263,11 @@ Future<void> forkChatFromMessage(
         type: AdaptiveSnackBarType.success,
         duration: const Duration(seconds: 3),
       );
-    } catch (_) {
+    } catch (error) {
       if (!report.mounted) return;
       AdaptiveSnackBar.show(
         report,
-        message: l10n.libreChatCopyFailed,
+        message: failedOrNotReached(l10n, error, l10n.libreChatCopyFailed),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -291,7 +292,7 @@ Future<void> forkChatFromMessage(
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,
-      message: chatBranchFailureMessage(l10n, error.reason),
+      message: chatBranchFailureMessage(l10n, error),
       type: AdaptiveSnackBarType.error,
     );
   }

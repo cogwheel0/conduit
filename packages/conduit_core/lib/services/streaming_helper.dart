@@ -540,8 +540,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   void Function(
     String type,
     Map<String, dynamic> data,
-    void Function(dynamic response) acknowledge,
-  )?
+    void Function(dynamic response) acknowledge, {
+
+    /// The answer it names, which may be another of a comparison, or the
+    /// server's id of this one.
+    String? messageId,
+  })?
   onInteractivePrompt,
 
   /// Asks the user when the server interrupts a stream for a confirmation or
@@ -4042,7 +4046,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               'error': 'Invalid user input request.',
             });
           } else if (onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             ack(const <String, dynamic>{
               'error': 'User input is not available.',
@@ -4060,7 +4069,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           final map = _asStringMap(payload);
           SocketService.markInteractionTaken(ev);
           if (map != null && onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             ack(const <String, dynamic>{'action': 'cancel'});
           }
@@ -4083,7 +4097,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           final map = _asStringMap(payload);
           if (map != null) {
             if (onInteractivePrompt != null) {
-              onInteractivePrompt(type.toString(), map, ack);
+              onInteractivePrompt(
+                type.toString(),
+                map,
+                ack,
+                messageId: messageId,
+              );
             } else {
               () async {
                 final text = openWebUiConfirmationText(map);
@@ -4114,7 +4133,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           if (map == null) {
             ack(false);
           } else if (onInteractivePrompt != null) {
-            onInteractivePrompt(type.toString(), map, ack);
+            onInteractivePrompt(
+              type.toString(),
+              map,
+              ack,
+              messageId: messageId,
+            );
           } else {
             unawaited(
               askOpenWebUiInput(

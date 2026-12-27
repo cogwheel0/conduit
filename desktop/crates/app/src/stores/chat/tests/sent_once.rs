@@ -151,6 +151,48 @@ fn the_only_question_edited_stands_there_once(cx: &mut TestAppContext) {
     }
 }
 
+/// The first question loaded, edited, and the page above it read before the
+/// edit's answer: the page shows, and the new question, which can come with
+/// it, still stands there once.
+#[gpui_kit::test]
+fn older_messages_show_above_the_first_question_edited(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let last = stored(3).chat.unwrap().messages[2..4].to_vec();
+    let mut chat_with_older = chat("c1", last.clone());
+    chat_with_older.chat.as_mut().unwrap().has_older = true;
+    daemon.returns::<methods::ChatsGet>(chat_with_older);
+    daemon.returns::<methods::TurnsEdit>(accepted(3));
+    let (store, _) = open(&daemon, "c1", cx);
+    let answer = daemon.hold::<methods::TurnsEdit>();
+    store.update(cx, |s, cx| s.edit("u2", "Low water?".into(), cx));
+    cx.run_until_parked();
+    assert_eq!(keys(&store, cx), ["pending", "waiting"]);
+
+    let older = stored(3).chat.unwrap().messages[..2].to_vec();
+    let mut new = message("u3", "user", "Low water?");
+    new.timestamp_ms = chrono::Local::now().timestamp_millis();
+    for (first_there_was, has_older) in [(last[0].clone(), true), (new.clone(), false)] {
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: [older.clone(), vec![first_there_was]].concat(),
+            has_older,
+            reset: false,
+        }));
+        store.update(cx, |s, cx| s.load_older(cx));
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), ["u1", "a1", "pending", "waiting"]);
+    }
+
+    daemon.returns::<methods::ChatsGet>(chat(
+        "c1",
+        [older, vec![new, message("a3", "assistant", "")]].concat(),
+    ));
+    answer.release();
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
+}
+
 /// Older messages read meanwhile are no news of the send, and what a chat has
 /// is all shown while nothing says which of it was there.
 #[gpui_kit::test]

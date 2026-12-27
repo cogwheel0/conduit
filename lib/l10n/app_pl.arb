@@ -8444,6 +8444,11 @@
   "queuedDraftStopFailed": "Nie udało się zatrzymać bieżącej odpowiedzi. Twoja wiadomość nadal czeka w kolejce.",
   "queuedDraftRemoved": "Usunięto z kolejki",
   "queuedDraftUndo": "Cofnij",
+  "chatExportIncludeThinking": "Dołącz myślenie do transkrypcji",
+  "chatExportNoBackup": "Dla tego rodzaju czatu nie można utworzyć kopii zapasowej.",
+  "chatExportHermesBackupDescription": "Wszystkie wiadomości sesji, tak jak zapisuje je Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Niedostępne dla czatów Hermes.",
+  "chatExportHermesNoFile": "Ten serwer Hermes nie może eksportować czatów. Desktop Gateway może.",
   "chatExportPreparing": "Przygotowywanie eksportu…",
   "chatStopResponseFailed": "Nie udało się zatrzymać tej odpowiedzi.",
   "calendarStartsAt": "Początek: {time}",
@@ -9158,6 +9163,8 @@
   "libreChatInvalidAddress": "Wpisz adres serwera, np. chat.example.com.",
   "libreChatUnreachable": "Nie udało się połączyć z serwerem. Sprawdź adres i połączenie.",
   "libreChatNotLibreChat": "Ten serwer to nie LibreChat. Sprawdź adres.",
+  "libreChatRoutingNotSavedUnreachable": "Nie zmieniono: z tym ustawieniem nie udało się połączyć z serwerem. Sprawdź połączenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nie zmieniono: z tym ustawieniem pod tym adresem nie odpowiada żaden serwer LibreChat.",
   "libreChatIsOpenWebUi": "To serwer Open WebUI. Dodaj go na karcie Open WebUI.",
   "libreChatPasswordSignInOff": "Ten serwer pozwala logować się tylko przez jednokrotne logowanie (SSO).",
   "libreChatGoogleUnsupported": "Google nie pozwala logować się wewnątrz aplikacji. Zaloguj się w inny sposób.",
@@ -10435,6 +10442,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "To pytanie wygasło, zanim na nie odpowiedziano.",
   "personalConnectionsMovedToTether": "Ten serwer pobiera teraz osobiste narzędzia i terminale z Twoich urządzeń przez Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."

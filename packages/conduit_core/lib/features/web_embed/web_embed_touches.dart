@@ -79,10 +79,14 @@ const String webEmbedTouchesScript =
       }
       return listen.apply(this, arguments);
     };
-    // No change in the page tells of a shadow root.
+    // No change in the page tells of a shadow root, and a closed one is known
+    // only from here.
+    const closed = new WeakMap();
+    const rootOf = (element) => element.shadowRoot ?? closed.get(element);
     const attach = Element.prototype.attachShadow;
     Element.prototype.attachShadow = function () {
       const root = attach.apply(this, arguments);
+      if (root.mode === 'closed') closed.set(this, root);
       findSoon();
       return root;
     };
@@ -92,7 +96,6 @@ const String webEmbedTouchesScript =
     let frames = [];
     // By the window that told them, which a frame hidden for now keeps.
     const inner = new WeakMap();
-    const heard = new WeakSet();
     const flowOf = (element) =>
       element ? getComputedStyle(element).overflowY : 'visible';
     const find = () => {
@@ -100,14 +103,14 @@ const String webEmbedTouchesScript =
       scrolling = [];
       frames = [];
       let left = 5000;
+      // Heard anew, so that a root which left the page is let go of.
+      changes.disconnect();
       const read = (root, which) => {
-        if (!heard.has(root)) {
-          heard.add(root);
-          changes.observe(root, {childList: true, subtree: true,
-            attributes: true, attributeFilter: ['class', 'style']});
-          // The window hears no scroll from within a shadow root.
-          if (root !== document) on(root, 'scroll', tellSoon);
-        }
+        changes.observe(root, {childList: true, subtree: true,
+          attributes: true, attributeFilter: ['class', 'style']});
+        // The window hears no scroll from within a shadow root. The same
+        // listener again counts once.
+        if (root !== document) on(root, 'scroll', tellSoon);
         frames.push(...root.querySelectorAll('iframe'));
         for (const element of root.querySelectorAll(which)) {
           if (left-- <= 0) return;
@@ -119,7 +122,8 @@ const String webEmbedTouchesScript =
           } else if (/auto|scroll/.test(style.overflowY)) {
             scrolling.push(element);
           }
-          if (element.shadowRoot) read(element.shadowRoot, '*');
+          const inside = rootOf(element);
+          if (inside) read(inside, '*');
         }
       };
       // Only where <html> says how it flows is the body one that scrolls by
@@ -129,7 +133,8 @@ const String webEmbedTouchesScript =
           flowOf(document.documentElement) !== 'visible') scrolling.push(body);
       // What <html> or <body> says is about the whole page.
       read(document, 'body *');
-      if (body && body.shadowRoot) read(body.shadowRoot, '*');
+      const inBody = body && rootOf(body);
+      if (inBody) read(inBody, '*');
       watch();
     };
     // A transition or a transform moves a part with nothing to hear of it, so

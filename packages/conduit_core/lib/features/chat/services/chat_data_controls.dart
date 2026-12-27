@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:meta/meta.dart';
 
+import 'package:conduit_markdown/conduit_markdown.dart' show withoutThinking;
+
 import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart'
@@ -353,8 +355,9 @@ final class ChatDataControlsService {
       );
     }
     return ChatExport(
-      envelope: withoutDeviceText(_asUpstreamEnvelope(envelope))!
-          as Map<String, dynamic>,
+      envelope:
+          withoutDeviceText(_asUpstreamEnvelope(envelope))!
+              as Map<String, dynamic>,
       hasUnsyncedChanges: unsynced,
       fromServer: false,
     );
@@ -384,8 +387,12 @@ final class ChatDataControlsService {
 
   /// A Markdown transcript of [chatId]'s active branch, from the complete
   /// stored chat rather than the visible window. It is not a backup: branches
-  /// the chat is not on, params and every other field are left out.
-  Future<String> exportChatTranscript(String chatId) async {
+  /// the chat is not on, params and every other field are left out, and what
+  /// the model wrote before its answers without [thinking].
+  Future<String> exportChatTranscript(
+    String chatId, {
+    bool thinking = true,
+  }) async {
     final export = await exportChat(chatId);
     final envelope = export.envelope;
     final offload = conversationOffload;
@@ -394,7 +401,16 @@ final class ChatDataControlsService {
         : parseFullConversationModel(envelope);
     _requireOwner();
     final result = await MessageBatchService().exportMessages(
-      messages: conversation.messages,
+      messages: thinking
+          ? conversation.messages
+          : [
+              for (final message in conversation.messages)
+                message.role == 'assistant'
+                    ? message.copyWith(
+                        content: withoutThinking(message.content),
+                      )
+                    : message,
+            ],
       format: ExportFormat.markdown,
       options: const ExportOptions(includeTimestamps: false),
     );

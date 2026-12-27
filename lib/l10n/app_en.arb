@@ -9837,6 +9837,26 @@
   "@queuedDraftUndo": {
     "description": "Action on the notice after a queued message was removed. Puts the message back in the queue where it was."
   },
+  "chatExportIncludeThinking": "Include Thinking in Transcript",
+  "@chatExportIncludeThinking": {
+    "description": "Switch in the export sheet: on, the readable transcript also has what the model wrote while it was thinking, before each answer."
+  },
+  "chatExportNoBackup": "This kind of chat can't be backed up.",
+  "@chatExportNoBackup": {
+    "description": "Under the dimmed Backup row of the export sheet, for a chat with a Direct, Apple or LibreChat model. Chats on an Open WebUI server and those of a Hermes Desktop Gateway can be backed up."
+  },
+  "chatExportHermesBackupDescription": "Every message of the session, as Hermes Desktop saves it.",
+  "@chatExportHermesBackupDescription": {
+    "description": "Under the Backup row of the export sheet for a Hermes chat: the file holds every message of the session, in the format Hermes's own desktop app writes."
+  },
+  "chatExportHermesNoTranscript": "Not available for Hermes chats.",
+  "@chatExportHermesNoTranscript": {
+    "description": "Under the dimmed Transcript row of the export sheet, for a Hermes chat."
+  },
+  "chatExportHermesNoFile": "This Hermes server can't export chats. A Desktop Gateway can.",
+  "@chatExportHermesNoFile": {
+    "description": "Under the dimmed Backup row of the export sheet, for a Hermes chat whose server is not reached through a Desktop Gateway (Hermes's product name; the same words as hermesDesktopGateway)."
+  },
   "chatExportPreparing": "Preparing export…",
   "@chatExportPreparing": {
     "description": "Progress shown while a chat export is being prepared from the server."
@@ -11045,6 +11065,14 @@
   "libreChatNotLibreChat": "This server isn't LibreChat. Check the address.",
   "@libreChatNotLibreChat": {
     "description": "Shown when the address answered but is not a LibreChat server."
+  },
+  "libreChatRoutingNotSavedUnreachable": "Not changed: the server couldn't be reached with this setting. Check your connection.",
+  "@libreChatRoutingNotSavedUnreachable": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as the server did not answer that way. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
+  },
+  "libreChatRoutingNotSavedNotLibreChat": "Not changed: with this setting, no LibreChat server answers at this address.",
+  "@libreChatRoutingNotSavedNotLibreChat": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as what answered that way is no LibreChat server. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
   },
   "libreChatIsOpenWebUi": "This is an Open WebUI server. Add it on the Open WebUI tab.",
   "@libreChatIsOpenWebUi": {
@@ -13371,6 +13399,10 @@
   "chatHeldMessageWaiting": "Waiting for the current reply to finish",
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
+  },
+  "chatQuestionRanOut": "This question ran out before you answered.",
+  "@chatQuestionRanOut": {
+    "description": "Quiet line under an answer whose tool asked the person something (a yes or no, a text or a set of questions) that nobody answered in time (two minutes, say). The question is the tool's, not the person's, and can no longer be answered."
   },
   "personalConnectionsMovedToTether": "This server now takes personal tools and terminals from your devices through Tether.",
   "@personalConnectionsMovedToTether": {

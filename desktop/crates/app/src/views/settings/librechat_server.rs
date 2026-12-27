@@ -153,16 +153,21 @@ impl LibreChatServerSheet {
                         Ok(answer) => {
                             s.error = match answer.outcome {
                                 LibreChatSetRoutingOutcome::Unreachable => {
-                                    Some(l10n.libre_chat_unreachable())
+                                    Some(l10n.libre_chat_routing_not_saved_unreachable())
                                 }
                                 LibreChatSetRoutingOutcome::NotLibreChat => {
-                                    Some(l10n.libre_chat_not_libre_chat())
+                                    Some(l10n.libre_chat_routing_not_saved_not_libre_chat())
                                 }
                                 _ => None,
                             };
-                            s.stores
-                                .accounts
-                                .update(cx, |a, cx| a.adopt(answer.accounts, cx));
+                            // Read once more: a change since conduitd made
+                            // the answer may have been told, and read, before
+                            // it came.
+                            s.stores.accounts.update(cx, |a, cx| {
+                                if a.adopt(answer.accounts, cx) {
+                                    a.refresh(cx);
+                                }
+                            });
                         }
                         Err(e) => {
                             log::warn!("librechat.setRouting: {e}");
@@ -352,15 +357,47 @@ mod tests {
             });
         }
 
-        answers(&daemon, LibreChatSetRoutingOutcome::Unreachable, "never");
-        view.update_in(vcx, |s, window, cx| s.pick("auto".into(), window, cx));
+        for (outcome, said) in [
+            (
+                LibreChatSetRoutingOutcome::Unreachable,
+                l10n.libre_chat_routing_not_saved_unreachable(),
+            ),
+            (
+                LibreChatSetRoutingOutcome::NotLibreChat,
+                l10n.libre_chat_routing_not_saved_not_libre_chat(),
+            ),
+        ] {
+            answers(&daemon, outcome, "never");
+            view.update_in(vcx, |s, window, cx| s.pick("auto".into(), window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, _| {
+                assert_eq!(s.shown(), "never");
+                assert_eq!(s.error, Some(said));
+            });
+        }
+    }
+
+    /// The accounts of the answer can be older than those here: an account
+    /// removed meanwhile doesn't come back with them.
+    #[gpui_kit::test]
+    fn an_account_removed_meanwhile_stays_away(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let (view, vcx) = sheet(&stores, vcx);
+        answers(&daemon, LibreChatSetRoutingOutcome::Saved, "never");
+        let mut without = accounts("never");
+        without
+            .libre_chat_accounts
+            .retain(|a| a.id != "librechat:finch");
+        daemon.returns::<methods::AccountsList>(without);
+        view.update_in(vcx, |s, window, cx| s.pick("never".into(), window, cx));
         vcx.run_until_parked();
-        view.read_with(vcx, |s, cx| {
-            assert_eq!(s.shown(), "never");
-            assert_eq!(
-                s.error.as_deref(),
-                Some(cx.l10n().libre_chat_unreachable().as_str())
-            );
+        stores.accounts.read_with(vcx, |a, _| {
+            let left: Vec<&str> = a
+                .libre_chat_accounts()
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect();
+            assert_eq!(left, ["librechat:wren"]);
         });
     }
 

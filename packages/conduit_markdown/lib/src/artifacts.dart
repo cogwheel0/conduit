@@ -7,6 +7,8 @@
 /// `removeAllDetails` in `src/lib/utils/index.ts`.
 library;
 
+import 'markup_blocks.dart';
+
 /// What an artifact is.
 enum ArtifactKind {
   /// A page made from the answer's HTML, CSS and JavaScript.
@@ -36,25 +38,20 @@ final class Artifact {
   String toString() => 'Artifact($kind, ${content.length} chars)';
 }
 
-final RegExp _details = RegExp(
-  r'<details[^>]*>[\s\S]*?</details>',
-  caseSensitive: false,
-);
 final RegExp _fenced = RegExp(r'```[\s\S]*?```');
 final RegExp _fenceLine = RegExp(r'```[\s\S]*?\n');
 final RegExp _closingFence = RegExp(r'```$');
-final RegExp _inlineHtml = RegExp(
-  r'<html>[\s\S]*?</html>',
-  caseSensitive: false,
-);
-final RegExp _inlineCss = RegExp(
-  r'<style>[\s\S]*?</style>',
-  caseSensitive: false,
-);
-final RegExp _inlineJs = RegExp(
-  r'<script>[\s\S]*?</script>',
-  caseSensitive: false,
-);
+final _inlineHtml = _element('html');
+final _inlineCss = _element('style');
+final _inlineJs = _element('script');
+
+List<MarkupBlock> _element(String tag) => [
+  MarkupBlock(
+    RegExp('<$tag>', caseSensitive: false),
+    hasAttributes: false,
+    closing: RegExp('</$tag>', caseSensitive: false),
+  ),
+];
 
 /// The artifacts of an answer whose stored text is [content], in the order
 /// the web's Artifacts panel lists them.
@@ -91,7 +88,7 @@ List<Artifact> answerArtifacts(String content) {
 /// `removeAllDetails`: its second pass, outside code, matches what the
 /// first pass already took out.
 String _removeAllDetails(String content) =>
-    content.replaceAll(_details, '').trim();
+    withoutBlocks(content, detailsBlocks).trim();
 
 /// One page's parts, in order.
 final class _Group {
@@ -137,16 +134,17 @@ _codeBlockContents(String text) {
       }
     }
   } else {
-    String inner(String block, String tag) =>
-        block.replaceAll(RegExp('</?$tag>', caseSensitive: false), '');
-    for (final m in _inlineHtml.allMatches(text)) {
-      groups.add(_Group('${inner(m[0]!, 'html')}\n'));
+    String inner(({int start, int end}) block, String tag) => text
+        .substring(block.start, block.end)
+        .replaceAll(RegExp('</?$tag>', caseSensitive: false), '');
+    for (final block in blocksIn(text, _inlineHtml)) {
+      groups.add(_Group('${inner(block, 'html')}\n'));
     }
-    for (final m in _inlineCss.allMatches(text)) {
-      last().css += '${inner(m[0]!, 'style')}\n';
+    for (final block in blocksIn(text, _inlineCss)) {
+      last().css += '${inner(block, 'style')}\n';
     }
-    for (final m in _inlineJs.allMatches(text)) {
-      last().js += '${inner(m[0]!, 'script')}\n';
+    for (final block in blocksIn(text, _inlineJs)) {
+      last().js += '${inner(block, 'script')}\n';
     }
   }
   return (

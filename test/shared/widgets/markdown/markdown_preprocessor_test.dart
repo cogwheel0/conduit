@@ -713,6 +713,26 @@ after''';
       );
       check(result).not((s) => s.contains('  '));
     });
+
+    test('keeps link text and drops images and tags', () {
+      const cases = {
+        'See [the plan](a) ![red kite](b)now': 'See the plan now',
+        '[](a) [b]() ![](c)d': '[](a) [b]() d',
+        '![a] (b) [c](d': '![a] (b) [c](d',
+        '[open [the plan](a)': 'open [the plan',
+        'a <> b <i>c</i> 2 < 3': 'a <> b c 2 < 3',
+      };
+      for (final MapEntry(key: input, value: plain) in cases.entries) {
+        check(ConduitMarkdownPreprocessor.toPlainText(input)).equals(plain);
+      }
+    });
+
+    test('leaves a long text of markup that nothing closes as it is', () {
+      for (final opening in ['[', '![', '[a](', '<a', '<details', '<think']) {
+        final text = opening * (24000 ~/ opening.length);
+        check(ConduitMarkdownPreprocessor.toPlainText(text)).equals(text);
+      }
+    });
   });
 
   group('ConduitMarkdownPreprocessor.cleanText', () {
