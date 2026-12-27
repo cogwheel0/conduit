@@ -34,6 +34,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
 mod knowledge;
@@ -740,7 +741,7 @@ impl FolderSettingsSheet {
             })
             .collect();
         if rows.is_empty() {
-            rows.push(note(l10n.folder_project_no_models(), cx));
+            rows.push(controls::note_row(l10n.folder_project_no_models(), cx));
         }
         let left: Vec<_> = settings
             .model_choices
@@ -849,7 +850,7 @@ impl FolderSettingsSheet {
             })
             .collect();
         if rows.is_empty() {
-            rows.push(note(l10n.folder_project_no_knowledge(), cx));
+            rows.push(controls::note_row(l10n.folder_project_no_knowledge(), cx));
         }
         let open = self.picker.as_ref().map(|(picker, _)| picker.clone());
         let add = Button::new(
@@ -915,18 +916,6 @@ fn add_menu_button(
         .on_click(Rc::new(move |_, window, cx| {
             build(NativeMenu::new()).show(window.mouse_position(), window, cx);
         }))
-        .into_any_element()
-}
-
-/// A row that says why a list is empty.
-fn note(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
         .into_any_element()
 }
 
@@ -1145,7 +1134,7 @@ impl Render for FolderSettingsSheet {
             body.push(self.models_section(&settings, &l10n, window, cx));
             body.push(self.knowledge_section(&l10n, cx));
         } else {
-            body.push(note(l10n.folder_project_read_only(), cx));
+            body.push(controls::note_row(l10n.folder_project_read_only(), cx));
         }
         body.extend(self.overview_sections(&l10n, cx));
         if let Some(failure) = &self.failure {

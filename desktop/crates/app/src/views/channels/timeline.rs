@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
@@ -1295,7 +1296,7 @@ fn older_failed_row(
                 .role(Role::Status)
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
-                .child(SharedString::from(l.desktop_channel_older_failed())),
+                .says(SharedString::from(l.desktop_channel_older_failed())),
         )
         .child(
             conduit_components::views::kit::Button::new("older-retry", l.desktop_try_again())

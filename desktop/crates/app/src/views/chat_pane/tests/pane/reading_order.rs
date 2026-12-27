@@ -222,14 +222,17 @@ fn the_model_picker_is_modal_only_while_open(cx: &mut TestAppContext) {
     );
 }
 
-/// An answer with the same picture and the same diagram twice: a screen reader
-/// finds each of them.
+/// An answer with the same picture and the same diagram twice, and with two
+/// formulas of one length: a screen reader finds each of them.
 #[gpui_kit::test]
 fn what_an_answer_shows_twice_is_read_twice(cx: &mut TestAppContext) {
     let (daemon, stores, _, vcx) = bench(cx);
     let picture = "![Tide](https://example.com/tide.png)";
     let diagram = "```mermaid\ngraph TD\n  A --> B\n```";
-    let markdown = format!("{picture} {picture}\n\n{picture}\n\n{diagram}\n\n{diagram}");
+    let markdown = format!(
+        "{picture} {picture}\n\n{picture}\n\n{diagram}\n\n{diagram}\n\n\
+         $$\na^2\n$$\n\n$$\nb^2\n$$"
+    );
     daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
         {"id": "u1", "role": "user", "content": "Show me the tide", "timestampMs": 1},
         {"id": "a1", "role": "assistant", "content": markdown, "timestampMs": 2, "model": "k",
@@ -248,9 +251,10 @@ fn what_an_answer_shows_twice_is_read_twice(cx: &mut TestAppContext) {
         .as_object()
         .unwrap()
         .values()
-        .filter(|node| node["aria"]["role"] == "Group")
+        .filter(|node| matches!(node["aria"]["role"].as_str(), Some("Group" | "Math")))
         .filter_map(|node| node["aria"]["label"].as_str())
         .collect();
     let count = |word: &str| labels.iter().filter(|l| l.contains(word)).count();
     assert_eq!((count("Tide"), count("Diagram")), (3, 2), "{labels:?}");
+    assert_eq!((count("a^2"), count("b^2")), (1, 1), "{labels:?}");
 }

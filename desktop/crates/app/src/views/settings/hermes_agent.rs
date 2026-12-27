@@ -31,7 +31,7 @@ use crate::stores::hermes_agent_settings::{
     self as agent, AgentSettings, Field, Notice, Section, keys,
 };
 
-use super::controls::{Choice, popup, value};
+use super::controls::{self, Choice, popup, value};
 
 /// The `SettingsChoice` menus of the settings' pop-ups: `hermes-setting:<key>`.
 pub const MENU_PREFIX: &str = "hermes-setting:";
@@ -323,7 +323,7 @@ pub fn sections(
             settings_section(
                 l.desktop_hermes_settings_chat(),
                 None,
-                vec![note(l.loading_short(), cx)],
+                vec![controls::note_row(l.loading_short(), cx)],
                 cx,
             )
             .into_any_element(),
@@ -738,17 +738,6 @@ fn subtitle(
     Some(said.into())
 }
 
-fn note(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
-        .into_any_element()
-}
-
 #[allow(clippy::too_many_arguments)]
 fn choice_row(
     drawn: &Opened,
@@ -915,7 +904,10 @@ fn command_rows(
         .into_any_element(),
     ];
     if list.is_empty() && !f.value.unreadable {
-        rows.push(note(l.desktop_hermes_allowed_commands_empty(), cx));
+        rows.push(controls::note_row(
+            l.desktop_hermes_allowed_commands_empty(),
+            cx,
+        ));
     }
     for (i, command) in list.iter().enumerate() {
         let (sender, seen, list, command_) = (
