@@ -147,10 +147,8 @@ void main() {
         lessThan(asks + 3),
         reason: moment,
       );
-      // After a switch the features can be known twice.
-      final voices = lessThanOrEqualTo(moment == 'start' ? 1 : 2);
-      expect(reads('/api/v1/audio/config'), voices, reason: moment);
-      expect(reads('/api/v1/audio/voices'), voices, reason: moment);
+      expect(reads('/api/v1/audio/config'), 1, reason: moment);
+      expect(reads('/api/v1/audio/voices'), 1, reason: moment);
       device.asked.clear();
     }
   });
