@@ -33,6 +33,8 @@ import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_recorded.dart'
     show recordedVisualizations;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerSource;
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
@@ -370,52 +372,7 @@ final class MessageBlocks {
               block,
               visualizations,
             ).copyWith(group: _groupDto(group)),
-    AssistantErrorBlock() => MessageBlockDto(
-      kind: MessageBlockKind.error,
-      error: block.text,
-      errorName: switch (block.failure) {
-        null => null,
-        // Read from a server's copy, its account not at hand.
-        final failure => failure.name ?? 'Open WebUI',
-      },
-      serverWords: block.failure?.words,
-      type: block.toolsUnsupported
-          ? 'directToolsUnsupported'
-          : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
-                (block.failure == null &&
-                    isDirectTooManyImagesError(block.text))
-          ? 'directTooManyImages'
-          : block.failure != null
-          ? 'failure.${block.failure!.code}'
-          : isDirectToolLoopNoAnswerError(block.text)
-          ? 'directToolLoopNoAnswer'
-          : isReplyStillRunningError(block.text)
-          ? 'replyStillRunning'
-          : isHeldReplyUnresolvedError(block.text)
-          // A polling-only server's reply Conduit stopped waiting for: the
-          // core keeps its words in English; the window says it its way.
-          ? 'heldReplyStillRunning'
-          // A message its send refused while preparing it.
-          : isMessageNotSentError(block.text)
-          ? 'messageNotSent'
-          : isSettingsUnreadError(block.text)
-          ? 'settingsUnread'
-          // A server set to Always that Tailscale could not reach (#1860).
-          // A file not taken. Only a reason whose sentence names nothing: a
-          // block has no place for a file's name or a limit.
-          : _bareFileRefusal(block.text) ??
-                tailscaleAlwaysErrorType(block.text) ??
-                switch (block.relayFailure) {
-                  TetherRelayFailure.interrupted => 'tetherInterrupted',
-                  TetherRelayFailure.unavailable => 'tetherUnavailable',
-                  TetherRelayFailure.busy => 'tetherBusy',
-                  null => appleErrorType(block.text),
-                },
-      hermesError: switch (block.hermes) {
-        final surface? => hermesErrorDto(surface),
-        null => null,
-      },
-    ),
+    AssistantErrorBlock() => _errorDto(block),
     AssistantChangedFilesBlock(:final files) => MessageBlockDto(
       kind: MessageBlockKind.changedFiles,
       changedFiles: changedFileDtos(files),
@@ -964,10 +921,59 @@ String? tailscaleAlwaysErrorType(String? text) {
   return null;
 }
 
-/// The reason a stored error refuses a file for, when its sentence takes no
-/// name and no limit; null otherwise.
-String? _bareFileRefusal(String? text) =>
-    switch (fileRefusalOfStoredText(text)) {
-      FileRefusal(:final reason, name: null, limit: null) => reason.name,
-      _ => null,
-    };
+/// An answer's error, with what the app says for it.
+MessageBlockDto _errorDto(AssistantErrorBlock block) {
+  final refusal = block.failure == null
+      ? fileRefusalOfStoredText(block.text)
+      : null;
+  return MessageBlockDto(
+    kind: MessageBlockKind.error,
+    error: block.text,
+    errorName: switch (block.failure) {
+      null => refusal?.name,
+      // Read from a server's copy, its account not at hand.
+      final failure => switch (failure.name ?? 'Open WebUI') {
+        // English: a UI has its own word for it.
+        AnswerSource.genericKind => null,
+        final name => name,
+      },
+    },
+    errorLimit: refusal?.limit,
+    serverWords: block.failure?.words,
+    type: block.toolsUnsupported
+        ? 'directToolsUnsupported'
+        : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
+              (block.failure == null &&
+                  isDirectTooManyImagesError(block.text))
+        ? 'directTooManyImages'
+        : block.failure != null
+        ? 'failure.${block.failure!.code}'
+        : isDirectToolLoopNoAnswerError(block.text)
+        ? 'directToolLoopNoAnswer'
+        : isReplyStillRunningError(block.text)
+        ? 'replyStillRunning'
+        : isHeldReplyUnresolvedError(block.text)
+        // A polling-only server's reply Conduit stopped waiting for: the
+        // core keeps its words in English; the window says it its way.
+        ? 'heldReplyStillRunning'
+        // A message its send refused while preparing it.
+        : isMessageNotSentError(block.text)
+        ? 'messageNotSent'
+        : isSettingsUnreadError(block.text)
+        ? 'settingsUnread'
+        // A file not taken.
+        : refusal?.reason.name ??
+              // A server set to Always that Tailscale could not reach (#1860).
+              tailscaleAlwaysErrorType(block.text) ??
+              switch (block.relayFailure) {
+                TetherRelayFailure.interrupted => 'tetherInterrupted',
+                TetherRelayFailure.unavailable => 'tetherUnavailable',
+                TetherRelayFailure.busy => 'tetherBusy',
+                null => appleErrorType(block.text),
+              },
+    hermesError: switch (block.hermes) {
+      final surface? => hermesErrorDto(surface),
+      null => null,
+    },
+  );
+}

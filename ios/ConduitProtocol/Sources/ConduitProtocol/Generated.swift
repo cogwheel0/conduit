@@ -7274,11 +7274,18 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
   /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
   /// code's sentence, naming [errorName], and [error] for a code they do
-  /// not know. Absent otherwise.
+  /// not know. Or a file the message's model did not take, as the core's
+  /// `FileRefusalReason`, with [errorName] and [errorLimit]. Absent
+  /// otherwise.
   public var type: String?
   /// `error` of a `failure.<code>` [type]: the connection or server it is
-  /// about, as the person named it, else its kind.
+  /// about, as the person named it, else its kind; absent for a provider of
+  /// no known kind, which hosts call by a word of their own. Of a refused
+  /// file: the file's name, absent where the reason is about no one file.
   public var errorName: String?
+  /// `error` of a refused file: how many files, images or pages, or how
+  /// many MB, where the reason has a limit.
+  public var errorLimit: Int?
   /// `error` of a `failure.<code>` [type]: what the server said, for a
   /// second line. Untrusted: plain text, never markdown or a link.
   public var serverWords: String?
@@ -7327,6 +7334,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     isError: Bool? = nil,
     type: String? = nil,
     errorName: String? = nil,
+    errorLimit: Int? = nil,
     serverWords: String? = nil,
     statuses: [MessageStatusDto]? = nil,
     files: [ChatFileDto]? = nil,
@@ -7357,6 +7365,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.isError = isError
     self.type = type
     self.errorName = errorName
+    self.errorLimit = errorLimit
     self.serverWords = serverWords
     self.statuses = statuses
     self.files = files
@@ -7389,6 +7398,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case isError
     case type
     case errorName
+    case errorLimit
     case serverWords
     case statuses
     case files
@@ -7422,6 +7432,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.isError = try container.decodeIfPresent(Bool.self, forKey: .isError)
     self.type = try container.decodeIfPresent(String.self, forKey: .type)
     self.errorName = try container.decodeIfPresent(String.self, forKey: .errorName)
+    self.errorLimit = try container.decodeIfPresent(Int.self, forKey: .errorLimit)
     self.serverWords = try container.decodeIfPresent(String.self, forKey: .serverWords)
     self.statuses = try container.decodeIfPresent([MessageStatusDto].self, forKey: .statuses)
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files)
@@ -7455,6 +7466,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.isError, forKey: .isError)
     try container.encodeIfPresent(self.type, forKey: .type)
     try container.encodeIfPresent(self.errorName, forKey: .errorName)
+    try container.encodeIfPresent(self.errorLimit, forKey: .errorLimit)
     try container.encodeIfPresent(self.serverWords, forKey: .serverWords)
     try container.encodeIfPresent(self.statuses, forKey: .statuses)
     try container.encodeIfPresent(self.files, forKey: .files)
@@ -60597,7 +60609,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0xcd1447670715, // dto MessageBlockDto
+  0x6630b521bcc4, // dto MessageBlockDto
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded

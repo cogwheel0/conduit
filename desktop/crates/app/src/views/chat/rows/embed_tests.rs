@@ -236,7 +236,8 @@ fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
 /// block, never by the markup it is stored with.
 #[gpui_kit::test]
 fn an_answer_with_no_text_is_named_by_what_it_shows(cx: &mut TestAppContext) {
-    use super::super::blocks::{error_text, reasoning_title, status_line, tool_display_name};
+    use super::super::blocks::{reasoning_title, status_line, tool_display_name};
+    use super::super::error_words::error_text;
     use crate::l10n::L10n;
     cx.update(|cx| {
         gpui_kit::init(cx);
