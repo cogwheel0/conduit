@@ -17,6 +17,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,7 @@ final class _CloningApi extends SidebarTestSidebarApiService {
   );
 
   final cloned = <String>[];
+  Object? cloneFails;
 
   @override
   ApiAuthSnapshot captureAuthSnapshot() => _snapshots.captureAuthSnapshot();
@@ -41,6 +43,7 @@ final class _CloningApi extends SidebarTestSidebarApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     cloned.add(id);
+    if (cloneFails case final error?) throw error;
     return <String, dynamic>{
       'id': 'copy-1',
       'user_id': 'user-1',
@@ -242,6 +245,49 @@ void main() {
     expect(chatStorageKindOf(opened), ChatStorageKind.openWebUi);
     // The menu is on a row of the sidebar, which would cover the copy.
     expect(sidebar.read(sidebarOverlayDismissRequestProvider), 1);
+  });
+
+  testWidgets('a Duplicate the server gave no answer to says that, one it '
+      'refused that the copy failed', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = withChatStorageProvenance(
+      chat('server', lastReadAt: readAt),
+      ChatStorageKind.openWebUi,
+    );
+    final api = _CloningApi();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        currentUser: _admin,
+        conversations: [server],
+        apiService: api,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizationsEn();
+    final duplicate = menuOf(tester, server).actions.singleWhere(
+      (action) => action.label == l10n.libreChatDuplicateChat,
+    );
+    for (final (error, said) in [
+      (
+        DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'away',
+        ),
+        l10n.unableToConnectServer,
+      ),
+      (StateError('refused'), l10n.libreChatCopyFailed),
+    ]) {
+      api.cloneFails = error;
+      final duplicating = duplicate.onSelected();
+      await tester.pumpAndSettle();
+      expect(find.text(said), findsOne);
+      await tester.tap(find.text(l10n.ok));
+      await tester.pumpAndSettle();
+      await duplicating;
+    }
   });
 
   testWidgets('Duplicate on the open chat while its answer is still arriving '

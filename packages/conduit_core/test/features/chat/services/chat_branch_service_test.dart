@@ -7,6 +7,8 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show openWebUiNotReached;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -971,6 +973,31 @@ void main() {
       check(await db.outboxDao.pendingForChat('c1')).isEmpty();
     });
 
+    test('no answer is told from a refusal', () async {
+      await seed(_branchedBlob());
+      for (final (error, notReached) in [
+        (
+          DioException.connectionError(
+            requestOptions: RequestOptions(),
+            reason: 'away',
+          ),
+          true,
+        ),
+        (_http(503), true),
+        (_http(500), false),
+      ]) {
+        await expectLater(
+          service()
+              .cloneWhole(chatId: 'c1', request: (_) async => throw error),
+          throwsA(
+            isA<ChatBranchException>()
+                .having((e) => e.reason, 'reason', ChatBranchFailure.forkFailed)
+                .having(openWebUiNotReached, 'not reached', notReached),
+          ),
+        );
+      }
+    });
+
     test("a refusal is classified as a fork's", () async {
       await seed(_branchedBlob());
       await expectLater(
@@ -1000,22 +1027,27 @@ void main() {
     );
     var calls = 0;
 
-    await expectLater(
-      service().cloneWhole(
-        chatId: 'c1',
-        request: (_) async {
-          calls++;
-          return _envelope(_branchedBlob(), id: 'clone-1');
-        },
-      ),
-      throwsA(
-        isA<ChatBranchException>().having(
-          (e) => e.reason,
-          'reason',
-          ChatBranchFailure.offline,
+    // It waits for the server, then is one the server refused.
+    for (final notReached in [true, false]) {
+      await expectLater(
+        service().cloneWhole(
+          chatId: 'c1',
+          request: (_) async {
+            calls++;
+            return _envelope(_branchedBlob(), id: 'clone-1');
+          },
         ),
-      ),
-    );
+        throwsA(
+          isA<ChatBranchException>()
+              .having((e) => e.reason, 'reason', ChatBranchFailure.offline)
+              .having((e) => e.notReached, 'not reached', notReached),
+        ),
+      );
+      final change = (await db.outboxDao.pendingForChat('c1')).firstOrNull;
+      if (change != null) {
+        await db.outboxDao.markParked(change.seq, error: 'refused');
+      }
+    }
     check(calls).equals(0);
   });
 
