@@ -129,7 +129,11 @@ impl ShellsSheet {
                     return;
                 }
                 s.listed = match answer {
-                    Ok(listed) => Listed::Shells(listed.shells),
+                    // Those of other chats need words of their own first.
+                    Ok(mut listed) => {
+                        listed.shells.retain(|shell| shell.chat_kind.is_none());
+                        Listed::Shells(listed.shells)
+                    }
                     Err(e) => {
                         log::warn!("terminal.shells: {e}");
                         Listed::Failed

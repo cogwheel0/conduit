@@ -305,6 +305,16 @@ final class _Service extends Mock implements TerminalService {
     return running;
   }
 
+  @override
+  Future<String?> scopeOfShell(
+    TerminalServerInfo server,
+    String id, {
+    required String sessionScopeId,
+  }) async {
+    final live = await liveShells(server, sessionScopeId: sessionScopeId);
+    return live.any((shell) => shell.id == id) ? sessionScopeId : null;
+  }
+
   /// Holds the next list, as it is then, until completed.
   Completer<void>? nextList;
 
@@ -313,6 +323,7 @@ final class _Service extends Mock implements TerminalService {
     TerminalServerInfo server,
     String id, {
     required String sessionScopeId,
+    bool elsewhere = false,
   }) async {
     ended.add(id);
     _running = [..._running.where((shell) => shell.id != id)];
