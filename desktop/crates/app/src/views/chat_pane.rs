@@ -2079,7 +2079,7 @@ impl ChatPane {
                             let (text, priority) = crate::views::chat::rows::queued_announcement(
                                 *state,
                                 &l10n,
-                                crate::shell::sso::proxy_sign_in::os(cx),
+                                crate::views::proxy_sign_in_again::Way::now(cx),
                             );
                             conduit_components::announce::announce(text, priority, cx);
                         }

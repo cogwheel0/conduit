@@ -9,13 +9,11 @@ use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
 use futures::channel::oneshot;
 use gpui_kit::{App, AsyncApp, Entity, WeakEntity, Window};
 
-use crate::keymap::KeyOs;
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sso::proxy_sign_in;
 use crate::stores::accounts::AccountsStore;
 use crate::stores::chat::{ChatStore, QueuedState};
 use crate::views::https_address::{Moved, is_http, use_https};
-use crate::views::proxy_sign_in_again;
+use crate::views::proxy_sign_in_again::{self, Way};
 
 /// What a queued answer's button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,21 +34,20 @@ pub enum QueuedAction {
 /// The buttons an answer waiting to go out offers, in order: Retry (and
 /// Retry Without Reasoning Effort, when the provider refused the effort),
 /// then Remove; Use https in place of Retry where the server takes messages
-/// only there, and Sign In to Proxy Again, or Server Settings on an `os` without
-/// its window, where its proxy asks; only Remove
+/// only there, and the `way` through its proxy where that asks; only Remove
 /// when its parent is gone, where Retry would be refused again.
 pub fn queued_actions(
     state: QueuedState,
     reasoning_effort_rejected: bool,
-    os: KeyOs,
+    way: Way,
 ) -> Vec<QueuedAction> {
     if state == QueuedState::ParentGone {
         return vec![QueuedAction::Remove];
     }
     let mut actions = vec![match state {
         QueuedState::HttpsOnly => QueuedAction::UseHttps,
-        QueuedState::ProxySignIn if proxy_sign_in::has_window(os) => QueuedAction::SignInToProxy,
-        QueuedState::ProxySignIn => QueuedAction::ServerSettings,
+        QueuedState::ProxySignIn if way == Way::Header => QueuedAction::ServerSettings,
+        QueuedState::ProxySignIn => QueuedAction::SignInToProxy,
         _ => QueuedAction::Retry,
     }];
     if reasoning_effort_rejected {
@@ -209,7 +206,7 @@ async fn address_known(accounts: &Entity<AccountsStore>, cx: &mut AsyncApp) {
 pub fn queued_words(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
-    os: KeyOs,
+    way: Way,
 ) -> (String, String) {
     use crate::stores::chat::QueuedState as Q;
     use crate::views::words::{queued_always as always_words, queued_failed};
@@ -230,10 +227,7 @@ pub fn queued_words(
         ),
         Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
         Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
-        Q::ProxySignIn => (
-            l10n.chat_queued_pending_title(),
-            proxy_sign_in_again::asks(os, l10n),
-        ),
+        Q::ProxySignIn => (l10n.chat_queued_pending_title(), way.asks(l10n)),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
@@ -243,10 +237,10 @@ pub fn queued_words(
 pub fn queued_announcement(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
-    os: KeyOs,
+    way: Way,
 ) -> (String, conduit_components::announce::Priority) {
     use conduit_components::announce::Priority;
-    let (title, message) = queued_words(state, l10n, os);
+    let (title, message) = queued_words(state, l10n, way);
     let priority = match state {
         crate::stores::chat::QueuedState::Failed { .. }
         | crate::stores::chat::QueuedState::ParentGone => Priority::High,
@@ -340,5 +334,66 @@ mod tests {
                 .toasts
                 .read_with(vcx, |t, _| assert_eq!(t.toasts.len(), said));
         }
+    }
+
+    /// A request refused because the message it follows is gone offers only
+    /// Remove, and says nothing of a Retry; any other failure keeps Retry.
+    #[test]
+    fn a_request_whose_parent_is_gone_offers_only_remove() {
+        use crate::stores::chat::QueuedState as Q;
+        let l10n = crate::l10n::L10n::new("en");
+        let gone = conduit_protocol::QueuedCompletionDto {
+            failed: true,
+            parent_gone: true,
+            ..Default::default()
+        };
+        assert_eq!(Q::of(&gone), Q::ParentGone);
+        assert_eq!(
+            queued_actions(Q::ParentGone, true, Way::Again),
+            vec![QueuedAction::Remove]
+        );
+        let (title, message) = queued_words(Q::ParentGone, &l10n, Way::Again);
+        assert_eq!(title, l10n.chat_queued_failed_title());
+        assert!(message.is_empty());
+        assert_eq!(
+            queued_announcement(Q::ParentGone, &l10n, Way::Again).0,
+            format!("{title}.")
+        );
+        // Without a window for the proxy's page, the way through is a header.
+        for (way, action, words) in [
+            (
+                Way::Again,
+                QueuedAction::SignInToProxy,
+                l10n.proxy_sign_in_ended(),
+            ),
+            (
+                Way::First,
+                QueuedAction::SignInToProxy,
+                l10n.proxy_auth_required(),
+            ),
+            (
+                Way::Header,
+                QueuedAction::ServerSettings,
+                l10n.desktop_proxy_needs_header(),
+            ),
+        ] {
+            assert_eq!(
+                queued_actions(Q::ProxySignIn, false, way),
+                vec![action, QueuedAction::Remove]
+            );
+            assert_eq!(queued_words(Q::ProxySignIn, &l10n, way).1, words);
+        }
+        let failed = Q::Failed {
+            settings_unread: false,
+            not_allowed: false,
+        };
+        assert_eq!(
+            queued_actions(failed, true, Way::Again),
+            vec![
+                QueuedAction::Retry,
+                QueuedAction::RetryWithout,
+                QueuedAction::Remove
+            ]
+        );
     }
 }

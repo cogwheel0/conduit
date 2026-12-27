@@ -167,6 +167,107 @@ void main() {
     });
   });
 
+  group('a proxy put in front of the server after the account was added', () {
+    const back = 'https%3A%2F%2Fa.example%2Foauth2%2Fcallback';
+    ProxyAnswer sentTo(String location) =>
+        (status: 302, type: null, location: location, body: '');
+    final signIn = sentTo('https://idp.example/authorize?redirect_uri=$back');
+
+    Future<SignOutProcess> behind(ServerConfig server) async {
+      final process = await signedIn(first: server);
+      await later();
+      return process;
+    }
+
+    test('is said, and gone once the server answers', () {
+      onFakeTime(() async {
+        final process = await behind(account.copyWith(customHeaders: const {}));
+        server
+          ..proxy = signIn
+          ..openWebUiAndProxyRequests.clear();
+        for (var i = 0; i < 5; i++) {
+          await ask(process);
+        }
+        check(needed(process)).equals('a');
+        await later();
+        check(sessionChecks()).equals(1);
+        check(process.current.status).equals(AuthStatus.authenticated);
+        check(process.container.read(proxySignInNeededProvider.notifier).ask())
+            .isTrue();
+
+        server.proxy = null;
+        await later();
+        await ask(process);
+        check(needed(process)).isNull();
+      });
+    });
+
+    for (final (what, location) in [
+      ('a way back that can\'t be read', 'https://idp.example/login?rd=%FF'),
+      ('two addresses at once', 'https://idp.example/,https://idp.example/b'),
+    ]) {
+      test('is said after an answer that sent the app to $what', () {
+        onFakeTime(() async {
+          final process = await behind(
+            account.copyWith(customHeaders: const {}),
+          );
+          server
+            ..proxy = sentTo(location)
+            ..openWebUiAndProxyRequests.clear();
+          await ask(process);
+          await later();
+          check(needed(process)).isNull();
+          check(sessionChecks()).equals(1);
+
+          server.proxy = null;
+          await ask(process);
+          server.proxy = signIn;
+          await ask(process);
+          check(needed(process)).equals('a');
+        });
+      });
+    }
+
+    for (final (what, server_, answer, questions) in [
+      (
+        'an address without a certificate, where a hotel can answer too',
+        account.copyWith(url: 'http://a.example'),
+        signIn,
+        0,
+      ),
+      (
+        'a certificate that is not checked',
+        account.copyWith(allowSelfSignedCertificates: true),
+        signIn,
+        0,
+      ),
+      (
+        'a server that moved',
+        account,
+        sentTo('https://moved.example/home?from=reeds'),
+        1,
+      ),
+      ('a page', account, proxyAnswers['a page in place of the answer']!, 0),
+    ]) {
+      test('nothing is said of $what', () {
+        onFakeTime(() async {
+          final process = await behind(
+            server_.copyWith(customHeaders: const {}),
+          );
+          server
+            ..proxy = answer
+            ..openWebUiAndProxyRequests.clear();
+          for (var i = 0; i < 5; i++) {
+            await ask(process);
+            await later();
+          }
+          check(needed(process)).isNull();
+          check(sessionChecks()).equals(questions);
+        });
+      });
+    }
+  });
+
   test('a proxy that turns away one address alone: asked again only after a '
       'while, and nothing is said', () {
     onFakeTime(() async {
@@ -561,7 +662,10 @@ void main() {
           ..proxy = down;
         process.auth.onAuthIssue(AuthFailureKind.proxyPage);
         await Future<void>.delayed(const Duration(seconds: 1));
-        process.container.read(apiServiceProvider)!.onAnswered!(byProxy: true);
+        process.container.read(apiServiceProvider)!.onAnswered!(
+          byProxy: true,
+          sentElsewhere: false,
+        );
         other();
         await Future<void>.delayed(const Duration(seconds: 1));
         server.proxy = refusal;

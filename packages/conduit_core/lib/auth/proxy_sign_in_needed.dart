@@ -6,9 +6,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart'
     show serverConfigHasProxyCookie;
 import 'package:conduit_core/auth/sign_in_failure.dart'
-    show isConfirmedAuthFailure, turnedAwayByProxy;
+    show isConfirmedAuthFailure, sentToProxySignIn, turnedAwayByProxy;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show failedForHttps;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -40,17 +41,25 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// What another answer said since the last question: that a proxy gave it.
   bool? _seen;
 
+  /// Sent elsewhere, but to no proxy's sign-in: not asked about again before
+  /// the server itself answers.
+  var _isNoSignIn = false;
+
   @override
   String? build() {
     if (!ref.watch(proxySignInShownInPlaceProvider)) return null;
     // Signed out and in again with the same key, the client stays.
     ref.watch(isAuthenticatedProvider2);
     final api = ref.watch(apiServiceProvider);
-    api?.onAnswered = ({required byProxy}) => ask(byProxy: byProxy);
+    api?.onAnswered = ({required byProxy, required sentElsewhere}) {
+      if (!byProxy) _isNoSignIn = false;
+      if (!ask(byProxy: byProxy) && sentElsewhere) _askAfterRedirect();
+    };
     ref.onDispose(() {
       api?.onAnswered = null;
       _pause?.cancel();
       _question = _pause = _seen = null;
+      _isNoSignIn = false;
     });
     return null;
   }
@@ -59,7 +68,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// at a time, and a pause after each. Returns whether the answer shows here:
   /// not on a host without a place for it, nor for an account signed out, or
   /// without a proxy's cookie to renew, where the page can be anybody's, a
-  /// hotel's say.
+  /// hotel's say. There only a redirect has it asked ([_askAfterRedirect]).
   bool ask({bool byProxy = true}) {
     final api = _askable();
     if (api == null) return false;
@@ -67,6 +76,32 @@ final class ProxySignInNeeded extends Notifier<String?> {
     if (byProxy || state != null) _seen = byProxy;
     _putQuestion(api).ignore();
     return true;
+  }
+
+  /// For an account without a proxy's cookie: one can have been put in front of
+  /// its server since it was added. Asked only of an address that nobody else
+  /// can answer for, and believed only where the answer leads to a sign-in and
+  /// back ([sentToProxySignIn]). The app follows it nowhere.
+  void _askAfterRedirect() {
+    final api = ref.read(apiServiceProvider);
+    if (_isNoSignIn ||
+        api == null ||
+        !ref.read(proxySignInShownInPlaceProvider) ||
+        (api.authToken ?? '').isEmpty ||
+        !_answersForItself(api.serverConfig)) {
+      return;
+    }
+    _seen = true;
+    _putQuestion(api).ignore();
+  }
+
+  /// Whether what answers at [server]'s address is that server, or stands in
+  /// front of it: its certificate was checked, or it is this very device.
+  static bool _answersForItself(ServerConfig server) {
+    final address = Uri.tryParse(server.url);
+    if (address == null) return false;
+    return address.isScheme('https') && !server.allowSelfSignedCertificates ||
+        const {'localhost', '127.0.0.1', '::1'}.contains(address.host);
   }
 
   /// A refusal counts only once the server itself has answered since: whether
@@ -128,7 +163,8 @@ final class ProxySignInNeeded extends Notifier<String?> {
     return ref.read(proxySignInShownInPlaceProvider) &&
             api != null &&
             (api.authToken ?? '').isNotEmpty &&
-            serverConfigHasProxyCookie(api.serverConfig)
+            (serverConfigHasProxyCookie(api.serverConfig) ||
+                state == api.serverConfig.id)
         ? api
         : null;
   }
@@ -145,7 +181,11 @@ final class ProxySignInNeeded extends Notifier<String?> {
     });
     late final Future<_Answer> question;
     return question = _question = () async {
-      final answer = await _askWho(api);
+      final answer = await _askWho(api).onError((_, _) {
+        // An answer that can't be read says nothing.
+        _seen = null;
+        return _Answer.none;
+      });
       if (!identical(question, _question)) return _Answer.none;
       _question = null;
       if (answer != _Answer.none && answer != _Answer.sentOn) {
@@ -156,13 +196,24 @@ final class ProxySignInNeeded extends Notifier<String?> {
     }();
   }
 
-  static Future<_Answer> _askWho(ApiService api) async {
+  Future<_Answer> _askWho(ApiService api) async {
     try {
       await api.getCurrentUser();
       return _Answer.server;
     } catch (error) {
-      if (failedForHttps(error)) return _Answer.sentOn;
-      if (turnedAwayByProxy(error)) return _Answer.proxy;
+      final sentOn = failedForHttps(error);
+      if (sentOn || turnedAwayByProxy(error)) {
+        final renewable = serverConfigHasProxyCookie(api.serverConfig);
+        if (!sentOn && (renewable || sentToProxySignIn(error))) {
+          return _Answer.proxy;
+        }
+        if (!renewable) {
+          _isNoSignIn = true;
+          // That answer was this question's own.
+          _seen = null;
+        }
+        return sentOn ? _Answer.sentOn : _Answer.none;
+      }
       return error is DioException && isConfirmedAuthFailure(error)
           ? _Answer.sessionRefused
           : _Answer.none;

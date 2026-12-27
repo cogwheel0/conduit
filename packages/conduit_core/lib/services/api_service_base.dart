@@ -131,7 +131,8 @@ abstract class _ApiServiceBase {
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
   /// Told of each answer to this client, while it is the account in use's,
   /// and whether it can be a proxy's in front of the server.
-  void Function({required bool byProxy})? onAnswered;
+  void Function({required bool byProxy, required bool sentElsewhere})?
+  onAnswered;
   // New callback for the unified auth state manager
   Future<void> Function()? onTokenInvalidated;
   _ApiServiceBase({

@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
     show OpenWebUiWebSignInException, OpenWebUiWebSignInFailure;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show isSameOriginRedirectReplay, sameOriginRedirectStart;
 import 'package:conduit_core/services/api_service.dart' show sameUrlPath;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
@@ -407,6 +409,51 @@ bool _redirectsElsewhere(Response<dynamic> redirect) {
   return location != null &&
       location.toString().isNotEmpty &&
       !sameUrlPath(asked, asked.resolveUri(location));
+}
+
+/// Whether [error] shows that a sign-in proxy stands in front of the server,
+/// though the app has no session there: [turnedAwayByProxy], by being sent to
+/// a sign-in that leads back. One on the server's own host does, and one that
+/// names that host as where to go afterwards. A server that moved sends the
+/// app on for good, or to the same path, or names no way back; a page without
+/// a redirect can be anybody's.
+///
+/// Says nothing of who answered: only an address nobody else can answer for
+/// is worth asking about.
+bool sentToProxySignIn(Object error) {
+  final response = error is DioException ? error.response : null;
+  if (response == null || !turnedAwayByProxy(error)) return false;
+  final options = response.requestOptions;
+  final server = sameOriginRedirectStart(options);
+  if (response.statusCode == 200) {
+    // Followed there on the same host.
+    return isSameOriginRedirectReplay(options) &&
+        !sameUrlPath(server, options.uri);
+  }
+  if (!const {302, 303, 307}.contains(response.statusCode)) return false;
+  final to = options.uri.resolve(response.headers.value('location')!);
+  return (to.isScheme('https') || server.isScheme('http')) &&
+      (to.host == server.host || _namesInItsRest(to, server.host));
+}
+
+/// Whether [host] stands in [address] past its own host, however often it was
+/// encoded there.
+bool _namesInItsRest(Uri address, String host) {
+  var rest = '${address.path}?${address.query}'.toLowerCase();
+  final named = RegExp(
+    '(?<![a-z0-9.-])${RegExp.escape(host.toLowerCase())}(?![a-z0-9.-])',
+  );
+  for (var i = 0; i < 3; i++) {
+    if (named.hasMatch(rest)) return true;
+    try {
+      rest = Uri.decodeComponent(rest);
+    } on ArgumentError {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+  return named.hasMatch(rest);
 }
 
 /// Whether [error] is the server refusing a session or a sign-in (401 or

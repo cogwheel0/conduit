@@ -195,6 +195,23 @@ void main() {
     TargetPlatform.iOS,
   });
 
+  testWidgets('a proxy put in front of the server later has no sign-in that '
+      'ended', (tester) async {
+    final container = await openChat(tester);
+    container.read(_active.notifier).use(_other);
+    await tester.pumpAndSettle();
+    container.read(_asked.notifier).say(_other.id);
+    await tester.pumpAndSettle();
+    expect(find.text(_notice), findsNothing);
+    expect(
+      find.text('This server requires proxy authentication'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Authenticate'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProxyPageStandIn), findsOneWidget);
+  });
+
   testWidgets('the notice comes once each time the proxy begins to ask', (
     tester,
   ) async {
