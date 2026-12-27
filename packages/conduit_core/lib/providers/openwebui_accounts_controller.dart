@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
+        chatMessagesProvider,
         chatSessionRegistryProvider,
         isChatStreamingProvider,
         openWebUiReplyStreamingProvider,
@@ -32,6 +33,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -114,6 +116,19 @@ final addressChangeReplyGuardProvider = Provider<bool Function()>((ref) {
     } catch (_) {
       return false;
     }
+  };
+});
+
+/// The replies [addressChangeReplyGuardProvider] reports, by their answers' ids.
+final addressChangeRepliesProvider = Provider<Set<String> Function()>((ref) {
+  Iterable<String> arriving(List<ChatMessage> messages) => messages
+      .where((message) => message.role == 'assistant' && message.isStreaming)
+      .map((message) => message.id);
+  return () => {
+    if (conversationUsesOpenWebUiStorage(ref.read(activeConversationProvider)))
+      ...arriving(ref.read(chatMessagesProvider)),
+    for (final scope in _liveChatScopes(ref).where(_scopeStreamsOpenWebUi))
+      ...arriving(scope.container.read(chatMessagesProvider)),
   };
 });
 

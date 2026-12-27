@@ -463,9 +463,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Hermes one, which this process talks to the provider for itself, or a
   /// LibreChat one, which its own server writes.
   @override
-  bool get addressAnswering => _sessions.any(
-    (session) => !session.root && _answersThroughAddress(session),
-  );
+  bool get addressAnswering => addressAnswers.isNotEmpty;
+
+  @override
+  Set<Object> get addressAnswers => {
+    for (final session in _sessions)
+      if (!session.root && _answersThroughAddress(session))
+        switch ((session.turn, session.pending)) {
+          (final turn?, _) when !turn.finished => turn.messageId,
+          (_, final pending?) => pending.assistantMessageId ?? pending,
+          _ => session,
+        },
+  };
 
   /// Stops the answers [addressAnswering] counts, as they are when asked:
   /// the running ones, and at once each send of one not yet started, dropped

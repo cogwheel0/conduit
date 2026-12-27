@@ -921,6 +921,20 @@ void main() {
       registry.server(serverId)!.endpoint(inUse.id)!.customHeaders,
       isNot(contains('X-Desk')),
     );
+
+    // Yet another one runs by the time of the yes.
+    replies
+      ..answering = true
+      ..answer = 'second';
+    addTearDown(() => replies.answering = false);
+    Future<ServerAddressSaveResult> yes() => servers.save(
+      ServerAddressSaveRequest(checkId: found.checkId!, stopReplies: true),
+    );
+    final again = await yes();
+    expect(again.confirmation, ServerAddressConfirmation.replyInProgress);
+    expect(replies.stopped, 0);
+    expect((await yes()).outcome, ServerAddressChangeOutcome.done);
+    expect(replies.stopped, 1);
   });
 
   // Another saved server is reached exactly as the edit would reach this
@@ -1240,6 +1254,17 @@ void main() {
     expect(asked.confirmation, ServerAddressConfirmation.replyInProgress);
     expect(replies.stopped, 0);
     expect((await list()).addresses, hasLength(2));
+    // Another one runs by the time of the yes.
+    replies.answer = 'third';
+    final again = await servers.remove(
+      ServerAddressRemoveRequest(
+        serverId: serverId,
+        endpointId: inUse.id,
+        stopReplies: true,
+      ),
+    );
+    expect(again.outcome, ServerAddressChangeOutcome.needsConfirmation);
+    expect(replies.stopped, 0);
 
     final removed = await servers.remove(
       ServerAddressRemoveRequest(
@@ -1543,6 +1568,12 @@ final class _Replies implements AddressReplies {
 
   /// What the next asks answer, first to last, before [answering] does.
   final List<bool> next = <bool>[];
+
+  /// The answer running.
+  Object answer = 'first';
+
+  @override
+  Set<Object> get addressAnswers => {answer};
 
   /// How many asks fail, after [next] is used up, before they answer again.
   int fails = 0;
