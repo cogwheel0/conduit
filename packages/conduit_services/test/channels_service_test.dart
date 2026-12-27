@@ -531,7 +531,14 @@ void main() {
           apiServiceProvider.overrideWithValue(api),
           settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
           openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
-          currentUserProvider2.overrideWithValue(null),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'me',
+              username: 'robin',
+              email: 'robin@example.com',
+              role: 'user',
+            ),
+          ),
           channelsListProvider.overrideWith(_Listed.new),
           userPermissionsProvider.overrideWith((ref) async => const {}),
         ],
@@ -594,6 +601,37 @@ void main() {
       expect(edited.reactions.single.name, '🌱');
       expect(edited.user?.name, 'Juniper');
       expect(told().single.upserts.single, edited);
+    });
+
+    test('gives up a reaction under each name it is saved under, and shows '
+        'what is left where the server refuses one', () async {
+      Map<String, Object?> saved(String name) => {
+        'name': name,
+        'users': [
+          {'id': 'me', 'name': 'Robin'},
+        ],
+        'count': 1,
+      };
+      const taken = ChannelReact(
+        channelId: 'c1',
+        messageId: 'm1',
+        emoji: '👍',
+        add: false,
+      );
+      server.root = {
+        ...server.root!,
+        'reactions': [saved('+1'), saved('👍')],
+      };
+      expect((await root())!.reactions.single.mine, isTrue);
+      server.refuses = '+1';
+      await expectLater(channels.react(taken), throwsA(anything));
+      expect(server.removed, ['👍']);
+      expect(told().last.upserts.single.reactions.single.count, 1);
+
+      server.refuses = null;
+      await channels.react(taken);
+      expect(server.removed, ['👍', '+1']);
+      expect(told().last.upserts.single.reactions, isEmpty);
     });
 
     test('changes by itself with what the server says of it', () async {
@@ -937,6 +975,10 @@ final class _ThreadServer implements HttpClientAdapter {
   };
   List<Object?> page = const [];
 
+  /// The reactions taken off [root], and the one it won't take off.
+  final removed = <String>[];
+  String? refuses;
+
   /// The paths read.
   final asked = <String>[];
 
@@ -957,6 +999,19 @@ final class _ThreadServer implements HttpClientAdapter {
         'content': (options.data as Map)['content'],
         'created_at': 1790000000000000000,
       };
+    } else if (options.path.endsWith('/reactions/remove')) {
+      final name = (options.data as Map)['name'] as String;
+      answer = name == refuses ? null : true;
+      if (name != refuses) {
+        removed.add(name);
+        root = {
+          ...root!,
+          'reactions': [
+            for (final reaction in root!['reactions'] as List<Object?>)
+              if ((reaction! as Map)['name'] != name) reaction,
+          ],
+        };
+      }
     } else if (options.path.endsWith('/thread')) {
       answer = const <Object?>[];
     } else if (options.path.endsWith('/messages')) {

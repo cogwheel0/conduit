@@ -575,13 +575,23 @@ final class ChannelsService {
         react.emoji,
       );
     } else {
-      await api.removeEmojiReaction(
-        react.channelId,
-        react.messageId,
-        react.emoji,
-        reactions: _find(react.channelId, react.messageId)?.reactions ?? const [],
-        userId: _me,
-      );
+      final message =
+          _find(react.channelId, react.messageId) ??
+          _roots['${react.channelId}/${react.messageId}'];
+      try {
+        await api.removeEmojiReaction(
+          react.channelId,
+          react.messageId,
+          react.emoji,
+          reactions: message?.reactions ?? const [],
+          userId: _me,
+        );
+      } on Object {
+        // It can be gone under one of its names.
+        await _refresh(react.channelId, react.messageId)
+            .then((_) {}, onError: (_) {});
+        rethrow;
+      }
     }
     await _refresh(react.channelId, react.messageId);
   }

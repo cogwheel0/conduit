@@ -85,7 +85,8 @@ extension ChannelReactionRequests on ApiService {
   );
 
   /// Takes the user's reaction [emoji] back, under every name [reactions]
-  /// has it.
+  /// has it. One that is refused leaves the others to be tried, and is thrown
+  /// after them.
   Future<void> removeEmojiReaction(
     String channelId,
     String messageId,
@@ -99,8 +100,16 @@ extension ChannelReactionRequests on ApiService {
         if (reaction.emoji == shown) ...reaction.mine,
     ];
     if (mine.isEmpty) mine.add(shortcodeForEmoji(emoji) ?? emoji);
+    (Object, StackTrace)? refused;
     for (final name in mine) {
-      await removeMessageReaction(channelId, messageId, name);
+      try {
+        await removeMessageReaction(channelId, messageId, name);
+      } catch (error, stackTrace) {
+        refused ??= (error, stackTrace);
+      }
+    }
+    if (refused case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 }
