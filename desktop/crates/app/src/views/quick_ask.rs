@@ -803,7 +803,14 @@ impl QuickAskView {
             self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
-        let turn = options.into_turn(text.clone(), None, false);
+        let mut turn = options.into_turn(text.clone(), None, false);
+        // As New Chat, where the account wants its new chats.
+        turn.folder_id = self
+            .stores
+            .navigation
+            .read(cx)
+            .usual_folder()
+            .map(str::to_string);
         let call = self
             .stores
             .connection

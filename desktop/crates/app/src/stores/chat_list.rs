@@ -1130,6 +1130,31 @@ impl ChatListStore {
             .find(|f| f.id == folder_id)
     }
 
+    /// The folders new chats can go in, by id, each under the names of those
+    /// above it.
+    pub fn folders_for_new_chats(&self) -> Vec<(String, String)> {
+        let folders = self.list.as_ref().map_or(&[][..], |l| &l.folders[..]);
+        let mut found: Vec<_> = folders
+            .iter()
+            .filter(|folder| folder.can_write)
+            .map(|folder| {
+                let mut path = folder.name.clone();
+                let mut above = folder.parent_id.as_deref();
+                // No deeper than there are folders: two may name each other.
+                for _ in folders {
+                    let Some(parent) = above.and_then(|id| self.folder(id)) else {
+                        break;
+                    };
+                    path = format!("{} / {path}", parent.name);
+                    above = parent.parent_id.as_deref();
+                }
+                (folder.id.clone(), path)
+            })
+            .collect();
+        found.sort_by_key(|(_, path)| path.to_lowercase());
+        found
+    }
+
     /// Whether the account can make folders (an Open WebUI server with the
     /// feature on).
     pub fn folders_enabled(&self) -> bool {

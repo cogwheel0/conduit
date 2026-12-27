@@ -251,6 +251,7 @@ mod daemon_files;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
+pub mod new_chat_folder;
 mod not_loaded;
 mod queue;
 mod send_here;
@@ -1404,12 +1405,10 @@ impl ChatPane {
                 self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
-                let folder = self
-                    .stores
-                    .navigation
-                    .read(cx)
-                    .new_chat_folder()
-                    .map(str::to_string);
+                let navigation = self.stores.navigation.read(cx);
+                let folder = navigation.new_chat_folder().map(str::to_string);
+                let (filed_in, usually) = navigation.filing_folder();
+                let filed_in = filed_in.map(str::to_string);
                 let asked = self.asks_temporary(temporary, chosen, cx);
                 self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
@@ -1418,6 +1417,7 @@ impl ChatPane {
                 // in place, below.
                 let temporary = self.composer_store.update(cx, |c, cx| {
                     c.switch_new_chat(folder, asked, temporary, &text, cx);
+                    c.file_new_chat_in(filed_in, usually, cx);
                     c.is_temporary()
                 });
                 self.leave_chat(cx);
@@ -2978,7 +2978,7 @@ impl ChatPane {
             && self.temporary_for(composer.next_model().map(|m| m.id.as_str()), cx);
         let folder = chat_id
             .is_none()
-            .then(|| navigation.new_chat_folder().map(str::to_string))
+            .then(|| navigation.filing_folder().0.map(str::to_string))
             .flatten();
         let call = conduit_protocol::CallStart {
             chat_id,
@@ -4529,6 +4529,10 @@ fn with_pane_now(cx: &mut App, f: impl FnOnce(&mut ChatPane, &mut Window, &mut C
 /// would keep them enabled, so the windows take them while they act
 /// ([`crate::views::main_window`], [`crate::menus::app_commands`]).
 pub fn register_actions(cx: &mut App) {
+    cx.on_action(|a: &new_chat_folder::FileNewChat, cx| {
+        let folder = a.folder_id.clone();
+        with_pane(cx, |p, _, cx| p.file_new_chat_in(folder, cx))
+    });
     cx.on_action(|_: &FocusComposer, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)));
     cx.on_action(|_: &FocusModelPicker, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
     cx.on_action(|_: &ChooseModel, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
@@ -5026,6 +5030,7 @@ impl Render for ChatPane {
                             )
                         }),
                 )
+                .children(self.new_chat_folder_row(column, window, cx))
                 .child(
                     div().track_focus(&self.dock_focus).child(composer_dock(
                         toasts,
@@ -7584,6 +7589,75 @@ mod tests {
             let sent = daemon.calls::<methods::TurnsSend>();
             assert_eq!(sent.len(), 1);
             assert!(sent[0]["folderId"].is_null());
+        }
+
+        /// The folder new chats usually go to: named at the message box where
+        /// the model's chats have one, and sent with the message. Taken out
+        /// there, the chat keeps its words; New Chat goes as usual again.
+        #[gpui_kit::test]
+        fn a_new_chat_goes_to_the_usual_folder_unless_taken_out(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let in_folder = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let answer = in_folder.clone();
+            daemon.on::<methods::ComposerOptions>(move |_| {
+                Ok(serde_json::json!({
+                    "attachmentRoute": {"destination": "openWebUi"},
+                    "chatInFolder": answer.load(std::sync::atomic::Ordering::SeqCst),
+                }))
+            });
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::FoldersDraftModel>(|_| Ok(serde_json::json!({"modelIds": []})));
+            daemon.on::<methods::ChatsList>(|_| {
+                Ok(serde_json::json!({
+                    "chats": [],
+                    "folders": [{"id": "boats", "name": "Boats"}],
+                }))
+            });
+            stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+            vcx.run_until_parked();
+            let shown = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    p.new_chat_folder(cx).map(|f| f.folder.map(|f| f.1))
+                })
+            };
+            assert_eq!(shown(&pane, vcx), None);
+
+            vcx.update(|_, cx| crate::stores::app_settings::wire(&stores, cx));
+            stores.app_settings.update(vcx, |s, cx| {
+                let mut settings = s.settings().clone();
+                settings.new_chat_folder = Some("boats".into());
+                s.adopt(settings, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), Some(Some("Boats".into())));
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Pack the kite", window, cx));
+                p.file_new_chat_in(None, cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), Some(None));
+            assert_eq!(composer_text(&pane, vcx), "Pack the kite");
+
+            for (folder, text) in [(None, "Any herons?"), (Some("boats"), "Any kites?")] {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text(text.into(), vec![], window, cx)
+                });
+                vcx.run_until_parked();
+                let sent = daemon.calls::<methods::TurnsSend>();
+                assert_eq!(sent.last().unwrap()["folderId"].as_str(), folder);
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
+
+            // A model whose chats have no folder: nothing is said.
+            in_folder.store(false, std::sync::atomic::Ordering::SeqCst);
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), None);
         }
 
         #[gpui_kit::test]

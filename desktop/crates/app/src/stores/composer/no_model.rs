@@ -223,7 +223,7 @@ mod tests {
                 true => s.resolve_draft_model("f1".into(), cx),
                 false => s.suggest_model("k", cx),
             });
-            store.update(cx, |s, _| s.new_chat_folder = folder.then(|| "f1".into()));
+            store.update(cx, |s, _| s.filed_in = folder.then(|| "f1".into()));
             cx.run_until_parked();
             assert_eq!(told(), [false], "folder: {folder}");
         }

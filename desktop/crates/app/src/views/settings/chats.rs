@@ -33,7 +33,7 @@ use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::session::SessionEvent;
 
-use super::controls::{self, checkbox};
+use super::controls::{self, Choice, checkbox, popup};
 use tool_sign_ins::ToolSignInsSection;
 
 /// What Settings search finds this page by.
@@ -56,8 +56,12 @@ pub fn search_terms(l: &L10n) -> Vec<String> {
         l.citation_show_titles(),
         l.show_model_name_in_composer(),
         l.temporary_chat_by_default(),
+        l.new_chat_folder(),
     ]
 }
+
+/// The New Chats Go To menu, whose choice is a folder's id, or empty for none.
+pub const NEW_CHAT_FOLDER_MENU: &str = "new-chat-folder";
 
 /// A model's prompt open for editing under Prompt Overrides.
 pub struct PromptEditor {
@@ -414,6 +418,48 @@ impl ChatsPane {
             },
         )
         .detach();
+    }
+
+    /// New Chats Go To, for an account that has folders.
+    fn folder_group(
+        &self,
+        s: &AppSettingsDto,
+        l10n: &L10n,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mut choices = vec![Choice::new("", l10n.no_folder())];
+        choices.extend(
+            self.stores
+                .chat_list
+                .read(cx)
+                .folders_for_new_chats()
+                .into_iter()
+                .map(|(id, path)| Choice::new(id, path)),
+        );
+        if choices.len() == 1 {
+            return None;
+        }
+        let title = l10n.new_chat_folder();
+        let chosen = s.new_chat_folder.clone().unwrap_or_default();
+        let row = settings_row(
+            chat_icon("new-chat-folder"),
+            title.clone(),
+            None,
+            popup(
+                NEW_CHAT_FOLDER_MENU,
+                &title,
+                choices,
+                &chosen,
+                false,
+                window,
+                cx,
+            ),
+            cx,
+        )
+        .into_any_element();
+        let footer = Some(l10n.new_chat_folder_description().into());
+        Some(settings_section(SharedString::default(), footer, vec![row], cx).into_any_element())
     }
 
     fn composer_group(
@@ -839,6 +885,7 @@ impl Render for ChatsPane {
         let s = self.store().read(cx).settings().clone();
         let signed_in = self.signed_in(cx);
         let mut sections = vec![self.composer_group(&s, &l10n, cx)];
+        sections.extend(self.folder_group(&s, &l10n, window, cx));
         if signed_in && let Some(pills) = self.pills_group(&s, &l10n, window, cx) {
             sections.push(pills);
         }
@@ -974,6 +1021,7 @@ fn chat_icon(id: &str) -> Option<IconName> {
         "composer-notes-button" => IconName::NotebookPen,
         "model-name-in-composer" => IconName::Cpu,
         "temporary-by-default" => IconName::ClockFading,
+        "new-chat-folder" => IconName::Folder,
         "citation-titles" => IconName::Link,
         "computer-enabled" => IconName::Monitor,
         "advanced-features" => IconName::FlaskConical,

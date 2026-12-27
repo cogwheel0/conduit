@@ -1073,6 +1073,8 @@ pub struct ComposerStore {
     /// new chat keeps no draft, and its first send still goes to the
     /// folder, with the folder's model, prompt and knowledge.
     new_chat_folder: Option<String>,
+    /// The folder the new chat is made in, whichever draft it has.
+    filed_in: Option<String>,
     draft_saved: String,
     /// The newest [`Self::draft_round`] given out.
     rounds: u64,
@@ -1244,6 +1246,7 @@ impl ComposerStore {
             _set_control: None,
             draft: None,
             new_chat_folder: None,
+            filed_in: None,
             draft_saved: String::new(),
             rounds: 0,
             fresh_requests: 0,
@@ -1381,10 +1384,7 @@ impl ComposerStore {
     /// whether it is temporary, which may refuse its message and files.
     fn options_key(&self) -> OptionsKey {
         let chat = self.chat_id();
-        let folder = chat
-            .is_none()
-            .then(|| self.new_chat_folder.clone())
-            .flatten();
+        let folder = chat.is_none().then(|| self.filed_in.clone()).flatten();
         let temporary = chat.is_none().then(|| self.list_query().temporary);
         let model = self.selected_model().map(|m| m.id.clone());
         (chat, model, folder, temporary)
@@ -4468,7 +4468,7 @@ impl ComposerStore {
                 // which another chat's pick can change before this chat's
                 // list catches up.
                 .or_else(|| self.selected_model().map(|m| m.id.clone())),
-            folder_id: new_chat.then(|| self.new_chat_folder.clone()).flatten(),
+            folder_id: new_chat.then(|| self.filed_in.clone()).flatten(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),
@@ -4638,10 +4638,36 @@ impl ComposerStore {
         self.outside_sent(cx);
         self.no_settings();
         self.new_chat_folder = None;
+        self.filed_in = None;
         self.draft_model = None;
         self._draft_model = None;
         self.draft_model_out = false;
         self.ask_mention_route(cx);
+        cx.notify();
+    }
+
+    /// The new chat shown is to be made in `folder`: where new chats `usually`
+    /// go, on that folder's model, or where this one was put, on the model it
+    /// has.
+    pub fn file_new_chat_in(
+        &mut self,
+        folder: Option<String>,
+        usually: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.filed_in == folder {
+            return;
+        }
+        self.filed_in = folder.clone();
+        if usually && !self.from_outside() {
+            self.draft_model = None;
+            self._draft_model = None;
+            self.draft_model_out = false;
+            if let Some(folder) = folder {
+                self.resolve_draft_model(folder, cx);
+            }
+        }
+        self.refresh_options(cx);
         cx.notify();
     }
 
@@ -4659,7 +4685,7 @@ impl ComposerStore {
                 let _ = this.update(cx, |s, cx| {
                     s.draft_model_out = false;
                     let still = s.draft.as_ref().is_none_or(|k| k.chat_id.is_none())
-                        && s.new_chat_folder.as_deref() == Some(folder_id.as_str());
+                        && s.filed_in.as_deref() == Some(folder_id.as_str());
                     if still {
                         match result {
                             Ok(found) => {
@@ -4942,6 +4968,7 @@ impl ComposerStore {
         self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
         self.new_chat_folder = folder.clone();
+        self.filed_in = folder.clone();
         (self.asked_temporary, self.temporary) = (asked, temporary);
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
@@ -5383,6 +5410,7 @@ impl ComposerStore {
         self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
+        self.filed_in = None;
         self.draft_saved = String::new();
         self.draft_unknown = false;
         self._draft = None;

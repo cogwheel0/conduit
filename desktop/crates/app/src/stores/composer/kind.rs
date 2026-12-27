@@ -69,7 +69,7 @@ impl ComposerStore {
         // which no temporary chat takes.
         if let Some(model) = self.selected_model().filter(|_| self.models_settled()) {
             let model = model.clone();
-            let lent = self.new_chat_folder.is_some() || self.from_outside();
+            let lent = self.filed_in.is_some() || self.from_outside();
             if !(lent && self.draft_model.is_some() || temporary && model.agent.is_some()) {
                 drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
                     id: model.id.clone(),
