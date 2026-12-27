@@ -106,6 +106,15 @@ class DraftBoxes {
     }
   }
 
+  /// [chat], which a new chat's first message began, could not be stored, and
+  /// is not open any more: what was in its boxes is New Chat's again, before
+  /// what was put in there since.
+  void backToNewChat(Conversation chat) {
+    for (final box in _boxes) {
+      box._backToNewChat(chat);
+    }
+  }
+
   /// Whether something waits in the boxes of the chat [scopedId], shown or
   /// aside.
   bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
@@ -263,6 +272,24 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     if (_shown?.chat == from) _shown = _draftOf(to);
     final items = _aside.remove(_draftOf(from));
     if (items != null) _aside[_draftOf(to)] = items;
+  }
+
+  void _backToNewChat(Conversation chat) {
+    _takeNote();
+    final items = _aside.remove(_draftOf(conversationScopedId(chat)));
+    if (items == null) return;
+    // Only a server's model stores one so.
+    final draft = (
+      chat: null,
+      newChat: '\n${chat.folderId ?? ''}',
+      temporary: false,
+    );
+    if (_shown == draft) {
+      _cameBack.addAll(items);
+      state = [...items, ...state];
+    } else {
+      _aside[draft] = [...items, ...?_aside[draft]];
+    }
   }
 
   void _forget(String scopedId) {

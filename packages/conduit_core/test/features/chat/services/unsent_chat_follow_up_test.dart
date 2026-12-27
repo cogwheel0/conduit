@@ -12,6 +12,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -296,26 +297,49 @@ void main() {
 
   for (final compares in [false, true]) {
     test('a chat whose first ${compares ? 'comparison' : 'message'} could not '
-        'be stored is not taken for a stored one', () async {
+        'be stored is not taken for a stored one, and left by then, what it '
+        'held is New Chat\'s again', () async {
       await db.customStatement(
         'CREATE TRIGGER full BEFORE INSERT ON chats '
         "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
       );
       final app = start(online: false);
-      await app.container.read(modelsProvider.future);
-      await check(
+      final c = app.container;
+      await c.read(modelsProvider.future);
+      Future<void> send() => check(
         compares
-            ? durableCompareSend(
-                app.container,
-                'Any herons?',
-                null,
-                models: const [model1, model2],
-              )
-            : durableSend(app.container, 'Any herons?', null),
+            ? durableCompareSend(c, 'Herons?', null, models: [model1, model2])
+            : durableSend(c, 'Herons?', null),
       ).throws();
+      await send();
+      check(isUnstoredChat(c.read(activeConversationProvider))).isTrue();
 
-      check(isUnstoredChat(app.container.read(activeConversationProvider)))
-          .isTrue();
+      startNewChat(c);
+      final box = c.read(contextAttachmentsProvider.notifier);
+      List<String> shown() => [
+        for (final note in c.read(contextAttachmentsProvider)) note.id,
+      ];
+      box.addNote(noteId: 'sent', displayName: 'Sent');
+      final leaving = c.listen(activeConversationProvider, (_, chat) {
+        if (chat == null || chat.id == 'other') return;
+        scheduleMicrotask(() {
+          check(shown()).deepEquals(['sent']);
+          startNewChat(c);
+          check(shown()).isEmpty();
+          box.addNote(noteId: 'typed', displayName: 'Typed');
+          if (!compares) return;
+          final other = chat.copyWith(id: 'other');
+          c.read(draftBoxesProvider).opening(other);
+          c.read(activeConversationProvider.notifier).set(other);
+        });
+      });
+      addTearDown(leaving.close);
+      await send();
+      if (compares) {
+        check(shown()).isEmpty();
+        startNewChat(c);
+      }
+      check(shown()).deepEquals(['sent', 'typed']);
     });
   }
 
