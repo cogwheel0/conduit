@@ -4633,6 +4633,8 @@
   "libreChatInvalidAddress": "chat.example.com과 같은 서버 주소를 입력하세요.",
   "libreChatUnreachable": "서버에 연결할 수 없습니다. 주소와 연결 상태를 확인하세요.",
   "libreChatNotLibreChat": "이 서버는 LibreChat이 아닙니다. 주소를 확인하세요.",
+  "libreChatRoutingNotSavedUnreachable": "변경되지 않음: 이 설정으로는 서버에 연결할 수 없습니다. 연결 상태를 확인하세요.",
+  "libreChatRoutingNotSavedNotLibreChat": "변경되지 않음: 이 설정으로는 이 주소에서 응답하는 LibreChat 서버가 없습니다.",
   "libreChatIsOpenWebUi": "이 서버는 Open WebUI 서버입니다. Open WebUI 탭에서 추가하세요.",
   "libreChatPasswordSignInOff": "이 서버는 싱글 사인온(SSO)으로만 로그인할 수 있습니다.",
   "libreChatGoogleUnsupported": "Google은 앱 안에서의 로그인을 허용하지 않습니다. 다른 방법으로 로그인하세요.",

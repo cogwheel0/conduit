@@ -4860,6 +4860,8 @@
   "libreChatInvalidAddress": "Voer een serveradres in, zoals chat.example.com.",
   "libreChatUnreachable": "Kan de server niet bereiken. Controleer het adres en je verbinding.",
   "libreChatNotLibreChat": "Deze server is geen LibreChat-server. Controleer het adres.",
+  "libreChatRoutingNotSavedUnreachable": "Niet gewijzigd: de server is met deze instelling niet bereikbaar. Controleer je verbinding.",
+  "libreChatRoutingNotSavedNotLibreChat": "Niet gewijzigd: met deze instelling antwoordt er op dit adres geen LibreChat-server.",
   "libreChatIsOpenWebUi": "Dit is een Open WebUI-server. Voeg hem toe via het tabblad Open WebUI.",
   "libreChatPasswordSignInOff": "Deze server staat alleen inloggen via single sign-on toe.",
   "libreChatGoogleUnsupported": "Google staat inloggen binnen apps niet toe. Log op een andere manier in.",

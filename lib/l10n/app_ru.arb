@@ -4898,6 +4898,8 @@
   "libreChatInvalidAddress": "Введите адрес сервера, например chat.example.com.",
   "libreChatUnreachable": "Не удалось подключиться к серверу. Проверьте адрес и подключение.",
   "libreChatNotLibreChat": "Это не сервер LibreChat. Проверьте адрес.",
+  "libreChatRoutingNotSavedUnreachable": "Не изменено: с этой настройкой не удалось подключиться к серверу. Проверьте подключение.",
+  "libreChatRoutingNotSavedNotLibreChat": "Не изменено: с этой настройкой по этому адресу не отвечает ни один сервер LibreChat.",
   "libreChatIsOpenWebUi": "Это сервер Open WebUI. Добавьте его на вкладке Open WebUI.",
   "libreChatPasswordSignInOff": "Этот сервер разрешает вход только через единый вход (SSO).",
   "libreChatGoogleUnsupported": "Google не разрешает входить внутри приложений. Используйте другой способ входа.",

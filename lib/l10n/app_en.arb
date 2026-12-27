@@ -11032,6 +11032,14 @@
   "@libreChatNotLibreChat": {
     "description": "Shown when the address answered but is not a LibreChat server."
   },
+  "libreChatRoutingNotSavedUnreachable": "Not changed: the server couldn't be reached with this setting. Check your connection.",
+  "@libreChatRoutingNotSavedUnreachable": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as the server did not answer that way. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
+  },
+  "libreChatRoutingNotSavedNotLibreChat": "Not changed: with this setting, no LibreChat server answers at this address.",
+  "@libreChatRoutingNotSavedNotLibreChat": {
+    "description": "Shown on a LibreChat server's page after the user picked another Tailscale routing and the change was not saved, as what answered that way is no LibreChat server. The setting under it shows the old value again. Begins as tailscaleAlwaysNotSavedNotConnected does."
+  },
   "libreChatIsOpenWebUi": "This is an Open WebUI server. Add it on the Open WebUI tab.",
   "@libreChatIsOpenWebUi": {
     "description": "Shown when the typed address is an Open WebUI server, pointing to the Open WebUI tab of the add-account sheet."

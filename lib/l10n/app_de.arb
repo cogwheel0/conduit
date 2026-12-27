@@ -4861,6 +4861,8 @@
   "libreChatInvalidAddress": "Gib eine Serveradresse ein, z. B. chat.example.com.",
   "libreChatUnreachable": "Der Server ist nicht erreichbar. Prüfe die Adresse und deine Verbindung.",
   "libreChatNotLibreChat": "Dieser Server ist kein LibreChat-Server. Prüfe die Adresse.",
+  "libreChatRoutingNotSavedUnreachable": "Nicht geändert: Mit dieser Einstellung ist der Server nicht erreichbar. Prüfe deine Verbindung.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nicht geändert: Mit dieser Einstellung antwortet unter dieser Adresse kein LibreChat-Server.",
   "libreChatIsOpenWebUi": "Das ist ein Open WebUI-Server. Füge ihn im Tab „Open WebUI“ hinzu.",
   "libreChatPasswordSignInOff": "Dieser Server erlaubt nur die Anmeldung per Single Sign-On.",
   "libreChatGoogleUnsupported": "Google erlaubt keine Anmeldung innerhalb von Apps. Melde dich auf andere Weise an.",
