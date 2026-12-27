@@ -13,13 +13,14 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit/features/navigation/providers/chat_back_provider.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
-import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show SizedBox;
+
+import '../../../support/attached_router.dart';
 
 const _server = ServerConfig(
   id: 'selection-test-server',
@@ -304,7 +305,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
+      attachRouterForTest(router);
       final active = _conversation(
         'launch',
         storage: ChatStorageKind.directLocal,

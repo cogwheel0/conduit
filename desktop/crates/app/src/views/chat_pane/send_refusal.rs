@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use conduit_protocol::{ModelList, QueueState};
+use conduit_protocol::{MessageBlockDto, ModelList, QueueState};
 
 use crate::l10n::L10n;
 use crate::stores::chat::{ChatAction, EarlierMessages};
@@ -119,13 +119,17 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())
 }
 
-/// Why a file was not taken, by the core's `FileRefusalReason` alone: what an
-/// answer's error block carries.
-pub fn file_refusal_reason_text(reason: &str, l10n: &L10n) -> Option<String> {
-    file_refusal_text(
-        &BTreeMap::from([("refusal".to_string(), reason.to_string())]),
-        l10n,
-    )
+/// Why a file was not taken, by the core's `FileRefusalReason`, with the
+/// file and the number an answer's error block names.
+pub fn block_file_refusal_text(
+    reason: &str,
+    block: &MessageBlockDto,
+    l10n: &L10n,
+) -> Option<String> {
+    let mut args = BTreeMap::from([("refusal".to_string(), reason.to_string())]);
+    args.extend(block.error_name.clone().map(|n| ("name".to_string(), n)));
+    args.extend((block.error_limit).map(|l| ("limit".to_string(), l.to_string())));
+    file_refusal_text(&args, l10n)
 }
 
 /// Why a file was not taken: `args.refusal` is the core's

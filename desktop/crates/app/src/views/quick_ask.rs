@@ -680,7 +680,7 @@ impl QuickAskView {
                     }
                     // Heard as well as drawn, as in the main window.
                     ChatStoreEvent::AnswerFailed { error } => {
-                        let text = crate::views::chat::blocks::error_text(error, cx.l10n());
+                        let text = crate::views::chat::error_words::error_text(error, cx.l10n());
                         conduit_components::announce::announce(
                             text,
                             conduit_components::announce::Priority::High,

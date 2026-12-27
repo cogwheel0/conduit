@@ -137,6 +137,10 @@ class MessageBoxes {
     (binding) => binding._beginsNewChat && binding._prefill == null,
   );
 
+  /// Whether one hears words now.
+  bool get listen =>
+      _bindings.any((binding) => binding.listening?.call() ?? false);
+
   /// Runs [empty] when words or listening end and no new chat is begun; the
   /// answer ends that.
   void Function() whenEmpty(void Function() empty) {

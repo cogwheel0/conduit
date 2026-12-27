@@ -826,6 +826,14 @@
   "@voiceAutoSend": {
     "description": "Toggle label for automatically sending the final transcript."
   },
+  "readFinishedAnswers": "Automatycznie odtwarzaj odpowiedź",
+  "@readFinishedAnswers": {
+    "description": "Voice setting: a switch that has each answer read aloud once it is finished."
+  },
+  "readFinishedAnswersDescription": "Czyta na głos każdą odpowiedź po jej zakończeniu.",
+  "@readFinishedAnswersDescription": {
+    "description": "Under the readFinishedAnswers switch: what it does."
+  },
   "voiceTranscript": "Transkrypcja",
   "@voiceTranscript": {
     "description": "Label above the transcribed voice input text."
@@ -11408,5 +11416,7 @@
   "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "@serverTakesFilesHttpsOnly": {
     "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."
-  }
+  },
+  "shortcutFocusMessageBox": "Przejdź do pola wiadomości",
+  "shortcutDictate": "Rozpocznij lub zatrzymaj dyktowanie"
 }

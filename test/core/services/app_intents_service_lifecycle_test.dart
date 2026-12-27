@@ -21,6 +21,8 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../support/attached_router.dart';
+
 void main() {
   test(
     'an older teardown cannot unregister a replacement intent handler',
@@ -752,8 +754,7 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
+      attachRouterForTest(router);
       final container = ProviderContainer(
         overrides: [
           chatEntryReadyProvider.overrideWithValue(true),

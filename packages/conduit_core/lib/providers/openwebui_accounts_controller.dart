@@ -31,6 +31,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         stopGenerationProvider,
         stopOpenWebUiMainResponse,
         stopOpenWebUiMainResponseProvider;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -153,6 +155,14 @@ final addressChangeStopRepliesProvider = Provider<void Function()>((ref) {
 /// user has agreed to leave the account anyway.
 final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
   return () {
+    // First, or what waits for a reply goes out as it ends, under the account
+    // that is being left.
+    for (final container in [
+      ref.container,
+      for (final scope in _accountChatScopes(ref)) scope.container,
+    ]) {
+      leaveWaitingMessages(container);
+    }
     // The root's chat as the host's guard counted it: the phone's asks about
     // the chat on screen whoever owns it.
     ref.read(stopGenerationProvider)();
@@ -164,6 +174,14 @@ final accountChangeStopRepliesProvider = Provider<void Function()>((ref) {
     ref.read(stopAllLibreChatRunsProvider)();
   };
 });
+
+/// What waits behind the replies of [container]'s chat is not sent any more
+/// unless the user asks for it: its account is left.
+void leaveWaitingMessages(ProviderContainer container) {
+  if (container.read(chatDraftQueueProvider.exists)) {
+    container.read(chatDraftQueueProvider.notifier).leaveAccount();
+  }
+}
 
 /// Called after the active Open WebUI account changed, with the new one (or
 /// null), for the host to follow. Posted notifications stay: each opens in

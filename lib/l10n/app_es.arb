@@ -166,6 +166,8 @@
   "voiceStatusRecording": "Grabando...",
   "voiceHoldToTalk": "Mantén presionado para hablar",
   "voiceAutoSend": "Envío automático",
+  "readFinishedAnswers": "Reproducir la respuesta automáticamente",
+  "readFinishedAnswersDescription": "Lee en voz alta cada respuesta cuando termina.",
   "voiceTranscript": "Transcripción",
   "voicePromptSpeakNow": "Habla ahora...",
   "voicePromptTapStart": "Toca Iniciar para comenzar",
@@ -6101,5 +6103,7 @@
   "appleIntelligenceUnsupported": "Este dispositivo no es compatible con Apple Intelligence.",
   "appleIntelligenceOff": "Activa Apple Intelligence para usar Apple On-Device.",
   "appleOnDeviceNotReady": "El modelo en el dispositivo de Apple aún se está descargando o todavía no está listo.",
-  "serverTakesFilesHttpsOnly": "Este servidor solo acepta archivos en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones."
+  "serverTakesFilesHttpsOnly": "Este servidor solo acepta archivos en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
+  "shortcutFocusMessageBox": "Ir al cuadro de mensaje",
+  "shortcutDictate": "Iniciar o detener el dictado"
 }

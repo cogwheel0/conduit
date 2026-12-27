@@ -13,6 +13,7 @@ import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
@@ -189,6 +190,8 @@ void main() {
   late PullSync pull;
   late Object session;
   late OutboxDrainer drainer;
+  late ConversationLocks locks;
+  late RefusedChatChanges refusals;
 
   setUp(() async {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000)
@@ -201,7 +204,7 @@ void main() {
     answers = _Answers();
     told = [];
     session = Object();
-    final locks = ConversationLocks();
+    locks = ConversationLocks();
     pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
     drainer = OutboxDrainer(
       db: db,
@@ -220,7 +223,7 @@ void main() {
             clock: clock,
             remapper: remapper,
           ),
-          refused: RefusedChatChanges(
+          refused: refusals = RefusedChatChanges(
             db: db,
             locks: locks,
             pull: pull,
@@ -715,6 +718,48 @@ void main() {
       check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
       check(await queued()).deepEquals(['updateChat failed']);
     });
+
+    /// The full pass finds the chat gone, and lets it go.
+    Future<void> letGo() async {
+      client
+        ..hideFromListIds.add('heron')
+        ..probe401GoneIds.add('heron');
+      await DeletionReconcile(
+        client: client,
+        db: db,
+        locks: locks,
+        clock: clock,
+        onChangeLost: (title) => told.add((ChatRefusal.gone, title)),
+      ).run(ReconcileReason.manualRefresh);
+    }
+
+    test('a refused change is told once when the full pass lets the chat go '
+        'before it is settled', () async {
+      final hold = client.holdRead = Completer<void>();
+      await change(title: const Value('Nests'));
+      final drained = drainer.drain();
+      await client.reading.future;
+      await letGo();
+      client.holdRead = null;
+      hold.complete();
+      await drained;
+
+      check(await chat()).isNull();
+      check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
+    });
+
+    test('and when it does after, with the change not set aside yet', () async {
+      await change(title: const Value('Nests'));
+      final op = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: clock.now,
+        busyChatIds: {},
+      );
+      await check(refusals.settle(op!, _Client._refusal)).throws();
+      await letGo();
+
+      check(await chat()).isNull();
+      check(told).deepEquals([(ChatRefusal.gone, 'Nests')]);
+    });
   });
 
   test('a refused change is work that waits only once a newer one stands '
@@ -746,6 +791,53 @@ void main() {
     await drainer.drain();
     check(await queued()).deepEquals(before);
   });
+
+  for (final ended in [false, true]) {
+    test('in the app a change lost with its chat is '
+        '${ended ? 'not said to the next session' : 'said'}', () {
+      onFakeTime(() async {
+        await change(title: const Value('Nests'));
+        client
+          ..hideFromListIds.add('heron')
+          ..probe401GoneIds.add('heron');
+        final said = <(ChatRefusal, String)>[];
+        var inUse = Object();
+        final container = ProviderContainer(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            reviewerModeProvider.overrideWithValue(false),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            syncApiClientProvider.overrideWithValue(client),
+            // The change waits.
+            isOnlineProvider.overrideWithValue(false),
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) => inUse),
+            hostChatChangeRefusedProvider.overrideWithValue(
+              (refusal, title) => said.add((refusal, title)),
+            ),
+          ],
+        );
+        try {
+          container.listen(syncEngineProvider, (_, _) {});
+          final sync = container.read(syncEngineProvider.notifier);
+          final done = sync.reconcileNow();
+          if (ended) {
+            inUse = Object();
+            container.invalidate(openWebUiAuthSessionEpochProvider);
+          }
+          await done;
+          await Future<void>.delayed(const Duration(seconds: 5));
+
+          if (!ended) check(await chat()).isNull();
+          check(said).deepEquals([if (!ended) (ChatRefusal.gone, 'Nests')]);
+        } finally {
+          container.dispose();
+          await Future<void>.delayed(Duration.zero);
+        }
+      });
+    });
+  }
 
   test('in the app a refused move is said, and an open folder shows '
       'it', () {

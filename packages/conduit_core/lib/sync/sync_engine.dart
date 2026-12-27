@@ -812,12 +812,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
               : null,
-          tell: (refusal, title) {
-            // An open folder's page reads no change of the database.
-            final chats = conversationsProvider.notifier;
-            ref.read(chats).refreshFolderConversations();
-            ref.read(hostChatChangeRefusedProvider)(refusal, title);
-          },
+          tell: (refusal, title) => _tellRefused(ref, refusal, title),
         ),
       ),
       NoteAdapter(pull: notePull, push: notePush),

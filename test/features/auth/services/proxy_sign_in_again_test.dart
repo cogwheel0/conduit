@@ -34,6 +34,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../views/support/adaptive_auth_harness.dart';
+import '../../../support/attached_router.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -141,11 +142,8 @@ void main() {
         ),
       ],
     );
-    NavigationService.attachRouter(router);
-    addTearDown(() {
-      NavigationService.detachRouter();
-      router.dispose();
-    });
+    addTearDown(router.dispose);
+    attachRouterForTest(router);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

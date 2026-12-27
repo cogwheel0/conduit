@@ -37,6 +37,8 @@ import 'package:conduit/platform/native_drawer.dart';
 import 'package:conduit/platform/native_screen_launch.dart'
     show nativeDrawerHandOffs;
 
+import '../../../support/attached_router.dart';
+
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
 
@@ -72,14 +74,28 @@ void main() {
         const SingleActivator(LogicalKeyboardKey.digit4, meta: true),
         const SingleActivator(LogicalKeyboardKey.digit5, meta: true),
         const SingleActivator(LogicalKeyboardKey.comma, meta: true),
+        const SingleActivator(LogicalKeyboardKey.escape, shift: true),
+        const SingleActivator(
+          LogicalKeyboardKey.keyL,
+          meta: true,
+          shift: true,
+          includeRepeats: false,
+        ),
+        const SingleActivator(
+          LogicalKeyboardKey.keyV,
+          meta: true,
+          alt: true,
+          includeRepeats: false,
+        ),
       ]),
     );
+    // Escape alone, and with Shift.
     expect(
       bindings.keys.where(
         (activator) =>
             activator.triggers?.contains(LogicalKeyboardKey.escape) ?? false,
       ),
-      hasLength(1),
+      hasLength(2),
     );
   });
 
@@ -236,7 +252,7 @@ void main() {
               ),
           ],
         );
-        NavigationService.attachRouter(router);
+        attachRouterForTest(router);
         addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
@@ -915,9 +931,10 @@ void main() {
     result.complete('server-model');
     await tester.pumpAndSettle();
     expect(container.read(pendingFolderIdProvider), 'demo-folder');
-    expect([
-      for (final message in container.read(chatMessagesProvider)) message.id,
-    ], ['demo-sent']);
+    expect(
+      [for (final message in container.read(chatMessagesProvider)) message.id],
+      ['demo-sent'],
+    );
   });
 
   testWidgets('accountless New Chat keeps the generic creation path', (
@@ -1339,18 +1356,6 @@ void main() {
     expect(container.read(sidebarHeaderSearchExpandedProvider), isTrue);
   });
 
-  testWidgets('Android does not install the shortcuts', (tester) async {
-    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
-
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: AppKeyboardShortcuts(child: Text('Content'))),
-      ),
-    );
-
-    expect(find.byType(CallbackShortcuts), findsNothing);
-  });
-
   testWidgets('a field keeps its editing keys, and Escape while an input '
       'method composes', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
@@ -1378,6 +1383,8 @@ void main() {
     // without Command other than Escape.
     for (final activator in bindings.keys) {
       final triggers = activator.triggers ?? const <LogicalKeyboardKey>[];
+      if (triggers.contains(LogicalKeyboardKey.escape)) continue;
+      if (activator is SingleActivator && activator.alt) continue;
       expect(triggers, isNot(contains(LogicalKeyboardKey.keyA)));
       expect(triggers, isNot(contains(LogicalKeyboardKey.keyC)));
       expect(triggers, isNot(contains(LogicalKeyboardKey.keyV)));

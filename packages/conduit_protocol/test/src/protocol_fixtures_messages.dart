@@ -103,4 +103,11 @@ final Map<String, Object> messageFixtures = <String, Object>{
     errorName: 'Home Ollama',
     serverWords: 'The model is still loading.',
   ),
+  'messageBlockFileRefused': const MessageBlockDto(
+    kind: MessageBlockKind.error,
+    error: 'tides.pdf is larger than 8 MB. Attach a smaller file.',
+    type: 'fileTooLarge',
+    errorName: 'tides.pdf',
+    errorLimit: 8,
+  ),
 };

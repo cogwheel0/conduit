@@ -138,6 +138,7 @@ import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 import '../views/native_chat_page_link.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
     show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
+import 'composer_keys.dart';
 import 'composer_notice_area.dart' show composerSystemInset;
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
@@ -150,6 +151,7 @@ import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 
 part 'composer_busy_controls.dart';
+part 'composer_key_actions.dart';
 part 'composer_native_icon_button.dart';
 part 'composer_rules.dart';
 
@@ -471,9 +473,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   final ClipboardAttachmentService _clipboardService =
       ClipboardAttachmentService();
 
+  late final VoidCallback _leaveKeyboardShortcuts;
+
   @override
   void initState() {
     super.initState();
+    _leaveKeyboardShortcuts = _takeKeyboardShortcuts();
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
@@ -651,6 +656,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
     }
+    _leaveKeyboardShortcuts();
     _controller.removeListener(_tellNativePageDraft);
     _insertions.hideComposer(_shownTargetId, _holdsText);
     unawaited(_draftBinding?.dispose());
@@ -6002,7 +6008,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final generation = ++_voiceStartGeneration;
     // An account's setting takes a request, and can have been changed on the web
     // since the last dictation.
-    readDictationAutoSendAnew(ref.invalidate);
+    readAccountSwitchesAnew(ref.invalidate);
     _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();

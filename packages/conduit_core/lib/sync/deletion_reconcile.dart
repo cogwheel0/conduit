@@ -121,12 +121,14 @@ class DeletionReconcile {
     required SyncClock clock,
     void Function(String chatId)? onPurged,
     bool Function(String chatId)? boxHolds,
+    void Function(String title)? onChangeLost,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _onPurged = onPurged,
-       _boxHolds = boxHolds;
+       _boxHolds = boxHolds,
+       _onChangeLost = onChangeLost;
 
   /// Told of each chat purged, for what else holds something of it.
   final void Function(String chatId)? _onPurged;
@@ -134,6 +136,10 @@ class DeletionReconcile {
   /// Whether files, web pages, notes or knowledge wait in a chat's message box,
   /// which holds them in memory.
   final bool Function(String chatId)? _boxHolds;
+
+  /// Told the title of each chat let go with a change that was still to be
+  /// sent.
+  final void Function(String title)? _onChangeLost;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -353,8 +359,16 @@ class DeletionReconcile {
           return;
         }
         // Confirmed gone with a verified-live session: purge rows + drop ops.
+        String? lost;
         final stays = await _db.transaction(() async {
           if (onlySeems && await _holdsUnsent(id)) return true;
+          final chat = await _db.chatsDao.getChat(id);
+          // One deleted here meanwhile takes its changes along.
+          if (chat != null &&
+              !chat.deleted &&
+              await _db.outboxDao.hasUntoldUpdate(id)) {
+            lost = chat.title;
+          }
           await _db.chatsDao.purgeReconciledChat(id);
           return false;
         });
@@ -364,6 +378,7 @@ class DeletionReconcile {
         }
         purged++;
         _onPurged?.call(id);
+        if (lost case final title?) _onChangeLost?.call(title);
         DebugLogger.log(
           'reconcile-purged',
           scope: 'sync/reconcile',

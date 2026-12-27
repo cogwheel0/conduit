@@ -53,6 +53,8 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:conduit_core/testing.dart';
 
+import '../../../support/attached_router.dart';
+
 /// Label in the sidebar destination list, or a backend's icon-only tab.
 Finder sidebarTestDestinationLabel(String label) =>
     label == 'Hermes' || label == 'Open WebUI'
@@ -270,7 +272,7 @@ Widget sidebarTestBuildHarness({
       ),
     ],
   );
-  NavigationService.attachRouter(router);
+  attachRouterForTest(router);
 
   return ProviderScope(
     overrides: [
