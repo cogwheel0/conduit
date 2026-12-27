@@ -109,7 +109,7 @@ abstract interface class VoiceModeSpeech {
   /// whose server says a new one; none, and the device does.
   Future<void> startStreamingTts({
     bool again = false,
-    Future<ServerSpeechProvider?>? speaker,
+    ServerSpeechProvider? speaker,
   });
 
   /// Feeds the accumulated reply; complete sentences start speaking.
@@ -325,7 +325,7 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
   @override
   Future<void> startStreamingTts({
     bool again = false,
-    Future<ServerSpeechProvider?>? speaker,
+    ServerSpeechProvider? speaker,
   }) async {}
   @override
   Future<void> feedStreamingText(String accumulatedText) async {}

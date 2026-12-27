@@ -116,38 +116,46 @@ final class _AccountSpeech implements ServerSpeechProvider {
 }
 
 /// The speech of the service the open chat's next message goes to, or of the
-/// new chat's: that of its model, and with its model gone, only of Open WebUI
-/// or LibreChat for a chat they keep.
+/// new chat's, as far as is known now: a LibreChat server says how it speaks
+/// once per account ([warmOpenChatSpeech]).
+///
+/// Where the chat is kept comes first. One kept on this device takes messages
+/// for this device's own connections alone, though a default model may stand in
+/// for its own; a LibreChat server's takes its own. In any other the model
+/// decides, and with that gone, only Open WebUI hears a chat of its own.
 ServerSpeechProvider? openChatSpeech(ChatModelRead read) {
   final chat = read(activeConversationProvider);
-  final model = _openChatModel(read, chat);
-  if (isHermesSessionConversation(chat) ||
-      model != null && isHermesModel(model)) {
-    return _hermesSpeech(read, chat);
+  if (isHermesSessionConversation(chat)) return _hermesSpeech(read, chat);
+  final keeper = chatStorageKindOf(chat);
+  if (keeper == ChatStorageKind.libreChat) {
+    return read(libreChatServerSpeechProvider).asData?.value;
   }
-  if (model != null) return serverSpeechProviderFor(read, model);
+  final model = switch (chatModelNow(read, chat)) {
+    UsesModel(:final model) => model,
+    FindingModel(:final shown) => shown,
+    NoModel() => null,
+  };
+  if (keeper == ChatStorageKind.directLocal &&
+      (model == null ||
+          !isDeviceDirectModel(read(directModelRegistryProvider), model))) {
+    return null;
+  }
+  if (model != null) {
+    return isHermesModel(model)
+        ? _hermesSpeech(read, chat)
+        : serverSpeechProviderFor(read, model);
+  }
   if (chat == null) return null;
   final named = chat.model?.trim() ?? '';
-  final service = ModelService.saved(named, chat);
-  if (_isOpenWebUis(service, named, chat)) return openWebUiSpeech(read);
-  return _isLibreChats(service, chat)
-      ? read(libreChatServerSpeechProvider).asData?.value
+  return _isOpenWebUis(ModelService.saved(named, chat), named, chat)
+      ? openWebUiSpeech(read)
       : null;
 }
 
-/// [openChatSpeech], once a LibreChat server has said how it speaks.
-Future<ServerSpeechProvider?> openChatSpeaker(
-  ProviderContainer container,
-) async {
-  final chat = container.read(activeConversationProvider);
-  final model = _openChatModel(container.read, chat);
-  if (model != null
-      ? isLibreChatModel(model)
-      : chatStorageKindOf(chat) == ChatStorageKind.libreChat) {
-    await _libreChatSpeech(container);
-  }
-  return openChatSpeech(container.read);
-}
+/// Has a LibreChat server say how it speaks, so that [openChatSpeech] knows by
+/// the time of a call's first reply. Nobody waits for it.
+void warmOpenChatSpeech(ProviderContainer container) =>
+    unawaited(_libreChatSpeech(container));
 
 /// Who hears what is dictated into a message box: the open chat's service, or
 /// what the page around the box says instead, as a channel's does.
@@ -155,13 +163,6 @@ final composerSpeechProvider = Provider<ServerSpeechProvider? Function()>(
   (ref) =>
       () => openChatSpeech(ref.read),
 );
-
-Model? _openChatModel(ChatModelRead read, Conversation? chat) =>
-    switch (chatModelNow(read, chat)) {
-      UsesModel(:final model) => model,
-      FindingModel(:final shown) => shown,
-      NoModel() => null,
-    };
 
 /// The speech of [model]'s backend, by the core's rule; none for no model.
 Future<ServerSpeechProvider?> speechOfModel(

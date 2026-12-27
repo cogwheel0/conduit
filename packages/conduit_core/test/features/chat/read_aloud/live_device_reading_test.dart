@@ -452,6 +452,9 @@ void main() {
     check(readAloudTextOfMessages(messages, ['a1'], version: 0))
         .equals('Roughly three metres.');
     check(readAloudTextOfMessages(messages, ['a1'], version: 3)).equals('');
+    check(shownAnswerId(messages, 'a1', null)).equals('a1');
+    check(shownAnswerId(messages, 'a1', 0))
+        .equals(messages.firstWhere((m) => m.id == 'a1').versions[0].id);
     // The placeholders older streams left at an answer's start are not
     // said, as the answer's footer reads its shown text.
     final placeholders = [

@@ -961,6 +961,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return;
     }
 
+    // Another version can be shown by the time the text is ready.
+    final shownId = _activeVersionIndex >= 0 ? _activeAnswerId : messageId;
     // A grouped response is one answer, so read it whole rather than stopping
     // at this row's share of it.
     final rawText =
@@ -969,7 +971,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (!mounted || speechText.trim().isEmpty) {
       return;
     }
-    await controller.toggleForMessage(messageId: messageId, text: speechText);
+    await controller.readShown(
+      messageId: messageId,
+      shownId: shownId,
+      text: speechText,
+    );
   }
 
   Widget _buildMessageContent(

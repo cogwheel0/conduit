@@ -213,7 +213,7 @@ void main() {
       final facts = MicrophoneFacts(() => unawaited(speech.look()));
       final lost = <Object>[];
       speech = ChatVoiceSpeech(service, facts, (error, _) => lost.add(error));
-      await service.startStreamingTts(speaker: Future.value(mill));
+      await service.startStreamingTts(speaker: mill);
       speech.open();
       unawaited(speech.say('Ferry at noon.', whole: true));
       await pumpEventQueue();

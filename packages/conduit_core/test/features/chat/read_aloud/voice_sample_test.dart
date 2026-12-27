@@ -106,6 +106,49 @@ void main() {
     check(engine.voices).deepEquals(['saved-voice']);
   });
 
+  test(
+    'with the device chosen, nobody waits to hear whose an answer is',
+    () async {
+      final c = settings(TtsEngine.device);
+      final never = Completer<ServerSpeechProvider?>();
+      await speech(c).readAloud(
+        messageId: 'answer',
+        text: text,
+        chatId: 'chat',
+        speaker: () => never.future,
+      );
+      check(engine.voices).deepEquals(['saved-voice']);
+    },
+  );
+
+  test(
+    'with Server chosen, its voices are listed before anything was read',
+    () async {
+      config.config = const BackendConfig(
+        ttsVoices: [BackendTtsVoice(id: 'heron', name: 'Heron')],
+      );
+      final c = settings(TtsEngine.server);
+      await c.read(backendConfigProvider.future);
+      final service = c.read(textToSpeechServiceProvider);
+      await service.updateSettings(engine: TtsEngine.server);
+      final voices = await service.getAvailableVoices();
+      check(voices.map((voice) => voice['id'])).deepEquals(['heron']);
+      check(service.serverEngineAvailable).isTrue();
+      check(service.serverOffersVoiceChoice).isTrue();
+    },
+  );
+
+  test('without a voice on the device, an answer nobody may say does not take '
+      'Read Aloud away from the others', () async {
+    engine.missing = true;
+    final c = settings(TtsEngine.device);
+    await speech(c).toggleForMessage(messageId: 'elsewhere', text: text);
+    final state = c.read(textToSpeechControllerProvider);
+    check(state.status).equals(TtsPlaybackStatus.error);
+    check(state.available).isTrue();
+    check(server.voices).isEmpty();
+  });
+
   test('is asked of the server in its own voice, and only that', () async {
     final c = settings(TtsEngine.server);
     await speech(c).toggleVoiceSample(voiceId: 'heron', text: text, list: list);
@@ -238,8 +281,10 @@ final class _Config extends BackendConfigNotifier {
   /// Holds the next [refresh].
   Completer<void>? gate;
 
+  BackendConfig? config;
+
   @override
-  Future<BackendConfig?> build() async => null;
+  Future<BackendConfig?> build() async => config;
   @override
   Future<void> refresh({bool firstWillDo = false}) async {
     if (gate == null) return;
@@ -270,8 +315,10 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
   String get engineName => 'test';
   @override
   bool get replacesOnSpeak => true;
+  bool missing = false;
+
   @override
-  Future<bool> isAvailable() async => true;
+  Future<bool> isAvailable() async => !missing;
   @override
   Future<bool> cancelSynthesis() async => true;
   @override

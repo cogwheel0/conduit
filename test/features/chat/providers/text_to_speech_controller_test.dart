@@ -428,6 +428,10 @@ class _Speech extends Fake implements TextToSpeechService {
 
   @override
   void speakAs(ServerSpeechProvider? speech) {}
+  @override
+  bool get mayUseServer => false;
+  @override
+  bool get deviceEngineAvailable => true;
 
   final speeds = <double?>[];
   @override

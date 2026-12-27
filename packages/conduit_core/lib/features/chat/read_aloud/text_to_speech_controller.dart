@@ -79,6 +79,16 @@ String readAloudTextOfMessages(
   );
 }
 
+/// The id of what is shown of answer [messageId] in [messages]: its [version]
+/// (an index into its versions), or itself.
+String shownAnswerId(
+  List<ChatMessage> messages,
+  String messageId,
+  int? version,
+) => version == null
+    ? messageId
+    : messages.firstWhere((m) => m.id == messageId).versions[version].id;
+
 enum TtsPlaybackStatus { idle, initializing, loading, speaking, paused, error }
 
 enum ReadAloudToggle { start, stop, resume }
@@ -389,6 +399,17 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     return toggleForMessage(messageId: messageId, text: text);
   }
 
+  /// [toggleForMessage] for answer [messageId] of the open chat as it is
+  /// shown: by [shownId], the version in its place, whose words [text] are.
+  Future<void> readShown({
+    required String messageId,
+    required String shownId,
+    required String text,
+  }) {
+    _speakerForNext = () => speechOfShownAnswer(ref.container, shownId);
+    return toggleForMessage(messageId: messageId, text: text);
+  }
+
   static const _samplePrefix = 'tts_sample:';
 
   /// The voice list that asked for the last sample.
@@ -461,17 +482,27 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     );
     _pendingSeek = null;
     state = state.copyWith(activeMessageId: messageId, activeChatId: chatId);
+    // The device's engine first: only where a server is to speak is anybody
+    // asked whose it is, which may take a request.
+    _service.speakAs(null);
+    final ready = await _ensureInitialized();
+    if (!ref.mounted || epoch != _requestEpoch) return;
+    final failed = !ready && state.status == TtsPlaybackStatus.error;
     ServerSpeechProvider? speech;
-    try {
-      speech = await _speakerOf(messageId, sample, speaker);
-    } catch (_) {
-      // Nobody can say whose it is: the device says it.
+    if (!failed && _service.mayUseServer) {
+      try {
+        speech = await _speakerOf(messageId, sample, speaker);
+      } catch (_) {
+        // Nobody can say whose it is: the device says it.
+      }
+      if (!ref.mounted || epoch != _requestEpoch) return;
+      _service.speakAs(speech);
+      // How that server speaks: its default voice, and where it splits.
+      if (speech != null) await _service.reloadBackendConfig();
+      if (!ref.mounted || epoch != _requestEpoch) return;
     }
-    if (!ref.mounted || epoch != _requestEpoch) return;
-    _service.speakAs(speech);
-    final available = await _ensureInitialized();
-    if (!ref.mounted || epoch != _requestEpoch) return;
-    if (!available) {
+    if (failed ||
+        !_service.deviceEngineAvailable && speech?.canSynthesize != true) {
       _startingEpoch = null;
       state = state.copyWith(
         status: TtsPlaybackStatus.error,
@@ -938,6 +969,7 @@ final textToSpeechServiceProvider = Provider<TextToSpeechService>((ref) {
   }
 
   final service = TextToSpeechService(
+    selectedSpeech: () => ref.read(serverSpeechProviderProvider),
     backendConfig: readBackendConfig(),
     loadBackendConfig: () async {
       await ref.read(backendConfigProvider.notifier).refresh();

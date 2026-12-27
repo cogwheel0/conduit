@@ -643,10 +643,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return true;
           }
 
-          // Keep the inactive overlay lightweight. These services can reach
-          // authenticated storage and platform channels, so capture them only
-          // when a voice session actually starts. The retained references also
-          // let disposal finish without reading Ref after invalidation.
+          // Only once a session starts: these reach authenticated storage and
+          // platform channels. The retained references also let disposal
+          // finish without reading Ref after invalidation.
+          warmOpenChatSpeech(ref.container);
           final VoiceModeInput input =
               _voiceInput ?? ref.read(voiceModeInputProvider);
           _voiceInput = input;
@@ -1981,7 +1981,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final tts = _textToSpeech!;
       _assistantMessageIdsBeforeTurn = _currentAssistantMessageIds();
       ref.read(streamingContentProvider.notifier).set(null);
-      await tts.startStreamingTts(speaker: openChatSpeaker(ref.container));
+      await tts.startStreamingTts(speaker: openChatSpeech(ref.read));
       if (!_isCurrent(token)) {
         await _stopTtsAfterDispose(tts);
         return;

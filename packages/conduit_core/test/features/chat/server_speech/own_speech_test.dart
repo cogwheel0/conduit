@@ -117,6 +117,7 @@ void main() {
     Conversation? chat,
     String? selected,
     List<ChatMessage> messages = const [],
+    bool defaults = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -125,7 +126,9 @@ void main() {
         chatMessagesProvider.overrideWith(() => _Messages(messages)),
         selectedModelProvider.overrideWith(() => _Selected(offered[selected])),
         modelsProvider.overrideWith(() => _Models([...offered.values])),
-        defaultModelProvider.overrideWith((ref) async => null),
+        defaultModelProvider.overrideWith(
+          (ref) async => defaults ? offered['openWebUi'] : null,
+        ),
         apiServiceProvider.overrideWithValue(openWebUi),
         openWebUiDictationSwitchedOnProvider.overrideWithValue(true),
         directModelRegistryProvider.overrideWithValue(registry),
@@ -172,6 +175,14 @@ void main() {
       for (final MapEntry(:key, :value) in services.entries)
         if (value.asked.isNotEmpty) key,
     };
+  }
+
+  /// What a call names for its replies, once the LibreChat server has said how
+  /// it speaks.
+  Future<ServerSpeechProvider?> callSpeech(ProviderContainer container) async {
+    warmOpenChatSpeech(container);
+    await container.read(libreChatServerSpeechProvider.future);
+    return openChatSpeech(container.read);
   }
 
   Conversation chat(String id, {String? model, ChatStorageKind? kept}) =>
@@ -230,7 +241,7 @@ void main() {
 
     test('a new chat on a model of $selected is heard by it', () async {
       final container = app(selected: selected);
-      expect(await heardBy(await openChatSpeaker(container)), {selected});
+      expect(await heardBy(await callSpeech(container)), {selected});
       expect(await heardBy(container.read(composerSpeechProvider)()), {
         selected,
       });
@@ -239,7 +250,7 @@ void main() {
     for (final MapEntry(:key, value: (open, service)) in chats.entries) {
       test('$key whose model is gone is not heard by $selected', () async {
         final container = app(chat: open, selected: selected);
-        expect(await heardBy(await openChatSpeaker(container)), service);
+        expect(await heardBy(await callSpeech(container)), service);
       });
 
       test('an answer in $key whose model is gone is not read aloud by '
@@ -263,6 +274,69 @@ void main() {
     }
   }
 
+  // The default stands in for a model that is gone, where one of its service
+  // may. The send refuses it in a chat kept here (directChatOtherModel).
+  for (final model in ['tide', goneDirect, null]) {
+    test('a chat kept on this device never reaches the default Open WebUI '
+        'model\'s server: ${model ?? 'no model'}', () async {
+      final kept = chat('a', model: model, kept: ChatStorageKind.directLocal);
+      final container = app(
+        chat: kept,
+        defaults: true,
+        messages: [
+          ChatMessage(
+            id: 'answer',
+            role: 'assistant',
+            content: 'Two herons.',
+            timestamp: DateTime.utc(2026),
+            model: model,
+          ),
+        ],
+      );
+      await container.read(modelsProvider.future);
+      await container.read(defaultModelProvider.future);
+      // The saved name is asked about first, which is over by the next turn.
+      final find = chatModelNow(container.read, kept);
+      if (find is FindingModel) await find.find().catchError((Object _) {});
+      expect(await heardBy(container.read(composerSpeechProvider)()), isEmpty);
+      expect(await heardBy(await callSpeech(container)), isEmpty);
+      expect(
+        await heardBy(await speechOfShownAnswer(container, 'answer')),
+        isEmpty,
+      );
+    });
+  }
+
+  test('an older version is read aloud by the service that wrote it, not by '
+      'that of the answer in its place', () async {
+    final answer = ChatMessage(
+      id: 'answer',
+      role: 'assistant',
+      content: 'Three herons.',
+      timestamp: DateTime.utc(2026),
+      model: offered['openWebUi']!.id,
+      versions: [
+        ChatMessageVersion(
+          id: 'older',
+          content: 'Two herons.',
+          timestamp: DateTime.utc(2026),
+          model: offered['direct']!.id,
+        ),
+      ],
+    );
+    final container = app(
+      chat: chat('a', model: 'harbor'),
+      messages: [answer],
+    );
+    for (final (id, service) in [
+      ('answer', 'openWebUi'),
+      ('older', 'direct'),
+    ]) {
+      final speech = await speechOfShownAnswer(container, id);
+      expect(await heardBy(speech), {service});
+    }
+  });
+
   for (final (kept, service) in [
     (ChatStorageKind.openWebUi, {'openWebUi'}),
     (ChatStorageKind.libreChat, {'libreChat'}),
@@ -271,12 +345,12 @@ void main() {
     test('in a chat kept by ${kept.name} with no model anywhere, only its own '
         'service hears it', () async {
       final container = app(chat: chat('a', kept: kept));
-      expect(await heardBy(await openChatSpeaker(container)), service);
+      expect(await heardBy(await callSpeech(container)), service);
     });
   }
 
   test('with no model in a new chat, nobody hears it', () async {
-    expect(await heardBy(await openChatSpeaker(app())), isEmpty);
+    expect(await heardBy(await callSpeech(app())), isEmpty);
   });
 
   test('words said for an account that is no longer in charge go nowhere, '
