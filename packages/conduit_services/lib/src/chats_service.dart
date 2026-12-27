@@ -155,6 +155,8 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         codeExecutionAvailableProvider,
         runCodeOnServer;
 import 'package:conduit_core/utils/unicode_prefix.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show anyDetailsBlocks, withoutBlocks;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -2677,8 +2679,7 @@ final class ChatsService {
   /// A message on one line, without its reasoning and tool-call markup,
   /// short enough to read at a glance.
   static String _preview(String content) {
-    final text = content
-        .replaceAll(RegExp(r'<details[\s\S]*?</details>'), ' ')
+    final text = withoutBlocks(content, anyDetailsBlocks, replacement: ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     return text.length <= 80 ? text : '${takeUtf16Prefix(text, 79)}…';
