@@ -4,7 +4,11 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart'
-    show buildNativeAutoSendItem, nativeAccountAutoSendId;
+    show
+        buildNativeAutoSendItem,
+        buildNativeReadFinishedItem,
+        nativeAccountAutoSendId,
+        nativeAccountReadFinishedId;
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/l10n/app_localizations_de.dart';
@@ -70,6 +74,29 @@ void main() {
             .singleWhere((item) => item.id == nativeAccountAutoSendId);
         expect((row.value, row.disabled), (on ?? false, on == null));
       }
+    }
+  });
+
+  test('Auto-Playback Response is the last row under Text to Speech, dimmed '
+      'while its state is not known', () {
+    for (final on in [null, false, true]) {
+      final row = buildNativeAudioSheetParts(
+        l10n,
+        const AppSettings(),
+        readFinished: buildNativeReadFinishedItem(l10n, (
+          on: on,
+          account: true,
+        )),
+      ).mainSections
+          .singleWhere(
+            (section) => section.items.any((item) => item.id == 'tts-preview'),
+          )
+          .items
+          .last;
+      expect(
+        (row.id, row.value, row.disabled),
+        (nativeAccountReadFinishedId, on ?? false, on == null),
+      );
     }
   });
 

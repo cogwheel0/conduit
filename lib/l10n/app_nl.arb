@@ -166,6 +166,8 @@
   "voiceStatusRecording": "Opnemen...",
   "voiceHoldToTalk": "Houd ingedrukt om te praten",
   "voiceAutoSend": "Automatisch verzenden",
+  "readFinishedAnswers": "Antwoord automatisch voorlezen",
+  "readFinishedAnswersDescription": "Leest elk antwoord voor zodra het klaar is.",
   "voiceTranscript": "Transcriptie",
   "voicePromptSpeakNow": "Spreek nu...",
   "voicePromptTapStart": "Tik op Start om te beginnen",

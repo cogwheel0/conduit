@@ -6002,7 +6002,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final generation = ++_voiceStartGeneration;
     // An account's setting takes a request, and can have been changed on the web
     // since the last dictation.
-    readDictationAutoSendAnew(ref.invalidate);
+    readAccountSwitchesAnew(ref.invalidate);
     _autoSendSub ??= ref.listenManual(dictationAutoSendProvider, (_, _) {});
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();

@@ -166,6 +166,8 @@
   "voiceStatusRecording": "正在錄製...",
   "voiceHoldToTalk": "按住說話",
   "voiceAutoSend": "自動發送",
+  "readFinishedAnswers": "自動朗讀回答",
+  "readFinishedAnswersDescription": "每個回答完成後朗讀出來。",
   "voiceTranscript": "轉錄",
   "voicePromptSpeakNow": "現在說話...",
   "voicePromptTapStart": "點擊開始以開始",
