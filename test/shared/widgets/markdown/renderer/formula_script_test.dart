@@ -189,17 +189,15 @@ void main() {
 
   test('providecommand defines a name that is free, and leaves one that is '
       'not', () {
-    const same = {
-      // The app's own, MathJax's, a delimiter, and the formula's.
-      r'\providecommand{\R}{r}\R': r'\R',
-      r'\providecommand\alpha{r}\alpha': r'\alpha',
-      r'\providecommand{\frac}[2][z]{#1#2}\frac{a}{b}': r'\frac{a}{b}',
-      r'\providecommand{\langle}{r}\langle': r'\langle',
-      r'\newcommand{\foo}{y}\providecommand{\foo}{r}\foo': 'y',
-      r'\providecommand{\foo}{y}\providecommand{\foo}{r}\foo': 'y',
-      // Free, also after a formula that defined it.
-      r'\providecommand{\foo}{r}\foo': 'r',
-      r'\providecommand{\foo}[2][z]{#1#2}\foo{b}\foo[a]{b}': 'zbab',
+    final file = jsonDecode(
+      File(
+        'packages/conduit_core/test/fixtures/transcript/provide_command.json',
+      ).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    // In one run: a name is free also after a formula that defined it.
+    final same = {
+      for (final entry in (file['cases'] as List).cast<Map<String, dynamic>>())
+        entry['formula'] as String: entry['same'] as String,
     };
     final drawn = _draw([...same.keys, ...same.values]);
     if (drawn == null) return;

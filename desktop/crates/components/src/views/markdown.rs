@@ -25,6 +25,8 @@ use gpui_kit::{
     px, relative,
 };
 
+use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
+
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, mono_font, with_alpha};
@@ -155,7 +157,7 @@ fn draw_math(
 ) -> Option<MathImage> {
     let mut options = ratex_layout::LayoutOptions::default();
     (options.color.r, options.color.g, options.color.b) = (color.r, color.g, color.b);
-    let math = ratex_layout::layout(&ratex_parser::parse(latex).ok()?, &options);
+    let math = ratex_layout::layout(&parse_math(latex)?, &options);
     let mut page = ratex_render::RenderOptions {
         font_size,
         padding: MATH_PAD,
@@ -176,6 +178,39 @@ fn draw_math(
         MATH_PAD + math.height as f32 * font_size,
     ))
 }
+
+fn parse_math(latex: &str) -> Option<Vec<ratex_parser::ParseNode>> {
+    if !latex.contains(PROVIDE) {
+        return ratex_parser::parse(latex).ok();
+    }
+    let mut parser = ratex_parser::Parser::new(latex);
+    let provide = MacroDefinition::Function(PROVIDE_COMMAND);
+    parser.gullet.set_macro(PROVIDE.into(), provide);
+    parser.parse().ok()
+}
+
+const PROVIDE: &str = r"\providecommand";
+
+/// A `\newcommand` that leaves a name that is taken alone, as in TeX and KaTeX:
+/// RaTeX's own gives it the new meaning.
+const PROVIDE_COMMAND: FnMacroHandler = |gullet| {
+    // A macro's tokens are in the order of a stack, the first one last.
+    let Some(name) = gullet.consume_arg(None)?.tokens.pop() else {
+        return Err(ratex_parser::ParseError::msg("a name was expected"));
+    };
+    if !gullet.is_defined(&name.text) {
+        let mut define = name.clone();
+        define.text = r"\newcommand".into();
+        return Ok(vec![name, define]);
+    }
+    gullet.consume_spaces();
+    while gullet.future().text == "[" {
+        while !matches!(gullet.pop_token().text.as_str(), "]" | "EOF") {}
+        gullet.consume_spaces();
+    }
+    gullet.consume_arg(None)?;
+    Ok(vec![])
+};
 
 /// Formulas kept rendered. A streamed formula passes through many partial
 /// strings, so the cache starts over once it holds this many.
@@ -1250,6 +1285,41 @@ mod tests {
         assert!(shows(r"\colorbox{yellow}{x}", [255, 255, 0]));
         // As written, on a dark page too.
         assert!(shows(r"\color{black}{x}", [0; 3]));
+    }
+
+    /// The phones' engine draws the same cases.
+    #[test]
+    fn providecommand_leaves_a_name_that_is_taken() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../packages/conduit_core/test/fixtures/transcript/provide_command.json"
+        );
+        let file: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let ink = gpui_kit::gpui::white();
+        for case in file["cases"].as_array().unwrap() {
+            let at = |key: &str| case[key].as_str().unwrap();
+            // RaTeX knows no argument with a value of its own, with \newcommand
+            // neither: it draws the brackets.
+            if at("name") == "a free name with an argument of its own" {
+                continue;
+            }
+            assert_eq!(
+                pixels(at("formula"), ink),
+                pixels(at("same"), ink),
+                "{}",
+                at("name")
+            );
+        }
+        // Cut off while it is still being written.
+        for latex in [
+            PROVIDE,
+            r"\providecommand{\R}[",
+            r"\providecommand{\R}[1",
+            r"\providecommand{\R}{",
+        ] {
+            assert!(parse_math(latex).is_none(), "{latex}");
+        }
     }
 
     #[test]
