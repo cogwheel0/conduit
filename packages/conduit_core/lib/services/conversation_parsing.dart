@@ -232,6 +232,13 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,
+      if (chatObject case {
+        'conduit': {
+          'backend': kConduitDirectTransport,
+          'model': final String saved,
+        },
+      })
+        kSavedOnDirectConnectionMetadataKey: saved,
       ..._unlistedChatMetadata(chatData),
     },
     'pinned': pinned,
@@ -1063,26 +1070,21 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
 DateTime _parseTimestamp(dynamic timestamp) =>
     _storedTime(timestamp) ?? DateTime.now();
 
+/// [timestamp] as a date: seconds or milliseconds since the epoch, or text.
+/// Null for none, and for a number that no date can hold.
 DateTime? _storedTime(dynamic timestamp) {
-  if (timestamp is int) {
-    final ts = timestamp > 1000000000000 ? timestamp : timestamp * 1000;
-    return DateTime.fromMillisecondsSinceEpoch(ts);
+  final value = timestamp is String
+      ? int.tryParse(timestamp) ?? DateTime.tryParse(timestamp)
+      : timestamp;
+  if (value is DateTime) return value;
+  const furthest = 8640000000000000;
+  if (value is! num || !(value >= -furthest && value <= furthest)) {
+    return null;
   }
-  if (timestamp is String) {
-    final parsedInt = int.tryParse(timestamp);
-    if (parsedInt != null) {
-      final ts = parsedInt > 1000000000000 ? parsedInt : parsedInt * 1000;
-      return DateTime.fromMillisecondsSinceEpoch(ts);
-    }
-    return DateTime.tryParse(timestamp);
-  }
-  if (timestamp is double) {
-    final ts = timestamp > 1000000000000
-        ? timestamp.round()
-        : (timestamp * 1000).round();
-    return DateTime.fromMillisecondsSinceEpoch(ts);
-  }
-  return null;
+  final ms = value > 1000000000000 ? value : value * 1000;
+  return ms.abs() <= furthest
+      ? DateTime.fromMillisecondsSinceEpoch(ms.round())
+      : null;
 }
 
 DateTime? _parseOptionalTimestamp(dynamic timestamp) {

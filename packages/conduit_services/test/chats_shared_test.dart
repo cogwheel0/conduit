@@ -59,6 +59,15 @@ final class _SharedApi extends ApiService {
     return tags[chatId] ?? const [];
   }
 
+  /// What a link that is made or deleted fails with.
+  Object linkFails = StateError('no link asked for');
+
+  @override
+  Future<String?> shareConversation(String id) async => throw linkFails;
+
+  @override
+  Future<void> deleteSharedConversation(String id) async => throw linkFails;
+
   /// Each chat as the server holds it, by id; a chat not here is one the
   /// server cannot be reached for.
   final chats = <String, Map<String, dynamic>>{};
@@ -259,6 +268,48 @@ void main() {
       expect(api.asked, isEmpty);
     },
   );
+
+  test('a link that is not made or deleted says whether the server was '
+      'reached', () async {
+    final request = RequestOptions(path: '/api/v1/chats/chat-1/share');
+    for (final (error, code) in [
+      (
+        DioException.connectionError(requestOptions: request, reason: 'away'),
+        ConduitErrorCodes.connectionFailed,
+      ),
+      (
+        DioException.badResponse(
+          statusCode: 400,
+          requestOptions: request,
+          response: Response<Object?>(requestOptions: request, statusCode: 400),
+        ),
+        ConduitErrorCodes.serverError,
+      ),
+    ]) {
+      final chats = ChatsService(
+        containerFor(
+          _SharedApi(const [])..linkFails = error,
+          stored: {
+            'chat-1': Conversation(
+              id: 'chat-1',
+              title: 'Seed swap',
+              createdAt: DateTime.utc(2026, 9, 21),
+              updatedAt: DateTime.utc(2026, 9, 21),
+            ),
+          },
+        ),
+      );
+      for (final asked in [
+        () => chats.share(const ShareChat(id: 'chat-1', publish: true)),
+        () => chats.unshare('chat-1'),
+      ]) {
+        await expectLater(
+          asked(),
+          throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+        );
+      }
+    }
+  });
 
   group('a chat\'s link, read for a share sheet', () {
     Conversation chat(String id, {String? shareId, String? userId}) =>

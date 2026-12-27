@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/local_conversation_loader.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -30,14 +35,21 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/direct_replay_output.dart'
+    show kSavedOnDirectConnectionMetadataKey;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show QueryExecutor;
+import 'package:drift/native.dart';
 import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -161,6 +173,49 @@ Conversation _chat(String? model, {String id = 'saved'}) =>
       ),
       ChatStorageKind.directLocal,
     );
+
+final class _MemoryDatabaseOpener implements DatabaseOpenerPort {
+  @override
+  QueryExecutor open(String serverId) => NativeDatabase.memory();
+
+  @override
+  Future<Directory> databaseDirectory() async => Directory.systemTemp;
+}
+
+/// A server that keeps the chats it is given.
+final class _Chats implements HttpClientAdapter {
+  final chats = <Map<String, dynamic>>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Object body = const <String, dynamic>{};
+    if (options.path == '/api/v1/chats/new') {
+      final sent = jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>;
+      chats.add({
+        'id': 'server-chat',
+        'title': 'Birds',
+        'chat': sent['chat'],
+        'created_at': 1782000000,
+        'updated_at': 1782000000,
+      });
+      body = chats.last;
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 typedef _App = ({
   ProviderContainer container,
@@ -435,15 +490,21 @@ void main() {
   });
 
   // An account's chat may be on a server's model named like a Direct one, or
-  // on a Direct one that answered there.
-  for (final (:direct, :fallback, :taken) in [
-    (direct: false, fallback: 'server', taken: true),
-    (direct: false, fallback: 'local', taken: false),
-    (direct: true, fallback: 'server', taken: false),
-    (direct: true, fallback: 'local', taken: true),
+  // on a Direct one that answered there, or that it was saved with.
+  final another = DirectModelId.encode('local', 'other');
+  for (final (:direct, :savedOn, :fallback, :taken) in [
+    (direct: false, savedOn: null, fallback: 'server', taken: true),
+    (direct: false, savedOn: null, fallback: 'local', taken: false),
+    (direct: true, savedOn: null, fallback: 'server', taken: false),
+    (direct: true, savedOn: null, fallback: 'local', taken: true),
+    (direct: false, savedOn: localId, fallback: 'server', taken: false),
+    (direct: false, savedOn: another, fallback: 'server', taken: true),
   ]) {
     test('an account\'s chat on a gone ${direct ? 'Direct' : 'server'} model '
-        'with a Direct id, default on $fallback: '
+        'with a Direct id, saved on ${switch (savedOn) {
+          null => 'none',
+          final id => id == localId ? 'it' : 'another',
+        }}, default on $fallback: '
         '${taken ? 'it takes its place' : 'nothing is sent'}', () async {
       final app = await start(signedIn: true);
       final other = app.registry.replaceProfileModels(_profile('local'), [
@@ -460,6 +521,7 @@ void main() {
         app,
         withChatStorageProvenance(
           _chat(localId).copyWith(
+            metadata: {kSavedOnDirectConnectionMetadataKey: ?savedOn},
             messages: [
               ChatMessage(
                 id: 'a',
@@ -478,6 +540,101 @@ void main() {
       if (!taken) return await refused(app);
       await prepareChatTurnBackend(app.container);
       check(selected(app)?.id).equals(standIn.id);
+    });
+  }
+
+  // The model picked never answered: no answer in the chat says whose it is.
+  for (final (what, source) in [
+    ('a Direct model', DirectModelSource.device),
+    ('a connection\'s model that the account keeps', DirectModelSource.openWebUi),
+    ('another model of the server', null),
+  ]) {
+    test('a temporary chat saved with $what picked in it is on that one when it '
+        'is opened again, also after it was gone', () async {
+      final app = await start(
+        signedIn: true,
+        overrides: [
+          temporaryChatEnforcedProvider.overrideWithValue(false),
+          databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
+        ],
+      );
+      _Api.more = const [Model(id: 'heron', name: 'Heron')];
+      Model connection() => app.registry.replaceProfileModels(
+        _profile('local'),
+        [DirectRemoteModel(id: 'sample')],
+        source: source!,
+        openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
+      ).single;
+      final picked = source == null ? _Api.more.single : connection();
+      app.discovery.list([if (source != null) picked]);
+      await app.container.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      final server = _Chats();
+      app.container.read(apiServiceProvider)!
+        ..updateAuthToken('token')
+        ..dio.httpClientAdapter = server;
+      ChatMessage said(String id, String role) => ChatMessage(
+        id: id,
+        role: role,
+        content: 'Any herons?',
+        timestamp: DateTime.utc(2026),
+        model: role == 'assistant' ? _accountDefault.id : null,
+      );
+      app.container.read(temporaryChatEnabledProvider.notifier).set(true);
+      open(
+        app,
+        Conversation(
+          id: 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10',
+          title: 'Birds',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          model: _accountDefault.id,
+          messages: [said('q', 'user'), said('a', 'assistant')],
+        ),
+      );
+      await pumpEventQueue();
+      pick(app, picked, selectFirst: true);
+      check(await saveTemporaryChat(app.container))
+          .equals(TemporaryChatSaveOutcome.saved);
+      check(selected(app)?.id).equals(picked.id);
+
+      // A device's connection is told apart; the account knows its own by the
+      // provider's id.
+      final sent = server.chats.single['chat'] as Map<String, dynamic>;
+      check(sent['models'] as List).deepEquals([
+        source == DirectModelSource.openWebUi ? 'sample' : picked.id,
+      ]);
+      check(sent.containsKey('conduit'))
+          .equals(source == DirectModelSource.device);
+
+      // As a pull stores it.
+      final db = app.container.read(appDatabaseProvider)!;
+      await db.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: 'server-chat',
+          title: 'Birds',
+          createdAt: 1782000000,
+          updatedAt: 1782000000,
+          blob: sent,
+        ),
+      );
+      startNewChat(app.container);
+      await pumpEventQueue();
+      check(selected(app)?.id).equals(_accountDefault.id);
+      final stored = await loadLocalConversation(app.container, 'server-chat');
+      open(
+        app,
+        withChatStorageProvenance(stored!, ChatStorageKind.openWebUi),
+      );
+      await pumpEventQueue();
+      check(selected(app)?.id).equals(picked.id);
+      await prepareChatTurnBackend(app.container);
+
+      if (source != DirectModelSource.device) return;
+      app.registry.removeProfile('local');
+      app.discovery.list([mint(app, 'cloud')]);
+      await pumpEventQueue();
+      await refused(app);
     });
   }
 

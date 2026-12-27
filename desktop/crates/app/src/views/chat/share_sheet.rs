@@ -387,7 +387,7 @@ pub fn failure_text(e: &RpcError, l10n: &L10n) -> String {
                 None => l10n.desktop_share_chat_unsupported(),
             }
         }
-        _ => l10n.desktop_share_failed(),
+        _ => crate::views::words::failed_or_not_reached(e, l10n.desktop_share_failed(), l10n),
     }
 }
 
@@ -887,6 +887,10 @@ mod tests {
             (
                 refusal("net.serverError", None),
                 l10n.desktop_share_failed(),
+            ),
+            (
+                refusal("net.connectionFailed", None),
+                l10n.desktop_couldnt_reach_server(),
             ),
         ] {
             assert_eq!(failure_text(&error, &l10n), sentence, "{error:?}");

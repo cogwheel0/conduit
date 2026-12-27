@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_sheet_utils.dart';
+import '../../../shared/utils/file_refusal_text.dart' show fileNotSentText;
 import '../../workspace/widgets/workspace_access_grants.dart'
     show workspaceAccessSummary;
 import '../settings_page_module.dart';
@@ -147,16 +148,6 @@ String _formatSize(int bytes) {
 
 String _knowledgeRow(String field, String key, [String? extra]) =>
     workspaceRowId('knowledge-$field', key, extra);
-
-/// The part of a form's row id after its key: the form's kind and target.
-String _formExtra(String kind, String target) => '$kind|$target';
-
-({String kind, String target})? _parseFormExtra(String? extra) {
-  if (extra == null) return null;
-  final bar = extra.indexOf('|');
-  if (bar < 0) return null;
-  return (kind: extra.substring(0, bar), target: extra.substring(bar + 1));
-}
 
 NativeSheetItemConfig _notice(
   String pageId,
@@ -613,7 +604,7 @@ NativeSheetDetailConfig buildWorkspaceKnowledgeFormPage(
 }) {
   final key = editor.key;
   final pageId = workspaceKnowledgeFormPageId(kind, key, target);
-  final extra = _formExtra(kind, target);
+  final extra = workspaceFormExtra(kind, target);
   final notice = draft.notice;
   final noticeSection = [
     if (notice != null)
@@ -1457,7 +1448,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
           failure: l10n.workspaceKnowledgeFolderDeleteFailed,
         );
       case 'form-name' || 'form-content' when value is String:
-        final form = _parseFormExtra(row.extra);
+        final form = parseWorkspaceFormExtra(row.extra);
         if (form == null) return true;
         final pageId = workspaceKnowledgeFormPageId(
           form.kind,
@@ -1476,7 +1467,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
           await _applyForm(l10n, editor, form.kind, form.target);
         }
       case 'form-done':
-        final form = _parseFormExtra(row.extra);
+        final form = parseWorkspaceFormExtra(row.extra);
         if (form != null) {
           await _submitForm(l10n, editor, form.kind, form.target);
         }
@@ -1490,7 +1481,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
           row.extra!.substring(bar + 1),
         );
       case 'attach-search' when value is String:
-        final form = _parseFormExtra(row.extra);
+        final form = parseWorkspaceFormExtra(row.extra);
         if (form == null) return true;
         final pageId = workspaceKnowledgeFormPageId(
           form.kind,
@@ -1503,7 +1494,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         await _applyForm(l10n, editor, form.kind, form.target);
         await _readAttachFiles(editor, form.kind, form.target, draft.query);
       case 'attach-retry':
-        final form = _parseFormExtra(row.extra);
+        final form = parseWorkspaceFormExtra(row.extra);
         final pageId = form == null
             ? null
             : workspaceKnowledgeFormPageId(form.kind, editor.key, form.target);
@@ -1789,7 +1780,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         error: error,
         stackTrace: stackTrace,
       );
-      problem = failure;
+      problem = read ? failure : fileNotSentText(l10n, error, failure);
     }
     if (!_current(editor)) return false;
     if (problem != null) {
@@ -1997,7 +1988,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         error: error,
         stackTrace: stackTrace,
       );
-      problem = failure;
+      problem = fileNotSentText(l10n, error, failure);
     }
     // Left meanwhile, the form is no one's.
     if (!_current(editor) || !identical(editor.forms[pageId], draft)) return;

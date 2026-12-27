@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
@@ -38,6 +39,8 @@ void resetOpenWebUiAccountState(dynamic ref) {
       (ref.read(isManualModelSelectionProvider) || !chatEnds) &&
       (isLocallyMintedDirectModel(selectedModel) ||
           isHermesModel(selectedModel));
+  (ref.read(draftBoxesProvider) as DraftBoxes)
+      .discard<ContextAttachmentsNotifier>();
   for (final ProviderOrFamily provider in <ProviderOrFamily>[
     conversationsProvider,
     if (chatEnds) activeConversationProvider,

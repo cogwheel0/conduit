@@ -190,7 +190,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/measure_size.dart';
 import '../../../shared/widgets/page_touches.dart'
-    show PageOpenedNotification;
+    show PageOpenedNotification, PagePartNotification;
 import '../../../shared/widgets/server_version_warning_card.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
@@ -849,9 +849,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
 
-    // Clear context attachments (web pages, YouTube, knowledge base docs)
-    ref.read(contextAttachmentsProvider.notifier).clear();
-
     // Clear any pending folder selection
     ref.read(pendingFolderIdProvider.notifier).clear();
 
@@ -859,7 +856,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(const {});
 
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModelForNewChat(ref);
+    restoreDefaultModel(ref);
 
     if (_timelineViewportController.hasClients) {
       _timelineViewportController.jumpToLatest();
@@ -3952,7 +3949,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _stayWherePageOpened();
         return true;
       },
-      child: viewport,
+      child: NotificationListener<PagePartNotification>(
+        onNotification: (part) {
+          _stayWherePageOpened();
+          unawaited(
+            _timelineViewportController.animateToTop(part.globalTop),
+          );
+          return true;
+        },
+        child: viewport,
+      ),
     );
   }
 

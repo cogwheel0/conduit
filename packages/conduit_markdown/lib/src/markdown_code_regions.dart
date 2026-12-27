@@ -128,6 +128,80 @@ List<SourceRange> findVerbatimMarkdownRanges(
   return _merge(ranges);
 }
 
+/// Those of [offsets] in [markdown], each at a character that begins some
+/// markup, that `package:markdown` shows as code: in a code span, or in a
+/// fenced or indented block, also one inside a list item or a quote.
+///
+/// Each is marked where it stands and looked for in what the parser made of the
+/// text, so no rule about code is written again here. The markup itself is not
+/// parsed. One that [beginsBlock] ends the paragraph before its line, whose
+/// backticks then pair with none after it.
+Set<int> offsetsInCode(
+  String markdown,
+  List<int> offsets, {
+  bool Function(int offset)? beginsBlock,
+}) {
+  // With neither a backtick, a tilde nor an indented line there is no code.
+  if (offsets.isEmpty || !_mayHoldCode.hasMatch(markdown)) return const <int>{};
+  final markers = _markers(markdown, 'in-code');
+  final marked = StringBuffer();
+  var from = 0;
+  for (final (index, offset) in offsets.indexed) {
+    if (beginsBlock != null && beginsBlock(offset)) {
+      final line = offset == 0 ? 0 : markdown.lastIndexOf('\n', offset - 1) + 1;
+      marked
+        ..write(markdown.substring(from, line))
+        ..write('\n');
+      from = line;
+    }
+    marked
+      ..write(markdown.substring(from, offset))
+      ..write(markers.start)
+      ..write(index.toRadixString(36))
+      ..write(markers.end);
+    from = offset + 1;
+  }
+  marked.write(markdown.substring(from));
+  final marker = RegExp(
+    '${RegExp.escape(markers.start)}([0-9a-z]+)${RegExp.escape(markers.end)}',
+  );
+  final found = <int>{};
+  void visit(md.Node node, {required bool inCode}) {
+    if (node is md.Element) {
+      final code = inCode || node.tag == 'code' || node.tag == 'pre';
+      for (final child in node.children ?? const <md.Node>[]) {
+        visit(child, inCode: code);
+      }
+    } else if (inCode) {
+      for (final match in marker.allMatches(node.textContent)) {
+        found.add(offsets[int.parse(match[1]!, radix: 36)]);
+      }
+    }
+  }
+
+  final List<md.Node> nodes;
+  try {
+    nodes = md.Document(
+      extensionSet: conduitGitHubWebExtensionSet,
+      inlineSyntaxes: <md.InlineSyntax>[LongAlphanumericRunSyntax()],
+      encodeHtml: false,
+    ).parse(marked.toString());
+  } catch (_) {
+    // The parser fails on some broken links.
+    final ranges = findVerbatimMarkdownRanges(markdown, parse: false);
+    return {
+      for (final offset in offsets)
+        if (ranges.any((it) => it.start <= offset && offset < it.end)) offset,
+    };
+  }
+  for (final node in nodes) {
+    visit(node, inCode: false);
+  }
+  return found;
+}
+
+final _mayHoldCode = RegExp(r'[`~]|^[ >*+\-\d.)]*(?:    |\t)', multiLine: true);
+
 List<bool> _fencedCodeLines(List<String> lines) {
   final fenced = List<bool>.filled(lines.length, false);
   String? openFenceChar;

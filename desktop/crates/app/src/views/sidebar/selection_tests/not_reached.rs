@@ -5,8 +5,8 @@ use conduit_protocol::methods;
 use super::*;
 
 /// A change to a chat or a folder that never reached the server says so; one
-/// the server refused says only that it failed. Try Again stays on either, and
-/// a link that was not made keeps its own words.
+/// the server refused says only that it failed, a link that was not made in its
+/// own words. Try Again stays on either.
 #[gpui_kit::test]
 fn a_failed_change_says_whether_the_server_was_reached(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
@@ -24,16 +24,21 @@ fn a_failed_change_says_whether_the_server_was_reached(cx: &mut TestAppContext) 
                       "unread": true}],
     }))
     .unwrap();
-    for (code, said) in [
-        ("net.connectionFailed", l10n.desktop_couldnt_reach_server()),
-        ("net.serverError", l10n.desktop_chat_change_failed()),
+    let away = l10n.desktop_couldnt_reach_server();
+    for (code, said, link) in [
+        ("net.connectionFailed", away.clone(), away),
+        (
+            "net.serverError",
+            l10n.desktop_chat_change_failed(),
+            l10n.desktop_share_failed(),
+        ),
     ] {
         let error = conduit_daemon::protocol::error(code, "x");
         for (action, said) in [
             (ChatAction::Pin, &said),
             (ChatAction::Move, &said),
             (ChatAction::NewFolder, &said),
-            (ChatAction::Share, &l10n.desktop_share_failed()),
+            (ChatAction::Share, &link),
         ] {
             for retry in [None, Some(crate::stores::toasts::Retry::new(|_| {}))] {
                 let offered = retry.is_some();

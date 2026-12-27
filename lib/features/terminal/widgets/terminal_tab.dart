@@ -224,6 +224,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
       TerminalBrowserFailure.rename => l10n.terminalRenameFailed,
       TerminalBrowserFailure.delete => l10n.terminalDeleteFailed,
       TerminalBrowserFailure.upload => l10n.terminalUploadFailed,
+      TerminalBrowserFailure.uploadNeedsHttps => l10n.serverTakesFilesHttpsOnly,
       TerminalBrowserFailure.createFolder => l10n.terminalFolderCreateFailed,
       TerminalBrowserFailure.openPort => l10n.errorMessage,
     };

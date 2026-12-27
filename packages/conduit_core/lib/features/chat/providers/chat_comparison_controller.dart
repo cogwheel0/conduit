@@ -566,10 +566,9 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     committed = true;
     handles.first.accepted = true;
     final presentingTurn = handles.first.ownsActiveChat(ref);
-    if (presentingTurn &&
-        identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-      ref.read(contextAttachmentsProvider.notifier).clear();
-    }
+    ref
+        .read(contextAttachmentsProvider.notifier)
+        .removeTaken(contextAttachments);
     if (presentingTurn) onCommitted?.call();
     if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
       try {

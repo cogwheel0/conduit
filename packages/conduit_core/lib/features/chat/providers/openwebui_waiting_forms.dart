@@ -27,6 +27,11 @@ final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
 /// host of windows overrides this off, as its chats' scopes hold their own.
 final openWebUiLeftQuestionsProvider = Provider<bool>((ref) => true);
 
+/// How long this host leaves a text question standing before it ends it with
+/// no answer, as if the person had; null where it stands until the server or
+/// the person ends it.
+final openWebUiTextQuestionLimitProvider = Provider<Duration?>((ref) => null);
+
 /// How long after a join is answered Open WebUI has to send a waiting form
 /// again: it looks for a joined session each second, so silence means it has
 /// stopped waiting.

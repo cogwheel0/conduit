@@ -80,6 +80,7 @@ mod queued_state;
 mod sending;
 pub use answer_group::{AnswerGroup, hover_moves};
 pub use earlier::EarlierMessages;
+pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -365,6 +366,8 @@ pub struct PendingMessage {
     pub files: Vec<ChatFileDto>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
+    /// When it was sent, as its stored copy will say.
+    pub sent_ms: i64,
 }
 
 impl PendingMessage {
@@ -374,6 +377,7 @@ impl PendingMessage {
             text: text.into(),
             files: vec![],
             replaces: None,
+            sent_ms: chrono::Local::now().timestamp_millis(),
         }
     }
 }
@@ -2396,17 +2400,8 @@ impl ChatStore {
     /// Recomputes which rows show, in order.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let messages = self.messages();
-        let pending_shown = self.pending.as_ref().filter(|p| {
-            p.message_id
-                .as_ref()
-                .is_none_or(|id| !messages.iter().any(|m| &m.id == id))
-        });
-        // An edit in flight hides the question it replaces and what follows.
-        let cut = pending_shown
-            .and_then(|p| p.replaces.as_ref())
-            .and_then(|id| messages.iter().position(|m| &m.id == id))
-            .unwrap_or(messages.len())
-            .min(self.unnamed_from());
+        let pending_shown = self.pending_shown();
+        let cut = self.before_pending().len();
         let hidden = cut.saturating_sub(self.window);
         let mut rows = Vec::with_capacity(cut - hidden + 2);
         // The overlay takes the place of the stored row with its own id (the
@@ -2665,6 +2660,7 @@ impl ChatStore {
         }
         match result {
             Ok(page) => {
+                self.older_known(&page.messages);
                 self.remote_has_older = page.has_older;
                 if let Some(detail) = &mut self.detail {
                     detail.has_older = page.has_older;

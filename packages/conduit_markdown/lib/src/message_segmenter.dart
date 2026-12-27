@@ -9,15 +9,13 @@ import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
 import 'markdown_preprocessor.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
+import 'next_in_text.dart';
 import 'semantic_details.dart';
 import 'streaming_markdown_completion.dart';
 import 'tool_results.dart';
 
 final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
-final _toolCallDetailsOpenPattern = RegExp(
-  r'<details\b[^>]*type="tool_calls"[^>]*>',
-  caseSensitive: false,
-);
+final _toolCallsType = RegExp('type="tool_calls"', caseSensitive: false);
 final _detailsTagHint = RegExp('<details', caseSensitive: false);
 
 final _attributeUnescape = HtmlUnescape();
@@ -33,20 +31,38 @@ String stripTrailingIncompleteToolCallDetails(String input) {
     return input;
   }
 
-  final matches = _toolCallDetailsOpenPattern
-      .allMatches(input)
-      .toList(growable: false);
-  if (matches.isEmpty) {
+  final lastOpen = _lastToolCallOpener(input);
+  if (lastOpen == null) {
     return input;
   }
 
-  final lastOpen = matches.last;
-  final trailing = input.substring(lastOpen.start).toLowerCase();
+  final trailing = input.substring(lastOpen).toLowerCase();
   if (trailing.contains('</details>')) {
     return input;
   }
 
-  return input.substring(0, lastOpen.start).trimRight();
+  return input.substring(0, lastOpen).trimRight();
+}
+
+/// Where the last `<details …>` tag of [input] that names the tool-call type
+/// starts. A tag runs to its first `>`, over any `<details` inside it.
+int? _lastToolCallOpener(String input) {
+  final opening = NextInText(input, _detailsOpenPattern);
+  final tagEnd = NextInText(input, '>');
+  final type = NextInText(input, _toolCallsType);
+  int? last;
+  var start = opening.from(0);
+  while (start < input.length) {
+    final end = tagEnd.from(start);
+    if (end == input.length) break;
+    if (type.from(start) < end) {
+      last = start;
+      start = opening.from(end);
+    } else {
+      start = opening.from(start + 1);
+    }
+  }
+  return last;
 }
 
 /// Prepares assistant content for display the way the mobile renderer does

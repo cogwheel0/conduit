@@ -1170,9 +1170,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ConduitEventSpecs.chatsOpenChanged,
         OpenChat(chatId: next?.id),
       );
-    } else if (_changedBetweenLocalIds(previous!.id, next!.id)) {
+    } else if (_changedUnannounced(previous!, next!)) {
       // A Hermes answer continued in another session, or a temporary chat
-      // under another id: the sync engine makes neither change, so no
+      // under another id or saved: the sync engine makes no such change, so no
       // `route.remap` of its own follows.
       _goesOnAs(null, previous, next);
       _events.emit(
@@ -1182,10 +1182,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// The sync engine changes a `local:` id into the server's, never into
-  /// another `local:` one.
-  static bool _changedBetweenLocalIds(String from, String to) =>
-      isTemporaryChat(from) && isTemporaryChat(to);
+  /// The sync engine changes a stored chat's `local:` id into the server's: not
+  /// into another `local:` one, nor a chat's that was stored nowhere.
+  static bool _changedUnannounced(Conversation from, Conversation to) =>
+      isTemporaryChat(from.id) &&
+      (isTemporaryChat(to.id) || isUnstoredChat(from));
 
   /// The account in charge of the chats, and the Open WebUI session.
   Object _accountNow() => (
@@ -1338,11 +1339,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'files held for Hermes go only to a Hermes chat',
       );
     }
-    // `@` users and channels and `$` skills, in Open WebUI's wire format.
-    final text = composerWireText(request.text, request.mentions).trim();
     // Files alone are a message, as Open WebUI's composer, the phone and
     // Hermes Desktop send them.
-    if (text.isEmpty &&
+    if (request.text.trim().isEmpty &&
         request.fileIds.isEmpty &&
         (request.shownTray?.isEmpty ?? true)) {
       throw const RpcError(
@@ -1360,6 +1359,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       mayLeave: !request.openChat,
     );
     account.require('the model was read');
+    // `@` users and channels and `$` skills, as the model's backend reads them.
+    final text = composerWireText(
+      request.text,
+      request.mentions,
+      model: model,
+    ).trim();
     final hermes = isHermesModel(model);
     // Files held for a Hermes gateway go to a Hermes agent's turn and
     // nowhere else: not to Open WebUI or any other model, nor compared.
@@ -1441,7 +1446,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
             (request.model != null || request.compareModels.isNotEmpty),
       );
       // Only now is it known whether it can go behind an answer that waits.
-      if (scope.read(isNextMessageHeldProvider)) throw _alreadyGenerating;
+      if (scope.read(isNextMessageHeldProvider) ||
+          scope.read(queueAwaitsCopyProvider)) {
+        throw _alreadyGenerating;
+      }
       // The context shown beside the files, as [_takeShownTray] found it, or
       // named with the message: refused now if the model takes none.
       final namedContext = tray == null
@@ -2870,29 +2878,44 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'an empty chat has nothing to save',
         );
       }
-      // The model the chat is saved with: its last answer's.
+      // The model the chat is saved with: the one picked in it, as the app
+      // saves its own, else its last answer's.
+      final picked = pickedIn?.call(chatId);
       final answeredWith = messages
           .where((m) => m.role == 'assistant')
           .lastOrNull
           ?.model;
-      final model = await _resolveModel(answeredWith);
+      final model = picked == null
+          ? await _resolveModel(answeredWith)
+          : await _resolveModel(picked.id).onError<RpcError>(
+              (_, _) => _resolveModel(answeredWith),
+            );
       // Saved into the account that asked, or not at all.
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
       final scope = _actOn(session);
-      // The app's composer keeps its own choices.
-      if (!session.root) _choose(scope, model, temporary: true);
-      // Asked again as the request goes out.
+      // What is chosen for the next message stays, in the app's composer and
+      // for one that waits. Asked again as the request goes out.
+      final from = scope.read(activeConversationProvider)!;
       Conversation? aside;
       final outcome = await saveTemporaryChat(
         scope,
+        model: session.root ? null : model,
         isDeleted: () => temporary.isDeleted(chatId),
         onSavedAside: (saved) => aside = saved,
       );
       // The app opened another chat once the server had been asked: this one
       // is saved all the same, and a window that still shows it goes on in it.
-      _refuseDeleted(chatId);
-      if (aside case final saved?) return _savedAs(chatId, saved.id);
+      if (aside case final saved?) {
+        _refuseDeleted(chatId);
+        _goesOnAs(null, from, saved);
+        _events.emit(
+          ConduitEventSpecs.routeRemap,
+          RouteRemap(fromId: chatId, toId: saved.id),
+        );
+        _announce(saved.id);
+        return ChatForked(chatId: saved.id);
+      }
       if (outcome == TemporaryChatSaveOutcome.skipped) {
         _refuseDeleted(chatId);
         refuseIfLeft();
@@ -2911,31 +2934,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the chat could not be saved (${outcome.name})',
         );
       }
+      if (!session.root) session.requestedChatId = saved.id;
+      _announce(saved.id);
       closing = true;
-      return _savedAs(chatId, saved.id);
+      return ChatForked(chatId: saved.id);
     } finally {
       session.saving = false;
       claim?.end();
       _release(session);
       // Its scope holds the chat under the old id's turn state; the saved
-      // chat opens fresh.
-      if (closing && !session.scope.isDisposed && session.holds == 0) {
+      // chat opens fresh, unless a message waits in it.
+      if (closing &&
+          !session.scope.isDisposed &&
+          session.holds == 0 &&
+          !_queued(session)) {
         _close(session);
       }
     }
-  }
-
-  /// The temporary chat [chatId] is the stored [savedId] from now on, for what
-  /// is kept under its id and for the windows.
-  ChatForked _savedAs(String chatId, String savedId) {
-    temporary.goesOnAs(chatId, savedId);
-    _directFiles?.goesOnAs(chatId, savedId);
-    _events.emit(
-      ConduitEventSpecs.routeRemap,
-      RouteRemap(fromId: chatId, toId: savedId),
-    );
-    _announce(savedId);
-    return ChatForked(chatId: savedId);
   }
 
   /// An answer's rating as the server holds it: what the rating sheet
@@ -3593,7 +3608,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// it, or as the next message. The core's busy-turn controller, in the
   /// chat's scope.
   Future<SteerResult> steer(SteerTurn request) async {
-    final text = composerWireText(request.text, request.mentions).trim();
+    // Hermes reads no Open WebUI markup: `mentions` stay the names typed.
+    final text = request.text.trim();
     if (text.isEmpty) return const SteerResult(accepted: false);
     // Not taken: the window gives the words back.
     final sessionId = hermesSessionOf(request.chatId);
@@ -5820,9 +5836,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
           previous.id,
           next.id,
         ) &&
-        _changedBetweenLocalIds(previous.id, next.id)) {
+        _changedUnannounced(previous, next)) {
       // A Hermes answer continued in another session, or a temporary chat
-      // under another id: what the sync engine does not announce. The windows
+      // under another id or saved: what the sync engine does not announce. The windows
       // move before anything is published under the new id, so they hear the
       // rest of the answer there. The turn already names the new id (above): a window that
       // subscribes as it hears this is caught up under that id. (The app's
@@ -6216,6 +6232,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The model a window's chat shows now, for a turn that names none
   /// ([ModelsService.modelFor]): a queued message goes to it.
   Future<String> Function(String chatId)? modelNow;
+
+  /// The model picked by hand in a chat ([ModelsService.pickedIn]).
+  Model? Function(String chatId)? pickedIn;
 
   /// Opens [chatId]'s live scope, or joins the one open, and keeps it open
   /// until [releaseScope]: a window showing a Hermes chat follows its

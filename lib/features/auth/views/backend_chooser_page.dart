@@ -16,6 +16,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../../direct_connections/providers/apple_pcc_providers.dart';
+import '../../direct_connections/widgets/apple_unavailable_text.dart';
 import '../widgets/auth_grouped_form.dart';
 
 /// First-run screen letting a fresh install choose its chat backend.
@@ -353,7 +354,7 @@ Future<void> _selectAppleModel(
     if (!appleModelChoosable(status)) {
       AdaptiveSnackBar.show(
         context,
-        message: status.message ?? unavailable,
+        message: appleUnavailableText(l10n, status, onDevice: onDevice),
         type: AdaptiveSnackBarType.warning,
       );
       return;

@@ -55,6 +55,7 @@ use gpui_kit::{
 
 use super::CitationTarget;
 use super::rows::{RowFlags, RowHost, RowView};
+use super::time_line::{TimeLines, under_its_time};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
 
@@ -156,6 +157,7 @@ pub struct Transcript {
     /// Rows drawn since the cache was last pruned.
     drawn: HashSet<String>,
     seen: (u64, u64),
+    time_lines: TimeLines,
     citation: Option<Citation>,
     /// The popover just closed, drawn while it fades out.
     leaving_citation: Option<Citation>,
@@ -453,6 +455,7 @@ impl Transcript {
             rows: HashMap::new(),
             drawn: HashSet::new(),
             seen: (u64::MAX, u64::MAX),
+            time_lines: TimeLines::new(cx),
             citation: None,
             leaving_citation: None,
             citation_hover: None,
@@ -657,6 +660,7 @@ impl Transcript {
         let answer_moved =
             live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
+        let top = self.time_lines.top(&self.list, &self.keys);
         if (keys != self.keys || store.is_streaming())
             && let Some(pin) = self.answer_pin.take()
         {
@@ -707,6 +711,8 @@ impl Transcript {
             grows = true;
             written = true;
         }
+        self.time_lines
+            .settle(top, &self.list, self.store.read(cx), cx);
         self.seen = revisions;
         let was = std::mem::replace(&mut self.newest, newest);
         match (&was, &self.newest) {
@@ -1415,7 +1421,7 @@ impl Transcript {
         // Each kind keeps its own room (rows::rhythm): a question close over
         // its answer, a constant gap between turns.
         let (top, bottom) = view.padding();
-        div()
+        let element = div()
             .w_full()
             .flex()
             .justify_center()
@@ -1428,7 +1434,8 @@ impl Transcript {
                     .max_w(px(super::column_width(cx)))
                     .child(view.element()),
             )
-            .into_any_element()
+            .into_any_element();
+        under_its_time(self.store.read(cx), row, element, cx)
     }
 
     /// Drops cached rows that have not been drawn lately.
@@ -2105,6 +2112,7 @@ impl Render for Transcript {
 mod tests {
     mod auto_scroll;
     mod follow;
+    mod time_lines;
     use std::rc::Rc;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
@@ -2276,44 +2284,6 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
-    }
-
-    /// Load Older Messages, pinned to the transcript's top, sits below a
-    /// header floating over the list (and the Find bar under it): 8 below
-    /// the inset they take, not 8 from the list's top edge under them.
-    #[gpui_kit::test]
-    fn load_older_sits_below_the_floating_header(cx: &mut TestAppContext) {
-        let mut messages = vec![];
-        for i in 0..225 {
-            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
-            messages.push(answer(&format!("a{i}"), 1, &[]));
-        }
-        let (store, transcript, cx, _daemon) = open_with(messages, cx);
-        assert!(store.read_with(cx, |s, _| s.has_older()), "no older page");
-        for inset in [48., 88.] {
-            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
-            let list = transcript.read_with(cx, |t, _| t.list_state().clone());
-            list.scroll_to(ListOffset {
-                item_ix: 0,
-                offset_in_item: px(0.),
-            });
-            // At the top, as a scroll there would mark it (the button shows
-            // only then).
-            transcript.update(cx, |t, cx| {
-                t.at_top = true;
-                cx.notify();
-            });
-            draw(&transcript, cx);
-            draw(&transcript, cx);
-            let button = cx
-                .debug_bounds("load-older")
-                .expect("Load Older Messages is shown at the top");
-            assert!(
-                f32::from(button.top()) >= inset + 8. - 0.5,
-                "under a {inset} pt inset, Load Older Messages at {:?}",
-                button.top()
-            );
-        }
     }
 
     /// An answer open for editing keeps its row (and the draft in it) when

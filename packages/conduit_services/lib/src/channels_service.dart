@@ -471,7 +471,11 @@ final class ChannelsService {
   }
 
   Future<ChannelMessageDto> post(ChannelPost post) async {
-    final content = composerWireText(post.content, post.mentions).trim();
+    final content = composerWireText(
+      post.content,
+      post.mentions,
+      model: null,
+    ).trim();
     if (content.isEmpty && post.files.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,

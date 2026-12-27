@@ -9,8 +9,10 @@ import 'package:conduit/features/terminal/widgets/terminal_shells_sheet.dart';
 import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show systemTerminalLiveFeaturesProvider;
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,8 @@ void main() {
           terminalServiceProvider.overrideWithValue(service),
           terminalAutoConnectProvider.overrideWithValue(false),
           systemTerminalLiveFeaturesProvider.overrideWithValue(false),
+          appDatabaseProvider.overrideWithValue(null),
+          syncApiClientProvider.overrideWithValue(_Chats()),
           terminalChannelConnectorProvider.overrideWithValue((
             uri, {
             required kind,
@@ -218,6 +222,50 @@ void main() {
     expect(find.byType(TerminalEndShellButton), findsNothing);
   });
 
+  testWidgets('shells of other chats stand apart with their chat, open here '
+      'unless that was deleted, and end', (tester) async {
+    final (service, l10n, joined, _) = await open(
+      tester,
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'box',
+        systemServerId: 'box',
+        baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+      ),
+    );
+    service
+      .._running = const []
+      ..elsewhere = const [
+        TerminalLiveShell(id: 'of-gone', program: 'make', chatId: 'chat-2'),
+        TerminalLiveShell(id: 'of-temporary', chatId: 'temporary:a:b'),
+      ];
+    await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalShellsNone), findsOneWidget);
+    expect(find.text(l10n.terminalShellsOtherChats), findsOneWidget);
+    expect(find.text(l10n.terminalShellDeletedChat), findsOneWidget);
+    expect(find.text(l10n.temporaryChat), findsOneWidget);
+
+    await tester.tap(find.text('make'));
+    await tester.pumpAndSettle();
+    expect(joined, isEmpty);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('terminal-shell-of-gone')),
+        matching: find.byType(TerminalEndShellButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(service.ended, isEmpty);
+    await tester.tap(find.text(l10n.terminalEndShell).last);
+    await tester.pumpAndSettle();
+    expect(service.ended, ['elsewhere: of-gone']);
+
+    await tester.tap(find.text(l10n.temporaryChat));
+    await tester.pumpAndSettle();
+    expect(joined, ['of-temporary']);
+  });
+
   testWidgets('a direct terminal, whose key several people may use, offers no '
       'shells and says nothing of one', (tester) async {
     final (service, l10n, joined, _) = await open(
@@ -240,12 +288,19 @@ void main() {
   });
 }
 
+/// A server that has no chat any more.
+final class _Chats extends Mock implements SyncApiClient {
+  @override
+  Future<bool> probeChatExists(String id) async => false;
+}
+
 final class _Service extends Mock implements TerminalService {
   _Service(this.server);
 
   final TerminalServerInfo server;
   final List<String> ended = <String>[];
   int listed = 0;
+  List<TerminalLiveShell> elsewhere = const [];
   List<TerminalLiveShell> _running = const [
     TerminalLiveShell(id: 's-2'),
     TerminalLiveShell(id: 's-1', program: 'vim'),
@@ -294,7 +349,8 @@ final class _Service extends Mock implements TerminalService {
   }
 
   @override
-  Future<List<TerminalLiveShell>> runningShells(
+  Future<(List<TerminalLiveShell>, List<TerminalLiveShell>)>
+  runningShellsByPage(
     TerminalServerInfo server, {
     required String sessionScopeId,
   }) async {
@@ -302,7 +358,18 @@ final class _Service extends Mock implements TerminalService {
     nextList = null;
     final running = await liveShells(server, sessionScopeId: sessionScopeId);
     await hold?.future;
-    return running;
+    return (running, elsewhere);
+  }
+
+  @override
+  Future<String?> scopeOfShell(
+    TerminalServerInfo server,
+    String id, {
+    required String sessionScopeId,
+  }) async {
+    final live = await liveShells(server, sessionScopeId: sessionScopeId);
+    if (live.any((shell) => shell.id == id)) return sessionScopeId;
+    return elsewhere.where((shell) => shell.id == id).firstOrNull?.chatId;
   }
 
   /// Holds the next list, as it is then, until completed.
@@ -313,8 +380,10 @@ final class _Service extends Mock implements TerminalService {
     TerminalServerInfo server,
     String id, {
     required String sessionScopeId,
+    bool elsewhere = false,
   }) async {
-    ended.add(id);
+    ended.add(elsewhere ? 'elsewhere: $id' : id);
+    this.elsewhere = [...this.elsewhere.where((shell) => shell.id != id)];
     _running = [..._running.where((shell) => shell.id != id)];
   }
 

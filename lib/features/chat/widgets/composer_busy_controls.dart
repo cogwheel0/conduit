@@ -207,8 +207,10 @@ extension _ComposerBusyControls on _ModernChatInputState {
 
   Future<void> _sendDesktopBusyMessage(HermesBusyTurnAction action) async {
     if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
-    final text = _controller.toWireFormat().trim();
+    // Hermes reads no Open WebUI markup.
+    final text = _controller.text.trim();
     if (text.isEmpty) return;
+    final draft = _controller.snapshotDraft();
     _setDesktopQueueActionBusy(true);
     try {
       final accepted = await ref
@@ -219,7 +221,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
             localStreaming: ref.read(isChatStreamingProvider),
           );
       if (!mounted || !accepted) return;
-      if (_controller.toWireFormat().trim() != text) return;
+      // Its names count too: another can stand there under the same words.
+      if (_controller.snapshotDraft() != draft) return;
       _controller.clearMentions();
       _controller.clear();
       _focusNode.requestFocus();

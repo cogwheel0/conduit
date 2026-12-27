@@ -25,6 +25,7 @@ import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -233,7 +234,13 @@ final class _Files extends WorkspaceKnowledgeFiles {
   }
 
   @override
-  Future<void> loadMore() async => loadedMore++;
+  Object? moreFailure;
+
+  @override
+  Future<void> loadMore() async {
+    loadedMore++;
+    if (moreFailure case final failure?) throw failure;
+  }
 
   @override
   Future<void> openDirectory(String directoryId) async {
@@ -292,8 +299,10 @@ final class _Files extends WorkspaceKnowledgeFiles {
   }
 
   @override
-  Future<void> addTextFile(String filename, String content) async =>
-      texts.add((filename, content));
+  Future<void> addTextFile(String filename, String content) async {
+    _maybeFail();
+    texts.add((filename, content));
+  }
 
   @override
   Future<void> refresh() async {}
@@ -1031,6 +1040,11 @@ void main() {
       final notice = rig.row(_root, '$_root-notice')!;
       check(notice.title).equals('Too many files.');
       check(notice.sfSymbol).equals('exclamationmark.triangle');
+
+      browser.failure = _sentOnToHttps();
+      await rig.change(_row('upload', _key, ''));
+      check(rig.row(_root, '$_root-notice')!.title)
+          .equals(_l10n.serverTakesFilesHttpsOnly);
     });
 
     testWidgets('the owner may also delete a file it removes; another may '
@@ -1144,6 +1158,12 @@ void main() {
       await rig.change(_row('files-more', _key, ''));
 
       check(browser.loadedMore).equals(1);
+
+      // It sent no file.
+      browser.moreFailure = _sentOnToHttps();
+      await rig.change(_row('files-more', _key, ''));
+      check(rig.row(_root, '$_root-notice')!.title)
+          .equals(_l10n.workspaceKnowledgeFilesLoadFailed);
     });
 
     testWidgets('Retry reads a folder that failed once', (tester) async {
@@ -1190,7 +1210,13 @@ void main() {
         _formRow('content', WorkspaceKnowledgeForms.text, ''),
         'Bring water.',
       );
-      await rig.change(_formRow('done', WorkspaceKnowledgeForms.text, ''));
+      final done = _formRow('done', WorkspaceKnowledgeForms.text, '');
+      browser.failure = _sentOnToHttps();
+      await rig.change(done);
+      check(rig.page(text).announcement)
+          .equals(_l10n.serverTakesFilesHttpsOnly);
+      browser.failure = null;
+      await rig.change(done);
       check(browser.texts).deepEquals([('notes.txt', 'Bring water.')]);
 
       final attach = _form(WorkspaceKnowledgeForms.attach, '');
@@ -1378,4 +1404,19 @@ void main() {
       check(rig.row(form, name)!.value).equals('');
     });
   });
+}
+
+DioException _sentOnToHttps() {
+  final options = RequestOptions(path: 'http://chat.example/api/v1/files/');
+  return DioException.badResponse(
+    statusCode: 301,
+    requestOptions: options,
+    response: Response<void>(
+      requestOptions: options,
+      statusCode: 301,
+      headers: Headers.fromMap({
+        'location': ['https://chat.example/api/v1/files/'],
+      }),
+    ),
+  );
 }

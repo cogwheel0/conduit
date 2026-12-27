@@ -860,7 +860,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     messages: directMessages,
   );
   if (registry.isCancelled(reservation) || _directChatIsGone(ref, owner)) {
-    throw const _DirectRunStoppedDuringPreflight();
+    throw _preflightEnd(registry, reservation);
   }
   if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
   final estimatedContextTokens = estimateDirectContextTokens(directMessages);
@@ -951,7 +951,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     if (summary != null) {
       _requireDirectOwnerAuthSession(ref, owner);
       if (registry.isCancelled(reservation) || _directChatIsGone(ref, owner)) {
-        throw const _DirectRunStoppedDuringPreflight();
+        throw _preflightEnd(registry, reservation);
       }
       if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
       ChatMessage attachSummary(ChatMessage current) => current.copyWith(
@@ -1086,7 +1086,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     try {
       _requireDirectOwnerAuthSession(ref, owner);
       if (_directChatIsGone(ref, owner)) {
-        throw const _DirectRunStoppedDuringPreflight();
+        throw _preflightEnd(registry, reservation);
       }
       if (!_directRouteIsCurrent(ref, route)) throw _directRouteChanged;
     } catch (_) {
@@ -1167,6 +1167,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     maxEvents: streamLimits.maxEvents,
     maxWorkUnits: streamLimits.maxWorkUnits,
   );
+  // Asked last, whatever a step before this one made of being called off: a
+  // summary that failed lets the turn go on without it.
+  if (registry.isCancelled(reservation)) {
+    await closeMcpSessionBestEffort();
+    throw _preflightEnd(registry, reservation);
+  }
   late final DirectCompletionRun run;
   final consumesImageGenerationAction =
       route.profile.isOpenRouter &&
@@ -1235,7 +1241,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     // register() already revokes and observes cleanup. Transport cleanup is not
     // part of the caller contract: a hostile run.done must not hold preflight.
     await closeMcpSessionBestEffort();
-    throw const _DirectRunStoppedDuringPreflight();
+    throw _preflightEnd(registry, reservation);
   }
   onRunStarting?.call();
   final accumulator = DirectStreamingAccumulator();

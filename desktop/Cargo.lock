@@ -1243,6 +1243,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "unic-langid",
+ "unicode-normalization",
  "unicode-segmentation",
  "ureq",
  "url",

@@ -122,6 +122,7 @@ enum ConduitBridgeRegistry {
     NativeIosTtsBridge.shared.attach(to: host)
     BackgroundStreamingHandler.shared.attach(to: host)
     ShareImportBridge.shared.attach(to: host)
+    ConduitLinkBridge.shared.attach(to: host)
     CookieBridge.shared.attach(to: host)
     PushBridge.shared.attach(to: host)
     BrowserAuthBridge.shared.attach(to: host)

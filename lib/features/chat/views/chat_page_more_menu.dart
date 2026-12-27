@@ -34,12 +34,7 @@ extension _ChatPageMoreMenu on _ChatPageState {
         hermesSessionId != null && hermesSessionId.isNotEmpty && hermes != null;
     // Export is an everyday action on the chat being read, so it does not
     // wait for Advanced; the account's own `chat.export` permission decides.
-    // A Hermes chat exports its JSON where a Desktop Gateway keeps every
-    // message of the session, as Hermes Desktop exports it.
-    final hermesExport =
-        hermesSessionId != null &&
-        hermesSessionId.isNotEmpty &&
-        hermes is HermesDesktopApiService;
+    final exportOffer = ref.watch(chatExportOfferProvider);
     final settingsEntry = ref.watch(openWebUiChatSettingsMenuEntryProvider);
     final hermesChat = isNativeHermesConversation(activeConversation);
     // A Hermes chat's own state is its session's, as the lists have it.
@@ -70,7 +65,7 @@ extension _ChatPageMoreMenu on _ChatPageState {
       generateTitle: byItem.containsKey(ChatPageMoreItem.generateTitle),
       duplicate: byItem.containsKey(ChatPageMoreItem.duplicate),
       move: byItem.containsKey(ChatPageMoreItem.move),
-      export: ref.watch(chatExportAvailableProvider) || hermesExport,
+      export: exportOffer != ChatExportOffer.none,
       chatSettings: settingsEntry,
       hermesContext: hermesContext,
       unread: hermesSession?.unread,
@@ -135,16 +130,12 @@ extension _ChatPageMoreMenu on _ChatPageState {
             iosSymbol: 'arrow.down.doc',
             onSelected: () async {
               if (!mounted) return;
-              if (hermesExport) {
-                await exportHermesChat(
-                  context,
-                  ref,
-                  exportConversation,
-                  sessionId: hermesSessionId,
-                );
-              } else {
-                await showChatExportSheet(context, ref, exportConversation);
-              }
+              await showChatExportSheet(
+                context,
+                ref,
+                exportConversation,
+                offer: exportOffer,
+              );
             },
           );
         case _:

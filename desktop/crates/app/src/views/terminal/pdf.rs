@@ -194,7 +194,10 @@ impl PdfViewer {
             let Ok(Ok(Some(path))) = asked.await else {
                 return;
             };
-            let failed = std::fs::write(&path, bytes.as_slice()).is_err();
+            let saved = cx.background_spawn(async move {
+                crate::stores::files::save_bytes_marked(&bytes, &path)
+            });
+            let failed = saved.await.is_err();
             let _ = this.update(cx, |s: &mut Self, cx| {
                 s.save_failed = failed;
                 cx.notify();
