@@ -51,7 +51,7 @@ use gpui_kit::{
 
 use super::held_page::frame_may_show;
 use super::inline_web::{InlineWebView, inline_web};
-use super::preview::{self, EMBED_DEFAULT_HEIGHT, EMBED_MAX_HEIGHT, EMBED_MIN_HEIGHT};
+use super::preview::{self, EMBED_DEFAULT_HEIGHT};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent};
 
@@ -544,7 +544,7 @@ impl EmbedView {
         }
         match page_message(&body) {
             Some(PageMessage::Height(h)) => {
-                let h = h.clamp(EMBED_MIN_HEIGHT, EMBED_MAX_HEIGHT);
+                let h = preview::shown_height(h);
                 if (h - self.height).abs() >= 1. {
                     self.height = h;
                     cx.notify();
