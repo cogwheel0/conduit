@@ -9,6 +9,8 @@ pub struct Target {
     pub chat_id: Option<String>,
     pub folder_id: Option<String>,
     pub model_id: Option<String>,
+    /// The account in charge of the chats, whose recording it is.
+    pub account: Option<String>,
     /// The draft keeps recordings (not a temporary chat, not Quick Ask).
     pub keeps_recordings: bool,
     /// Words for a note, which only its account's Open WebUI server may hear.
@@ -63,6 +65,7 @@ impl Target {
                 account: note.account.as_deref(),
             },
             None => TranscribeFor::Chat {
+                account: self.account.as_deref(),
                 model: self.model_id.as_deref(),
                 chat_id: self.chat_id.as_deref(),
             },
@@ -89,6 +92,7 @@ mod tests {
         let chat = Target {
             chat_id: Some("c1".into()),
             model_id: Some("m".into()),
+            account: Some("librechat:a".into()),
             ..Target::default()
         };
         let asked = serde_json::to_value(chat.spoken_to()).unwrap();
@@ -97,6 +101,7 @@ mod tests {
         assert!(matches!(
             chat.heard_by(),
             TranscribeFor::Chat {
+                account: Some("librechat:a"),
                 model: Some("m"),
                 chat_id: Some("c1")
             }
@@ -105,6 +110,7 @@ mod tests {
         assert!(matches!(
             Target::default().heard_by(),
             TranscribeFor::Chat {
+                account: None,
                 model: None,
                 chat_id: None
             }

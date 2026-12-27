@@ -65,6 +65,8 @@ struct Listen {
     listen: i64,
     continuous: bool,
     model_id: Option<String>,
+    /// In charge as it was asked for.
+    account: Option<String>,
 }
 
 /// The realtime audio under way: its link to the daemon runs on the shared
@@ -188,6 +190,8 @@ pub struct AudioCounters {
 pub struct CallStore {
     rpc: Rpc,
     connection: Entity<ConnectionStore>,
+    /// Whose words a call sends to be transcribed.
+    pub accounts: Option<Entity<super::accounts::AccountsStore>>,
     state: CallState,
     /// Minimised to its capsule (this window's choice).
     pub collapsed: bool,
@@ -238,6 +242,7 @@ impl CallStore {
         Self {
             rpc,
             connection,
+            accounts: None,
             state: CallState::default(),
             collapsed: false,
             stopping: None,
@@ -592,6 +597,7 @@ impl CallStore {
                     listen: command.listen,
                     continuous: command.continuous,
                     model_id: command.model_id,
+                    account: (self.accounts.as_ref()).and_then(|a| a.read(cx).in_charge_id()),
                 });
                 self.failure = None;
                 self.hear_on_call_engine();
@@ -645,6 +651,7 @@ impl CallStore {
             chat_id: self.state.chat_id.clone(),
             folder_id: None,
             model_id: listen.model_id.clone(),
+            account: listen.account.clone(),
             ..Target::default()
         };
         self.take_input(cx);
