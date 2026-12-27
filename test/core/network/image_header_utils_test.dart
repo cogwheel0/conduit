@@ -150,6 +150,7 @@ void main() {
           customHeaders: customHeaders,
         ),
         workerManager: workerManager,
+        authToken: token,
         suppressCookieCustomHeader: suppressCookieCustomHeader,
       );
       addTearDown(api.dispose);
@@ -477,6 +478,7 @@ void main() {
           url: 'https://openwebui.example.com',
         ),
         workerManager: workerManager,
+        authToken: 'account-token',
       );
       final container = ProviderContainer(
         overrides: [
@@ -563,6 +565,7 @@ void main() {
         url: 'https://openwebui.example.com',
       ),
       workerManager: workerManager,
+      authToken: 'account-token',
     );
     final container = ProviderContainer(
       overrides: [

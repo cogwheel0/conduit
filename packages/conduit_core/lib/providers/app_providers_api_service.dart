@@ -12,12 +12,21 @@ final apiAuthTokenMirrorProvider =
     NotifierProvider<ApiAuthTokenMirror, String?>(ApiAuthTokenMirror.new);
 
 final class ApiAuthTokenMirror extends Notifier<String?> {
+  String? _account;
+
   @override
   String? build() => null;
 
-  void set(String? token) {
+  /// [token] is the session of [account] from here on.
+  void set(String? token, {required String? account}) {
+    _account = token == null ? null : account;
     if (state != token) state = token;
   }
+
+  /// What a client made for [account] carries: the session in use when it is
+  /// that account's, else none. While the account changes, the client still up
+  /// is the last one's.
+  String? tokenFor(String account) => _account == account ? state : null;
 }
 
 // API Service provider with unified auth integration
@@ -30,7 +39,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
   // A token renewed for the same session reaches the live client in place
   // (below); only another session builds a new one.
   ref.watch(apiAuthTokenMirrorProvider.select(openWebUiSessionKey));
-  final authToken = ref.read(apiAuthTokenMirrorProvider);
+  final session = ref.read(apiAuthTokenMirrorProvider.notifier);
   final activeServer = ref.watch(activeServerProvider);
   final workerManager = ref.watch(workerManagerProvider);
   final liveFence = ref.watch(incompleteLogoutFenceProvider);
@@ -45,7 +54,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
       final apiService = ApiService(
         serverConfig: server,
         workerManager: workerManager,
-        authToken: authToken,
+        authToken: session.tokenFor(server.id),
         suppressCookieCustomHeader: suppressCookieHeader,
         // The active account's client on the route in use: a proxy turning
         // it away says that route's session there has expired.

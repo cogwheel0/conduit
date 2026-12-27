@@ -645,7 +645,10 @@ class AuthStateManager extends _$AuthStateManager {
   /// authoritative current auth state so in-flight/subsequent requests don't
   /// keep using the rejected attempt's token until the next update.
   void _restoreApiServiceTokenToCurrent() {
-    _updateApiServiceToken(_current.hasValidToken ? _current.token : null);
+    _updateApiServiceToken(
+      _current.hasValidToken ? _current.token : null,
+      account: _current.account,
+    );
   }
 
   bool _claimAuthCommit({
@@ -726,11 +729,12 @@ class AuthStateManager extends _$AuthStateManager {
             server: ownership.serverConfig,
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
+              final account = ownership.serverConfig.id;
               _setIncompleteLogoutFenceInMemory(false);
               if (sessionHeaders != null) {
                 _showSavedHeaders(ownership.serverConfig, sessionHeaders);
               }
-              _updateApiServiceToken(token);
+              _updateApiServiceToken(token, account: account);
               if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
                 throw StateError(
@@ -744,6 +748,7 @@ class AuthStateManager extends _$AuthStateManager {
                 (current) => current.copyWith(
                   status: AuthStatus.authenticated,
                   token: token,
+                  account: account,
                   user: user,
                   isLoading: false,
                   clearError: true,
@@ -1152,10 +1157,18 @@ class AuthStateManager extends _$AuthStateManager {
         if (formatOk) {
           // The client gets the token the auth state keeps.
           final kept = _retainedSessionToken(token);
-          _updateApiServiceToken(kept);
+          var account = PreferencesStore.getString(
+            PreferenceKeys.activeServerId,
+          );
+          if (account == null) {
+            account = await _onlyAccount(storage);
+            if (_authAttemptSuperseded(attemptRevision)) return;
+          }
+          _updateApiServiceToken(kept, account: account);
           final activated = await _activateCachedTokenSession(
             storage: storage,
             token: kept,
+            account: account,
             reason: 'stored-token-fast-path',
             attemptRevision: attemptRevision,
             inheritedTransactionalRevision: inheritsTransactionalOwnership
@@ -1260,9 +1273,21 @@ class AuthStateManager extends _$AuthStateManager {
     }
   }
 
+  /// The account in use when none was chosen, as a single one never is. Null
+  /// when that can't be told: no client takes its token then.
+  Future<String?> _onlyAccount(OptimizedStorageService storage) async {
+    try {
+      return await storage.getEffectiveActiveServerId();
+    } catch (error) {
+      _logAuthenticationFailure('account-in-use-unread', error);
+      return null;
+    }
+  }
+
   Future<bool> _activateCachedTokenSession({
     required OptimizedStorageService storage,
     required String token,
+    required String? account,
     required String reason,
     required int attemptRevision,
     int? inheritedTransactionalRevision,
@@ -1326,6 +1351,7 @@ class AuthStateManager extends _$AuthStateManager {
         (current) => current.copyWith(
           status: AuthStatus.loading,
           token: token,
+          account: account,
           isLoading: true,
           clearError: true,
         ),
@@ -1341,6 +1367,7 @@ class AuthStateManager extends _$AuthStateManager {
       (current) => current.copyWith(
         status: AuthStatus.authenticated,
         token: token,
+        account: account,
         user: cachedUser,
         isLoading: false,
         clearError: true,
@@ -2816,7 +2843,10 @@ class AuthStateManager extends _$AuthStateManager {
             )
           : previousState;
       _set(safeState, restore: true);
-      _updateApiServiceToken(safeState.hasValidToken ? safeState.token : null);
+      _updateApiServiceToken(
+        safeState.hasValidToken ? safeState.token : null,
+        account: safeState.account,
+      );
       ref.invalidate(serverConfigsProvider);
       ref.invalidate(activeServerProvider);
       ref.invalidate(apiServiceProvider);
@@ -4302,11 +4332,12 @@ class AuthStateManager extends _$AuthStateManager {
               _current.isAuthenticated &&
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
+          final account = (ownership?.serverConfig ?? publishedFor)?.id;
           _setIncompleteLogoutFenceInMemory(false);
           if (sessionHeaders != null && ownership != null) {
             _showSavedHeaders(ownership.serverConfig, sessionHeaders);
           }
-          _updateApiServiceToken(token);
+          _updateApiServiceToken(token, account: account);
           if (!renewal) {
             ref.invalidate(activeServerProvider);
             ref.invalidate(apiServiceProvider);
@@ -4321,6 +4352,7 @@ class AuthStateManager extends _$AuthStateManager {
             (current) => current.copyWith(
               status: AuthStatus.authenticated,
               token: token,
+              account: account,
               user: user,
               isLoading: false,
               clearError: true,
@@ -5530,10 +5562,11 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Preload the default model as soon as authentication succeeds.
   /// Update API service with current token
-  void _updateApiServiceToken(String? token) {
-    ref.read(apiAuthTokenMirrorProvider.notifier).set(token);
+  void _updateApiServiceToken(String? token, {String? account}) {
+    final session = ref.read(apiAuthTokenMirrorProvider.notifier);
+    session.set(token, account: account);
     final api = ref.read(apiServiceProvider);
-    api?.updateAuthToken(token);
+    api?.updateAuthToken(session.tokenFor(api.serverConfig.id));
   }
 
   void _setIncompleteLogoutFenceInMemory(bool suppressed) {

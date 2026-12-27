@@ -73,7 +73,7 @@ void main() {
     );
     addTearDown(container.dispose);
     await container.read(activeServerProvider.future);
-    container.read(apiAuthTokenMirrorProvider.notifier).set('token');
+    container.read(apiAuthTokenMirrorProvider.notifier).set('token', account: 'tide');
     final api = container.read(apiServiceProvider)!;
     api.dio.httpClientAdapter = server;
     await withClock(
