@@ -5,6 +5,7 @@ import 'next_in_text.dart';
 import 'reference_definitions.dart';
 import 'reference_links.dart';
 import 'semantic_details.dart';
+import 'spoken_definitions.dart';
 
 /// Content preprocessing, sanitization, and transformation for Markdown.
 ///
@@ -372,6 +373,24 @@ class ConduitMarkdownPreprocessor {
     // the literal text (`"` not "ampersand quot semicolon").
     return _htmlUnescape.convert(_openWebUiCleanText(trimmed)).trim();
   }
+
+  /// [reply], which may still be [growing], without the reference definitions
+  /// that the chat hides, for speaking it as it comes ([withoutDefinitions]).
+  /// What looks like one in code is code.
+  ///
+  /// A link keeps the form it was written in, so what was said of it stays the
+  /// same when its definition arrives.
+  static String replyToSpeak(String reply, {required bool growing}) =>
+      reply.contains('[')
+      ? _maskCodeAndTransform(
+          reply.replaceAll('\r\n', '\n'),
+          (text, [Object? _]) => withoutDefinitions(
+            text,
+            atMargin: _linkReferenceDefinition,
+            growing: growing,
+          ),
+        )
+      : reply;
 
   /// Removes all `<details>` blocks the way OpenWebUI does outside code spans.
   static String removeAllDetails(String input) {
@@ -1045,7 +1064,8 @@ class ConduitMarkdownPreprocessor {
         .replaceAllMapped(_strikethrough, (m) => m[1] ?? '')
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '')
         .transform(_linksAsTheirText)
-        .replaceAll(RegExp(r'^\[[^\]]+\]:\s*.*$', multiLine: true), '')
+        // A footnote's words are text, its number is not.
+        .replaceAll(RegExp(r'^\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
         .replaceAll(_heading, '')
         .replaceAll(_listMarker, '')
         .replaceAll(RegExp(r'^\s*>[> ]*', multiLine: true), '')

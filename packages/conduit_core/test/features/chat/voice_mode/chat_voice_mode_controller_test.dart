@@ -3927,7 +3927,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   }
 
   @override
-  List<String> splitTextForSpeech(String text) {
+  List<String> splitReplyForSpeech(String text) {
     return text
         .split(RegExp(r'(?<=[.!?])\s+|\n+'))
         .map((chunk) => chunk.trim())
@@ -4440,7 +4440,7 @@ final class _BargeInCall {
 
   /// The reply's sentences, as speech plays them.
   List<String> get replyChunks =>
-      tts.splitTextForSpeech(state.assistantPreview);
+      tts.splitReplyForSpeech(state.assistantPreview);
 }
 
 Future<void> _until(bool Function() condition) async {
