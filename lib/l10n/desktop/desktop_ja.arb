@@ -1943,6 +1943,8 @@
   "desktopPreviewSave": "保存…",
   "desktopPreviewOpenInBrowser": "ブラウザで開く",
   "desktopPreviewSaveFailed": "ファイルを保存できませんでした。",
+  "desktopCopyImageFailed": "画像をコピーできませんでした。",
+  "desktopNotesSearchFailed": "ノートを検索できませんでした。",
   "desktopShortcutFixedNote": "淡色表示のショートカットはメニューバーのもので、変更できません。",
   "desktopAboutVersionLine": "バージョン {version}",
   "desktopTryAgain": "もう一度試す",
@@ -2728,5 +2730,7 @@
   "desktopHermesContinueChoiceExplanation": "ここで続けると、もう一方のアプリではこのチャットが終了し、次のメッセージで新しいチャットが始まります。コピーではそのチャットはそのまま残りますが、以前のメッセージはこの Mac にのみ保存されます。保持されるのは最新のメッセージ最大 1,000 件（1 MB）までで、最近開いた 32 件のコピーに限られます。",
   "desktopHermesContinueChoiceExplanationPc": "ここで続けると、もう一方のアプリではこのチャットが終了し、次のメッセージで新しいチャットが始まります。コピーではそのチャットはそのまま残りますが、以前のメッセージはこのコンピューターにのみ保存されます。保持されるのは最新のメッセージ最大 1,000 件（1 MB）までで、最近開いた 32 件のコピーに限られます。",
   "desktopTailscalePrivacyNote": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはこの Mac の安全なストレージに保存されます。",
-  "desktopTailscalePrivacyNotePc": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはこのコンピューターの安全なストレージに保存されます。"
+  "desktopTailscalePrivacyNotePc": "有効にすると、Conduit は Tailscale のコントロールプレーンと DERP リレー（またはカスタム Headscale サーバー）に接続します。Tailscale のテレメトリログ送信は無効化されており、ノードキーはこのコンピューターの安全なストレージに保存されます。",
+  "desktopSettingsNotLoaded": "これらの設定を読み込めませんでした。",
+  "desktopVoicesNotLoaded": "サーバーの音声を読み込めませんでした。"
 }

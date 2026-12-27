@@ -49,6 +49,9 @@ mod link_entries_tests;
 pub mod linked_file;
 pub mod main_window;
 pub mod model_logo;
+pub mod not_loaded;
+#[cfg(test)]
+mod not_loaded_tests;
 pub mod notes;
 pub mod onboarding;
 pub mod palette;

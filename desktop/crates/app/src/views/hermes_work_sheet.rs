@@ -35,6 +35,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::hermes_work::HermesWorkStore;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::sheet::{self, SheetBody};
 
 /// The sheet's width.
@@ -114,7 +115,11 @@ fn details(subagent: &HermesSubagentDto, l10n: &L10n) -> String {
 }
 
 impl BackgroundWorkSheet {
-    fn new(hermes: Entity<HermesWorkStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        hermes: Entity<HermesWorkStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let hint = cx.l10n().hermes_subagent_steer_hint();
         let steer = forms::input(hint.clone(), false, window, cx);
         steer.update(cx, |i, cx| i.set_placeholder(hint, window, cx));
@@ -614,11 +619,14 @@ impl BackgroundWorkSheet {
             .and_then(|w| w.output.clone())
             .filter(|o| o.subagent_id == id);
         let output_body: AnyElement = match output {
-            Some(o) if o.failed => div()
-                .text_size(px(m.small))
-                .text_color(r.text_subtle)
-                .child(SharedString::from(l10n.hermes_subagent_output_failed()))
-                .into_any_element(),
+            Some(o) if o.failed => {
+                let hermes = self.hermes.clone();
+                let retry = Rc::new(move |_: &_, _: &mut Window, cx: &mut App| {
+                    hermes.update(cx, |h, cx| h.read_output_again(cx));
+                });
+                let text = l10n.hermes_subagent_output_failed();
+                not_loaded::line("subagent-output-retry", text, retry, cx).into_any_element()
+            }
             Some(o) if o.loaded && (!o.available || o.text.trim().is_empty()) => div()
                 .text_size(px(m.small))
                 .text_color(r.text_subtle)

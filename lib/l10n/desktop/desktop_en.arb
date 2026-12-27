@@ -5851,6 +5851,10 @@
   "@desktopPreviewSaveFailed": {
     "description": "Shown in a Preview window's toolbar when saving its file failed (the reason goes to the log)."
   },
+  "desktopCopyImageFailed": "Couldn’t copy the image.",
+  "@desktopCopyImageFailed": {"description": "Notice on the Mac when Copy Image failed; the clipboard keeps what it had."},
+  "desktopNotesSearchFailed": "Couldn’t search your notes.",
+  "@desktopNotesSearchFailed": {"description": "Notice in All Notes on the Mac when a search of the notes failed, so it isn't known whether any match; Try Again stands below."},
   "desktopShortcutFixedNote": "Dimmed shortcuts belong to the menu bar and can’t be changed.",
   "@desktopShortcutFixedNote": {
     "description": "Settings › Keyboard, under the help line: why some keycaps are dimmed (fixed menu-bar shortcuts that can't be changed)."
@@ -8660,5 +8664,13 @@
   "desktopTailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your Mac's secure storage.",
   "@desktopTailscalePrivacyNote": {"description": "On the Mac, the phone's tailscalePrivacyNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
   "desktopTailscalePrivacyNotePc": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your computer's secure storage.",
-  "@desktopTailscalePrivacyNotePc": {"description": "The Mac's desktopTailscalePrivacyNote on Windows and Linux (\"this computer\" for \"this Mac\")."}
+  "@desktopTailscalePrivacyNotePc": {"description": "The Mac's desktopTailscalePrivacyNote on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopSettingsNotLoaded": "Couldn't load these settings.",
+  "@desktopSettingsNotLoaded": {
+    "description": "Settings › Direct Connections: in place of a group of settings that couldn't be read, with Try Again beside it."
+  },
+  "desktopVoicesNotLoaded": "Couldn't load the server's voices.",
+  "@desktopVoicesNotLoaded": {
+    "description": "Settings › Voice: under the voice menu when the server's voices couldn't be read, with Try Again beside it."
+  }
 }

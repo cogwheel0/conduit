@@ -854,8 +854,7 @@ impl ChatPane {
     ) -> Option<Entity<crate::views::chat::branches::BranchesSheet>> {
         let chat = self.chat.as_ref()?;
         let store = chat.store.downgrade();
-        let chat_id = chat.store.read(cx).chat_id().to_string();
-        let tree = self.stores.chat_list.read(cx).tree(&chat_id, cx);
+        let list = self.stores.chat_list.clone();
         let names: std::collections::HashMap<String, String> = self
             .composer_store
             .read(cx)
@@ -876,7 +875,7 @@ impl ChatPane {
             &title,
             cx,
             move |window, cx| {
-                crate::views::chat::branches::BranchesSheet::new(store, tree, names, window, cx)
+                crate::views::chat::branches::BranchesSheet::new(store, list, names, window, cx)
             },
         )
     }
