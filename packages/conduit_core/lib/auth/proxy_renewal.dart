@@ -147,6 +147,46 @@ class ProxyRenewalWrongUser implements Exception {
   String toString() => 'ProxyRenewalWrongUser';
 }
 
+/// What a renewal of a proxy session came to, when none of its steps failed.
+enum ProxyRenewalOutcome {
+  /// The cookies are kept on the route renewed, and its refusals forgotten.
+  /// The account goes on with its session, with a new one, or, where that had
+  /// ended, to Open WebUI's sign-in.
+  renewed,
+
+  /// Nothing of it is kept.
+  nothingKept,
+
+  /// Another account, or a newer sign-in, is in charge by now.
+  overtaken,
+}
+
+/// Who a renewal takes to be in charge: its account, with the session it found
+/// or, from its own write on, the one it left there.
+final class _InCharge {
+  _InCharge(this._ref, this._accountId) : token = _session(_ref);
+
+  final dynamic _ref;
+  final String _accountId;
+
+  /// The token of that session, or null once the renewal ended it.
+  String? token;
+
+  static String? _session(dynamic ref) {
+    final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);
+    final token = state.value?.token;
+    return token == null || token.isEmpty ? null : token;
+  }
+
+  bool get sameAccount {
+    final AsyncValue<ServerConfig?> server = _ref.read(activeServerProvider);
+    return server.value?.id == _accountId;
+  }
+
+  bool get still =>
+      sameAccount && sameOpenWebUiSession(_session(_ref), token);
+}
+
 /// Renews an expired reverse-proxy session of [activeServer] in place, with
 /// what a new proxy sign-in left behind ([capture]), so the account stays
 /// signed in to Conduit (issues #690, #698).
@@ -178,22 +218,56 @@ class ProxyRenewalWrongUser implements Exception {
 /// between the two: before the cookies are saved, or, with a session
 /// captured, as its commit begins (the cookies are saved in that commit).
 /// A host whose facts changed while the renewal worked (another account, a
-/// newer sign-in) stops there, and nothing is written. Throws when a step
-/// fails; the host shows its own words for that.
+/// newer sign-in) stops there, and nothing is written. It is not asked again:
+/// from then on the session in place can be the renewal's own, which only the
+/// renewal knows.
 ///
-/// Returns whether it renewed: the cookies were kept on the route renewed
-/// (or the captured session adopted with them), and that route's refusals
-/// forgotten. False, nothing of it is kept or reported.
+/// Throws when a step fails; the host shows its own words for that. Not once
+/// something newer is in charge, where they would mean nothing: that is
+/// [ProxyRenewalOutcome.overtaken], whatever became of the renewal.
 ///
 /// [ref] is a `ProviderContainer`, or a `Ref` that outlives the renewal.
 /// Never a page's `WidgetRef`: a session shown signed in part-way takes the
 /// page away, and the renewal could then neither finish nor be undone.
-Future<bool> renewProxySessionInPlace(
+Future<ProxyRenewalOutcome> renewProxySessionInPlace(
   dynamic ref, {
   required ServerConfig activeServer,
   required ProxyAuthCapture capture,
   bool Function()? stillWanted,
   bool Function()? canCommit,
+}) async {
+  final inCharge = _InCharge(ref, activeServer.id);
+  try {
+    final kept = await _renew(
+      ref,
+      inCharge: inCharge,
+      activeServer: activeServer,
+      capture: capture,
+      stillWanted: stillWanted,
+      canCommit: canCommit,
+    );
+    if (!kept && !inCharge.still) return ProxyRenewalOutcome.overtaken;
+    return kept ? ProxyRenewalOutcome.renewed : ProxyRenewalOutcome.nothingKept;
+  } on _Overtaken {
+    return ProxyRenewalOutcome.overtaken;
+  } catch (_) {
+    if (!inCharge.still) return ProxyRenewalOutcome.overtaken;
+    rethrow;
+  }
+}
+
+final class _Overtaken implements Exception {
+  const _Overtaken();
+}
+
+/// Whether it renewed: false, nothing of it is kept.
+Future<bool> _renew(
+  dynamic ref, {
+  required _InCharge inCharge,
+  required ServerConfig activeServer,
+  required ProxyAuthCapture capture,
+  required bool Function()? stillWanted,
+  required bool Function()? canCommit,
 }) async {
   bool mayCommit() => canCommit == null || canCommit();
   // Who the account is signed in as, read before anything is awaited.
@@ -283,9 +357,9 @@ Future<bool> renewProxySessionInPlace(
     return swapped;
   }
 
-  // Everything that waits is done. From here, each write is preceded by
-  // [canCommit] with nothing awaited between them.
-  if (!mayCommit()) return false;
+  // Everything that waits is done. The first write is preceded by [canCommit]
+  // with nothing awaited between them.
+  if (!mayCommit()) throw const _Overtaken();
   RefusedSessionRenewed? again;
   if (user == null) {
     // Asked through the new cookies by clients of its own: nothing is saved
@@ -303,13 +377,17 @@ Future<bool> renewProxySessionInPlace(
       ):
         throw const ProxyRenewalWrongUser();
       case RefusedSessionKept():
+        if (!mayCommit()) throw const _Overtaken();
         throw StateError('the session did not renew');
       case final RefusedSessionEnded ended:
-        if (!mayCommit() || !await swap(before, installed)) return false;
+        if (!mayCommit()) throw const _Overtaken();
+        if (!await swap(before, installed)) return false;
+        inCharge.token = null;
         await authManager.endRefusedSession(ended);
       case final RefusedSessionRenewed renewed:
         // Its commit wrote the cookies, too.
         again = renewed;
+        inCharge.token = renewed.token;
         ref.invalidate(serverConfigsProvider);
         ref.invalidate(activeServerProvider);
     }
@@ -362,11 +440,9 @@ Future<bool> renewProxySessionInPlace(
       );
     }
     final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);
-    final now = state.value;
     if (unproved &&
-        now != null &&
-        now.isAuthenticated &&
-        sameOpenWebUiSession(now.token, kept?.token)) {
+        (state.value?.isAuthenticated ?? false) &&
+        inCharge.still) {
       authManager.onAuthIssue(AuthFailureKind.proxySessionExpired);
     }
   }
@@ -387,8 +463,10 @@ Future<bool> renewProxySessionInPlace(
         user: user!,
         mayBegin: canCommit,
       )) {
+        if (!mayCommit()) throw const _Overtaken();
         return false;
       }
+      inCharge.token = taken.token;
     } else if (again case final again?) {
       // Asked once more, now that it is the account's: a proxy that lets go of
       // the session at once has not renewed it.
@@ -411,18 +489,17 @@ Future<bool> renewProxySessionInPlace(
     // The kept session is asked about through the renewed cookies before it
     // shows signed in, as Retry asks: a refresh trusts it at once. Refused,
     // the connection issue stays. Only while that issue is still the state,
-    // with the kept session, and [canCommit] still holds after the waits
-    // above: a sign-in begun or committed meanwhile is newer, and Retry's
-    // fallback (a refresh, a new attempt) would supersede it.
+    // after the waits above: a sign-in begun or committed meanwhile is newer,
+    // and Retry's fallback (a refresh, a new attempt) would supersede it.
+    if (!inCharge.still) throw const _Overtaken();
     final AsyncValue<AuthState> now = ref.read(authStateManagerProvider);
-    final current = now.value;
-    if (!mayCommit() ||
-        current == null ||
-        current.status != AuthStatus.error ||
-        !sameOpenWebUiSession(current.token, kept?.token)) {
-      return true;
+    if (now.value?.status == AuthStatus.error) {
+      await authManager.retryConnectionIssue();
+      // Retry can end the session itself; whose account it is, it can't.
+      if (!inCharge.sameAccount) throw const _Overtaken();
     }
-    await authManager.retryConnectionIssue();
+  } else if (!inCharge.still) {
+    throw const _Overtaken();
   }
   DebugLogger.auth('Proxy session renewed in place', scope: 'auth/connection');
   return true;

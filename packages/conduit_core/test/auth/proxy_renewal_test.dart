@@ -98,7 +98,7 @@ void main() {
           ),
           canCommit: sessionStillInUse(process.container),
         );
-        check(renewed).isTrue();
+        check(renewed).equals(ProxyRenewalOutcome.renewed);
         check((await device.secure.readAll())['auth_token_v2'])
             .equals(adopted ? captured : kept);
         check(
@@ -151,6 +151,50 @@ void main() {
         ),
       ),
     ).throws<Object>();
+
+    final saved = await device.storage.getServerConfigsStrict();
+    check(saved.firstWhere((c) => c.id == local.id).customHeaders)
+        .deepEquals(local.customHeaders);
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.error);
+    check(after.token).equals(kept);
+  });
+
+  test('an adoption whose host has another account by then says so, and puts '
+      'the earlier proxy cookie back', () async {
+    final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxied.close(force: true));
+    proxied.listen((request) async {
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'id': 'user-a',
+            'email': 'a@example.test',
+            'name': 'a',
+            'role': 'user',
+          }),
+        );
+      await request.response.close();
+    });
+    final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+    OpenWebUiServerVersions.heard(local.url, '0.14.1');
+    await device.twoAccounts(a: kept, aServer: local);
+    final process = await device.start();
+    process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+    var asked = 0;
+
+    final outcome = await renewProxySessionInPlace(
+      process.container,
+      activeServer: local,
+      capture: ProxyAuthCapture(
+        cookies: const {'proxy_session': 'renewed'},
+        token: captured,
+      ),
+      // Right before the cookie, and as the session's commit begins.
+      canCommit: () => asked++ == 0,
+    );
+    check(outcome).equals(ProxyRenewalOutcome.overtaken);
 
     final saved = await device.storage.getServerConfigsStrict();
     check(saved.firstWhere((c) => c.id == local.id).customHeaders)
@@ -316,7 +360,7 @@ void main() {
             .not((it) => it.equals('proxy_session=renewed'));
       }
       // Reported renewed, and its route's refusals forgotten, only when kept.
-      check(reported).equals(kept);
+      check(reported == ProxyRenewalOutcome.renewed).equals(kept);
     });
   }
 
@@ -641,7 +685,8 @@ void main() {
           // A sign-out's own timing decides whether the renewal finished
           // first; where its cookies end up is checked below either way.
           if (other != 'a sign-out') {
-            check(outcome).not((it) => it.equals(true));
+            check(outcome)
+                .not((it) => it.equals(ProxyRenewalOutcome.renewed));
           }
           final after = await storage.getOpenWebUiRegistryStrict();
           final account = after.account('a');

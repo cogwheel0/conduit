@@ -11,8 +11,10 @@ import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValue;
 import 'package:test/test.dart';
 
 import '../support/cookie_proxy.dart';
@@ -33,6 +35,14 @@ enum _Server {
 }
 
 enum _Outcome { renewed, ended, asBefore }
+
+/// What the renewal left by its own write.
+enum _Left { itsSession, aSessionByPassword, aSessionByBrowser, none }
+
+/// What the last question meets, once the session is saved.
+enum _Last { answers, theProxyLetsGo, noNetwork }
+
+enum _Meanwhile { nothing, anotherAccount, aNewerSignIn }
 
 /// What becomes of the new cookie and of the account, for every kind of saved
 /// sign-in and every answer. A cookie stays with a session renewed through it,
@@ -159,7 +169,8 @@ void main() {
     _ => _Outcome.asBefore,
   };
 
-  Future<void> renew(String cookie) async => renewProxySessionInPlace(
+  Future<ProxyRenewalOutcome> renew(String cookie) async =>
+      renewProxySessionInPlace(
     process.container,
     activeServer: (await device.storage.getServerConfigsStrict()).single,
     capture: ProxyAuthCapture(cookies: {'proxy_session': cookie}),
@@ -270,6 +281,157 @@ void main() {
             }
           });
         }
+      }
+    }
+  }
+
+  // From its own write on, the session in place can be the renewal's own. It
+  // answers for that one alone: a proxy that lets go shows the connection issue
+  // on it, and whatever took the account over is left as it is.
+  for (final left in _Left.values) {
+    for (final last in _Last.values) {
+      // Nothing more is asked about a session that ended.
+      if (left == _Left.none && last != _Last.answers) continue;
+      for (final meanwhile in _Meanwhile.values) {
+        test('after it left ${left.name}, ${last.name}, '
+            'meanwhile ${meanwhile.name}', () async {
+          await device.storage.saveServerConfigs([
+            ...await device.storage.getServerConfigsStrict(),
+            const ServerConfig(id: 'b', name: 'B', url: 'http://127.0.0.1:1'),
+          ]);
+          proxy.people['proxy_session=newer'] = email;
+          final kind = switch (left) {
+            _Left.itsSession || _Left.none => _Saved.session,
+            _Left.aSessionByPassword => _Saved.password,
+            _Left.aSessionByBrowser => _Saved.browser,
+          };
+          await save(kind);
+          answers(
+            kind,
+            left == _Left.none
+                ? _Server.endsTheSession
+                : _Server.issuesAndAccepts,
+          );
+          final from = (await device.storage.getServerConfigsStrict())
+              .singleWhere((config) => config.id == 'a');
+
+          String? newer;
+          Future<void> happens() async {
+            switch (meanwhile) {
+              case _Meanwhile.nothing:
+                break;
+              case _Meanwhile.anotherAccount:
+                await process.auth.switchToAccount('b');
+              case _Meanwhile.aNewerSignIn:
+                newer = server.issueTo('user-a');
+                check(
+                  await process.auth.commitPrevalidatedProxySession(
+                    serverConfig: from.copyWith(
+                      customHeaders: const {'Cookie': 'proxy_session=newer'},
+                    ),
+                    token: newer!,
+                    user: const User(
+                      id: 'user-a',
+                      username: 'a',
+                      email: email,
+                      role: 'user',
+                    ),
+                  ),
+                ).isTrue();
+            }
+          }
+
+          Future<void>? happened;
+          final written = process.container.listen<AsyncValue<AuthState>>(
+            authStateManagerProvider,
+            (_, next) {
+              final now = next.value;
+              if (happened != null ||
+                  now == null ||
+                  !(now.isAuthenticated ||
+                      now.status == AuthStatus.credentialError)) {
+                return;
+              }
+              // Once the commit that shows this is through.
+              final going = happened = Future(happens);
+              // Whoever asks from here on is answered once that is done.
+              Future<void> answer() async {
+                proxy.hooks['GET /api/v1/auths/'] = answer;
+                await going;
+                switch (last) {
+                  case _Last.answers:
+                    break;
+                  case _Last.theProxyLetsGo:
+                    proxy.people.remove('proxy_session=renewed');
+                  case _Last.noNetwork:
+                    proxy.unanswered = '/api/v1/auths/';
+                }
+              }
+
+              proxy.hooks['GET /api/v1/auths/'] = answer;
+            },
+          );
+          addTearDown(written.close);
+
+          Object? outcome;
+          try {
+            outcome = await renewProxySessionInPlace(
+              process.container,
+              activeServer: from,
+              capture: const ProxyAuthCapture(
+                cookies: {'proxy_session': 'renewed'},
+              ),
+              // As a host asks: about the session as the renewal began.
+              canCommit: sessionStillInUse(process.container),
+            );
+          } catch (error) {
+            outcome = error;
+          }
+          check(happened).isNotNull();
+          await happened;
+          final after = await process.settled();
+          final cookie = (await device.storage.getServerConfigsStrict())
+              .singleWhere((config) => config.id == 'a')
+              .customHeaders['Cookie'];
+          final fails = last != _Last.answers;
+
+          switch (meanwhile) {
+            case _Meanwhile.nothing:
+              if (fails) {
+                check(outcome).isA<Object>().not(
+                  (it) => it.isA<ProxyRenewalOutcome>(),
+                );
+                check(cookie).equals('proxy_session=old');
+                check(after.status).equals(AuthStatus.error);
+                check(after.token).isNotNull();
+              } else {
+                check(outcome).equals(ProxyRenewalOutcome.renewed);
+                check(cookie).equals('proxy_session=renewed');
+                check(after.status).equals(
+                  left == _Left.none
+                      ? AuthStatus.credentialError
+                      : AuthStatus.authenticated,
+                );
+              }
+            case _Meanwhile.anotherAccount:
+              if (left != _Left.none) {
+                check(outcome).equals(ProxyRenewalOutcome.overtaken);
+              }
+              check(await device.storage.getEffectiveActiveServerId())
+                  .equals('b');
+              check(cookie)
+                  .equals('proxy_session=${fails ? 'old' : 'renewed'}');
+              check(after.status).not((it) => it.equals(AuthStatus.error));
+              check(after.isAuthenticated).isFalse();
+            case _Meanwhile.aNewerSignIn:
+              if (left != _Left.none) {
+                check(outcome).equals(ProxyRenewalOutcome.overtaken);
+              }
+              check(cookie).equals('proxy_session=newer');
+              check(after.token).equals(newer!);
+              check(after.status).equals(AuthStatus.authenticated);
+          }
+        });
       }
     }
   }
