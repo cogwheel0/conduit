@@ -67,6 +67,37 @@ void main() {
     expect(chatMessageParentId(grandchild), 'root');
   });
 
+  test("a question goes with its answer's tool rows, and what follows those "
+      'stays', () {
+    final messages = [
+      _message('question', childrenIds: const ['answer']),
+      _message(
+        'answer',
+        role: 'assistant',
+        parentId: 'question',
+        childrenIds: const ['tool'],
+      ),
+      _message('tool', role: 'tool', parentId: 'answer'),
+      _message('result', role: 'tool', parentId: 'tool'),
+      _message('next', parentId: 'result'),
+    ];
+
+    expect(openWebUiDeletedMessageIds(messages, 'question'), {
+      'question',
+      'answer',
+      'tool',
+      'result',
+    });
+    expect(openWebUiDeletedMessageIds(messages, 'answer'), {
+      'answer',
+      'tool',
+      'result',
+    });
+    final left = deleteOpenWebUiMessageFromChatMessages(messages, 'question');
+    expect(left.map((message) => message.id), ['next']);
+    expect(chatMessageParentId(left.single), isNull);
+  });
+
   test('raw messages are deleted by the same plan', () {
     final messages = <String, Map<String, dynamic>>{
       'root': {

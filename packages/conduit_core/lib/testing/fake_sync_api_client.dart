@@ -355,9 +355,9 @@ class FakeSyncApiClient implements SyncApiClient {
     List<String> messageIds,
   ) => deleteKeepingReplies(
     messageIds,
-    read: () async => server.getChatById(chatId),
+    read: () => getChatRaw(chatId),
     write: (chat) => updateChat(chatId, chat),
-    delete: (ids) => deleteEach(chatId, ids),
+    delete: (id) => deleteEach(chatId, [id]),
     keepsLeftOut: keepsAnswersLeftOut,
     mergesFields: mergesMessageFields,
   );

@@ -308,22 +308,26 @@ OpenWebUiDeletePlan? buildOpenWebUiDeletePlan<T>(
       if (parentIdOf(value) == id) key,
   };
   final isQuestion = roleOf(message) == 'user';
-  final answerIds = <String>{};
+  final deletedIds = {rootId};
   final movedIds = <String>[];
-  for (final childId in childrenOf(rootId)) {
-    final role = roleOf(messagesById[childId] as T);
-    if (role == 'tool' || isQuestion && role == 'assistant') {
-      answerIds.add(childId);
-      movedIds.addAll(childrenOf(childId));
-    } else {
-      movedIds.add(childId);
+  void follow(String id) {
+    for (final childId in childrenOf(id)) {
+      final role = roleOf(messagesById[childId] as T);
+      if (role == 'tool' ||
+          isQuestion && role == 'assistant' && id == rootId) {
+        if (deletedIds.add(childId)) follow(childId);
+      } else {
+        movedIds.add(childId);
+      }
     }
   }
+
+  follow(rootId);
 
   return OpenWebUiDeletePlan(
     rootId: rootId,
     deletedParentId: parentIdOf(message),
-    deletedIds: {rootId, ...answerIds},
+    deletedIds: deletedIds,
     movedIds: movedIds,
   );
 }

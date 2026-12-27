@@ -257,6 +257,62 @@ void main() {
         }
       });
     }
+
+    // The move of the next question, before the delete, is refused by the same
+    // rule.
+    for (final (label, sessionStatus, owner, mayRecover) in const [
+      ('tried again while the session owns the chat', 200, 'user-1', null),
+      ('terminal once the chat is another account\'s', 200, 'user-2', false),
+      ('parked while the session can\'t be read', 503, 'user-1', true),
+    ]) {
+      test('a 401 to the move is $label', () async {
+        final server = _heldChatServer(
+          sessionStatus: sessionStatus,
+          owner: owner,
+        );
+        Map<String, Object?> message(String id, String role, String? parent) =>
+            {'id': id, 'role': role, 'content': id, 'parentId': parent};
+        final adapter = _RoutedAdapter(
+          (method, path) => switch ((method, path)) {
+            ('GET', '/api/v1/chats/c1') => (
+              200,
+              {
+                'id': 'c1',
+                'user_id': owner,
+                'chat': {
+                  'history': {
+                    'messages': {
+                      'q1': message('q1', 'user', null),
+                      'a1': message('a1', 'assistant', 'q1'),
+                      'q2': message('q2', 'user', 'a1'),
+                    },
+                    'currentId': 'q2',
+                  },
+                },
+              },
+            ),
+            ('POST', '/api/v1/chats/c1') => (401, {'detail': 'access prohibited'}),
+            _ => server.answer(method, path),
+          },
+        );
+
+        final deleting = _buildClient(adapter).deleteChatMessages('c1', ['a1']);
+
+        if (mayRecover == null) {
+          await check(deleting).throws<DioException>(
+            (it) => it
+                .has((it) => it.response?.statusCode, 'status')
+                .equals(401),
+          );
+        } else {
+          await check(deleting).throws<SyncTerminalException>(
+            (it) =>
+                it.has((it) => it.mayRecover, 'may recover').equals(mayRecover),
+          );
+        }
+        check(adapter.requests).not((it) => it.contains(_deleteA1));
+      });
+    }
   });
 
   group('a held answer\'s delete drained later', () {

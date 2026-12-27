@@ -506,50 +506,59 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     List<String> messageIds,
   ) async {
     final authSnapshot = _session ?? api.captureAuthSnapshot();
-    Future<void> delete(List<String> ids) async {
-      for (final id in ids) {
-        try {
-          await api.sureOf404(
-            () => api.deleteConversationMessage(
-              chatId,
-              id,
-              authSnapshot: authSnapshot,
-            ),
-          );
-        } on DioException catch (e) {
-          if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
-            continue;
-          }
-          rethrow;
-        }
-      }
-    }
-
+    int? refusal;
     try {
-      return await deleteKeepingReplies(
+      return await deleteKeepingRepliesWith(
+        api,
+        chatId,
         messageIds,
-        read: () => api.getChatRaw(chatId, authSnapshot: authSnapshot),
-        write: (chat) =>
-            api.updateChatRaw(chatId, chat, authSnapshot: authSnapshot),
-        delete: delete,
-        keepsLeftOut: () => api.keepsAnswersLeftOut(authSnapshot: authSnapshot),
-        mergesFields: () => api.mergesMessageFields(authSnapshot: authSnapshot),
+        authSnapshot: authSnapshot,
+        delete: (id) async {
+          try {
+            await api.sureOf404(
+              () => api.deleteConversationMessage(
+                chatId,
+                id,
+                authSnapshot: authSnapshot,
+              ),
+            );
+          } on DioException catch (e) {
+            if (e.response?.statusCode != 404 ||
+                !isOpenWebUiError(e.response)) {
+              rethrow;
+            }
+          }
+        },
       );
     } on DioException catch (e) {
-      final refusal = e.response?.statusCode;
+      refusal = e.response?.statusCode;
       if (refusal != 401 && refusal != 403) rethrow;
-      // Open WebUI 0.13.4 also answers 401 for a delete whose write
-      // failed (routers/chats.py:1683-1687), so it is final only for a
-      // session that does not own the chat. When nothing tells, it is
-      // asked again aside, where it holds up nothing else of the chat.
-      final ownership = await _chatOwnership(chatId, authSnapshot);
-      if (ownership == ChatOwnership.owns) rethrow;
-      throw SyncTerminalException(
-        statusCode: refusal,
-        message: 'deleteChatMessages forbidden',
-        mayRecover: ownership == ChatOwnership.unknown,
+    } on SyncTerminalException catch (e) {
+      // A move the server refused.
+      refusal = e.statusCode;
+      if (refusal != 401 && refusal != 403) rethrow;
+    }
+    // Open WebUI 0.13.4 also answers 401 for a delete whose write
+    // failed (routers/chats.py:1683-1687), so it is final only for a
+    // session that does not own the chat. When nothing tells, it is
+    // asked again aside, where it holds up nothing else of the chat.
+    final ownership = await _chatOwnership(chatId, authSnapshot);
+    if (ownership == ChatOwnership.owns) {
+      final request = RequestOptions(path: '/api/v1/chats/$chatId');
+      throw DioException.badResponse(
+        statusCode: refusal!,
+        requestOptions: request,
+        response: Response<Object?>(
+          requestOptions: request,
+          statusCode: refusal,
+        ),
       );
     }
+    throw SyncTerminalException(
+      statusCode: refusal,
+      message: 'deleteChatMessages forbidden',
+      mayRecover: ownership == ChatOwnership.unknown,
+    );
   }
 
   @override

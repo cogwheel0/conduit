@@ -203,18 +203,14 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
       chatId = here;
     } else if (!isTemporary) {
       final ApiService server = api;
-      await deleteKeepingReplies(
+      await deleteKeepingRepliesWith(
+        server,
+        chatId,
         orderedIds,
-        read: () => server.getChatRaw(chatId),
-        write: (chat) => server.updateChatRaw(chatId, chat),
-        delete: (ids) async {
-          for (final id in ids) {
-            await server.deleteConversationMessage(chatId, id);
-            deletedOnServer.add(id);
-          }
+        delete: (id) async {
+          await server.deleteConversationMessage(chatId, id);
+          deletedOnServer.add(id);
         },
-        keepsLeftOut: server.keepsAnswersLeftOut,
-        mergesFields: server.mergesMessageFields,
       );
     }
   } catch (error, stackTrace) {
