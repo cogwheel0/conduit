@@ -111,6 +111,8 @@ impl Default for Reach {
 pub enum PageMessage {
     Height(f32),
     Open(String),
+    /// A clicked link leads to a part of the page, this far down in it.
+    Part(f32),
     /// Esc was pressed in the page, which has no use for it.
     Escape,
 }
@@ -129,6 +131,10 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
             let parsed = url::Url::parse(url).ok()?;
             matches!(parsed.scheme(), "http" | "https")
                 .then(|| PageMessage::Open(parsed.to_string()))
+        }
+        "part" => {
+            let top = value.get("top")?.as_f64()? as f32;
+            top.is_finite().then_some(PageMessage::Part(top))
         }
         "escape" => Some(PageMessage::Escape),
         _ => None,
@@ -561,6 +567,17 @@ impl EmbedView {
                     log::warn!("an embed asked to open a link without a click: refused");
                 }
             }
+            // Which only the chat can bring into view: a page shown whole has
+            // nothing to scroll. By the same click, and within the page.
+            Some(PageMessage::Part(top)) => {
+                let Some(view) = self.view.clone().filter(|_| self.user_activated()) else {
+                    return;
+                };
+                let y = view.top() + px(top.clamp(0., self.height));
+                let _ = self
+                    .store
+                    .update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
+            }
             Some(PageMessage::Escape) | None => {}
         }
     }
@@ -895,6 +912,14 @@ mod tests {
             page_message(r#"{"type":"escape"}"#),
             Some(PageMessage::Escape)
         );
+        assert_eq!(
+            page_message(r#"{"type":"part","top":640.5}"#),
+            Some(PageMessage::Part(640.5))
+        );
+        for top in ["\"640\"", "null", "1e999"] {
+            let body = format!("{{\"type\":\"part\",\"top\":{top}}}");
+            assert_eq!(page_message(&body), None, "{top}");
+        }
         assert_eq!(
             page_message(r#"{"type":"open","url":"file:///etc/hosts"}"#),
             None

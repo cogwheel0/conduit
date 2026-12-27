@@ -387,14 +387,22 @@ pub fn js_string(value: &str) -> String {
 }
 
 /// Runs in the embed's own frame. Its height is told by the core's script, as
-/// on the phones, and a link the user clicked goes to the app.
+/// on the phones, and a link the user clicked goes to the app. So does the place
+/// of a part of the page that one leads to, once the browser has gone there.
 pub const EMBED_FRAME_SCRIPT: &str = concat!(
     include_str!("../../../assets/embed/height.js"),
-    "(()=>{\
+    "(()=>{const tellPart=",
+    include_str!("../../../assets/embed/part.js"),
+    ";\
+const partOf=(name)=>{let id=name;try{id=decodeURIComponent(name);}catch(_){}\
+return document.getElementById(name)||document.getElementById(id)||\
+document.getElementsByName(id)[0]||(/^(top)?$/i.test(id)?document.documentElement:null);};\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
-const url=a.href;if(!/^https?:/i.test(url))return;\
-if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
+const url=a.href,at=String(url).indexOf('#');\
+if(at>=0&&url.slice(0,at)===location.href.split('#')[0]){setTimeout(()=>{\
+const part=e.defaultPrevented?null:partOf(url.slice(at+1));if(part)tellPart(part);},0);return;}\
+if(!/^https?:/i.test(url))return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();"
 );
 
@@ -410,8 +418,9 @@ window.webkit.messageHandlers.conduitHost.postMessage('{\"type\":\"escape\"}');}
 
 /// The host page's half: what the embed's frame posts goes on to the app
 /// through its own handler (the top document's only: see `web_guard`), as
-/// `{"type":"height","height":N}` or `{"type":"open","url":"…"}`. The app
-/// opens a link only after a click or key press it saw in the web view.
+/// `{"type":"height","height":N}`, `{"type":"open","url":"…"}` or
+/// `{"type":"part","top":N}`. The app opens a link, or moves to a part, only
+/// after a click or key press it saw in the web view.
 const EMBED_HOST_SCRIPT: &str = "<script>window.addEventListener('message',(e)=>{\
 const f=document.getElementById('embed-frame');if(!f||e.source!==f.contentWindow)return;\
 const d=e.data||{};\
@@ -419,7 +428,9 @@ const host=(m)=>window.webkit.messageHandlers.conduitHost.postMessage(JSON.strin
 if(d.type==='conduit-embed-height'){const h=Number(d.height);\
 if(Number.isFinite(h)&&h>0)host({type:'height',height:h});}\
 else if(d.type==='conduit-open-link'&&typeof d.url==='string'){\
-host({type:'open',url:d.url});}});</script>";
+host({type:'open',url:d.url});}\
+else if(d.type==='conduit-embed-part'){const top=Number(d.top);\
+if(Number.isFinite(top))host({type:'part',top});}});</script>";
 
 /// The core's scripts that keep the text of an answer's page readable, as on
 /// the phones: what is seen of it is told by the page itself, before its own

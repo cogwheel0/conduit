@@ -177,3 +177,43 @@ fn a_page_opened_under_the_last_answer_keeps_its_top(cx: &mut TestAppContext) {
         "back at the end, it follows again"
     );
 }
+
+/// A clicked link in a page of an answer leads to a part of it: that comes right
+/// under the header, up or down, or as near as the chat's end allows, and the
+/// chat no longer follows its end.
+#[gpui_kit::test]
+fn a_part_of_a_page_comes_under_the_header(cx: &mut TestAppContext) {
+    let messages = vec![message("u1", "user", "The board?"), answer("a1", 200, &[])];
+    let (store, transcript, cx, _) = open_with(messages, cx);
+    transcript.update(cx, |t, cx| t.set_top_inset(48., cx));
+    settle(&transcript, cx);
+    let row = |cx: &mut VisualTestContext| {
+        transcript.read_with(cx, |t, _| {
+            let view = t.list.viewport_bounds().top();
+            f32::from(t.list.bounds_for_item(1).unwrap().top() - view)
+        })
+    };
+    // `down` in the answer, wherever that is now.
+    let lead_to = |down: f32, cx: &mut VisualTestContext| {
+        let y = transcript.read_with(cx, |t, _| t.list.viewport_bounds().top());
+        let y = y + px(row(cx) + down);
+        store.update(cx, |_, cx| cx.emit(ChatStoreEvent::PagePart { y }));
+        settle(&transcript, cx);
+    };
+    assert!(
+        transcript.read_with(cx, |t, _| t.follows_end()),
+        "the premise"
+    );
+    for down in [300., 900.] {
+        lead_to(down, cx);
+        let at = row(cx) + down;
+        assert!((at - 48.).abs() < 1., "{down} down is at {at}");
+        assert!(!transcript.read_with(cx, |t, _| t.follows_end()));
+    }
+    lead_to(1e6, cx);
+    let (at, end) = transcript.read_with(cx, |t, _| (t.scroll_offset(), t.reachable_end()));
+    assert!(
+        (at - end.unwrap()).abs() < 1.,
+        "at {at}, the end is {end:?}"
+    );
+}
