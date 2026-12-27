@@ -1775,7 +1775,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final scope = session.scope.container;
     // The core's own rule, refused as the core refuses it.
-    if (!scope.read(comparisonRuntimeAvailableProvider)) {
+    if (!comparisonAvailableIn(
+      scope.read,
+      scope.read(activeConversationProvider),
+    )) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{
@@ -1784,9 +1787,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'comparing models needs a stored Open WebUI chat',
       );
     }
-    final models = <Model>[
-      for (final id in request.compareModels) await _resolveModel(id),
-    ];
+    final models = <Model>[];
+    final leftOut = <String>{};
+    for (final id in request.compareModels) {
+      try {
+        models.add(await _resolveModel(id));
+      } on RpcError catch (error) {
+        if (error.code != ConduitErrorCodes.notFound) rethrow;
+        leftOut.add(id);
+      }
+    }
+    leftOut.addAll(comparisonLeavesOut(scope.read, models));
+    if (leftOut.isNotEmpty) {
+      throw OpenChatSend.comparisonRefused(
+        ComparisonAdmissionException(
+          ComparisonAdmissionFailure.modelUnavailable,
+          modelIds: request.compareModels.where(leftOut.contains).toList(),
+        ),
+      );
+    }
     // The tools belong to the chat: the app's open chat compares with the
     // ones its composer has chosen, as the app's own comparison does.
     final tools = session.root

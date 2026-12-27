@@ -4486,6 +4486,7 @@ impl ComposerStore {
     /// Compare Models: the next message is also answered by `model`, side by
     /// side with the others chosen; chosen again, it no longer is.
     pub fn toggle_compare_with(&mut self, model: ModelSummary, cx: &mut Context<Self>) {
+        self.chosen_to_compare(&model);
         match self.compare_with.iter().position(|m| m.id == model.id) {
             Some(at) => {
                 self.compare_with.remove(at);
@@ -5892,6 +5893,7 @@ mod tests {
     fn summary(id: &str, pinned: bool) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: id.into(),
             description: None,
@@ -6351,6 +6353,7 @@ mod tests {
     pub(super) fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: name.into(),
             description: None,
@@ -6544,6 +6547,7 @@ mod tests {
         };
         let model = |id: &str, name: &str| conduit_protocol::ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: name.into(),
             description: None,

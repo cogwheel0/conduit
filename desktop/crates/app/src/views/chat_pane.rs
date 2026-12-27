@@ -1912,7 +1912,7 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let text = send_refusal::action_failure_text(
                                 *action,
                                 reason.as_deref(),
@@ -2223,7 +2223,7 @@ impl ChatPane {
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |p, cx| {
-                            let models = p.composer_store.read(cx).models.clone();
+                            let models = p.composer_store.read(cx).models_to_name();
                             let text = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
@@ -2335,7 +2335,7 @@ impl ChatPane {
                             .composer
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
