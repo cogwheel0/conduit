@@ -118,7 +118,7 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   /// of a chat has answers of the same ids. The value is the answer's id. Only
   /// here: no message, export or request is made of these rows. They stay as
   /// they are while their chat is stored, and mean nothing without the answer.
-  static const String _ranOutPrefix = 'question_ran_out:';
+  static const String _ranOutPrefix = 'ran_out_question:';
   static String _ranOutKey(String chatId, String answerId) =>
       '$_ranOutPrefix$chatId/$answerId';
 
@@ -181,12 +181,15 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
       row.value,
   };
 
-  /// An answer that isn't stored is no reason to: it may still be written.
+  /// Run as chats are deleted, and at start-up. An answer that isn't stored is
+  /// no reason to: it may still be written. Those under `question_ran_out:`
+  /// name the stream that took the question, not always the answer that asked.
   Future<void> dropRanOutQuestionsOfGoneChats() => customUpdate(
-    "DELETE FROM sync_meta WHERE key >= '$_ranOutPrefix' "
-    "AND key < 'question_ran_out;' AND NOT EXISTS (SELECT 1 FROM chats "
+    "DELETE FROM sync_meta WHERE (key >= 'question_ran_out:' "
+    "AND key < 'question_ran_out;') OR (key >= '$_ranOutPrefix' "
+    "AND key < 'ran_out_question;' AND NOT EXISTS (SELECT 1 FROM chats "
     'WHERE id = substr(key, ${_ranOutPrefix.length + 1}, '
-    'length(key) - ${_ranOutPrefix.length + 1} - length(value)))',
+    'length(key) - ${_ranOutPrefix.length + 1} - length(value))))',
     updates: {syncMeta},
     updateKind: UpdateKind.delete,
   );

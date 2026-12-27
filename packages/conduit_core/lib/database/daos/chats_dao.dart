@@ -2803,6 +2803,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         await attachedDatabase.composerDraftsDao.deleteChatDraft(id);
       }
       await attachedDatabase.syncMetaDao.deleteChatRemapTargetsInvolving(ids);
+      await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneChats();
       return ids;
     });
   }
@@ -3945,6 +3946,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     await attachedDatabase.composerDraftsDao.deleteChatDraft(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTarget(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTargetsForServer(chatId);
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneChats();
   }
 
   /// Serializes [ChatRows] round-trip bookkeeping per amendment A3 (exact

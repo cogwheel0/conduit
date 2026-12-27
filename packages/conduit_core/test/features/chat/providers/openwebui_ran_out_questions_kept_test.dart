@@ -237,12 +237,38 @@ void main() {
     check(await shown(app())).deepEquals(both);
   });
 
-  test('is gone after a restart with its chat', () async {
-    await note(app(), 'chat-1', 'a1');
-    await db.chatsDao.purgeReconciledChat('chat-1');
-    check(await shown(app())).isEmpty();
-    check(await kept()).isEmpty();
-  });
+  for (final (how, act) in [
+    ('that is deleted', () => db.chatsDao.purgeReconciledChat('chat-1')),
+    (
+      'that goes with all of the account',
+      () => db.chatsDao.purgeServerWideChats('user-1'),
+    ),
+  ]) {
+    test('goes at once with a chat $how', () async {
+      await store(db, 'local:c1', ['a1']);
+      await note(app(), 'chat-1', 'a1');
+      await note(app(), 'local:c1', 'a1');
+      await act();
+      check(await kept()).deepEquals({of('local:c1', 'a1')});
+      check(await shown(app())).deepEquals({of('local:c1', 'a1')});
+    });
+  }
+
+  test(
+    'one noted under the stream that took it counts for no answer',
+    () async {
+      const key = 'question_ran_out:chat-1/a1';
+      await db.syncMetaDao.setValue(key, 'a1');
+      final running = app();
+      check(await shown(running)).isEmpty();
+      check(
+        await running
+            .read(openWebUiRanOutQuestionsProvider.notifier)
+            .known('chat-1'),
+      ).isEmpty();
+      check(await db.syncMetaDao.getValue(key)).isNull();
+    },
+  );
 
   test('is known as soon as it is noted', () async {
     final questions = app().read(openWebUiRanOutQuestionsProvider.notifier);
