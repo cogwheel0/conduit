@@ -751,19 +751,16 @@ void main() {
 
     test('an unconfigured Hermes in the composer does not refuse it', () {
       final container = comparison(signedIn: true);
+      final chat = container.read(activeConversationProvider);
       final model = regenerationModelFor(
         container,
         question: question,
+        turn: TurnModel.chosenNow(container, chat),
         answer: answer,
       );
       check(model).isNotNull().has((it) => it.id, 'id').equals('model-a');
-      check(
-        chatBackendNotReady(
-          container,
-          model!,
-          conversation: container.read(activeConversationProvider),
-        ),
-      ).isNull();
+      check(chatBackendNotReady(container, model!, conversation: chat))
+          .isNull();
     });
 
     // As the regenerate itself would find it (no Direct model by its id
@@ -867,30 +864,29 @@ void main() {
           .set('server');
     }
 
-    test('goes into it once it is open', () async {
+    test('goes into it once it is open, to the model it was sent to', () async {
       final container = await signingIn();
       final owner = captureChatSendOwner(container);
       final sent = durableSend(container, 'Any herons?', null);
       await pumpEventQueue();
       check(container.read(chatMessagesProvider)).isEmpty();
 
+      const other = Model(id: 'other-model', name: 'Other model');
+      container.read(selectedModelProvider.notifier).set(other);
       opens(container);
       check(chatSendOwnerIsCurrent(container, owner)).isTrue();
       await sent;
       final ops = await store.select(store.outboxOps).get();
-      check(ops.map((op) => op.kind)).contains('requestCompletion');
+      final asked = ops.singleWhere((op) => op.kind == 'requestCompletion');
+      check(asked.payload).contains(_openWebUiModel.id);
+      check(asked.payload).not((it) => it.contains(other.id));
+      check(container.read(selectedModelProvider)).equals(other);
     });
 
     for (final (what, change) in <(String, void Function(ProviderContainer))>[
       (
         'the account\'s address changes',
         (c) => c.read(_clientProvider.notifier).readdress(),
-      ),
-      (
-        'another model is picked',
-        (c) => c
-            .read(selectedModelProvider.notifier)
-            .set(const Model(id: 'other-model', name: 'Other model')),
       ),
       (
         'a folder is opened',

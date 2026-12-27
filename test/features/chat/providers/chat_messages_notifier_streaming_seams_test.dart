@@ -5205,7 +5205,7 @@ void main() {
             activeConversationProvider.overrideWith(
               () => _TestActiveConversationNotifier(),
             ),
-            selectedModelProvider.overrideWithValue(model),
+            selectedModelProvider.overrideWithBuild((_, _) => model),
             reviewerModeProvider.overrideWithValue(false),
             apiServiceProvider.overrideWithValue(null),
             socketServiceProvider.overrideWithValue(null),

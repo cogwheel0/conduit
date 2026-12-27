@@ -145,6 +145,7 @@ void main() {
     final models = ModelsService(runtime.container, scopeOf: turns.scopeOf);
     addTearDown(models.dispose);
     turns.modelNow = models.modelFor;
+    final held = Completer<void>();
     final refusals = <String, Completer<QueueState>>{
       'model': Completer(),
       'reason': Completer(),
@@ -152,6 +153,7 @@ void main() {
     events.tap((event, _, payload) {
       if (event != ConduitEvents.queueChanged) return;
       final queue = QueueState.fromJson(payload);
+      if (queue.held && !held.isCompleted) held.complete();
       if (!queue.admissionFailed) return;
       final told = refusals[queue.refusalArgs?.keys.single];
       if (told?.isCompleted == false) told!.complete(queue);
@@ -170,7 +172,8 @@ void main() {
     await running;
     turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And neap tides?'));
     await direct.remove(saved.connections.single.id);
-    provider.release('tide');
+    await held.future;
+    turns.queueRetry(QueueRetry(id: first.chatId));
     await refusals['model']!.future;
     await models.select('harbor-model', chatId: first.chatId);
     turns.queueRetry(QueueRetry(id: first.chatId));

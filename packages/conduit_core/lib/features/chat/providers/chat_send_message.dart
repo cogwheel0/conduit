@@ -28,7 +28,10 @@ Future<void> _sendMessageInternal(
   // Everything below is captured from the chat on show: it must still be the
   // one this was asked for in.
   _requireChatStillOpen(ref, asked.chat);
-  _refuseFilesHeldForAnotherModel(ref, filesModelId, agreed);
+  _refuseFilesHeldForAnotherModel(
+    filesModelId,
+    turnModelNow(ref, agreed, asked.model),
+  );
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
   // composer's text, as for any send that did not go.
@@ -45,18 +48,19 @@ Future<void> _sendMessageInternal(
       ref,
       temporary: asked.temporary,
       question: asked.question,
+      model: asked.model,
     );
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
     }
-    _refuseFilesHeldForAnotherModel(ref, filesModelId);
+    _refuseFilesHeldForAnotherModel(filesModelId, asked.model.now(ref));
   }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, libreChatActive);
   final turnModel = agreed != null
       ? turnModelNow(ref, agreed)
-      : chatTurnModel(ref, libreChatActive, askedAs: owner);
+      : asked.model.find(ref, askedAs: owner);
   final libreChatSelected = turnModel is Future<Model?>
       ? await turnModel
       : turnModel;
@@ -68,7 +72,12 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
-    refuseContextNotTaken(ref, chat: libreChatActive, context: ownContext);
+    refuseContextNotTaken(
+      ref,
+      chat: libreChatActive,
+      context: ownContext,
+      model: libreChatSelected,
+    );
     return _sendLibreChatMessage(
       ref,
       message,
@@ -97,7 +106,7 @@ Future<void> _sendMessageInternal(
     chat: conversationAtSendStart,
     attachments: attachments,
     states: sentStates,
-    agreed: agreed,
+    model: libreChatSelected,
   );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
@@ -124,23 +133,25 @@ Future<void> _sendMessageInternal(
   final Object? directSourceAuthSessionEpoch = directSourceApi == null
       ? null
       : _readOpenWebUiAuthSessionEpoch(ref);
-  final selectedModelCandidate = turnModelNow(ref, agreed);
+  final selectedModelCandidate = libreChatSelected;
   final choices = agreed?._takenChoices;
-  final reasoningEffortAtSendStart = ref.read(
-    configuredReasoningEffortProvider,
+  final reasoningEffortAtSendStart = _reasoningEffortOf(
+    ref,
+    selectedModelCandidate,
   );
   final webSearchAtSendStart =
       choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-          ref.read(webSearchAvailableProvider);
+          webSearchAvailableFor(ref.read, selectedModelCandidate);
   final imageGenerationAtSendStart =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-          ref.read(imageGenerationAvailableProvider);
+          imageGenerationAvailableFor(ref.read, selectedModelCandidate);
   // Admitted with the account and model this send started under. The request
   // below drops it if a terminal turns out to be part of the same request.
   final codeInterpreterAtSendStart =
-      choices?.codeInterpreter ?? _admitCodeInterpreter(ref);
+      choices?.codeInterpreter ??
+      _admitCodeInterpreter(ref, selectedModelCandidate);
   final localMcpToolIdsAtSendStart = (toolIds ?? const <String>[])
       .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
       .toList(growable: false);
@@ -252,7 +263,7 @@ Future<void> _sendMessageInternal(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref, agreed);
+  requireEarlierMessagesSent(ref, agreed, selectedModelCandidate);
 
   if (!usesHermes && directRoute == null) {
     _refuseDeviceDocuments(attachments, sentStates);
@@ -264,7 +275,7 @@ Future<void> _sendMessageInternal(
   }
   // Nothing refuses it any more, and nothing of it is written yet: the same
   // send goes on in the chat that took this one's place.
-  if (takeAgreedEarlierMessages(ref, agreed)) {
+  if (takeAgreedEarlierMessages(ref, agreed, asked.model)) {
     return _sendMessageInternal(
       ref,
       message,
@@ -283,7 +294,7 @@ Future<void> _sendMessageInternal(
       // Read, and asked about, above: not read again.
       contextAttachments,
       preparedTurn,
-      captureChatSendOwner(ref),
+      captureChatSendOwner(ref, model: asked.model),
       shown,
       agreed,
     );
@@ -723,6 +734,7 @@ Future<void> _sendMessageInternal(
         databaseLease: hermesDatabaseLease,
         preRegisteredCancelToken: pendingCancelToken,
         reasoningEffort: reasoningEffortAtSendStart,
+        model: selectedModelCandidate,
         voiceContext: voice?.spokenContext,
         voiceCall: isVoiceMode || voice != null,
         onRunStarting: sendHandle._runStarting(onTurnStarted),
@@ -1412,11 +1424,11 @@ Future<void> _sendMessageInternal(
   final webSearchEnabled =
       choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-          ref.read(webSearchAvailableProvider);
+          webSearchAvailableFor(ref.read, selectedModel);
   final imageGenerationEnabled =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-          ref.read(imageGenerationAvailableProvider);
+          imageGenerationAvailableFor(ref.read, selectedModel);
 
   final selectedFilterIds =
       choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);

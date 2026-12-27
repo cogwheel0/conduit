@@ -1933,6 +1933,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               temporary: owner.temporary,
               agreed: yes,
               question: owner.question,
+              model: owner.model,
             );
             if (preparing != null) await preparing;
           },
@@ -1941,7 +1942,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return null;
         }
-        selectedModel = turnModelNow(ref, agreed);
+        selectedModel = turnModelNow(ref, agreed, owner.model);
       }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
