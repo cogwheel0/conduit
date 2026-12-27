@@ -5,6 +5,7 @@ import 'dart:ui' show Locale;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
@@ -67,6 +68,7 @@ void main() {
         refusal: refusal,
       ),
     );
+    expect(said(kHttpsOnlyError), l10n.serverTakesHttpsOnly);
     expect(
       said('kept', const FileRefusal(FileRefusalReason.pdfNotTaken)),
       l10n.fileRefusalPdfNotTaken,
