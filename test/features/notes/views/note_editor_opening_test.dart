@@ -21,6 +21,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -190,6 +191,32 @@ void main() {
     await settle(tester);
     expect(shown(tester), 'High at six');
     await close(tester);
+  });
+
+  testWidgets('a note deleted on this device is not found, with its server '
+      'reached or not', (tester) async {
+    await db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: _tides,
+            title: 'Tide times',
+            createdAt: 1,
+            updatedAt: 1,
+            deleted: const Value(true),
+          ),
+        );
+    api.fails = _failure(status: 502, body: 'Bad gateway');
+    for (final online in [false, true]) {
+      container.read(_online.notifier).now = online;
+      final l10n = await open(tester);
+      expect(
+        find.text(l10n.noteNotFound),
+        findsOneWidget,
+        reason: 'online: $online',
+      );
+      await close(tester);
+    }
   });
 
   testWidgets('only a server that was not reached leaves it open whether the '

@@ -144,14 +144,16 @@ Future<void> copyNoteMarkdown(
   final l10n = AppLocalizations.of(context)!;
   var markdown = note.markdownContent;
   if (note.hasListPreviewOnly) {
+    final provider = noteByIdProvider(note.id);
     try {
-      final provider = noteByIdProvider(note.id);
-      // A read that failed is kept, and is not tried again by itself.
-      if (ref.read(provider).hasError) ref.invalidate(provider);
+      // The kept answer may be a failure, or from before a change made
+      // elsewhere.
+      ref.invalidate(provider);
       final fullNote = await ref.read(provider.future);
       markdown = fullNote?.markdownContent ?? markdown;
     } catch (_) {
-      // Keep the previous copy behavior for transient detail-load failures.
+      // The last text read, or else the list's.
+      markdown = ref.read(provider).value?.markdownContent ?? markdown;
     }
   }
 

@@ -115,6 +115,7 @@ void main() {
       ),
     );
     var reached = false;
+    var text = 'High at six, low at noon';
     late BuildContext context;
     late WidgetRef ref;
     await tester.pumpWidget(
@@ -124,9 +125,7 @@ void main() {
           noteByIdProvider.overrideWith((ref, id) async {
             if (!reached) throw Exception('not reached');
             return _note().copyWith(
-              data: const NoteData(
-                content: NoteContent(md: 'High at six, low at noon'),
-              ),
+              data: NoteData(content: NoteContent(md: text)),
             );
           }),
         ],
@@ -155,6 +154,12 @@ void main() {
     await copyNoteMarkdown(context, ref, listed);
 
     expect(copied.last, 'High at six, low at noon');
+
+    // Changed elsewhere since.
+    text = 'High at seven, low at one';
+    if (!context.mounted) return;
+    await copyNoteMarkdown(context, ref, listed);
+    expect(copied.last, text);
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
   });
