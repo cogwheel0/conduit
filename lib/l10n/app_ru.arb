@@ -6101,6 +6101,7 @@
   "earlierMessagesMessage": "{model} работает на сервере {server}. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате.",
   "earlierMessagesStaysTemporary": "Чат останется временным.",
   "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве.",
+  "earlierMessagesDocumentsSent": "Текст ваших документов тоже будет отправлен.",
   "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его.",
   "fileMayHaveArrived": "Загрузка прервалась. Возможно, файл уже на сервере.",
   "mermaidPreviewTitle": "Предпросмотр Mermaid",

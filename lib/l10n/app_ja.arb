@@ -7898,6 +7898,7 @@
   "earlierMessagesMessage": "{model} は {server} で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。",
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
   "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
+  "earlierMessagesDocumentsSent": "書類の本文も送信されます。",
   "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。",
   "fileMayHaveArrived": "アップロードが途中で切れました。ファイルはすでにサーバーにある可能性があります。",
   "mermaidPreviewTitle": "Mermaid のプレビュー",

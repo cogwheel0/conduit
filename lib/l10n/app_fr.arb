@@ -6064,6 +6064,7 @@
   "earlierMessagesMessage": "{model} fonctionne sur {server}. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé.",
   "earlierMessagesStaysTemporary": "La conversation reste temporaire.",
   "earlierMessagesDocuments": "Le texte de vos documents reste sur cet appareil.",
+  "earlierMessagesDocumentsSent": "Le texte de vos documents est aussi envoyé.",
   "terminalFileTooLongToCopy": "Ce fichier est trop long pour être copié. Téléchargez-le plutôt.",
   "fileMayHaveArrived": "Le téléversement a été interrompu. Le fichier est peut-être déjà sur le serveur.",
   "mermaidPreviewTitle": "Aperçu Mermaid",

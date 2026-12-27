@@ -6064,6 +6064,7 @@
   "earlierMessagesMessage": "{model} è in esecuzione su {server}. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì.",
   "earlierMessagesStaysTemporary": "La chat resta temporanea.",
   "earlierMessagesDocuments": "Il testo dei tuoi documenti resta su questo dispositivo.",
+  "earlierMessagesDocumentsSent": "Viene inviato anche il testo dei tuoi documenti.",
   "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece.",
   "fileMayHaveArrived": "Il caricamento si è interrotto. Il file potrebbe essere già sul server.",
   "mermaidPreviewTitle": "Anteprima Mermaid",

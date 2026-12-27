@@ -6064,6 +6064,7 @@
   "earlierMessagesMessage": "{model} 在 {server} 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。",
   "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
   "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
+  "earlierMessagesDocumentsSent": "文件的文字也會傳送。",
   "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。",
   "fileMayHaveArrived": "上傳中斷。檔案可能已在伺服器上。",
   "mermaidPreviewTitle": "Mermaid 預覽",
