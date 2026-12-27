@@ -218,6 +218,14 @@ void main() {
       }
     });
 
+    test('a number that starts a line of text is cited, as on mobile', () {
+      expect(
+        plain('Sources:\n[1]: started\n[2]: two words', hasSources: true),
+        'Sources:\n[1](conduit-cite:1): started\n'
+        '[2](conduit-cite:2): two words',
+      );
+    });
+
     test('skip link and image destinations and reference definitions', () {
       for (final text in [
         '[download](https://example.invalid/files/[1].pdf)',

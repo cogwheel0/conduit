@@ -715,6 +715,10 @@ impl CallStore {
             DictationEvent::Ended { .. } => {
                 self.finishing.retain(|(l, ..)| *l != listen);
                 let failure = ears.read(cx).notice.as_ref().and_then(failure_of);
+                if failure.is_some() {
+                    self.failure = failure;
+                    cx.notify();
+                }
                 self.send_ended(listen, failure, cx);
             }
             _ => {}

@@ -2354,7 +2354,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final attachments = await fileService.pickFiles(
         allowedExtensions: _localFilePickerExtensions(),
       );
-      if (attachments.isEmpty || !mounted) return;
+      if (!mounted) return await discardPicks(attachments);
+      if (attachments.isEmpty) return;
       await _acceptPicked(attachments, convertImages: false, owner: owner);
     } catch (e) {
       if (!mounted) return;
@@ -2483,7 +2484,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
 
-      if (!mounted) return;
+      if (!mounted) return await discardPicks(attachments);
       // The picker converted as it picked.
       await _acceptPicked(attachments, convertImages: false, owner: owner);
     } catch (e) {

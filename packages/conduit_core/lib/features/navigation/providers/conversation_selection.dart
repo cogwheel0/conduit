@@ -12,6 +12,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show LibreChatAccountChangedException, LibreChatChatUnavailableException;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
@@ -307,6 +309,9 @@ class ConversationSelectionController
         // Unread, it leaves no client either.
       }
       if (!ref.mounted) return null;
+    } else {
+      await _libreChatStoreOpened();
+      if (!ref.mounted) return null;
     }
     final account = libreChat
         ? ChatStorageKind.libreChat
@@ -319,6 +324,24 @@ class ConversationSelectionController
     }
     if (!ref.mounted || !chat.isLinkedChatId(chatId)) return null;
     return libreChat || ref.read(apiServiceProvider) != null ? account : null;
+  }
+
+  /// Waits for the LibreChat account's store while it is still opening, as
+  /// [_selectOpenWebUi] waits for Open WebUI's, and no longer.
+  Future<void> _libreChatStoreOpened() async {
+    if (ref.read(libreChatDatabaseProvider) != null) return;
+    final opened = Completer<void>();
+    final watch = ref.container.listen(libreChatDatabaseProvider, (_, next) {
+      if (next != null && !opened.isCompleted) opened.complete();
+    });
+    try {
+      await opened.future.timeout(
+        ref.read(conversationSelectionTimeoutProvider),
+        onTimeout: () {},
+      );
+    } finally {
+      watch.close();
+    }
   }
 
   Future<SharedLinkOpening> _openShared(chat.SharedChatLink link) async {

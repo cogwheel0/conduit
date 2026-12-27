@@ -82,27 +82,25 @@ void main() {
     check(handler.hasActiveReplyStreams).isTrue();
   });
 
-  test(
-    'forwards native service failures with their exact stream owners',
-    () async {
-      List<String>? failedStreamIds;
-      await BackgroundStreamingHandler.instance.initialize(
-        serviceFailedCallback: (_, _, streamIds) {
-          failedStreamIds = streamIds;
-        },
-      );
+  test('forwards native service failures with their exact stream owners', () {
+    final handler = BackgroundStreamingHandler.instance;
+    // Set by itself: only the first `initialize` counts, and the app's start,
+    // run by another test, may have made it.
+    final before = handler.onServiceFailed;
+    addTearDown(() => handler.onServiceFailed = before);
+    List<String>? failedStreamIds;
+    handler.onServiceFailed = (_, _, streamIds) => failedStreamIds = streamIds;
 
-      BackgroundStreamingHandler.instance.serviceFailed(
-        PlatformServiceFailureEvent(
-          error: 'service stopped',
-          errorType: 'native',
-          streamIds: const <String>['chat-stream-assistant-1'],
-        ),
-      );
+    handler.serviceFailed(
+      PlatformServiceFailureEvent(
+        error: 'service stopped',
+        errorType: 'native',
+        streamIds: const <String>['chat-stream-assistant-1'],
+      ),
+    );
 
-      check(failedStreamIds)
-          .isNotNull()
-          .deepEquals(const <String>['chat-stream-assistant-1']);
-    },
-  );
+    check(failedStreamIds)
+        .isNotNull()
+        .deepEquals(const <String>['chat-stream-assistant-1']);
+  });
 }

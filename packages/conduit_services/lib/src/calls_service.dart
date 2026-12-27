@@ -442,6 +442,7 @@ final class CallsService {
     _peer = null;
     if (peer != null) unawaited(peer.close());
     _ports.input._end();
+    _ports.input._dropLastWords();
     if (keep && _state.phase == CallPhase.error) {
       _publish(_state.copyWith(chatId: chatId, level: 0));
       return;
@@ -774,6 +775,15 @@ final class CallInputBridge implements VoiceModeInput {
     }
   }
 
+  /// The call is over: the window drops what was still to come, and says
+  /// nothing about it.
+  void _dropLastWords() {
+    for (final last in _finishing.values) {
+      last.drop();
+    }
+    _finishing.clear();
+  }
+
   void _end() {
     _listening = false;
     final words = _words;
@@ -797,6 +807,9 @@ final class _LastWords {
   void end() => _words.complete(
     _said.isEmpty ? _unfinished.trim() : _said.join(' '),
   );
+
+  /// Nothing of it counts any more.
+  void drop() => _words.complete('');
 
   /// Whether [report] is the listen's last.
   bool report(CallReport report) {

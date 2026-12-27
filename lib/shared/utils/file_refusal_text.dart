@@ -6,26 +6,46 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_in
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show failedForHttps;
+import 'package:conduit_core/services/attachment_upload_retry.dart'
+    show uploadOutcomeUnknown;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage, kTemporaryChatNotAllowedMessage;
 
-/// What a [file] in the message box that failed says, beside its name: a
-/// refusal leaves the name out.
+/// What a [file] in the message box that failed says, as one text: the app's
+/// words, and under them the server's own reason where there is one.
 String failedFileText(AppLocalizations l10n, FileUploadState file) {
+  final (:words, :reason) = failedFileWords(l10n, file);
+  return reason == null ? words : '$words\n$reason';
+}
+
+/// What a [file] in the message box that failed says, beside its name: a
+/// refusal leaves the name out. `reason` is the server's own, only under a
+/// failure the app has no words of its own for.
+({String words, String? reason}) failedFileWords(
+  AppLocalizations l10n,
+  FileUploadState file,
+) => switch (_knownFailure(l10n, file)) {
+  final words? => (words: words, reason: null),
+  null => (
+    words: l10n.workspaceKnowledgeUploadFailed,
+    reason: file.serverReason,
+  ),
+};
+
+String? _knownFailure(AppLocalizations l10n, FileUploadState file) {
   if (file.refusal case FileRefusal(:final reason, :final limit)) {
     return fileRefusalText(l10n, FileRefusal(reason, limit: limit));
   }
-  final error = file.error?.trim() ?? '';
-  return switch (error) {
+  if (uploadOutcomeUnknown(file.error)) return l10n.fileMayHaveArrived;
+  return switch (file.error?.trim()) {
     // A share, a shortcut or a retry refused for Hermes here.
     kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
     kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
     kTemporaryChatNotAllowedMessage => l10n.temporaryChatFileNotUploaded,
     kHttpsOnlyError => l10n.serverTakesFilesHttpsOnly,
-    '' => 'Upload failed',
-    _ => error,
+    _ => null,
   };
 }
 
