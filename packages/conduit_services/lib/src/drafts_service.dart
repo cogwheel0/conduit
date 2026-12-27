@@ -12,7 +12,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatDatabaseProvider;
+    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -24,6 +24,11 @@ import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
+
+/// The account that has the chats: no [id] while it isn't known yet, and
+/// Open WebUI's [session] alone, as LibreChat's opens for its account's user
+/// only.
+typedef _Account = ({PrimaryAccountKind kind, String? id, Object? session});
 
 /// Implements `drafts.*`: the composer's text, kept per chat in the
 /// account's database as mobile keeps it.
@@ -82,8 +87,8 @@ final class DraftsService {
     if (!_windowsPickModels || chatId != null) {
       return _context(chatId, folderId);
     }
-    final draft = await _newChat(folderId);
-    void sameAccount() => _checkAccount(draft.owner.session);
+    final (:draft, :account) = await _newChat(folderId);
+    void sameAccount() => _checkAccount(account);
     try {
       await bringHermesNewChatDrafts(draft, atWrite: sameAccount);
     } on Object catch (error) {
@@ -106,10 +111,11 @@ final class DraftsService {
   /// Before that a draft would be taken for empty, and written over: where it
   /// takes longer than [_settling], this fails. Without it, it fails at once,
   /// so that nothing is taken for saved.
-  Future<ComposerDraftContext> _newChat(
+  Future<({ComposerDraftContext draft, _Account account})> _newChat(
     String? folderId, {
     bool settled = true,
   }) async {
+    final asked = _account();
     final late = Completer<void>();
     late.future.ignore();
     final limit = Timer(
@@ -118,19 +124,23 @@ final class DraftsService {
     );
     Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
     try {
-      if (settled) await _signInSettled(inTime);
-      final epoch = _container.read(openWebUiAuthSessionEpochProvider);
+      if (settled) {
+        await _signInSettled(inTime);
+        // Its sign-in was still to come: another session is no other account.
+        _checkAccount(asked, signedIn: false);
+      }
+      final account = settled ? _account() : asked;
       if (settled) {
         await inTime(accountStoreForRead(_container) ?? Future<void>.value());
       } else {
         await _serverKnown();
       }
-      _checkAccount(epoch);
+      _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (draft.store == null && _storageToCome()) {
         throw TimeoutException("the account's storage is not open yet");
       }
-      return draft;
+      return (draft: draft, account: account);
     } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
@@ -197,12 +207,12 @@ final class DraftsService {
       if (!done.isCompleted && settled()) done.complete();
     }
 
-    final watches = [
-      for (final provider in providers)
-        _container.listen<Object?>(provider, (_, _) => look()),
-    ];
-    look();
+    final watches = <ProviderSubscription<Object?>>[];
     try {
+      for (final provider in providers) {
+        watches.add(_container.listen<Object?>(provider, (_, _) => look()));
+      }
+      look();
       await inTime(done.future);
     } finally {
       for (final watch in watches) {
@@ -211,9 +221,27 @@ final class DraftsService {
     }
   }
 
-  /// Throws once another account is in use than at [epoch].
-  void _checkAccount(Object? epoch) {
-    if (identical(epoch, _container.read(openWebUiAuthSessionEpochProvider))) {
+  _Account _account() {
+    final kind = _container.read(primaryAccountKindProvider);
+    if (kind == PrimaryAccountKind.libreChat) {
+      final account = _container.read(activeLibreChatAccountProvider);
+      return (kind: kind, id: account?.id, session: null);
+    }
+    final server = _container.read(activeServerProvider);
+    return (
+      kind: kind,
+      id: server.isLoading ? null : server.value?.id,
+      session: _container.read(openWebUiAuthSessionEpochProvider),
+    );
+  }
+
+  /// Throws once another account has the chats than [before], or, unless it
+  /// was not [signedIn] yet, another session of it.
+  void _checkAccount(_Account before, {bool signedIn = true}) {
+    final now = _account();
+    if (now.kind == before.kind &&
+        (now.id == before.id || now.id == null || before.id == null) &&
+        (!signedIn || identical(now.session, before.session))) {
       return;
     }
     throw const RpcError(
@@ -228,11 +256,11 @@ final class DraftsService {
   ) async {
     if (_windowsPickModels && chatId == null) {
       // Not waiting for another account: these words are not its own.
-      return _newChat(folderId, settled: false);
+      return (await _newChat(folderId, settled: false)).draft;
     }
     // Placed for the account in use when asked: once another one is, the
     // chat id may name one of its chats, whose draft is not this one's.
-    final account = _container.read(openWebUiAuthSessionEpochProvider);
+    final account = _account();
     final active = chatId == null ? null : await _conversation(chatId);
     _checkAccount(account);
     return resolveComposerDraftContext(

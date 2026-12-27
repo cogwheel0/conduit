@@ -7,6 +7,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -20,11 +22,18 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+typedef _Ask = Future<Object> Function(DraftsService drafts);
+
 /// The draft of a new chat on a host whose windows each show a model of their
 /// own, as the Mac's do.
 void main() {
   const account = Model(id: 'heron', name: 'Heron');
   final agent = hermesSyntheticModel();
+  const marsh = ServerConfig(
+    id: 'marsh',
+    name: 'Marsh',
+    url: 'https://marsh.example.test',
+  );
 
   AppDatabase database() {
     final db = AppDatabase(NativeDatabase.memory());
@@ -45,6 +54,8 @@ void main() {
     AuthNavigationState Function(Ref ref)? signIn,
     AppDatabase? Function(Ref ref)? libreChatStorage,
     AuthNavigationState Function(Ref ref)? libreChatSignIn,
+    LibreChatAccount? Function(Ref ref)? libreChatAccount,
+    ServerConfig Function(Ref ref)? server,
   }) {
     final epoch = Object();
     final container = ProviderContainer(
@@ -57,7 +68,9 @@ void main() {
         libreChatAuthNavigationStateProvider.overrideWith(
           libreChatSignIn ?? (_) => AuthNavigationState.authenticated,
         ),
-        activeLibreChatAccountProvider.overrideWithValue(null),
+        activeLibreChatAccountProvider.overrideWith(
+          libreChatAccount ?? (_) => null,
+        ),
         openWebUiAccountAvailableProvider.overrideWith(
           (ref) =>
               accountDb != null &&
@@ -72,13 +85,7 @@ void main() {
                   : AuthNavigationState.authenticated,
         ),
         activeServerProvider.overrideWith(
-          (ref) async => accountDb == null
-              ? null
-              : const ServerConfig(
-                  id: 'marsh',
-                  name: 'Marsh',
-                  url: 'https://marsh.example.test',
-                ),
+          (ref) async => accountDb == null ? null : server?.call(ref) ?? marsh,
         ),
         currentUserProvider2.overrideWith(user ?? (_) => null),
         primaryAccountKindProvider.overrideWithValue(
@@ -292,6 +299,73 @@ void main() {
     container.invalidate(libreChatDatabaseProvider);
     await reading;
     check(read!.text).equals('Any herons?');
+  });
+
+  for (final (:what, :ask) in <({String what, _Ask ask})>[
+    (what: 'read', ask: (drafts) => drafts.get(const DraftRef())),
+    // As its recordings are listed, and a new one is given its place.
+    (what: 'placed', ask: (drafts) => drafts.contextFor(null, null)),
+    (what: 'saved', ask: (drafts) => drafts.save(const DraftSave(text: 'x'))),
+    (
+      what: "read in the other's chat",
+      ask: (drafts) => drafts.get(const DraftRef(chatId: 'c1')),
+    ),
+  ]) {
+    test('of a LibreChat account is not another one\'s that comes into use as '
+        'it is $what', () async {
+      LibreChatAccount account(String user) => LibreChatAccount(
+        id: 'librechat:$user',
+        server: const LibreChatServer(baseUrl: 'https://fen.example.test'),
+        userId: user,
+      );
+      final second = database();
+      await kept(second, 'new:', 'Not for the first account');
+      var (inUse, opened) = (account('ada'), null as AppDatabase?);
+      final (:container, :drafts) = start(
+        libreChatDb: second,
+        libreChatStorage: (_) => opened,
+        libreChatAccount: (_) => inUse,
+      );
+      final asked = ask(drafts);
+      (inUse, opened) = (account('bo'), second);
+      container
+        ..invalidate(activeLibreChatAccountProvider)
+        ..invalidate(libreChatDatabaseProvider);
+
+      await check(asked).throws<RpcError>(
+        (error) => error
+            .has((error) => error.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
+      );
+      final row = (await second.select(second.composerDrafts).get()).single;
+      check(row.content).equals('Not for the first account');
+      check(await words(drafts)).equals('Not for the first account');
+    });
+  }
+
+  test("is not another Open WebUI account's that comes into use as the "
+      'sign-in is waited for', () async {
+    final second = database();
+    await kept(second, 'new:', 'Not for the first account');
+    var (server, epoch) = (marsh, Object());
+    var signIn = AuthNavigationState.loading;
+    final (:container, :drafts) = start(
+      accountDb: second,
+      server: (_) => server,
+      session: (_) => epoch,
+      signIn: (_) => signIn,
+    );
+    await container.read(activeServerProvider.future);
+    final refused = check(words(drafts)).throws<RpcError>();
+    server = marsh.copyWith(id: 'fen');
+    (epoch, signIn) = (Object(), AuthNavigationState.authenticated);
+    container.invalidate(activeServerProvider);
+    await container.read(activeServerProvider.future);
+    container
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(authNavigationStateProvider);
+    await refused;
+    check(await words(drafts)).equals('Not for the first account');
   });
 
   test('of a LibreChat account signed out of is not waited for', () async {

@@ -453,7 +453,8 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   /// Ends the mark of each chat the server runs nothing in, as `chat:active`
   /// would, where no live connection brings that, and once more when one comes.
-  /// A chat marked again since it was asked for stays.
+  /// A chat marked again since it was asked for stays, and so does one the
+  /// server says nothing of, which keeps no other from being asked for.
   Future<void> _askUnconnected([Duration waited = _askEvery]) async {
     final timer = _askAgain;
     var next = _askEvery;
@@ -464,18 +465,34 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         _unheard &&
         ref.read(appLifecycleProvider).current?.isBackground != true) {
       final chats = ref.read(activeChatIdsProvider.notifier);
-      try {
-        for (final id in ref.read(activeChatIdsProvider)) {
-          final token = chats.activationToken(id);
-          final tasks = await api.getTaskIdsByChat(id);
-          if (!ref.mounted || !identical(timer, _askAgain)) return;
-          if (!identical(api, ref.read(apiServiceProvider))) break;
-          if (tasks.isEmpty) chats.setInactiveIfUnchanged(id, token);
+      var (answered, failed) = (false, false);
+      for (final id in ref.read(activeChatIdsProvider)) {
+        // The server knows no such chat, though it may be answering.
+        if (isTemporaryChat(id)) continue;
+        final token = chats.activationToken(id);
+        bool? runs;
+        var reached = true;
+        try {
+          runs = (await api.getTaskIdsByChat(id)).isNotEmpty;
+        } catch (error) {
+          final status = error is DioException
+              ? error.response?.statusCode
+              : null;
+          if (status == 404) runs = false;
+          reached = status != null && !const {502, 503, 504}.contains(status);
         }
-        if (connected) _unheard = false;
-      } catch (_) {
-        // No answer about any of them.
         if (!ref.mounted || !identical(timer, _askAgain)) return;
+        if (!identical(api, ref.read(apiServiceProvider))) break;
+        if (runs == false) chats.setInactiveIfUnchanged(id, token);
+        runs == null ? failed = true : answered = true;
+        if (!reached) {
+          // Nor would it answer about the others.
+          answered = false;
+          break;
+        }
+      }
+      if (connected && !failed) _unheard = false;
+      if (failed && !answered) {
         next = waited * 2 > _askAtMost ? _askAtMost : waited * 2;
       }
     }
