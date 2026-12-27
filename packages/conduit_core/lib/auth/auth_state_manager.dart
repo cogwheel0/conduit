@@ -727,6 +727,9 @@ class AuthStateManager extends _$AuthStateManager {
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
+              if (sessionHeaders != null) {
+                _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+              }
               _updateApiServiceToken(token);
               if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
@@ -4300,6 +4303,9 @@ class AuthStateManager extends _$AuthStateManager {
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
           _setIncompleteLogoutFenceInMemory(false);
+          if (sessionHeaders != null && ownership != null) {
+            _showSavedHeaders(ownership.serverConfig, sessionHeaders);
+          }
           _updateApiServiceToken(token);
           if (!renewal) {
             ref.invalidate(activeServerProvider);
@@ -4390,6 +4396,7 @@ class AuthStateManager extends _$AuthStateManager {
     required bool publishNetworkErrors,
     bool Function()? canCommit,
     Map<String, String>? attemptedCredentials,
+    void Function()? onEnded,
   }) async {
     var errorMessage = safeLoginFailureMessage(error, credentialRequest: true);
     final errorText = error.toString().toLowerCase();
@@ -4509,6 +4516,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
 
       // Set credential error status to trigger login page
+      onEnded?.call();
       _update(
         (current) => current.copyWith(
           status: AuthStatus.credentialError,
@@ -5516,6 +5524,9 @@ class AuthStateManager extends _$AuthStateManager {
         .read(openWebUiValidatedIdentityLedgerProvider)
         .record(token: token, userId: user.id);
   }
+
+  void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
+      ref.read(savedSessionHeadersProvider).saved(server, headers);
 
   /// Preload the default model as soon as authentication succeeds.
   /// Update API service with current token

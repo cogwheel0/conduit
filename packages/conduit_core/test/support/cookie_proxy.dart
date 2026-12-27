@@ -30,6 +30,12 @@ final class CookieProxy {
   /// before it is answered: something else happening at that moment.
   final hooks = <String, Future<void> Function()>{};
 
+  /// The cookies of every request for a path, as they arrived.
+  final cookiesFor = <String, List<String?>>{};
+
+  /// The tokens of all requests, as they arrived.
+  final tokens = <String>{};
+
   int get port => _http.port;
 
   String get url => 'http://127.0.0.1:${_http.port}';
@@ -48,6 +54,13 @@ final class CookieProxy {
   }
 
   Future<void> _answer(HttpRequest request) async {
+    if (request.headers.value(HttpHeaders.authorizationHeader)
+        case final auth?) {
+      tokens.add(auth.replaceFirst('Bearer ', ''));
+    }
+    (cookiesFor[request.uri.path] ??= []).add(
+      request.headers.value(HttpHeaders.cookieHeader),
+    );
     await hooks.remove('${request.method} ${request.uri.path}')?.call();
     if (request.uri.path == unanswered) {
       request.response.statusCode = HttpStatus.badGateway;
