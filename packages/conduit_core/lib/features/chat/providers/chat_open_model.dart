@@ -96,6 +96,22 @@ bool openChatIsOn(ChatModelRead read, Model? model) {
 bool chatModelIsGone(ChatModelRead read, Conversation? chat) =>
     chatModelNow(read, chat, standIn: (model: null)) is NoModel;
 
+/// The model whose settings the form of the app's open [chat] is for (null: a
+/// new chat): its own, never the one that takes its place once it is gone,
+/// which other chats run on.
+Model? chatSettingsModel(ChatModelRead read, Conversation? chat) =>
+    switch (chatModelNow(read, chat, standIn: (model: null))) {
+      UsesModel(:final model) => model,
+      FindingModel(:final shown?) => shown,
+      _ => _pickIn(read, chat) ?? goneModel(_savedModelId(chat), chat),
+    };
+
+/// Model [id], which nobody offers now, as [chat]'s settings go by it (null: a
+/// new chat's). Only an Open WebUI one is known by its id alone: any other
+/// says by itself what it is, and has none of those settings.
+Model? goneModel(String id, Conversation? chat) =>
+    ModelService.saved(id, chat).isOpenWebUi ? Model(id: id, name: id) : null;
+
 /// The model [chat] uses (null: a new chat): the one picked in it, else the
 /// one it was saved with, while its backend offers it. Once gone, the default
 /// takes its place, but only one of the same service ([ModelService]): a chat

@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId, modelSavedWithChat;
-import 'package:conduit_core/features/chat/services/chat_model_service.dart'
-    show ModelService;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         OpenWebUiChatSettingsException,
         OpenWebUiChatSettingsFailure,
         OpenWebUiChatSettingsMenuEntry,
+        chatSettingsModel,
+        goneModel,
         openWebUiChatSettingsAccessProvider,
         pendingOpenWebUiChatSettingsProvider,
         openWebUiChatSettingsMenuEntryFor,
@@ -442,9 +442,11 @@ final class ChatSettingsService {
       sameAccount();
       saved = stored ?? conversation.chatParams;
     }
-    final model = modelId == null && conversation != null && !openChat
-        ? await _savedModel(conversation)
-        : await _model(modelId, conversation);
+    final model = modelId != null || conversation == null
+        ? await _model(modelId, conversation)
+        : openChat
+        ? chatSettingsModel(_container.read, conversation)
+        : await _savedModel(conversation);
     sameAccount();
     final access = await chatSettingsAccess(_container);
     sameAccount();
@@ -532,14 +534,8 @@ final class ChatSettingsService {
     } on Object {
       // Known by its id, as a gone one.
     }
-    return _gone(id, chat);
+    return goneModel(id, chat);
   }
-
-  /// Model [id], which nobody offers now, as [chat]'s (null: a new chat's).
-  static core.Model? _gone(String id, Conversation? chat) =>
-      ModelService.saved(id, chat).isDirect
-      ? null
-      : core.Model(id: id, name: id);
 
   /// The model [chat]'s window shows (null: a new chat's). Once gone it is
   /// known by its id: the account's selection may be another window's, and a
@@ -554,14 +550,14 @@ final class ChatSettingsService {
             modelId,
             isCurrent: () => account.isCurrent,
           ) ??
-          _gone(modelId, chat);
+          goneModel(modelId, chat);
     } on Object {
       return _container
               .read(modelsProvider)
               .value
               ?.where((m) => m.id == modelId)
               .firstOrNull ??
-          _gone(modelId, chat);
+          goneModel(modelId, chat);
     }
   }
 

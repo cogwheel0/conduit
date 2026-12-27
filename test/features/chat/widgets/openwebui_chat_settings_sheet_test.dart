@@ -34,6 +34,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +80,15 @@ class _MemoryEfforts extends LocalReasoningEfforts {
   }
 }
 
+class _Offered extends Models {
+  _Offered(this.models);
+
+  final List<Model> models;
+
+  @override
+  Future<List<Model>> build() => SynchronousFuture(models);
+}
+
 class _NoDrainEngine extends SyncEngine {
   @override
   SyncStatus build() => const SyncStatus();
@@ -114,13 +124,18 @@ const _keyboardHeight = 336.0;
 const _model = Model(id: 'gpt-5', name: 'GPT-5');
 const _plainModel = Model(id: 'plain-chat-model', name: 'Plain');
 
-Conversation _conversation(String id, {Map<String, dynamic>? chatParams}) =>
+Conversation _conversation(
+  String id, {
+  Map<String, dynamic>? chatParams,
+  String? model,
+}) =>
     withChatStorageProvenance(
       Conversation(
         id: id,
         title: 'Chat',
         createdAt: DateTime.utc(2026, 7, 13),
         updatedAt: DateTime.utc(2026, 7, 13),
+        model: model,
         chatParams: chatParams ?? const {},
       ),
       ChatStorageKind.openWebUi,
@@ -219,6 +234,7 @@ void main() {
     Conversation? active,
     OpenWebUiChatSettingsAccess access = OpenWebUiChatSettingsAccess.all,
     Model model = _model,
+    List<Model>? offered,
     _SwitchableModel? selection,
     Map<String, String> picks = const {},
     bool advanced = true,
@@ -248,6 +264,8 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(_api('sheet')),
         reviewerModeProvider.overrideWithValue(false),
+        if (offered != null)
+          modelsProvider.overrideWith(() => _Offered(offered)),
         if (selection != null)
           selectedModelProvider.overrideWith(() => selection)
         else
@@ -634,6 +652,28 @@ void main() {
       );
     });
 
+    // The default stands in for it on screen, and other chats run on that.
+    testWidgets('a saved effort of a chat whose model is gone is no pick of '
+        'the model shown in its place', (tester) async {
+      await tester.runAsync(() => seed('c1', {}));
+      final container = await openSheet(
+        tester,
+        active: _conversation('c1', model: 'gone-model'),
+        offered: const [_model],
+      );
+      final high = find.byKey(
+        const ValueKey('chat-setting-reasoning_effort-high'),
+      );
+      await tester.ensureVisible(high);
+      await tester.tap(high);
+      await tester.pump();
+      await tester.tap(saveButton());
+      await settle(tester);
+
+      expect((await stored(tester, 'c1'))!['reasoning_effort'], 'high');
+      expect(localReasoningEffortForModel(container.read, _model), isNull);
+    });
+
     testWidgets('a saved effort is the own pick of the model it was made for', (
       tester,
     ) async {
@@ -781,6 +821,23 @@ void main() {
         expect(field('format'), findsNothing);
       },
     );
+
+    // Its list does not say that it is offered: the server is asked.
+    testWidgets("a hidden model's own settings are offered in its chat", (
+      tester,
+    ) async {
+      await openSheet(
+        tester,
+        active: _conversation('c1', model: 'hidden-ollama'),
+        model: const Model(
+          id: 'hidden-ollama',
+          name: 'Hidden',
+          metadata: {'owned_by': 'ollama'},
+        ),
+        offered: const [_model],
+      );
+      expect(field('format'), findsOneWidget);
+    });
 
     testWidgets('response format is offered to an Ollama model and saved', (
       tester,
