@@ -189,7 +189,6 @@
   "apiUnavailable": "Служба API недоступна",
   "unableToLoadImage": "Не удалось загрузить изображение",
   "notAnImageFile": "Не является файлом изображения: {fileName}",
-  "failedToLoadImage": "Не удалось загрузить изображение: {error}",
   "invalidDataUrl": "Неверный формат data URL",
   "failedToDecodeImage": "Не удалось декодировать изображение",
   "invalidImageFormat": "Неверный формат изображения",
@@ -869,15 +868,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -1186,6 +1176,9 @@
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
+  "noteSaveFailed": "Не удалось сохранить заметку. Ваш текст всё ещё здесь. Не закрывайте заметку и повторите попытку.",
+  "noteRefreshFailed": "Не удалось обновить заметку.",
+  "noteFileRemoveFailed": "Не удалось убрать файл.",
   "playAudio": "Воспроизвести аудио",
   "removeFile": "Удалить файл",
   "audioFileType": "Аудио",

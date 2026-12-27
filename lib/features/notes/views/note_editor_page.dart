@@ -73,6 +73,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/utils/error_kind.dart';
 
 import '../../chat/services/message_link_opener.dart';
 import '../../chat/services/voice_input_service.dart';
@@ -1011,13 +1012,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       if (result == NoteSaveResult.sessionChanged) {
         _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
         setState(() {});
-        _showError(e.toString());
+        _showError(AppLocalizations.of(context)!.noteSaveFailed);
       }
     }
   }
+
+  void _logFailure(String event, Object error, StackTrace stackTrace) =>
+      logErrorKind(event, error, stackTrace, scope: 'notes/editor');
 
   void _showError(String message) {
     if (!mounted) return;
@@ -2531,9 +2536,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       DebugLogger.error(
         'note-audio-share-failed',
         scope: 'notes/audio',
-        error: error,
         stackTrace: stackTrace,
-        data: {'id': item.id},
+        data: {'id': item.id, ...errorKind(error)},
       );
       if (mounted) _showError(l10n.errorMessage);
     }
@@ -2613,8 +2617,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           type: AdaptiveSnackBarType.warning,
         );
       }
-    } catch (e) {
-      if (mounted) _showError(e.toString());
+    } catch (error, stackTrace) {
+      _logFailure('note-refresh-failed', error, stackTrace);
+      if (mounted) {
+        _showError(AppLocalizations.of(context)!.noteRefreshFailed);
+      }
     }
   }
 
@@ -2741,8 +2748,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       } on NoteWriteDeniedException {
         // Access went away: the draft stays, and is not saved again.
         if (mounted) setState(_persistence.refuseWrite);
-      } catch (e) {
-        _showError(e.toString());
+      } catch (error, stackTrace) {
+        _logFailure('note-file-remove-failed', error, stackTrace);
+        _showError(l10n.noteFileRemoveFailed);
       }
     }
   }
@@ -2919,10 +2927,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _removingFile = false);
         }
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-file-remove-failed', error, stackTrace);
       if (mounted) {
         setState(() => _removingFile = false);
-        _showError(e.toString());
+        _showError(l10n.noteFileRemoveFailed);
       }
     } finally {
       _removingFile = false;

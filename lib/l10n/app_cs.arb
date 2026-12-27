@@ -728,16 +728,6 @@
       }
     }
   },
-  "failedToLoadImage": "Obrázek se nepodařilo načíst: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Neplatný formát datové URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -2691,6 +2681,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "Poznámku se nepodařilo uložit. Váš text tu stále je. Nechte poznámku otevřenou a zkuste to znovu.",
+  "noteRefreshFailed": "Poznámku se nepodařilo obnovit.",
+  "noteFileRemoveFailed": "Soubor se nepodařilo odebrat.",
   "playAudio": "Přehrát zvuk",
   "@playAudio": {
     "description": "Tooltip for audio play button."

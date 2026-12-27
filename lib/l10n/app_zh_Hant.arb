@@ -183,7 +183,6 @@
   "apiUnavailable": "API 服務不可用",
   "unableToLoadImage": "無法加載圖像",
   "notAnImageFile": "不是圖像文件：{fileName}",
-  "failedToLoadImage": "無法加載圖像：{error}",
   "invalidDataUrl": "無效的數據 URL 格式",
   "failedToDecodeImage": "無法解碼圖像",
   "invalidImageFormat": "無效的圖像格式",
@@ -863,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -1181,6 +1171,9 @@
   "recordingFailed": "錄音失敗",
   "removeFileConfirm": "從筆記中移除此檔案？",
   "fileRemoved": "檔案已移除",
+  "noteSaveFailed": "無法儲存此筆記。你的文字仍在這裡。請讓筆記保持開啟，然後再試一次。",
+  "noteRefreshFailed": "無法重新整理筆記。",
+  "noteFileRemoveFailed": "無法移除檔案。",
   "playAudio": "播放音訊",
   "removeFile": "移除檔案",
   "audioFileType": "音訊",
