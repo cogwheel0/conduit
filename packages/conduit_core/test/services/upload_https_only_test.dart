@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -17,13 +21,22 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import '../support/on_fake_time.dart';
+
 /// A server saved with http that sends each request on to https, while it
 /// [redirects].
 final class _Server implements HttpClientAdapter {
   bool redirects = true;
+  bool reachable = true;
 
   /// Where it sends a request instead of on to the same address at https.
   String? signIn;
+
+  /// The paths it answers at http itself, whatever else it sends on.
+  final direct = <String>{};
+
+  /// Held back until told: the answers to reads, by their path.
+  final held = <String, Completer<void>>{};
 
   /// How often a file's bytes went out, and to which addresses.
   final files = <Uri>[];
@@ -34,11 +47,16 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (!reachable) throw const SocketException('No route to host');
     if (options.data case FormData(files: [_, ...])) {
       await requestStream?.drain<void>();
       files.add(options.uri);
     }
-    final sentOn = redirects && options.uri.isScheme('http');
+    final sentOn =
+        redirects &&
+        options.uri.isScheme('http') &&
+        !direct.contains(options.uri.path);
+    await held[options.uri.path]?.future;
     return ResponseBody.fromString(
       sentOn ? '' : '{"id":"file-1","text":"high water"}',
       sentOn ? 301 : 200,
@@ -61,6 +79,8 @@ void main() {
   late File file;
 
   setUp(() async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
     server = _Server();
     api = ApiService(
       serverConfig: const ServerConfig(
@@ -105,6 +125,93 @@ void main() {
       check(server.files).length.equals(1);
     });
   }
+
+  LibreChatHttpClient libreChatClient([
+    ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+  ]) {
+    final client = LibreChatHttpClient(
+      server: LibreChatServer(
+        baseUrl: 'http://chat.example',
+        tailscaleRouting: routing,
+      ),
+      adapter: server,
+    );
+    addTearDown(client.close);
+    return client;
+  }
+
+  test('a file stays with another client of the same server: its account was '
+      'saved again, or its routing changed', () async {
+    final before = libreChatClient();
+    await _failureOf(() => before.dio.get<dynamic>('/api/config'));
+    before.close();
+    for (final routing in ServerTailscaleRouting.values) {
+      final after = LibreChatApiService(libreChatClient(routing));
+      final error = await _failureOf(() => _upload(after));
+      check(
+        because: routing.name,
+        classifyUploadFailure(error!),
+      ).equals(UploadFailureKind.needsHttps);
+    }
+    check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+    check(server.files).isEmpty();
+  });
+
+  test('a file whose own address is sent on stays, though other addresses '
+      'are answered at http', () async {
+    server.direct.add('/api/v1/users/permissions');
+    check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+    for (var time = 0; time < 2; time++) {
+      await api.getUserPermissions();
+      check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+    }
+    // The first, before anything was known of the server.
+    check(server.files).length.equals(1);
+  });
+
+  test('a file whose own address is answered at http goes, though others are '
+      'sent on', () async {
+    server.direct.add('/api/v1/files/');
+    await api.getUserPermissions();
+    check(await api.uploadFile(file.path, 'tides.txt')).equals('file-1');
+    check(server.files.single)
+        .equals(Uri.parse('http://chat.example/api/v1/files/'));
+  });
+
+  test('a file stays in whatever order the answers to earlier reads '
+      'come', () async {
+    for (var seed = 0; seed < 24; seed++) {
+      HttpsOnlyOrigins.debugReset();
+      final paths = [for (var i = 0; i < 5; i++) '/api/read-$i'];
+      server.direct
+        ..clear()
+        ..addAll(paths.skip(1));
+      for (final path in paths) {
+        server.held[path] = Completer();
+      }
+      final reads = {
+        for (final path in paths) path: api.dio.get<dynamic>(path),
+      };
+      for (final path in [...paths]..shuffle(Random(seed))) {
+        server.held[path]!.complete();
+        await reads[path];
+      }
+      check(
+        because: 'seed $seed',
+        failedForHttps(await _failureOf(ways['a file']!)),
+      ).isTrue();
+    }
+    check(server.files).isEmpty();
+  });
+
+  test('a file stays, to be tried again, when the server can no longer be '
+      'reached', () async {
+    await api.getUserPermissions();
+    server.reachable = false;
+    final error = await _failureOf(ways['a file']!);
+    check(classifyUploadFailure(error!)).equals(UploadFailureKind.offline);
+    check(server.files).isEmpty();
+  });
 
   test('a file goes once the server answers at http itself', () async {
     await api.getUserPermissions();
@@ -212,71 +319,69 @@ void main() {
     }
   });
 
-  test('the queue gives up after one try, and says why', () async {
-    final database = AppDatabase(NativeDatabase.memory());
-    addTearDown(database.close);
-    var tries = 0;
-    var offline = true;
-    var now = DateTime(2026);
-    Future<AttachmentUploadQueue> open() async {
-      final queue = AttachmentUploadQueue(now: () => now);
-      addTearDown(queue.dispose);
-      await queue.initialize(
-        onUpload: (path, name, {cancelToken}) {
-          tries++;
-          if (offline) {
-            throw DioException.connectionError(
-              requestOptions: RequestOptions(path: path),
-              reason: 'offline',
-            );
-          }
-          return api.uploadFile(path, name, cancelToken: cancelToken);
-        },
-        database: () => database,
+  test('the queue gives up after one try, and says why', () {
+    onFakeTime(() async {
+      final database = AppDatabase(NativeDatabase.memory());
+      var tries = 0;
+      var offline = true;
+      Future<AttachmentUploadQueue> open() async {
+        final queue = AttachmentUploadQueue(now: clock.now);
+        await queue.initialize(
+          onUpload: (path, name, {cancelToken}) {
+            tries++;
+            if (offline) {
+              throw DioException.connectionError(
+                requestOptions: RequestOptions(path: path),
+                reason: 'offline',
+              );
+            }
+            return api.uploadFileBytes(name, [1]);
+          },
+          database: () => database,
+        );
+        return queue;
+      }
+
+      final queue = await open();
+      // Failed for good, or put off for another try.
+      Future<void> ended(String? before) => queue.queueStream.firstWhere(
+        (files) => files.any(
+          (file) =>
+              file.lastError != null &&
+              file.lastError != before &&
+              file.status != QueuedAttachmentStatus.uploading,
+        ),
       );
-      return queue;
-    }
+      final putOff = ended(null);
+      await queue.enqueueOrJoin(
+        filePath: file.path,
+        fileName: 'tides.txt',
+        fileSize: 10,
+      );
+      // Added, a file is tried without being asked for: until that try ended.
+      await putOff;
+      check(queue.queue.single.nextRetryAt).isNotNull();
 
-    final queue = await open();
-    // Failed for good, or put off for another try.
-    Future<void> ended(String? before) => queue.queueStream.firstWhere(
-      (files) => files.any(
-        (file) =>
-            file.lastError != null &&
-            file.lastError != before &&
-            file.status != QueuedAttachmentStatus.uploading,
-      ),
-    );
-    final putOff = ended(null);
-    await queue.enqueueOrJoin(
-      filePath: file.path,
-      fileName: 'tides.txt',
-      fileSize: 10,
-    );
-    // Added, a file is tried without being asked for: until that try ended.
-    await putOff;
-    check(queue.queue.single.nextRetryAt).isNotNull();
+      // Its own timer tries it again, once.
+      offline = false;
+      await ended(queue.queue.single.lastError);
+      await Future<void>.delayed(const Duration(minutes: 30));
+      check(tries).equals(2);
+      void says(AttachmentUploadQueue queue) => check(queue.queue.single)
+        ..has((it) => it.status, 'status').equals(QueuedAttachmentStatus.failed)
+        ..has((it) => it.lastError, 'lastError').equals(kHttpsOnlyError)
+        ..has((it) => it.nextRetryAt, 'nextRetryAt').isNull();
+      says(queue);
 
-    offline = false;
-    final gaveUp = ended(queue.queue.single.lastError);
-    now = now.add(const Duration(hours: 1));
-    await queue.processQueue();
-    await gaveUp;
-    now = now.add(const Duration(hours: 1));
-    await queue.processQueue();
-    check(tries).equals(2);
-    void says(AttachmentUploadQueue queue) => check(queue.queue.single)
-      ..has((it) => it.status, 'status').equals(QueuedAttachmentStatus.failed)
-      ..has((it) => it.lastError, 'lastError').equals(kHttpsOnlyError)
-      ..has((it) => it.nextRetryAt, 'nextRetryAt').isNull();
-    says(queue);
-
-    // Started again, the app still knows why, and does not try again.
-    queue.dispose();
-    final reopened = await open();
-    await reopened.processQueue();
-    says(reopened);
-    check(tries).equals(2);
+      // Started again, the app still knows why, and does not try again.
+      queue.dispose();
+      final reopened = await open();
+      await reopened.processQueue();
+      says(reopened);
+      check(tries).equals(2);
+      reopened.dispose();
+      await database.close();
+    });
   });
 }
 

@@ -129,27 +129,46 @@ Uri sameOriginRedirectStart(RequestOptions options) {
   return (start is String ? Uri.tryParse(start) : null) ?? options.uri;
 }
 
+/// The http origins seen sending a request on to https, for every client there
+/// is and will be: an account saved again, or routed another way, gets a new
+/// client, and its server is the same.
+abstract final class HttpsOnlyOrigins {
+  static final Set<String> _seen = {};
+
+  static void debugReset() => _seen.clear();
+}
+
 /// Replays only credential-safe, idempotent redirects surfaced by Dio.
 ///
-/// It also holds back a file for each origin that sent the app on to https and
-/// has not answered at http since: no file follows there, and each try would
-/// leave unencrypted.
+/// It also asks before it sends a file to one of [HttpsOnlyOrigins] at http: no
+/// file follows on to https, and each try would leave unencrypted.
 final class SameOriginRedirectInterceptor extends Interceptor {
   SameOriginRedirectInterceptor(this.dio, {required this.prepareReplay});
 
   final Dio dio;
   final void Function(RequestOptions options) prepareReplay;
 
-  /// The http origins that sent a request on to https, until they answer one.
-  final _sendOnToHttps = <String>{};
+  static const _questionTimeout = Duration(seconds: 20);
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
     final data = options.data;
     if (data is! FormData ||
         data.files.isEmpty ||
         !options.uri.isScheme('http') ||
-        !_sendOnToHttps.contains(options.uri.origin)) {
+        !HttpsOnlyOrigins._seen.contains(options.uri.origin)) {
+      return handler.next(options);
+    }
+    final Response<void> answer;
+    try {
+      answer = await _answerWithoutFile(options);
+    } on DioException catch (error) {
+      return handler.reject(error.copyWith(requestOptions: options));
+    }
+    if (!_redirectStatusCodes.contains(answer.statusCode)) {
       return handler.next(options);
     }
     // As the server would answer it.
@@ -170,22 +189,44 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     );
   }
 
+  /// What the address of [upload] answers now, asked with nothing in it. Only
+  /// that says where the file would go: another address may be sent on while
+  /// this one is not, or the other way round, and an answer still under way may
+  /// be out of date.
+  Future<Response<void>> _answerWithoutFile(RequestOptions upload) {
+    final question =
+        upload.copyWith(
+            method: 'HEAD',
+            headers: {
+              for (final MapEntry(:key, :value) in upload.headers.entries)
+                if (!key.toLowerCase().startsWith('content-')) key: value,
+            },
+            responseType: ResponseType.plain,
+            sendTimeout: _questionTimeout,
+            receiveTimeout: _questionTimeout,
+            followRedirects: false,
+            validateStatus: (_) => true,
+          )
+          ..data = null
+          ..onSendProgress = null;
+    // Past the interceptors: nothing is renewed, replayed or told of it.
+    return (Dio()..httpClientAdapter = dio.httpClientAdapter).fetch<void>(
+      question,
+    );
+  }
+
   @override
   void onResponse(
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) {
-    _answered(response);
+    _noteSentOn(response);
     handler.next(response);
   }
 
-  void _answered(Response<dynamic> response) {
-    final asked = response.requestOptions.uri;
-    if (!asked.isScheme('http')) return;
+  void _noteSentOn(Response<dynamic> response) {
     if (redirectsToHttps(response)) {
-      _sendOnToHttps.add(asked.origin);
-    } else if (!_redirectStatusCodes.contains(response.statusCode)) {
-      _sendOnToHttps.remove(asked.origin);
+      HttpsOnlyOrigins._seen.add(response.requestOptions.uri.origin);
     }
   }
 
@@ -195,7 +236,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final response = err.response;
-    if (response != null) _answered(response);
+    if (response != null) _noteSentOn(response);
     final redirectedOptions = response == null
         ? null
         : nextSameOriginRedirectRequest(

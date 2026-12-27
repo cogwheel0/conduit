@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart' show BoolChecks, CoreChecks, check;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -832,7 +833,7 @@ void main() {
       uploadRetryArgs(dio(DioExceptionType.badResponse), 4)['retry'],
       'exhausted',
     );
-    expect(refused, isNot(contains('httpsOnly')));
+    check(refused.containsKey('httpsOnly')).isFalse();
 
     // Sent on from http to https, a file is not tried a second time.
     final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
@@ -850,15 +851,14 @@ void main() {
       ),
       1,
     );
-    expect(needsHttps['retry'], 'exhausted');
-    expect(needsHttps['httpsOnly'], 'true');
-    expect(
+    check(needsHttps['retry']).equals('exhausted');
+    check(needsHttps['httpsOnly']).equals('true');
+    check(
       uploadRetryArgs(
         const LibreChatApiException(message: 'refused', needsHttps: true),
         1,
       )['retry'],
-      'exhausted',
-    );
+    ).equals('exhausted');
   });
 
   test("a draft asked for under one account is not the next one's", () async {
