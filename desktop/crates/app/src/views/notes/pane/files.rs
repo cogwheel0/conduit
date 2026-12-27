@@ -74,18 +74,7 @@ impl NotePane {
                 } else {
                     OpenWith::QuickLook
                 };
-                let task = open_attachment(file, &link.name, how, cx);
-                let toasts = self.stores.toasts.clone();
-                cx.spawn(async move |_, cx: &mut AsyncApp| {
-                    if let Err(e) = task.await {
-                        log::warn!("opening a note's file: {e}");
-                        cx.update(|cx| {
-                            let text = cx.l10n().desktop_file_open_failed();
-                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                        });
-                    }
-                })
-                .detach();
+                crate::views::held_file::open(&self.stores, file, &link.name, "", how, window, cx);
             }
             FileAction::Download => self.download(file, link.name, cx),
             FileAction::Transcribe => self.transcribe(file, link, cx),

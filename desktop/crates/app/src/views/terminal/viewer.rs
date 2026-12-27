@@ -32,6 +32,8 @@ use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
+use crate::stores::files::FileRef;
+use crate::views::linked_file;
 use crate::views::sheet::{self, SheetBody};
 
 /// What a read file is shown as.
@@ -209,8 +211,10 @@ pub fn show(
         // Download… takes this very file, wherever the shell has gone since;
         // one that isn't known, none.
         let of = Source {
-            handle: handle.clone(),
-            path: content.path.clone(),
+            at: At::Terminal {
+                handle: handle.clone(),
+                path: content.path.clone(),
+            },
             began: until.began,
         };
         let bytes = content
@@ -277,10 +281,54 @@ pub fn show(
 
 /// Where a sheet's file is, for its Download….
 struct Source {
-    handle: String,
-    /// The file that was read, where the terminal said which.
-    path: Option<String>,
+    at: At,
     began: InSession,
+}
+
+#[derive(Clone)]
+enum At {
+    Terminal {
+        handle: String,
+        /// The file that was read, where the terminal said which.
+        path: Option<String>,
+    },
+    /// A file the account's server holds, under the name it has there.
+    Held(FileRef, String),
+}
+
+impl Source {
+    fn path(&self) -> Option<&str> {
+        match &self.at {
+            At::Terminal { path, .. } => path.as_deref(),
+            At::Held(..) => None,
+        }
+    }
+
+    fn known(&self) -> bool {
+        self.path().is_some() || matches!(self.at, At::Held(..))
+    }
+}
+
+/// A file the account's server holds, read to be shown.
+pub struct Held {
+    pub file: FileRef,
+    pub name: String,
+    /// None: it can only be downloaded.
+    pub text: Option<String>,
+    /// An HTML file's, which is shown as a page.
+    pub html: Option<TerminalHtmlFile>,
+}
+
+/// Shows `held` in a sheet, as a terminal's file.
+pub fn show_held(stores: Stores, held: Held, until: Until, window: &mut Window, cx: &mut App) {
+    let name = undisguised_name(&held.name);
+    let of = Source {
+        at: At::Held(held.file, held.name),
+        began: until.began,
+    };
+    sheet::open(window, 640., cx, move |window, cx| {
+        FileSheet::new(stores, of, name, held.text, held.html, window, cx)
+    });
 }
 
 /// The last line, for a test to find.
@@ -532,22 +580,27 @@ impl SheetBody for FileSheet {
             "terminal-file-download",
             format!("{}\u{2026}", l.download()),
         )
-        .disabled(self.of.path.is_none() || !self.of.began.lasts(cx))
+        .disabled(!self.of.known() || !self.of.began.lasts(cx))
         .on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
-                let Some((stores, handle, Some(path), began)) = view
-                    .update(cx, |v, cx| {
-                        v.done(cx);
-                        let of = &v.of;
-                        let (handle, path) = (of.handle.clone(), of.path.clone());
-                        (v.stores.clone(), handle, path, of.began.clone())
-                    })
-                    .ok()
-                else {
+                let Ok((stores, at, began)) = view.update(cx, |v, cx| {
+                    v.done(cx);
+                    (v.stores.clone(), v.of.at.clone(), v.of.began.clone())
+                }) else {
                     return;
                 };
-                files::download(stores, handle, path, began, cx);
+                match at {
+                    At::Terminal { handle, path } => {
+                        if let Some(path) = path {
+                            files::download(stores, handle, path, began, cx);
+                        }
+                    }
+                    At::Held(file, name) => {
+                        let asked = linked_file::Asked::new(&stores, cx);
+                        linked_file::save(asked, file, name, cx)
+                    }
+                }
             }
         }));
         let copy = self.lines.as_ref().map(|_| {
@@ -634,7 +687,7 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(self.name.clone())),
             )
-            .children(self.of.path.as_deref().map(|path| {
+            .children(self.of.path().map(|path| {
                 div()
                     .text_size(px(m.small))
                     .font_family(mono_font())
@@ -677,7 +730,7 @@ mod tests {
             vcx.run_until_parked();
             vcx.update(|_, cx| {
                 let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
-                assert_eq!(sheet.read(cx).of.path.as_deref(), read);
+                assert_eq!(sheet.read(cx).of.path(), read);
                 assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
                 sheet::dismiss(cx);
             });
@@ -773,8 +826,10 @@ mod tests {
         let shown = text.clone();
         let (sheet, vcx) = cx.add_window_view(move |window, cx| {
             let of = Source {
-                handle: "h1".into(),
-                path: None,
+                at: At::Terminal {
+                    handle: "h1".into(),
+                    path: None,
+                },
                 began: InSession::now(&stores.accounts, cx),
             };
             FileSheet::new(
@@ -828,8 +883,10 @@ mod tests {
             let stores = stores.clone();
             let (_, vcx) = cx.add_window_view(move |window, cx| {
                 let of = Source {
-                    handle: "h1".into(),
-                    path: None,
+                    at: At::Terminal {
+                        handle: "h1".into(),
+                        path: None,
+                    },
                     began: InSession::now(&stores.accounts, cx),
                 };
                 FileSheet::new(stores, of, "tides.txt".into(), Some(text), None, window, cx)
@@ -914,8 +971,10 @@ mod tests {
             stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
             let sheet = vcx.update(|window, cx| {
                 let of = Source {
-                    handle: "h1".into(),
-                    path: None,
+                    at: At::Terminal {
+                        handle: "h1".into(),
+                        path: None,
+                    },
                     began: InSession::now(&stores.accounts, cx),
                 };
                 let (name, text) = ("tides.html".into(), "<p>High water</p>".into());

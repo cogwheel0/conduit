@@ -71,7 +71,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::dictation::{DictationEvent, DictationStore, Phase as DictationPhase};
-use crate::stores::files::{FileRef, OpenWith, open_attachment, stage_file};
+use crate::stores::files::{FileRef, OpenWith, stage_file};
 use crate::stores::rpc::Rpc;
 use crate::voice::InputOverride;
 

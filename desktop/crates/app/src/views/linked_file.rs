@@ -73,7 +73,7 @@ pub struct Asked {
 }
 
 impl Asked {
-    fn new(stores: &Stores, cx: &mut App) -> Self {
+    pub fn new(stores: &Stores, cx: &mut App) -> Self {
         Self {
             stores: stores.clone(),
             account: stores.accounts.read(cx).scope_key(),
@@ -207,7 +207,7 @@ fn open_in_its_app(asked: Asked, file: FileRef, name: String, cx: &mut App) {
 
 /// Asks where to, and saves there while the account is still in charge. A
 /// later click takes nothing from a place the user chose.
-fn save(asked: Asked, file: FileRef, name: String, cx: &mut App) {
+pub fn save(asked: Asked, file: FileRef, name: String, cx: &mut App) {
     let shown = crate::stores::files::safe_name(&name);
     let ask = cx.prompt_for_new_path(&conduit_daemon::paths::downloads(), Some(&shown));
     cx.spawn(async move |cx: &mut AsyncApp| {
