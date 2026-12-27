@@ -31,6 +31,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::sheet::{self, SheetBody};
+use crate::views::words;
 
 pub const WIDTH: f32 = 480.;
 
@@ -57,6 +58,8 @@ pub struct MembersSheet {
     pub search: Entity<InputState>,
     /// Add People: what the search found, and who is chosen.
     pub found: Vec<AccessPrincipal>,
+    /// The last search didn't reach the server.
+    find_failure: Option<String>,
     pub chosen: Vec<AccessPrincipal>,
     pub busy: bool,
     pub error: Option<String>,
@@ -103,6 +106,7 @@ impl MembersSheet {
             mode: Mode::Members,
             search,
             found: vec![],
+            find_failure: None,
             chosen: vec![],
             busy: false,
             error: None,
@@ -182,10 +186,16 @@ impl MembersSheet {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(list) => s.found = list.items,
-                        Err(e) => log::warn!("access.principals: {e}"),
-                    }
+                    s.find_failure =
+                        words::search_not_reached(&result, |kind| s.may_add(kind), cx.l10n());
+                    // Not the matches of the search before a failed one.
+                    s.found = match result {
+                        Ok(list) => list.items,
+                        Err(e) => {
+                            log::warn!("access.principals: {e}");
+                            vec![]
+                        }
+                    };
                     cx.notify();
                 });
             }),
@@ -198,12 +208,12 @@ impl MembersSheet {
             .is_some_and(|p| p.members.iter().any(|m| m.id == id))
     }
 
-    /// Whom the account may add: users, groups, as its rules say.
-    fn may_add(&self, principal: &AccessPrincipal) -> bool {
+    /// Whom the account may add: a `user`, a `group`, as its rules say.
+    fn may_add(&self, kind: &str) -> bool {
         let Some(page) = &self.page else {
             return false;
         };
-        match principal.r#type.as_str() {
+        match kind {
             "group" => page.allow_groups,
             _ => page.allow_users,
         }
@@ -445,7 +455,7 @@ impl MembersSheet {
         let r = t.roles;
         let m = t.metrics;
         let member = principal.r#type != "group" && self.is_member(&principal.id);
-        let allowed = self.may_add(principal) && !member;
+        let allowed = self.may_add(&principal.r#type) && !member;
         let chosen = self
             .chosen
             .iter()
@@ -698,6 +708,16 @@ impl Render for MembersSheet {
                 }
             },
             Mode::Adding => {
+                if let Some(failure) = &self.find_failure {
+                    list.push(
+                        crate::views::forms::form_error(
+                            "members-search-failure",
+                            failure.clone(),
+                            cx,
+                        )
+                        .into_any_element(),
+                    );
+                }
                 for principal in self.found.clone() {
                     list.push(self.principal_row(&principal, &l, cx));
                 }
@@ -755,5 +775,61 @@ impl Render for MembersSheet {
                     .gap(px(1.))
                     .children(list),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::sheet::bench::bench;
+
+    /// Add People: a search that fails offers nobody of the search before it
+    /// and says that the server wasn't reached; who is chosen stays chosen.
+    #[gpui_kit::test]
+    fn a_failed_search_offers_nobody_found_before(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::ChannelsMemberPage>(|_| {
+            Ok(serde_json::json!({
+                "channelId": "c1", "canManage": true, "allowUsers": true, "allowGroups": true
+            }))
+        });
+        let principal = |kind: &str, id: &str| AccessPrincipal {
+            r#type: kind.into(),
+            id: id.into(),
+            name: id.into(),
+            email: None,
+        };
+        vcx.update(|window, cx| open(stores, "c1".into(), window, cx));
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| sheet::current::<MembersSheet>(cx))
+            .expect("the sheet opens");
+        vcx.update(|window, cx| sheet.update(cx, |s, cx| s.start_adding(window, cx)));
+        vcx.run_until_parked();
+        sheet.update(vcx, |s, cx| s.toggle_chosen(principal("user", "noor"), cx));
+        let away = L10n::new("en").desktop_couldnt_reach_server();
+        let error = |code: &str| Err(conduit_daemon::protocol::error(code, "x"));
+        let found = |id: &str, not_reached: &[&str]| {
+            Ok(conduit_protocol::AccessPrincipals {
+                items: vec![principal("group", id)],
+                not_reached: not_reached.iter().map(|k| k.to_string()).collect(),
+            })
+        };
+        for (answer, offered, said) in [
+            (found("gardeners", &[]), vec!["gardeners"], None),
+            (error("net.connectionFailed"), vec![], Some(away.clone())),
+            (found("rowers", &["user"]), vec!["rowers"], Some(away)),
+            (error("net.serverError"), vec![], None),
+        ] {
+            daemon.once::<methods::AccessPrincipals>(answer);
+            sheet.update(vcx, |s, cx| s.find("ga".into(), cx));
+            vcx.run_until_parked();
+            sheet.read_with(vcx, |s, _| {
+                let ids: Vec<_> = s.found.iter().map(|p| p.id.as_str()).collect();
+                assert_eq!(ids, offered);
+                assert_eq!(s.find_failure, said);
+                assert_eq!(s.chosen[0].id, "noor");
+            });
+        }
     }
 }

@@ -17,6 +17,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -155,9 +156,8 @@ void main() {
     api.grants = <Map<String, dynamic>>[
       {'principal_type': 'user', 'principal_id': 'kept', 'permission': 'read'},
     ];
-    final reading = AccessService(
-      container,
-    ).get(const AccessRef(kind: AccessResourceKind.chat, id: 'chat-1'));
+    final reading = AccessService(container)
+        .get(const AccessRef(kind: AccessResourceKind.chat, id: 'chat-1'));
     await asked.future;
     // Another account signs in while the names are looked up.
     epoch = Object();
@@ -202,23 +202,79 @@ void main() {
     }
   });
 
-  test('people found for one account are never shown to the next', () async {
-    final container = containerWith();
-    final groups = Completer<List<WorkspacePrincipalPreview>>();
-    api.groups = () => groups.future;
-    final found = AccessService(container)
-        .principals(const AccessPrincipalQuery(query: ''));
-    epoch = Object();
-    container.invalidate(openWebUiAuthSessionEpochProvider);
-    groups.complete(const <WorkspacePrincipalPreview>[
-      WorkspacePrincipalPreview(
-        id: 'team',
-        type: WorkspacePrincipalType.group,
-        name: 'Team',
-      ),
-    ]);
-    await expectLater(found, refused(ConduitErrorCodes.sessionExpired));
+  const team = WorkspacePrincipalPreview(
+    id: 'team',
+    type: WorkspacePrincipalType.group,
+    name: 'Robin\'s team',
+  );
+  const robin = WorkspacePrincipalPreview(
+    id: 'robin',
+    type: WorkspacePrincipalType.user,
+    name: 'Robin',
+  );
+  Never away() => throw DioException.connectionError(
+    requestOptions: RequestOptions(path: '/x'),
+    reason: 'away',
+  );
+
+  test('one lookup not reached leaves what the other found', () async {
+    final access = AccessService(containerWith());
+    // Who was found, and which lookup got no answer.
+    Future<String> found(String query) async {
+      final answer = await access.principals(
+        AccessPrincipalQuery(query: query),
+      );
+      final ids = answer.items.map((p) => p.id).join(' ');
+      return '$ids, away: ${answer.notReached.join(' ')}';
+    }
+
+    api
+      ..groups = (() async => away())
+      ..users = () async => const [robin];
+    expect(await found('robin'), 'robin, away: group');
+    // Groups alone are asked for.
+    await expectLater(found(''), refused(ConduitErrorCodes.connectionFailed));
+
+    api
+      ..groups = (() async => const [team])
+      ..users = () async => away();
+    expect(await found('robin'), 'team, away: user');
+    expect(await found(''), 'team, away: ');
+
+    // An account that may not search people is no server away.
+    api.users = () async => throw StateError('refused');
+    expect(await found('robin'), 'team, away: ');
   });
+
+  test(
+    'people found for one account, or not, are never told to the next',
+    () async {
+      for (final failed in [false, true]) {
+        final container = containerWith();
+        final groups = Completer<List<WorkspacePrincipalPreview>>();
+        api.groups = () => groups.future;
+        final found = AccessService(container)
+            .principals(const AccessPrincipalQuery(query: ''));
+        epoch = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        if (failed) {
+          groups.completeError(
+            DioException.connectionError(
+              requestOptions: RequestOptions(path: '/x'),
+              reason: 'away',
+            ),
+          );
+        } else {
+          groups.complete(const [team]);
+        }
+        await expectLater(
+          found,
+          refused(ConduitErrorCodes.sessionExpired),
+          reason: 'failed: $failed',
+        );
+      }
+    },
+  );
 }
 
 /// The account's server, answered from memory.
@@ -228,6 +284,8 @@ final class _Api extends ApiService {
   var grants = <Map<String, dynamic>>[];
   final written = <List<Map<String, dynamic>>>[];
   Future<List<WorkspacePrincipalPreview>> Function() groups = () async =>
+      const <WorkspacePrincipalPreview>[];
+  Future<List<WorkspacePrincipalPreview>> Function() users = () async =>
       const <WorkspacePrincipalPreview>[];
 
   @override
@@ -250,4 +308,15 @@ final class _Api extends ApiService {
   Future<List<WorkspacePrincipalPreview>> getWorkspaceGroups({
     ApiAuthSnapshot? authSnapshot,
   }) => groups();
+
+  @override
+  Future<WorkspacePagedResponse<WorkspacePrincipalPreview>>
+  searchWorkspaceUsers(
+    String query, {
+    int page = 1,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final items = await users();
+    return WorkspacePagedResponse(items: items, total: items.length);
+  }
 }

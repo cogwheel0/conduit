@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Why a copy of a chat (a branch, a shared chat's clone) was not made. A
+/// change still on its way to the server is told by its own reason.
+pub fn copy_refusal(e: &RpcError) -> Option<&str> {
+    match e.args.get("reason").map(String::as_str) {
+        Some("offline") => Some("offline"),
+        _ if e.code == conduit_protocol::ErrorCode::ConnectionFailed => Some("notReached"),
+        reason => reason,
+    }
+}
+
 impl ChatStore {
     /// How many messages deleting `ids` removes (the answers to a question
     /// go with it), for the confirmation; nothing is deleted.
@@ -66,10 +76,7 @@ impl ChatStore {
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
                 Ok(forked) => Some(forked),
                 Err(mut e) => {
-                    // A change still on its way there is told by its reason.
-                    if e.code == conduit_protocol::ErrorCode::ConnectionFailed
-                        && e.args.get("reason").is_none_or(|r| r != "offline")
-                    {
+                    if copy_refusal(&e) == Some("notReached") {
                         e.args.insert("reason".into(), "notReached".into());
                     }
                     let _ = this.update(cx, |s, cx| s.failed(ChatAction::Fork, &e, cx));

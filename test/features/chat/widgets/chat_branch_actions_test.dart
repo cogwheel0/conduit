@@ -720,7 +720,8 @@ void main() {
       'meta': <String, dynamic>{'forked_from': 'c1'},
     };
 
-    Future<void> tapFork(WidgetTester tester) async {
+    /// With [until], goes on as soon as that is on screen.
+    Future<void> tapFork(WidgetTester tester, {Finder? until}) async {
       if (action(_en.chatBranchForkChat).evaluate().isEmpty) {
         await tester.tap(
           find.byKey(const ValueKey('assistant-response-overflow-button')).last,
@@ -730,7 +731,13 @@ void main() {
       } else {
         await tester.tap(action(_en.chatBranchForkChat).last);
       }
-      await settle(tester);
+      if (until == null) return settle(tester);
+      for (var turn = 0; turn < 500 && until.evaluate().isEmpty; turn++) {
+        // One turn of the real event loop, which the database needs.
+        await tester.runAsync(() => Future<void>(() {}));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
     }
 
     testWidgets('with Advanced off, sends the shown message once and opens '
@@ -749,41 +756,32 @@ void main() {
       expect(stored!.title, 'Branches (fork)');
     });
 
-    testWidgets('a refusal is explained and nothing is cloned or opened', (
-      tester,
-    ) async {
-      api.forkError = DioException(
-        requestOptions: RequestOptions(path: '/x'),
-        response: Response<Object?>(
-          requestOptions: RequestOptions(path: '/x'),
-          statusCode: 409,
-        ),
-      );
-      final c = await open(tester);
+    for (final (what, status, said) in [
+      ('a refusal is explained', 409, _en.chatBranchWaitForResponse),
+      ('a server not reached is named', null, _en.unableToConnectServer),
+    ]) {
+      testWidgets('$what, and nothing is cloned or opened', (tester) async {
+        final asked = RequestOptions(path: '/x');
+        api.forkError = status == null
+            ? DioException.connectionError(requestOptions: asked, reason: 'x')
+            : DioException(
+                requestOptions: asked,
+                response: Response<Object?>(
+                  requestOptions: asked,
+                  statusCode: status,
+                ),
+              );
+        final c = await open(tester);
 
-      await tapFork(tester);
+        await tapFork(tester, until: find.text(said));
 
-      expect(find.text(_en.chatBranchWaitForResponse), findsOneWidget);
-      expect(find.text(_en.chatBranchForkOpened), findsNothing);
-      expect(api.forks, hasLength(1));
-      expect(api.clones, 0);
-      expect(c.read(activeConversationProvider)!.id, 'c1');
-    });
-
-    testWidgets('a server that was not reached is named as the reason', (
-      tester,
-    ) async {
-      api.forkError = DioException.connectionError(
-        requestOptions: RequestOptions(path: '/x'),
-        reason: 'away',
-      );
-      await open(tester);
-
-      await tapFork(tester);
-
-      expect(find.text(_en.unableToConnectServer), findsOneWidget);
-      expect(find.text(_en.chatForkFailed), findsNothing);
-    });
+        expect(find.text(said), findsOneWidget);
+        expect(find.text(_en.chatBranchForkOpened), findsNothing);
+        expect(api.forks, hasLength(1));
+        expect(api.clones, 0);
+        expect(c.read(activeConversationProvider)!.id, 'c1');
+      });
+    }
 
     testWidgets('is not offered to an account that may not import chats', (
       tester,

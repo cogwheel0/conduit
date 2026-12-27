@@ -34,6 +34,7 @@ use crate::stores::rpc::Rpc;
 use crate::views::forms;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
+use crate::views::words;
 
 /// The sheet's width.
 pub const WIDTH: f32 = 520.;
@@ -129,6 +130,8 @@ pub struct AccessSheet {
     picked_audience: Option<AccessAudience>,
     search: Entity<InputState>,
     pub results: Vec<AccessPrincipal>,
+    /// The last search didn't reach the server, for people or for groups.
+    pub search_failure: Option<String>,
     saving: bool,
     pub failure: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -172,6 +175,7 @@ impl AccessSheet {
             picked_audience: None,
             search,
             results: vec![],
+            search_failure: None,
             saving: false,
             failure: None,
             _subscriptions: subscriptions,
@@ -253,14 +257,8 @@ impl AccessSheet {
                     })
                     .await;
                 let _ = this.update(cx, |s, cx| {
-                    // Not reached is not "nobody": said, unless something
-                    // else is.
-                    if let Err(e) = &result
-                        && e.code == conduit_protocol::ErrorCode::ConnectionFailed
-                        && s.failure.is_none()
-                    {
-                        s.failure = Some(failure_text(e, &cx.l10n().clone()));
-                    }
+                    s.search_failure =
+                        words::search_not_reached(&result, |kind| s.may_grant(kind), cx.l10n());
                     s.results = result.map(|r| r.items).unwrap_or_default();
                     cx.notify();
                 });
@@ -280,11 +278,10 @@ impl AccessSheet {
         self.can_edit() && !self.saving && self.is_dirty()
     }
 
-    /// Whether the server lets this account give `principal` access: users
-    /// and groups each as it allows.
-    fn may_grant(&self, principal: &AccessPrincipal) -> bool {
+    /// Whether the server lets this account give a `user` or a `group` access.
+    fn may_grant(&self, kind: &str) -> bool {
         self.state.as_ref().is_some_and(|s| {
-            if principal.r#type == "group" {
+            if kind == "group" {
                 s.allow_groups
             } else {
                 s.allow_users
@@ -311,7 +308,7 @@ impl AccessSheet {
         cx: &mut Context<Self>,
     ) {
         if !self.may_add()
-            || !self.may_grant(principal)
+            || !self.may_grant(&principal.r#type)
             || self
                 .grants
                 .iter()
@@ -532,13 +529,14 @@ impl AccessSheet {
         let shown: Vec<_> = self
             .results
             .iter()
-            .filter(|p| !taken(p) && self.may_grant(p))
+            .filter(|p| !taken(p) && self.may_grant(&p.r#type))
             .take(8)
             .cloned()
             .collect();
         let query = self.search.read(cx).value().trim().to_string();
         if shown.is_empty() {
-            return if query.is_empty() {
+            // Not reached is not "nobody".
+            return if query.is_empty() || self.search_failure.is_some() {
                 vec![]
             } else {
                 vec![
@@ -887,6 +885,9 @@ impl Render for AccessSheet {
                             ))
                             .into_any_element(),
                     ];
+                    add.extend(self.search_failure.clone().map(|failure| {
+                        forms::form_error("access-search-failure", failure, cx).into_any_element()
+                    }));
                     add.extend(self.results_rows(&l10n, cx));
                     body.push(grouped_section(None, add, None, cx).into_any_element());
                 }
@@ -1100,9 +1101,9 @@ mod tests {
         assert_eq!(kept.get(), 0, "the Quit answered No came back");
     }
 
-    /// A server that isn't reached is named, also by a search for people.
-    #[gpui_kit::test]
-    fn a_server_not_reached_is_named(cx: &mut gpui_kit::TestAppContext) {
+    /// A server that isn't reached is named.
+    #[test]
+    fn a_server_not_reached_is_named() {
         let l10n = crate::l10n::L10n::new("en");
         let error = |code: &str| conduit_daemon::protocol::error(code, "x");
         assert_eq!(
@@ -1113,25 +1114,51 @@ mod tests {
             failure_text(&error("net.serverError"), &l10n),
             l10n.error_message()
         );
+    }
+
+    /// A search that didn't reach the server says so in place of "nobody",
+    /// beside what the other lookup found, until one that did. The failed Save
+    /// stays told throughout. This account may add no groups: a lookup of
+    /// theirs that failed is nothing to say.
+    #[gpui_kit::test]
+    fn a_search_not_reached_is_said_until_one_that_is(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, sheet, held, vcx) = saving_robin(cx, true);
         drop(held);
         settle(vcx);
-        for (code, said) in [
-            ("net.serverError", None),
-            (
-                "net.connectionFailed",
-                Some(l10n.desktop_couldnt_reach_server()),
-            ),
+        let saved = sheet.read_with(vcx, |s, _| s.failure.clone());
+        assert!(saved.is_some());
+        let search = sheet.read_with(vcx, |s, _| s.search.clone());
+        vcx.update(|window, cx| search.update(cx, |s, cx| s.set_value("mira", window, cx)));
+        let error = |code: &str| Err(conduit_daemon::protocol::error(code, "x"));
+        let found = |items: Vec<AccessPrincipal>, not_reached: &[&str]| {
+            Ok(conduit_protocol::AccessPrincipals {
+                items,
+                not_reached: not_reached.iter().map(|k| k.to_string()).collect(),
+            })
+        };
+        let mira = || vec![principal("user", "mira")];
+        for (answer, said, rows) in [
+            (error("net.connectionFailed"), true, 0),
+            (found(vec![], &[]), false, 1),
+            (found(vec![], &["user"]), true, 0),
+            (error("net.serverError"), false, 1),
+            (found(mira(), &["user"]), true, 1),
+            (found(mira(), &["group"]), false, 1),
         ] {
-            sheet.update(vcx, |s, _| s.failure = None);
-            daemon.once::<methods::AccessPrincipals>(Err(error(code)));
-            sheet.update(vcx, |s, cx| s.find("robin".into(), cx));
+            let case = format!("{answer:?}");
+            daemon.once::<methods::AccessPrincipals>(answer);
+            sheet.update(vcx, |s, cx| s.find("mira".into(), cx));
             settle(vcx);
-            assert_eq!(
-                sheet.read_with(vcx, |s, _| s.failure.clone()),
-                said,
-                "{code}"
-            );
+            sheet.update(vcx, |s, cx| {
+                let l10n = cx.l10n().clone();
+                assert_eq!(
+                    s.search_failure,
+                    said.then(|| l10n.desktop_couldnt_reach_server()),
+                    "{case}"
+                );
+                assert_eq!(s.results_rows(&l10n, cx).len(), rows, "{case}");
+                assert_eq!(s.failure, saved, "{case}");
+            });
         }
     }
 

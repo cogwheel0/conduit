@@ -80,6 +80,7 @@ mod queued_state;
 mod sending;
 pub use answer_group::{AnswerGroup, hover_moves};
 pub use earlier::EarlierMessages;
+pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;

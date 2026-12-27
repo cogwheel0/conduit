@@ -34,9 +34,9 @@ bool userMessageMayHaveVersions(ChatMessage message) =>
 /// What the user is told when a branch operation did not happen.
 String chatBranchFailureMessage(
   AppLocalizations l10n,
-  ChatBranchFailure failure,
+  ChatBranchException error,
 ) {
-  switch (failure) {
+  switch (error.reason) {
     case ChatBranchFailure.responseRunning:
     case ChatBranchFailure.forkConflict:
       return l10n.chatBranchWaitForResponse;
@@ -58,7 +58,7 @@ String chatBranchFailureMessage(
     case ChatBranchFailure.forkUnsupported:
       return l10n.chatForkUnsupported;
     case ChatBranchFailure.forkFailed:
-      return l10n.chatForkFailed;
+      return failedOrNotReached(l10n, error, l10n.chatForkFailed);
   }
 }
 
@@ -196,7 +196,7 @@ Future<void> _continueFromOpening(
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,
-      message: chatBranchFailureMessage(l10n, error.reason),
+      message: chatBranchFailureMessage(l10n, error),
       type: AdaptiveSnackBarType.error,
     );
   }
@@ -292,10 +292,7 @@ Future<void> forkChatFromMessage(
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,
-      // Offline says to go online, which is more.
-      message: error.reason == ChatBranchFailure.forkFailed
-          ? failedOrNotReached(l10n, error, l10n.chatForkFailed)
-          : chatBranchFailureMessage(l10n, error.reason),
+      message: chatBranchFailureMessage(l10n, error),
       type: AdaptiveSnackBarType.error,
     );
   }
