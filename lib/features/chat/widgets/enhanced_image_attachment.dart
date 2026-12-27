@@ -23,6 +23,7 @@ import 'image_gallery_scope.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
+import 'package:conduit_core/utils/error_kind.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
     show isDrawableImageName;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -348,8 +349,9 @@ class _ImageAttachmentLoader {
         source: fileContent,
         svgHint: isSvgFile,
       );
-    } catch (error) {
-      final message = l10n.failedToLoadImage(error.toString());
+    } catch (error, stackTrace) {
+      _logImageFailure(error, stackTrace);
+      final message = l10n.unableToLoadImage;
       // File metadata/content requests can fail transiently. Return the error
       // to this mounted caller but leave the shared cache retryable on remount.
       return _ImageLoadResult(error: message, isSvg: false);
@@ -376,12 +378,10 @@ class _ImageAttachmentLoader {
         isSvg: isSvg,
       );
       return _ImageLoadResult(bytes: bytes, isSvg: isSvg);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      _logImageFailure(error, stackTrace);
       // Like a failed file request: shown to this caller, retried on remount.
-      return _ImageLoadResult(
-        error: l10n.failedToLoadImage(error.toString()),
-        isSvg: false,
-      );
+      return _ImageLoadResult(error: l10n.unableToLoadImage, isSvg: false);
     }
   }
 
@@ -1002,7 +1002,9 @@ class _EnhancedImageAttachmentState
               );
       },
       errorBuilder: (context, error, stackTrace) {
-        _errorMessage = error.toString();
+        // Built again while it shows: said once.
+        if (_errorMessage == null) _logImageFailure(error, stackTrace);
+        _errorMessage = AppLocalizations.of(context)!.unableToLoadImage;
         return _buildErrorState();
       },
     );
@@ -1030,8 +1032,9 @@ class _EnhancedImageAttachmentState
       cacheIdentity: networkCacheKey,
       placeholderBuilder: (context) => _buildSkeletonPlaceholder(),
       errorBuilder: (context, error, stackTrace) {
-        _errorMessage = AppLocalizations.of(context)!
-            .failedToLoadImage(error.toString());
+        // Built again while it shows: said once.
+        if (_errorMessage == null) _logImageFailure(error, stackTrace);
+        _errorMessage = AppLocalizations.of(context)!.unableToLoadImage;
         return _buildErrorState();
       },
     );
@@ -1227,3 +1230,6 @@ class _EnhancedImageAttachmentState
     }
   }
 }
+
+void _logImageFailure(Object error, StackTrace? stackTrace) =>
+    logErrorKind('image-load-failed', error, stackTrace, scope: 'chat/image');

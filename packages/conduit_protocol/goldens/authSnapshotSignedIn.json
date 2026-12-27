@@ -12,5 +12,6 @@
   },
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }

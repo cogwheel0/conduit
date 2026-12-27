@@ -39,6 +39,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 // Shaped like JWTs so the stored-token fast path accepts them.
@@ -251,6 +252,7 @@ final class SignOutDevice {
     HttpClientAdapter? openWebUi,
     bool settle = true,
     bool proxySignInShownInPlace = false,
+    List<Override> overrides = const [],
   }) async {
     HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
@@ -290,6 +292,7 @@ final class SignOutDevice {
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         databaseManagerProvider.overrideWithValue(_Databases()),
         cookieJarProvider.overrideWithValue(webView),
+        ...overrides,
       ],
     );
     _processes.add(container);

@@ -80,7 +80,7 @@ void main() {
       ],
       retry: (_, _) => null,
     );
-    container.read(apiAuthTokenMirrorProvider.notifier).set('token');
+    container.read(apiAuthTokenMirrorProvider.notifier).set('token', account: 'server-1');
     container.listen(apiServiceProvider, (_, api) {
       api?.dio.httpClientAdapter = network;
     }, fireImmediately: true);
