@@ -73,22 +73,6 @@ const int _stableNonTerminalRecoveryLimit = 3;
 
 final _plainContentUnescape = HtmlUnescape();
 
-// Consumes only the wrapper's own trailing newline: the broader `\s*` used
-// by comparable-body stripping (see semantic_details.dart) would eat
-// whitespace belonging to the answer, such as the indentation of a leading
-// indented code block. That is why this deliberately does NOT share
-// stripRenderedSemanticDetails.
-final _plainWrapperDetails = [
-  MarkupBlock(
-    RegExp(r'<details\b'),
-    hasAttributes: false,
-    holding: RegExp(
-      r'''\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["']''',
-    ),
-    closing: RegExp(r'</details>\n?'),
-  ),
-];
-
 /// Append-only text storage for transport streams.
 ///
 /// Socket events arrive much more frequently than visible UI commits. Keeping
@@ -940,7 +924,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   String initialPlainStreamingContent(String content) {
     var plain = content;
     if (plain.contains('<details')) {
-      plain = withoutBlocks(plain, _plainWrapperDetails);
+      plain = withoutBlocks(plain, wrapperDetailsBlocks);
     }
     return plain.contains('&') ? _plainContentUnescape.convert(plain) : plain;
   }
