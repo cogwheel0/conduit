@@ -1912,7 +1912,7 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let text = send_refusal::action_failure_text(
                                 *action,
                                 reason.as_deref(),
@@ -1935,7 +1935,9 @@ impl ChatPane {
                         }
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
-                        ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
+                        ChatStoreEvent::McpApp(_)
+                        | ChatStoreEvent::VersionShown
+                        | ChatStoreEvent::EmbedOpened => {}
                         ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
                             this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);
@@ -2221,7 +2223,7 @@ impl ChatPane {
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |p, cx| {
-                            let models = p.composer_store.read(cx).models.clone();
+                            let models = p.composer_store.read(cx).models_to_name();
                             let text = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
@@ -2333,7 +2335,7 @@ impl ChatPane {
                             .composer
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
-                            let models = this.composer_store.read(cx).models.clone();
+                            let models = this.composer_store.read(cx).models_to_name();
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
@@ -7599,37 +7601,87 @@ mod tests {
             );
         }
 
-        /// After a failed draft read, typing and then leaving the chat
-        /// write no draft at all: the stored draft stays as it was.
-        #[gpui_kit::test]
-        fn typing_after_a_failed_draft_read_and_leaving_writes_no_draft(cx: &mut TestAppContext) {
+        fn typed_after_a_failed_read(
+            cx: &mut TestAppContext,
+        ) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
             first_read_fails(&daemon);
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
             vcx.run_until_parked();
-            // The field takes typing once the read has failed: the draft is
-            // unknown, and an unknown draft is never written.
             pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
             vcx.simulate_input("the beds");
-            vcx.run_until_parked();
+            wait_past_saves(vcx);
             assert_eq!(text_of(&pane, vcx), "the beds");
+            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+            (daemon, stores, pane, vcx)
+        }
+
+        /// After a failed draft read the field takes typing, and nothing is
+        /// written over the stored draft. Once that can be read, it is shown
+        /// above what was typed, the caret where it was, and both are stored.
+        #[gpui_kit::test]
+        fn what_is_typed_after_a_failed_draft_read_goes_below_the_draft(cx: &mut TestAppContext) {
+            let (daemon, _stores, pane, vcx) = typed_after_a_failed_read(cx);
+            daemon.once::<methods::DraftsGet>(Err(no_draft()));
+            vcx.simulate_keystrokes("left left left left");
+            for _ in 0..8 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "Pea trellis plan\n\nthe beds");
+            vcx.simulate_input("new ");
             wait_past_saves(vcx);
-            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
-            wait_past_saves(vcx);
-            assert!(
-                saves(&daemon).is_empty(),
-                "drafts were written: {:?}",
-                saves(&daemon)
+            assert_eq!(
+                saves(&daemon),
+                vec![
+                    "Pea trellis plan\n\nthe beds".to_string(),
+                    "Pea trellis plan\n\nthe new beds".to_string(),
+                ]
             );
         }
 
-        /// Back in the chat after a failed read, typed and left: the draft
-        /// is read afresh, and only what is edited now is kept (nothing
-        /// from the visit before lands later).
+        /// Spaces alone give way to the draft, wherever the caret is in them.
         #[gpui_kit::test]
-        fn a_chat_opened_again_after_a_failed_read_keeps_only_the_new_edit(
-            cx: &mut TestAppContext,
-        ) {
+        fn a_draft_read_late_takes_the_place_of_spaces(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            first_read_fails(&daemon);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "A"})));
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input("    ");
+            vcx.simulate_keystrokes("left left left left");
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "A");
+        }
+
+        /// Left before the draft could be read, what was typed is stored below
+        /// it once it can be, though the chat is not opened again.
+        #[gpui_kit::test]
+        fn what_was_typed_after_a_failed_draft_read_is_kept_on_leaving(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = typed_after_a_failed_read(cx);
+            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+            vcx.run_until_parked();
+            assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
+            assert_eq!(text_of(&pane, vcx), "");
+            let saved = daemon.calls::<methods::DraftsSave>();
+            assert_eq!(
+                saved,
+                vec![serde_json::json!({
+                    "chatId": "c1", "text": "Pea trellis plan\n\nthe beds"
+                })]
+            );
+        }
+
+        /// Back in the chat after a failed read, typed and left: the draft is
+        /// read afresh, above what was typed, and nothing from the visit before
+        /// lands later.
+        #[gpui_kit::test]
+        fn a_chat_opened_again_after_a_failed_read_has_both(cx: &mut TestAppContext) {
             let (daemon, stores, pane, vcx) = bench(cx);
             first_read_fails(&daemon);
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
@@ -7642,16 +7694,19 @@ mod tests {
             vcx.run_until_parked();
             stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
             vcx.run_until_parked();
-            assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
+            let both = "Pea trellis plan\n\nthe beds";
+            assert_eq!(text_of(&pane, vcx), both);
             pane.update_in(vcx, |p, window, cx| {
                 p.composer.update(cx, |c, cx| {
                     c.set_text("Pea trellis plan, north side", window, cx)
                 });
             });
-            wait_past_saves(vcx);
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
             assert_eq!(
                 saves(&daemon),
-                vec!["Pea trellis plan, north side".to_string()]
+                vec![both.to_string(), "Pea trellis plan, north side".to_string()]
             );
         }
 
@@ -7675,10 +7730,12 @@ mod tests {
             pane.update(vcx, |p, cx| {
                 p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
             });
-            wait_past_saves(vcx);
+            for _ in 0..3 {
+                wait_past_saves(vcx);
+            }
             assert_eq!(
                 saves(&daemon),
-                vec![String::new()],
+                vec!["Pea trellis plan\n\nthe beds".to_string(), String::new()],
                 "a sent draft came back"
             );
         }

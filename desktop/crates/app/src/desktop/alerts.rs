@@ -76,7 +76,7 @@ pub(crate) fn asked(request: &UiRequest, cx: &mut App) {
 
 /// `notifications.waiting`: an Open WebUI chat began waiting, alerted as a
 /// question asked is, or stopped, settled as one is.
-pub(super) fn told(notice: &WaitingNotice, cx: &mut App) {
+pub(crate) fn told(notice: &WaitingNotice, cx: &mut App) {
     if !notice.open {
         settled(&notice.key, cx);
     } else if cx
@@ -335,6 +335,23 @@ pub(crate) fn still_due(identifier: &str, raised_for: &Option<String>, cx: &mut 
 #[cfg(target_os = "macos")]
 pub(super) fn posted(identifier: &str, cx: &mut App) {
     if !still_wanted(identifier, cx) {
+        withdraw(identifier, cx);
+    }
+}
+
+/// macOS allows the app no notifications, so none came for the alert
+/// `identifier`. A banner that shows for its chat still stands for the chat's
+/// questions. A notification from before they were turned off goes: nothing
+/// would take it away any more.
+#[cfg(target_os = "macos")]
+pub(super) fn refused(identifier: &str, cx: &mut App) {
+    let banner = cx.try_global::<AppState>().is_some_and(|state| {
+        let toasts = &state.stores.toasts.read(cx).toasts;
+        toasts
+            .iter()
+            .any(|t| t.about.as_deref() == Some(identifier))
+    });
+    if !banner && (cx.default_global::<WaitingQuestions>().0).refused(identifier) {
         withdraw(identifier, cx);
     }
 }

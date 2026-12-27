@@ -7,8 +7,9 @@ mixin _NotesApi on _ApiServiceBase {
 
   /// Get all notes with user information.
   /// Returns a record with (notes data, feature enabled flag).
-  /// When the notes feature is disabled server-side (403), returns ([], false).
-  /// Throws when the answer is no list.
+  /// When the notes feature is disabled server-side, or not the account's to
+  /// use ([FeatureRefusals.refusesTheFeature]), returns ([], false). Throws when
+  /// the answer is no list, as for a session that has ended.
   Future<(List<Map<String, dynamic>>, bool)> getNotes({
     int? page,
     ApiAuthSnapshot? authSnapshot,
@@ -43,14 +44,11 @@ mixin _NotesApi on _ApiServiceBase {
         throw const FormatException('The notes list is not a list');
       }
     } on DioException catch (e) {
-      // 401/403 indicates notes feature is disabled server-side or user lacks permission
-      // OpenWebUI returns 401 when user doesn't have "features.notes" permission
-      final statusCode = e.response?.statusCode;
-      if (statusCode == 401 || statusCode == 403) {
+      if (await (this as ApiService).refusesTheFeature(e)) {
         DebugLogger.log(
           'feature-disabled',
           scope: 'api/notes',
-          data: {'status': statusCode},
+          data: {'status': e.response?.statusCode},
         );
         return (const <Map<String, dynamic>>[], false);
       }

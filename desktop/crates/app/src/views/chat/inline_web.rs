@@ -298,6 +298,15 @@ impl InlineWebView {
         }
     }
 
+    /// Gives the page the round corners of the card it fills: the card clips
+    /// only what GPUI draws.
+    pub fn round(&self, radius: Pixels) {
+        #[cfg(target_os = "macos")]
+        self.inner.round(radius);
+        #[cfg(not(target_os = "macos"))]
+        let _ = radius;
+    }
+
     /// Leaves out of the view what `over` lies on.
     fn leave_out(&self, over: &[conduit_components::views::overlays::Overlay]) {
         #[cfg(target_os = "macos")]
@@ -565,6 +574,30 @@ mod mac {
 
         pub fn set_hidden(&self, hidden: bool) {
             self.container.setHidden(hidden);
+        }
+
+        pub fn round(&self, radius: Pixels) {
+            use objc2::msg_send;
+            use objc2::runtime::AnyObject;
+            use wry::WebViewExtMacOS as _;
+            let web;
+            let view: &NSView = match &self.content {
+                Content::Web(webview) => {
+                    web = webview.webview();
+                    &web
+                }
+                Content::View(view) => view,
+            };
+            view.setWantsLayer(true);
+            // SAFETY: Core Animation calls on the view's own layer, on the main
+            // thread.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![view, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setCornerRadius: f64::from(f32::from(radius))];
+                    let _: () = msg_send![layer, setMasksToBounds: true];
+                }
+            }
         }
 
         pub fn leave_out(&self, over: &[Overlay]) {

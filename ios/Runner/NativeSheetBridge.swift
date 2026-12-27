@@ -444,6 +444,9 @@ struct NativeModelSelectorOption: Equatable {
     let avatarHeaders: [String: String]
     let tags: [String]
 
+    /// What a search finds it by.
+    var searchTexts: [String] { [name, id, subtitle ?? ""] + tags }
+
     init?(_ payload: [String: Any]) {
         guard
             let id = payload["id"] as? String,
@@ -8363,12 +8366,7 @@ func nativeModelSelectorMatches(
     _ query: String,
     in models: [NativeModelSelectorOption]
 ) -> [NativeModelSelectorOption] {
-    func matches(_ text: String) -> Bool {
-        text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-    }
-    return models.filter { model in
-        ([model.name, model.id, model.subtitle ?? ""] + model.tags).contains(where: matches)
-    }
+    models.filter { ModelSearch.matches(query, $0.searchTexts) }
 }
 
 /// What the "More models" page lists: the models past the featured ones, and
@@ -8378,7 +8376,7 @@ func nativeMoreModels(
     all: [NativeModelSelectorOption],
     query: String
 ) -> [NativeModelSelectorOption] {
-    query.isEmpty ? more : nativeModelSelectorMatches(query, in: all)
+    ModelSearch.moreModels(more, all: all, query: query, texts: \.searchTexts)
 }
 
 private final class NativeMoreModelsTableViewController: UITableViewController, UISearchResultsUpdating {

@@ -261,13 +261,13 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       // account list does not lift the agents out from under their heading.
       fillsFallback: (model) => !isTerminalAgentModel(model),
     );
-    final normalizedQuery = _searchQuery.trim().toLowerCase();
-    final searched = normalizedQuery.isEmpty
-        ? layout
-        : modelSelectorSearchLayout(
-            models: widget.models,
-            sectionOf: sectionOf,
-          );
+    final normalizedQuery = _searchQuery.trim();
+    final searched = modelSelectorSearchLayout(
+      layout: layout,
+      models: widget.models,
+      query: _searchQuery,
+      sectionOf: sectionOf,
+    );
     final moreModels = searched.more
         .where(
           (model) => modelSelectorQueryMatches(l10n, model, normalizedQuery),
@@ -427,6 +427,9 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                                   ref.watch(hermesFastTierSelectionProvider)
                                   ? l10n.hermesFastTierOn
                                   : l10n.hermesFastTierOff,
+                              toggled: ref.watch(
+                                hermesFastTierSelectionProvider,
+                              ),
                               onTap: () {
                                 final enabled = ref.read(
                                   hermesFastTierSelectionProvider,
@@ -492,16 +495,15 @@ bool modelSelectorQueryMatches(
   Model model,
   String query,
 ) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty) return true;
-  return [
+  if (query.trim().isEmpty) return true;
+  return modelSearchMatches(query, [
     model.name,
     model.id,
     displayNameForModel(model),
     ?modelPickerSubtitleText(l10n, model),
     ?directModelSourceLabel(model),
     ...model.modelTags,
-  ].any((text) => text.toLowerCase().contains(normalizedQuery));
+  ]);
 }
 
 /// [section] as a search for [query] shows it: whole when its label
@@ -512,13 +514,9 @@ ModelSelectorSection? modelSelectorSectionForQuery(
   ModelSelectorSection section,
   String query,
 ) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty ||
-      section.label.toLowerCase().contains(normalizedQuery)) {
-    return section;
-  }
+  if (modelSearchMatches(query, [section.label])) return section;
   final models = section.models
-      .where((model) => modelSelectorQueryMatches(l10n, model, normalizedQuery))
+      .where((model) => modelSelectorQueryMatches(l10n, model, query))
       .toList(growable: false);
   return models.isEmpty
       ? null
@@ -844,11 +842,16 @@ class _ActionCard extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.subtitle,
+    this.toggled,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+
+  /// Whether what the card turns on and off is on: a screen reader hears it
+  /// in place of [subtitle].
+  final bool? toggled;
   final VoidCallback onTap;
 
   @override
@@ -882,12 +885,16 @@ class _ActionCard extends StatelessWidget {
                 ),
               ),
               if (subtitle != null)
-                Text(
-                  subtitle!,
-                  style: AppTypography.bodyMediumStyle.copyWith(
-                    fontSize: 14,
-                    height: 1.35,
-                    color: context.conduitTheme.buttonPrimary,
+                Semantics(
+                  toggled: toggled,
+                  excludeSemantics: toggled != null,
+                  child: Text(
+                    subtitle!,
+                    style: AppTypography.bodyMediumStyle.copyWith(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: context.conduitTheme.buttonPrimary,
+                    ),
                   ),
                 ),
             ],

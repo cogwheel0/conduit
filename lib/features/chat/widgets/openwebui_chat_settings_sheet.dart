@@ -114,7 +114,7 @@ class _OpenWebUiChatSettingsSheetState
     _saved = _conversation == null
         ? ref.read(pendingOpenWebUiChatSettingsProvider)
         : _conversation.chatParams;
-    final model = _model = ref.read(selectedModelProvider);
+    final model = _model = chatSettingsModel(ref.read, _conversation);
     final policy = reasoningEffortPolicyForModel(ref.read, model);
     _form = ChatSettingsForm(
       saved: _saved,

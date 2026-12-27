@@ -630,6 +630,8 @@ pub enum ChatStoreEvent {
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
+    /// A page or an app in an answer was opened, and grows from here down.
+    EmbedOpened,
     /// An answer this chat waited for completed, with its final text, as
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.

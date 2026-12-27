@@ -1422,7 +1422,7 @@ final class HermesService {
               connectionIdentity: identity,
               sessionId: sessionId,
             ),
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     // Hermes's rows carry no ids of their own, so each read names them
     // anew: what a window or a chat's scope already calls a message keeps
@@ -1559,7 +1559,7 @@ final class HermesService {
           paging.loadedRaw,
           modelId: kHermesDefaultModelId,
           trustedLocalDocumentKeys: trustedKeys,
-          sensitiveValues: service.config.sensitiveValues,
+          sensitiveValues: hermesSentSecrets(service),
         ),
       );
       return (
@@ -1623,7 +1623,7 @@ final class HermesService {
       prepended.raw,
       modelId: kHermesDefaultModelId,
       trustedLocalDocumentKeys: trustedKeys,
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     if (prepended.reset || !prepended.hasOlder) {
       // Nothing older remains (or the server reset its rows): the answer is

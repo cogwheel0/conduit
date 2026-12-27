@@ -25,16 +25,22 @@ Future<T> readServerRule<T>(
 }) async {
   // Each read starts right before it is awaited: one started early and
   // failing while another is awaited would be an error nobody handles.
-  for (final source in <Future<Object?> Function()>[
-    () => readSettled(container, backendConfigProvider.future),
-    () => readSettled(container, userPermissionsProvider.future),
-  ]) {
+  Future<void> settled(Future<Object?> Function() source) async {
     try {
       await source();
     } on Object {
       // A failed source reads as a refusal, as core's rules have it.
     }
   }
+
+  Future<void> config() =>
+      settled(() => readSettled(container, backendConfigProvider.future));
+
+  await config();
+  await settled(() => readSettled(container, userPermissionsProvider.future));
+  // An account that settles meanwhile starts the config over: still loading, it
+  // would read as a refusal, and be asked for once more.
+  if (container.read(backendConfigProvider).isLoading) await config();
   var value = read();
   if (stale(value)) {
     try {

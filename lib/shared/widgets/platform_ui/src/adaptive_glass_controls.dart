@@ -35,6 +35,7 @@ class _NativeGlassIconButtonState extends State<NativeGlassIconButton> {
   String? _lastSymbolName;
   double? _lastSymbolSize;
   int? _lastSymbolColor;
+  String? _lastSemanticLabel;
 
   bool get _isDark => CupertinoTheme.brightnessOf(context) == Brightness.dark;
 
@@ -55,6 +56,7 @@ class _NativeGlassIconButtonState extends State<NativeGlassIconButton> {
   void didUpdateWidget(covariant NativeGlassIconButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncSymbol();
+    _syncSemanticLabel();
   }
 
   @override
@@ -120,7 +122,20 @@ class _NativeGlassIconButtonState extends State<NativeGlassIconButton> {
     _lastSymbolName = null;
     _lastSymbolSize = null;
     _lastSymbolColor = null;
+    _lastSemanticLabel = null;
     _syncSymbol();
+    _syncSemanticLabel();
+  }
+
+  void _syncSemanticLabel() {
+    final channel = _channel;
+    final label = widget.semanticLabel;
+    if (channel == null || _lastSemanticLabel == label) return;
+
+    _lastSemanticLabel = label;
+    channel
+        .invokeMethod<void>('setSemanticLabel', {'label': label})
+        .catchError((_) {});
   }
 
   void _syncSymbol() {

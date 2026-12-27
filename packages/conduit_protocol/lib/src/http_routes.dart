@@ -32,10 +32,12 @@ abstract final class ConduitHttpRoutes {
   /// recognizer on a phone) -- which takes 16 kHz mono WAV only. The saved
   /// language applies.
   ///
-  /// Query: `engine` (`server` or `local`; the saved one when absent) and
-  /// `model` (a model id: its backend transcribes on the server -- an Open
-  /// WebUI server, the Voice Provider, a Hermes gateway or a LibreChat
-  /// server; the account's server when absent).
+  /// Query: `engine` (`server` or `local`; the saved one when absent), and
+  /// whose recording it is, which says the server that may hear it: `model`
+  /// (a model id: an Open WebUI server, the Voice Provider, a Hermes gateway
+  /// or a LibreChat server), or `chatId` (the stored chat's own model), or
+  /// `note=true` (the account's Open WebUI server). None hears one that names
+  /// nothing. `x-conduit-account` as for [upload].
   static const String transcribe = '/transcribe';
 
   /// `GET /recordings/{id}?chatId=&folderId=` -- a saved recording

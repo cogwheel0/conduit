@@ -44,13 +44,15 @@ class NoteDeletionReconcile {
     String? Function()? readerAccountId,
     Future<bool> Function(Set<String> noteIds)? recordingWaits,
     SyncEntityAdapter? adapter,
+    required Set<String> goneOnce,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _readerAccountId = readerAccountId,
        _recordingWaits = recordingWaits,
-       _adapter = adapter;
+       _adapter = adapter,
+       _goneOnce = goneOnce;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -59,6 +61,11 @@ class NoteDeletionReconcile {
 
   /// Reads and stores the notes this device lacks; without one none is.
   final SyncEntityAdapter? _adapter;
+
+  /// The notes a 404 was the answer for since the last full list, which begins
+  /// the count anew: one listed again may have changed. The caller passes the
+  /// same set to each run of a session; a new one only asks once more.
+  final Set<String> _goneOnce;
 
   /// The signed-in account this reconcile was built for, or null once that
   /// session has ended (or when it was built for no account). A refusal is
@@ -133,8 +140,7 @@ class NoteDeletionReconcile {
     }
     if (!featureEnabled) {
       // Notes feature off is not a deletion of everything. Verify the broader
-      // session is alive before advancing the throttle because the notes list
-      // endpoint also reports auth loss as featureEnabled=false.
+      // session is alive before advancing the throttle.
       try {
         await _client.getChatListPage(1);
       } catch (error, stackTrace) {
@@ -158,6 +164,7 @@ class NoteDeletionReconcile {
     await _showListed(listed, reader);
     // One that could not be read is asked for with the next sync, without the
     // list.
+    _goneOnce.clear();
     final unread = await _read(await _missing(listed));
     if (_readerAccountId?.call() == reader) {
       await _db.syncMetaDao.setNotesStillToRead(reader, unread);
@@ -331,8 +338,7 @@ class NoteDeletionReconcile {
   Future<void> _readAgain(String? reader) async {
     final ids = await _db.syncMetaDao.getNotesStillToRead(reader);
     if (ids.isEmpty) return;
-    // Gone twice is gone.
-    final unread = await _read(ids, unlessGone: true);
+    final unread = await _read(ids);
     if (_readerAccountId?.call() != reader) return;
     await _db.syncMetaDao.setNotesStillToRead(reader, unread);
   }
@@ -340,34 +346,32 @@ class NoteDeletionReconcile {
   /// Reads and stores [ids], and returns those still to be read, the ones that
   /// failed last. A failure that is not the note's own ends it, and so do
   /// [kMostUnreadable] that are. The server's 403 is an answer. Its 404, for a
-  /// note it has just listed, can be a proxy's: it is one [unlessGone].
-  Future<List<String>> _read(
-    List<String> ids, {
-    bool unlessGone = false,
-  }) async {
+  /// note it has just listed, can be a proxy's: the second one is an answer.
+  Future<List<String>> _read(List<String> ids) async {
     final adapter = _adapter;
     if (adapter == null) return const [];
     var next = 0;
     var goesOn = true;
+    var unreadable = 0;
     final failed = <String>[];
     Future<void> worker() async {
-      while (goesOn && next < ids.length) {
+      while (goesOn && unreadable < kMostUnreadable && next < ids.length) {
         final id = ids[next++];
         try {
           final raw = await adapter.fetchRaw(id);
           if (raw != null) {
             await adapter.mergeServer(raw);
-          } else if (!unlessGone) {
-            failed.add(id);
+          } else {
+            unreadable++;
+            if (_goneOnce.add(id)) failed.add(id);
           }
         } catch (error, stackTrace) {
           if (error is SyncTerminalException && error.statusCode == 403) {
             continue;
           }
           failed.add(id);
-          if (isFailureOfAll(error) || failed.length >= kMostUnreadable) {
-            goesOn = false;
-          }
+          unreadable++;
+          if (isFailureOfAll(error)) goesOn = false;
           DebugLogger.error(
             'note-reconcile-missing-unread',
             scope: 'sync/reconcile',

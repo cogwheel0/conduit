@@ -704,6 +704,7 @@ Future<void> _sendMessageInternal(
         input: message,
         existingMessages: existingMessages,
         question: asked.question,
+        turnMessages: optimisticTurnMessages,
         responseInput: useResponses ? preparedHermesTurn!.input : null,
         localDocumentPromptText: useResponses
             ? preparedHermesTurn!.localDocumentPromptText

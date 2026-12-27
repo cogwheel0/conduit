@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/network/unanswered.dart'
+    show askedAheadOf, noteHandedOver;
 import 'package:dio/dio.dart';
 
 const _redirectStatusCodes = {
@@ -81,8 +84,9 @@ RequestOptions? nextSameOriginRedirectRequest({
 }
 
 /// Whether [response] sends an http address on to its https one: the same
-/// host, path and query, both ports the default. Only a read follows that
-/// ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
+/// host, path and query, at any port. That gives nothing leave to go there:
+/// what may is [isCredentialSafeRedirectTarget]'s to say. Only a read follows
+/// it ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
 /// never arrives. A redirect elsewhere, to a sign-in page say, is none.
 bool redirectsToHttps(Response<dynamic>? response) {
   if (response?.statusCode == HttpStatus.seeOther) return false;
@@ -91,10 +95,24 @@ bool redirectsToHttps(Response<dynamic>? response) {
   return to != null && to.path == from!.path && to.query == from.query;
 }
 
+/// Whether [response] is such an answer with both ports the default: what the
+/// request carried may go along ([isCredentialSafeRedirectTarget]).
+bool redirectsToDefaultHttps(Response<dynamic>? response) =>
+    redirectsToHttps(response) && leadsToHttpsOfItsHost(response);
+
+/// Whether [error] is such an answer ([redirectsToHttps]): trying the address
+/// again can't help.
+bool failedForHttps(Object? error) =>
+    error is DioException && redirectsToHttps(error.response);
+
 /// Whether [response] sends an http address on to https on the same host, both
-/// ports the default, wherever that leads there.
-bool leadsToHttpsOfItsHost(Response<dynamic>? response) =>
-    _httpsOfItsHost(response) != null;
+/// ports the default, wherever that leads there: what the request carried may
+/// go there, too.
+bool leadsToHttpsOfItsHost(Response<dynamic>? response) {
+  final to = _httpsOfItsHost(response);
+  return to != null &&
+      isCredentialSafeRedirectTarget(response!.requestOptions.uri, to);
+}
 
 Uri? _httpsOfItsHost(Response<dynamic>? response) {
   if (response == null || !_redirectStatusCodes.contains(response.statusCode)) {
@@ -106,7 +124,7 @@ Uri? _httpsOfItsHost(Response<dynamic>? response) {
   return to != null &&
           to.isScheme('https') &&
           from.isScheme('http') &&
-          isCredentialSafeRedirectTarget(from, to)
+          to.host == from.host
       ? to
       : null;
 }
@@ -124,12 +142,130 @@ Uri sameOriginRedirectStart(RequestOptions options) {
   return (start is String ? Uri.tryParse(start) : null) ?? options.uri;
 }
 
+/// The http origins seen sending a request on to https, for every client there
+/// is and will be: an account saved again, or routed another way, gets a new
+/// client, and its server is the same.
+abstract final class HttpsOnlyOrigins {
+  static final Set<String> _seen = {};
+
+  /// Notes the origin of [response] if that sends the request on. For a client
+  /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
+  /// of its own may be all the app asks a server before a file.
+  static void note(Response<dynamic> response) {
+    if (redirectsToHttps(response)) {
+      _seen.add(response.requestOptions.uri.origin);
+    }
+  }
+
+  static void debugReset() => _seen.clear();
+}
+
 /// Replays only credential-safe, idempotent redirects surfaced by Dio.
+///
+/// It also asks before it sends a file to one of [HttpsOnlyOrigins] at http: no
+/// file follows on to https, and each try would leave unencrypted.
 final class SameOriginRedirectInterceptor extends Interceptor {
   SameOriginRedirectInterceptor(this.dio, {required this.prepareReplay});
 
   final Dio dio;
   final void Function(RequestOptions options) prepareReplay;
+
+  static const _questionTimeout = Duration(seconds: 20);
+
+  @override
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    final data = options.data;
+    if (data is! FormData || data.files.isEmpty) return handler.next(options);
+    noteHandedOver(options);
+    if (!options.uri.isScheme('http') ||
+        !HttpsOnlyOrigins._seen.contains(options.uri.origin)) {
+      return handler.next(options);
+    }
+    final Response<void> answer;
+    try {
+      answer = await _answerWithoutFile(options);
+    } on DioException catch (error) {
+      return handler.reject(_beforeTheFile(error, options));
+    }
+    if (!_redirectStatusCodes.contains(answer.statusCode)) {
+      return handler.next(options);
+    }
+    // As the server would answer it.
+    handler.reject(
+      DioException.badResponse(
+        statusCode: HttpStatus.movedPermanently,
+        requestOptions: options,
+        response: Response<void>(
+          requestOptions: options,
+          statusCode: HttpStatus.movedPermanently,
+          headers: Headers.fromMap({
+            HttpHeaders.locationHeader: [
+              '${options.uri.replace(scheme: 'https')}',
+            ],
+          }),
+        ),
+      ),
+    );
+  }
+
+  /// [error] of the question, as one of [upload]. A wait for the answer that ran
+  /// out, or was cut off, counts as no connection: after the file itself that
+  /// would leave open whether the server has it, but nothing of it has left.
+  static DioException _beforeTheFile(
+    DioException error,
+    RequestOptions upload,
+  ) {
+    final unanswered = switch (error.type) {
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.transformTimeout => true,
+      DioExceptionType.unknown =>
+        error.error is IOException || error.error is TimeoutException,
+      _ => false,
+    };
+    return error.copyWith(
+      requestOptions: askedAheadOf(upload),
+      type: unanswered ? DioExceptionType.connectionError : null,
+    );
+  }
+
+  /// What the address of [upload] answers now, asked with nothing in it. Only
+  /// that says where the file would go: another address may be sent on while
+  /// this one is not, or the other way round, and an answer still under way may
+  /// be out of date.
+  Future<Response<void>> _answerWithoutFile(RequestOptions upload) {
+    final question =
+        upload.copyWith(
+            method: 'HEAD',
+            headers: {
+              for (final MapEntry(:key, :value) in upload.headers.entries)
+                if (!key.toLowerCase().startsWith('content-')) key: value,
+            },
+            responseType: ResponseType.plain,
+            sendTimeout: _questionTimeout,
+            receiveTimeout: _questionTimeout,
+            followRedirects: false,
+            validateStatus: (_) => true,
+          )
+          ..data = null
+          ..onSendProgress = null;
+    // Past the interceptors: nothing is renewed, replayed or told of it.
+    return (Dio()..httpClientAdapter = dio.httpClientAdapter).fetch<void>(
+      question,
+    );
+  }
+
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    HttpsOnlyOrigins.note(response);
+    handler.next(response);
+  }
 
   @override
   Future<void> onError(
@@ -137,6 +273,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final response = err.response;
+    if (response != null) HttpsOnlyOrigins.note(response);
     final redirectedOptions = response == null
         ? null
         : nextSameOriginRedirectRequest(

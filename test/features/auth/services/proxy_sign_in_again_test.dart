@@ -5,6 +5,7 @@ import 'package:conduit/features/auth/services/proxy_sign_in_again.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart'
@@ -496,22 +497,24 @@ void main() {
   // The host's own guard speaks of the session its window was opened for,
   // which a renewal can have replaced itself: a failure after that is said.
   for (final other in [false, true]) {
-    testWidgets('a renewal that fails says so '
+    test('a renewal that fails says so '
         '${other ? 'nowhere once another account is in use' : 'though the '
-            'session is another by now'}', (tester) async {
-      final container = await openChat(tester);
-      if (other) {
-        container
-            .read(_active.notifier)
-            .use(_server.copyWith(id: 'other', name: 'Other'));
-        await tester.pumpAndSettle();
-      }
+            'session is another by now'}', () async {
+      final container = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith(
+            (ref) async => other ? _other : _server,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(activeServerProvider.future);
       var asked = 0;
       final failure = await renewProxySignIn(
         container,
         _server,
         const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
-        AppLocalizations.of(NavigationService.context!)!,
+        AppLocalizationsEn(),
         inUse: () => asked++ == 0,
       );
       expect(failure, other ? isNull : isNotNull);

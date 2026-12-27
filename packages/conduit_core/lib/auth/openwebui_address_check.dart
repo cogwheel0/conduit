@@ -50,6 +50,11 @@ typedef OpenWebUiAddressCheckResult = ({
 /// and the token is a session. Before the first one goes to a host none of
 /// the server's routes already uses, [confirmSendingSession] asks the user.
 ///
+/// Whose the active account is can be known before it is recorded
+/// ([liveUserId], of the session of [liveToken]). A session whose user is not
+/// known proves nothing, so it is not sent, but it is asked about all the same:
+/// the address may receive it once it is saved.
+///
 /// With [onlyAccountId] -- the account a proxy sign-in was captured for --
 /// only that account's token is sent: it alone can prove the address for
 /// the cookie, whichever account is active.
@@ -60,6 +65,7 @@ Future<OpenWebUiAddressCheckResult> checkOpenWebUiAddress({
   required String? activeAccountId,
   String? onlyAccountId,
   required String? liveToken,
+  required String? liveUserId,
   required Future<String?> Function(String accountId) keptTokenFor,
   required Set<String> accountsWithSession,
   required Future<bool> Function(Uri address) confirmSendingSession,
@@ -81,13 +87,11 @@ Future<OpenWebUiAddressCheckResult> checkOpenWebUiAddress({
     );
   var keptToken = false;
   for (final account in accounts) {
-    final userId = account.userId;
-    if (userId == null) continue;
-    final token = account.id == activeAccountId
-        ? liveToken
-        : await keptTokenFor(account.id);
+    final active = account.id == activeAccountId;
+    final userId = account.userId ?? (active ? liveUserId : null);
+    final token = active ? liveToken : await keptTokenFor(account.id);
     if (token == null || token.isEmpty) continue;
-    keptToken = true;
+    keptToken |= userId != null;
     if (TokenValidator.validateTokenFormat(token).isExpired) continue;
     if (!mayReceiveSession) {
       if (candidate == null || !await confirmSendingSession(candidate)) {
@@ -95,6 +99,7 @@ Future<OpenWebUiAddressCheckResult> checkOpenWebUiAddress({
       }
       mayReceiveSession = true;
     }
+    if (userId == null) continue;
     final String user;
     try {
       user = await userAt(account.id, token);

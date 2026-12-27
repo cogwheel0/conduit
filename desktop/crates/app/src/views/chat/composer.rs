@@ -63,8 +63,8 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
-    TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
+    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, SearchState,
+    Trigger, TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
     model_description, model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
@@ -246,6 +246,7 @@ pub enum PickerAction {
 }
 
 mod comparison;
+mod empty_menu;
 mod given;
 mod outside;
 mod picker;
@@ -474,10 +475,21 @@ impl ChatComposer {
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
-                        if this.text(cx).is_empty() {
+                        let typed = this.text(cx);
+                        if typed.is_empty() {
                             this.set_text(text, window, cx);
-                        } else {
+                        } else if typed.trim().is_empty() {
                             this.restore_with(text, &[], window, cx);
+                            this.text_changed(cx);
+                        } else {
+                            // Someone may be typing: the caret stays with it.
+                            let state = this.input.read(cx);
+                            let after = state.value().len() - state.cursor();
+                            this.restore_with(text, &[], window, cx);
+                            this.input.update(cx, |s, cx| {
+                                let caret = s.value().len() - after;
+                                s.set_selected_range(caret..caret, cx);
+                            });
                             this.text_changed(cx);
                         }
                     }
@@ -767,6 +779,7 @@ impl ChatComposer {
             folder_id: key.as_ref().and_then(|k| k.folder_id.clone()),
             model_id: composer.selected_model().map(|m| m.id.clone()),
             keeps_recordings: key.is_some() && !composer.is_temporary(),
+            note: None,
         };
         let scope = composer.scope();
         store.update(cx, |s, cx| s.set_target_in(scope, target, cx));
@@ -2695,7 +2708,7 @@ impl ChatComposer {
             item(
                 &mut rows,
                 ellipsis(l10n.chat_compare_models_action()),
-                !has_text,
+                !has_text || self.composer.read(cx).comparable_models().is_empty(),
                 None,
                 ComposerMenu::CompareModels,
             );
@@ -3050,18 +3063,7 @@ impl ChatComposer {
     /// are chosen), and choosing a checked one unchecks it.
     fn choose_compare_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
-        let first = store.next_model().map(|m| m.id.clone());
-        let others: Vec<ModelSummary> = store
-            .models
-            .as_ref()
-            .map(|l| {
-                l.models
-                    .iter()
-                    .filter(|m| Some(&m.id) != first.as_ref())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+        let others = store.comparable_models();
         if others.is_empty() {
             return;
         }
@@ -3694,19 +3696,14 @@ impl ChatComposer {
             TriggerKind::Knowledge => l10n.desktop_knowledge_menu(),
             TriggerKind::Skill => l10n.workspace_skills(),
         };
-        let empty = match menu.trigger.kind {
-            TriggerKind::Prompt | TriggerKind::HermesArgs if hermes => {
-                l10n.desktop_no_commands_match()
-            }
-            TriggerKind::Prompt | TriggerKind::HermesArgs => l10n.desktop_no_prompts_match(),
-            TriggerKind::Model if paths => l10n.desktop_no_files_match(),
-            TriggerKind::Model => l10n.desktop_no_models_available(),
-            TriggerKind::Knowledge => l10n.desktop_no_knowledge_match(),
-            TriggerKind::Skill => l10n.desktop_no_skills_match(),
-        };
+        let (state, empty) =
+            empty_menu::text(menu.trigger.kind, paths, self.composer.read(cx), &l10n);
         let entries = self.entries(cx);
         // A command's free words with nothing to complete are just words.
-        if menu.trigger.kind == TriggerKind::HermesArgs && entries.is_empty() {
+        if menu.trigger.kind == TriggerKind::HermesArgs
+            && entries.is_empty()
+            && state != SearchState::Failed
+        {
             return None;
         }
         let total = entries.len();
@@ -3808,6 +3805,9 @@ impl ChatComposer {
             .when(total == 0, |d| {
                 d.child(
                     div()
+                        .id("composer-menu-empty")
+                        .role(Role::Status)
+                        .aria_label(SharedString::from(empty.clone()))
                         .px(px(8.))
                         .py(px(6.))
                         .text_size(px(m.control))
@@ -4757,11 +4757,13 @@ impl Render for ChatComposer {
                     why.is_none(),
                     &t,
                 )
+                // Still chosen, as in the + menu and on the phones, however
+                // it is drawn.
+                .aria_toggled(gpui_kit::Toggled::True)
                 .when_some(why, |d, why| {
-                    d.tooltip(conduit_components::views::focus::tooltip_builder(
-                        why.into(),
-                        None,
-                    ))
+                    d.aria_description(SharedString::from(why.clone())).tooltip(
+                        conduit_components::views::focus::tooltip_builder(why.into(), None),
+                    )
                 })
                 .on_click(move |_, _, cx| {
                     composer.update(cx, |c, cx| c.toggle_code_interpreter(cx))

@@ -763,7 +763,8 @@ final foldersAvailableProvider = Provider<bool>((ref) {
 });
 
 /// Tracks whether the notes feature is enabled on the server.
-/// Set to false when the server returns 401 or 403 for the notes endpoint.
+/// Set to false when the server refuses the account its notes
+/// ([FeatureRefusals.refusesTheFeature]), not while its session has ended.
 final notesFeatureEnabledProvider =
     NotifierProvider<NotesFeatureEnabledNotifier, bool>(
       NotesFeatureEnabledNotifier.new,
@@ -785,7 +786,7 @@ class NotesFeatureEnabledNotifier extends Notifier<bool> {
 }
 
 /// Tracks whether the Channels feature is enabled on the server.
-/// Set to false when the server returns 401 or 403 for the channels endpoint.
+/// Set to false when the server refuses the account its channels, as for notes.
 final channelsFeatureEnabledProvider =
     NotifierProvider<ChannelsFeatureEnabledNotifier, bool>(
       ChannelsFeatureEnabledNotifier.new,

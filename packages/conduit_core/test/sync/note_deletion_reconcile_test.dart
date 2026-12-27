@@ -18,6 +18,8 @@ import 'package:conduit_core/sync/deletion_reconcile.dart'
     show ReconcileReason, ReconcileResult;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
+import 'package:conduit_core/sync/missing_chat_bodies.dart'
+    show kMostUnreadable;
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -222,6 +224,7 @@ void main() {
     db: db,
     locks: locks,
     clock: clock,
+    goneOnce: {},
     readerAccountId: reader,
   );
 
@@ -263,6 +266,7 @@ void main() {
       db: db,
       locks: locks,
       clock: clock,
+      goneOnce: {},
       adapter: NoteAdapter(
         pull: NotePullSync(client: client, db: db, locks: locks),
         push: NotePushSync(
@@ -289,6 +293,7 @@ void main() {
 
   group('listed notes that are not here', () {
     late _Reads client;
+    late Set<String> goneOnce;
     NoteDeletionReconcile reconcile({String reader = 'reader'}) =>
         NoteDeletionReconcile(
           client: client,
@@ -296,6 +301,7 @@ void main() {
           locks: locks,
           clock: clock,
           readerAccountId: () => reader,
+          goneOnce: goneOnce,
           adapter: NoteAdapter(
             pull: NotePullSync(
               client: client,
@@ -312,7 +318,7 @@ void main() {
           ),
         );
 
-    /// What a sync asks for, from an engine of its own, as after a restart.
+    /// What a sync asks for.
     Future<List<String>> asked({String reader = 'reader'}) async {
       client.noteFetchStarts.clear();
       await reconcile(reader: reader).run(ReconcileReason.background);
@@ -324,6 +330,7 @@ void main() {
 
     setUp(() {
       client = _Reads(server);
+      goneOnce = {};
       for (var i = 0; i < 40; i++) {
         server.seedNote(
           id: 'n$i',
@@ -385,6 +392,94 @@ void main() {
       client.nullNoteIds.remove('n1');
       check((await asked()).toSet()).deepEquals({'n0', 'n1'});
       check(await held()).contains('n1');
+      check(await asked()).isEmpty();
+
+      // Read since: the next 404 is a first one again.
+      server.seedNote(
+        id: 'n1',
+        title: 'Changed',
+        data: const <String, dynamic>{},
+        createdAt: 1,
+        updatedAt: 5000,
+      );
+      client.nullNoteIds.add('n1');
+      clock.now += 25 * 60 * 60;
+      check((await asked()).toSet()).deepEquals({'n0', 'n1', 'n2'});
+      check((await asked()).toSet()).deepEquals({'n0', 'n1'});
+      check(await asked()).isEmpty();
+    });
+
+    for (final (between, answer) in <(String, Future<void> Function())>[
+      (
+        'an ordinary pull read it',
+        () => db.notesDao.mergeServerNote(serverRaw: serverNote('n0', 1000)),
+      ),
+      (
+        'it was refused',
+        () async {
+          client.forbiddenNoteReadIds.add('n0');
+          check(await asked()).deepEquals(['n0']);
+          client.forbiddenNoteReadIds.remove('n0');
+        },
+      ),
+    ]) {
+      test('a 404 says nothing of a later version once $between', () async {
+        client.nullNoteIds.add('n0');
+        check(await asked()).length.equals(40);
+        client.nullNoteIds.remove('n0');
+        await answer();
+        server.seedNote(
+          id: 'n0',
+          title: 'Changed',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 5000,
+        );
+        client.nullNoteIds.add('n0');
+        clock.now += 25 * 60 * 60;
+        check(await asked()).deepEquals(['n0']);
+        client.nullNoteIds.remove('n0');
+        check(await asked()).deepEquals(['n0']);
+        check((await db.notesDao.getNote('n0'))!.title).equals('Changed');
+      });
+    }
+
+    test('a 404 after a restart is a first one', () async {
+      client.nullNoteIds.add('n0');
+      check(await asked()).length.equals(40);
+      goneOnce = {};
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).isEmpty();
+    });
+
+    // The first 404 of a note that failed otherwise before is its first.
+    test('a note that failed before is not gone at its first 404', () async {
+      client.failures['n0'] = () => StateError('broken');
+      check(await asked()).length.equals(40);
+      client.failures.clear();
+      client.nullNoteIds.add('n0');
+      check(await asked()).deepEquals(['n0']);
+      // A failure in between says nothing about it.
+      client.failures['n0'] = () => StateError('broken');
+      check(await asked()).deepEquals(['n0']);
+      client.failures.clear();
+      check(await asked()).deepEquals(['n0']);
+      check(await asked()).isEmpty();
+    });
+
+    test('a server that has none of the notes it lists is not asked for all of '
+        'them at once', () async {
+      client.nullNoteIds.addAll([for (var i = 0; i < 40; i++) 'n$i']);
+      // Twice each, so four times the most of one pass.
+      var asks = 0;
+      for (var pass = 0; pass < 4; pass++) {
+        final now = (await asked()).length;
+        check(because: 'pass $pass', now)
+            .isLessThan(kMostUnreadable + kAdapterPullFetchConcurrency);
+        asks += now;
+      }
+      check(asks).equals(80);
       check(await asked()).isEmpty();
     });
 
@@ -448,6 +543,7 @@ void main() {
         db: db,
         locks: locks,
         clock: clock,
+        goneOnce: {},
         readerAccountId: () => reader,
         adapter: adapter,
       ).run(ReconcileReason.manualRefresh);

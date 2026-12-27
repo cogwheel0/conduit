@@ -238,8 +238,8 @@ class IncomingShare {
 
 /// The shared chat [payload] is a link to, when it is that and nothing else:
 /// a link with words around it, or beside files, is text for a message.
-SharedChatLink? sharedChatLinkIn(IncomingShare payload) =>
-    payload.filePaths.isEmpty ? parseSharedChatLink(payload.text ?? '') : null;
+ChatLink? chatLinkIn(IncomingShare payload) =>
+    payload.filePaths.isEmpty ? parseChatLink(payload.text ?? '') : null;
 
 /// Retains ownership of staging copies whose rollback could not yet finish.
 ///
@@ -426,15 +426,15 @@ final class ShareImport {
   /// The share, or its id, whose link was found to be text ([leaveAsText]).
   Object? _text;
 
-  /// The shared chat to open for [payload], when it is that chat's link
-  /// ([sharedChatLinkIn]) and not known to be on no account's server.
-  SharedChatLink? linkToOpen(IncomingShare payload) =>
-      _text == (payload.id ?? payload) ? null : sharedChatLinkIn(payload);
+  /// The chat to open for [payload], when it is that chat's link
+  /// ([chatLinkIn]) and not known to be on no account's server.
+  ChatLink? linkToOpen(IncomingShare payload) =>
+      _text == (payload.id ?? payload) ? null : chatLinkIn(payload);
 
   /// No account is on the server of [payload]'s link: it goes into a message.
   void leaveAsText(IncomingShare payload) => _text = payload.id ?? payload;
 
-  /// Whether [payload] can be taken now: reading a shared chat needs no model,
+  /// Whether [payload] can be taken now: opening a chat needs no model,
   /// a message does.
   bool canTake(
     IncomingShare payload, {
