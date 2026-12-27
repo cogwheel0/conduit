@@ -62,7 +62,7 @@ List<SourceRange> findVerbatimMarkdownRanges(
   bool parse = true,
 }) {
   final lines = markdown.split('\n');
-  final fenced = _fencedCodeLines(lines);
+  final fenced = fencedCodeLines(lines);
   final multilineSpans = parse
       ? _parserConfirmedMultilineCodeSpans(markdown, lines, fenced)
       : const <SourceRange>[];
@@ -202,7 +202,9 @@ Set<int> offsetsInCode(
 
 final _mayHoldCode = RegExp(r'[`~]|^[ >*+\-\d.)]*(?:    |\t)', multiLine: true);
 
-List<bool> _fencedCodeLines(List<String> lines) {
+/// Which of [lines] belong to a fenced block, its fences included, that stands in
+/// no list item or quote.
+List<bool> fencedCodeLines(List<String> lines) {
   final fenced = List<bool>.filled(lines.length, false);
   String? openFenceChar;
   var openFenceLength = 0;
@@ -314,7 +316,7 @@ final class VerbatimMask {
   final String _marker;
   final List<String> _originals;
 
-  RegExp get _token => RegExp('${RegExp.escape(_marker)}x(\\d+)');
+  late final RegExp _token = RegExp('${RegExp.escape(_marker)}x(\\d+)');
 
   /// Whether [text] holds any token of this mask.
   bool hasToken(String text) =>
