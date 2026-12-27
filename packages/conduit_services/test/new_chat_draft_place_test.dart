@@ -24,15 +24,16 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// The account's storage, on its way until [_open] is over.
+/// The account's storage, [asked] for and on its way until [open] is.
 class _Opening extends OpenWebUiAccountStorageIsolation {
-  _Opening(this._open);
-  final Future<void> _open;
+  final asked = Completer<void>();
+  final open = Completer<void>();
   @override
   void build() {}
   @override
   Future<bool?> opened({required Duration atMost}) async {
-    await _open;
+    if (!asked.isCompleted) asked.complete();
+    await open.future;
     return true;
   }
 }
@@ -393,7 +394,7 @@ void main() {
     var server = Future.value(marsh);
     AppDatabase? opened;
     var (epoch, signIn) = (Object(), AuthNavigationState.loading);
-    final isolation = Completer<void>();
+    final isolation = _Opening();
     final (:container, :drafts) = start(
       accountDb: second,
       server: (_) => server,
@@ -402,9 +403,7 @@ void main() {
       signIn: (_) => signIn,
       also: [
         isAuthenticatedProvider2.overrideWith((_) => true),
-        openWebUiAccountStorageIsolationProvider.overrideWith(
-          () => _Opening(isolation.future),
-        ),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
       ],
     );
     container.read(openWebUiAccountStorageIsolationProvider);
@@ -422,12 +421,12 @@ void main() {
       ..invalidate(activeServerProvider)
       ..invalidate(openWebUiAuthSessionEpochProvider)
       ..invalidate(authNavigationStateProvider);
-    await pumpEventQueue();
+    await isolation.asked.future;
     next.complete(marsh.copyWith(id: 'fen'));
     await container.read(activeServerProvider.future);
     opened = second;
     container.invalidate(appDatabaseProvider);
-    isolation.complete();
+    isolation.open.complete();
     await refused;
     check(await words(drafts)).equals('Not for the first account');
   });
@@ -503,6 +502,67 @@ void main() {
     }
     // Asked again, it is the account in use's.
     check(await words(drafts)).equals('Not for the first account');
+  });
+
+  test('is held to the account that is known only as its storage '
+      'opens', () async {
+    final (first, second) = (database(), database());
+    await kept(first, 'new:hermes:a:', 'Read the log');
+    await kept(second, 'new:hermes:a:', 'Not for the first account');
+    final before = Completer<ServerConfig>();
+    var server = before.future;
+    AppDatabase? opened;
+    var signIn = AuthNavigationState.loading;
+    final isolation = _Opening();
+    late ProviderContainer container;
+    final DraftsService drafts;
+    (:container, :drafts) = start(
+      accountDb: first,
+      server: (_) => server,
+      storage: (_) => opened,
+      signIn: (_) => signIn,
+      // Read as the draft's place is told: the account changes right after.
+      user: (_) {
+        if (identical(opened, first)) {
+          scheduleMicrotask(() {
+            server = Future.value(marsh.copyWith(id: 'fen'));
+            opened = second;
+            container
+              ..invalidate(activeServerProvider)
+              ..invalidate(appDatabaseProvider);
+          });
+        }
+        return null;
+      },
+      also: [
+        isAuthenticatedProvider2.overrideWith((_) => true),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+      ],
+    );
+    container.read(openWebUiAccountStorageIsolationProvider);
+    final refused = check(words(drafts)).throws<RpcError>(
+      (error) => error
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
+    );
+    before.complete(marsh);
+    await container.read(activeServerProvider.future);
+    // Signed in, and for a moment nobody is known.
+    final known = Completer<ServerConfig>();
+    server = known.future;
+    signIn = AuthNavigationState.authenticated;
+    container
+      ..invalidate(activeServerProvider)
+      ..invalidate(authNavigationStateProvider);
+    await isolation.asked.future;
+    known.complete(marsh);
+    await container.read(activeServerProvider.future);
+    opened = first;
+    container.invalidate(appDatabaseProvider);
+    isolation.open.complete();
+    await refused;
+    final left = (await second.select(second.composerDrafts).get()).single;
+    check(left.content).equals('Not for the first account');
   });
 
   test('without an account is kept on the device, also when it is asked for '

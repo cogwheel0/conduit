@@ -135,7 +135,7 @@ final class DraftsService {
       } else {
         await _serverKnown();
       }
-      _checkAccount(account);
+      account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (draft.store == null && _storageToCome()) {
         throw TimeoutException("the account's storage is not open yet");
