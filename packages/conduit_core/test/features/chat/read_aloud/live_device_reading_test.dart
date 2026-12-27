@@ -408,6 +408,17 @@ void main() {
     });
   });
 
+  test('a line that only looks like an address is read aloud, an address is '
+      'not', () {
+    for (final (written, said) in [
+      ('Log:\n[10:30]: started\n[Al]: Hello', 'Log:\n[10:30]: started\n[Al]: Hello'),
+      ('Bye.\n\n[t]: https://a.example "Is it? Yes"', 'Bye.'),
+      ('Bye.\n- [1]: https://a.example\n> [t]: /t', 'Bye.'),
+    ]) {
+      check(because: written, readAloudTextOf(written)).equals(said);
+    }
+  });
+
   test('read-aloud text leaves out folded sections and markup', () {
     const raw =
         '<details type="reasoning"><summary>Thought</summary>Hidden.</details>\n'

@@ -39,7 +39,9 @@ String readAloudTextOf(String raw) {
 
   final sanitized = ConduitMarkdownPreprocessor.sanitize(raw);
   final withoutDetails = withoutBlocks(sanitized, detailsBlocks);
-  return ConduitMarkdownPreprocessor.cleanText(withoutDetails).trim();
+  return ConduitMarkdownPreprocessor.cleanText(
+    ConduitMarkdownPreprocessor.replyToSpeak(withoutDetails, growing: false),
+  ).trim();
 }
 
 /// What reading the answer [messageIds] names in [messages] aloud says, as

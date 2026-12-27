@@ -363,6 +363,54 @@ class ConduitMarkdownPreprocessor {
     return _htmlUnescape.convert(_openWebUiCleanText(trimmed)).trim();
   }
 
+  /// [reply], which may still be [growing], without the reference definitions
+  /// that the chat hides ([definitionsToHide]), for speaking it as it comes. The
+  /// last line is held back while it may become one: it is never said and then
+  /// hidden.
+  ///
+  /// A link keeps the form it was written in, so what was said of it stays the
+  /// same when its definition arrives.
+  static String replyToSpeak(String reply, {required bool growing}) {
+    if (!reply.contains('[')) return reply;
+    final text = reply.replaceAll('\r\n', '\n');
+    // Code is not told apart: a block of it is not spoken.
+    var spoken = text;
+    if (text.contains(']:') && _spokenDefinition.hasMatch(text)) {
+      // One that begins a list item or a quote goes on with nothing above it,
+      // and nothing goes on with it.
+      spoken = _withoutLines(
+        text,
+        _spokenDefinition
+            .allMatches(text)
+            .where((line) => beginsContainer(text, line.start)),
+      );
+      spoken = _withoutLines(
+        spoken,
+        definitionsToHide(spoken, _spokenDefinition.allMatches(spoken)),
+      );
+    }
+    return growing ? spoken.substring(0, unfinishedDefinition(spoken)) : spoken;
+  }
+
+  static String _withoutLines(String text, Iterable<RegExpMatch> lines) {
+    final kept = StringBuffer();
+    var end = 0;
+    for (final line in lines) {
+      kept.write(text.substring(end, line.start));
+      end = line.end;
+    }
+    kept.write(text.substring(end));
+    return kept.toString();
+  }
+
+  /// A definition also in a quote or a list, or with its address on the next
+  /// line, where the parser finds it for the chat.
+  static final _spokenDefinition = RegExp(
+    '^$definitionContainers${_linkReferenceDefinition.pattern.substring(1)}'
+        .replaceFirst(r'\]:[ \t]*', r'\]:[ \t]*(?:\n[ \t]*)?(?!\[[^\]\n]*\]:)'),
+    multiLine: true,
+  );
+
   /// Removes all `<details>` blocks the way OpenWebUI does outside code spans.
   static String removeAllDetails(String input) {
     if (input.isEmpty) return input;
@@ -1014,7 +1062,8 @@ class ConduitMarkdownPreprocessor {
         .replaceAllMapped(_strikethrough, (m) => m[1] ?? '')
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '')
         .transform(_linksAsTheirText)
-        .replaceAll(RegExp(r'^\[[^\]]+\]:\s*.*$', multiLine: true), '')
+        // A footnote's words are text, its number is not.
+        .replaceAll(RegExp(r'^\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
         .replaceAll(_heading, '')
         .replaceAll(_listMarker, '')
         .replaceAll(RegExp(r'^\s*>[> ]*', multiLine: true), '')
