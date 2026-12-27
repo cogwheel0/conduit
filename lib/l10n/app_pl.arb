@@ -7857,7 +7857,7 @@
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
-  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce, czego Conduit nie potrafi.",
+  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia projektu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",

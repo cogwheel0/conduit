@@ -4058,7 +4058,7 @@
   "chatForkFailed": "Impossibile creare un ramo di questa chat. Riprova.",
   "codeInterpreter": "Interprete di codice",
   "codeInterpreterDescription": "Esegui codice sul server per analizzare dati e creare file.",
-  "codeInterpreterBrowserEngine": "Questo server esegue il codice nel browser, cosa che Conduit non può fare.",
+  "codeInterpreterBrowserEngine": "Questo server esegue il codice nel browser web, cosa che Conduit non può ancora fare.",
   "codeInterpreterUnavailable": "Non disponibile per questo server, account o modello.",
   "folderProjectSettings": "Impostazioni del progetto",
   "folderProjectSettingsDescription": "Valori predefiniti per le nuove chat in questa cartella. Il server applica conoscenza e prompt di sistema a ogni chat al suo interno.",

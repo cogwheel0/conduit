@@ -7947,7 +7947,7 @@ void main() {
         final payload = jsonDecode(row.payload) as Map<String, dynamic>;
         check(payload['isStreaming']).equals(false);
         check((payload['error'] as Map)['content'] as String)
-            .contains('runs code in the browser');
+            .contains('runs code in the web browser');
         if (foreground) {
           final shown = session.container
               .read(chatMessagesProvider)
@@ -7955,7 +7955,7 @@ void main() {
           check(shown.isStreaming).isFalse();
           check(shown.error?.content)
               .isNotNull()
-              .contains('runs code in the browser');
+              .contains('runs code in the web browser');
         }
       });
     }
