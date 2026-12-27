@@ -8,14 +8,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use conduit_protocol::{ComposerMentionDto, QueuedDraftDto, StopTurn, methods};
+use futures::channel::oneshot;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity, Window};
 
 use super::ChatPane;
 use super::unsent::NextMessage;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, PendingMessage};
 use crate::stores::composer::{CompositionTicket, OneShot};
+use crate::stores::navigation::Selection;
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 
@@ -98,6 +100,7 @@ impl ChatPane {
         {
             self.first = None;
         }
+        self.first_over.clear();
         self.sync_first(cx);
     }
 
@@ -112,9 +115,51 @@ impl ChatPane {
         self.queue_edit = None;
         self.composer_store
             .update(cx, |c, cx| c.begin_beside_first(cx));
+        self.keep_box_for_new_chat(cx);
         self.sync_first(cx);
         self.follow_temporary_rule(cx);
         cx.notify();
+    }
+
+    /// What is typed goes along to the new chat now selected in the same folder,
+    /// also where only one of the two is temporary: the box changes its kind in
+    /// place, as by the Temporary switch, and isn't another draft's.
+    fn keep_box_for_new_chat(&mut self, cx: &mut Context<Self>) {
+        let navigation = self.stores.navigation.read(cx);
+        let Selection::New { temporary } = *navigation.selection() else {
+            return;
+        };
+        let store = self.composer_store.read(cx);
+        if navigation.new_chat_folder() != store.new_chat_folder() || !self.box_begun(cx) {
+            return;
+        }
+        let asked = self.asks_temporary(temporary, self.temporary_chosen, cx);
+        self.temporary_by_setting = asked && !temporary;
+        self.composer_store
+            .update(cx, |c, _| c.ask_temporary(asked));
+        self.show_temporary(asked || self.temporary_fixed(cx), cx);
+    }
+
+    /// `first` was refused. A new chat begun since whose own first message is on
+    /// its way holds New Chat's box, and takes what is in it along: ends once
+    /// that is over, or another chat is shown.
+    pub(super) async fn next_first_over(
+        this: &WeakEntity<Self>,
+        first: &FirstMessage,
+        cx: &mut AsyncApp,
+    ) {
+        loop {
+            let over = this.update(cx, |this, cx| {
+                (this.first_shown(cx)).filter(|shown| shown.ticket != first.ticket)?;
+                let (sender, over) = oneshot::channel();
+                this.first_over.push(sender);
+                Some(over)
+            });
+            let Ok(Some(over)) = over else {
+                return;
+            };
+            let _ = over.await;
+        }
     }
 
     /// The composer behind a first message on its way is one behind an

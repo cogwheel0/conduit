@@ -1313,13 +1313,14 @@ impl ChatComposer {
         error: &conduit_daemon::RpcError,
         cx: &mut Context<Self>,
     ) -> bool {
+        let mut waits = false;
         for (_, given) in &mut self.waiting {
             if let Given::Refused(_, used) = given {
-                used.refused_at_send(error);
+                waits |= used.refused_at_send(error);
             }
         }
-        self.composer
-            .update(cx, |c, cx| c.refused_at_send(error, cx))
+        let shown = (self.composer).update(cx, |c, cx| c.refused_at_send(error, cx));
+        waits || shown
     }
 
     /// What the last message took along from the draft, held until its send

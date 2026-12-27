@@ -93,26 +93,29 @@ impl Owed {
 }
 
 impl OneShot {
-    fn file_gone(&mut self, held: &str, error: &str) {
+    /// Whether it had that file.
+    fn file_gone(&mut self, held: &str, error: &str) -> bool {
+        let mut had = false;
         for file in &mut self.attachments {
             if file.held_id().as_deref() == Some(held) {
+                had = true;
                 file.state = UploadState::Failed {
                     error: error.to_string(),
                     retry: file.bytes.is_some(),
                 };
             }
         }
+        had
     }
 
     /// [`ComposerStore::refused_at_send`] for a message that isn't back in the
-    /// box yet: a file the daemon no longer holds comes back as failed.
-    pub fn refused_at_send(&mut self, e: &RpcError) {
+    /// box yet: a file the daemon no longer holds comes back as failed. True
+    /// when it has that file, whose chip says so then.
+    pub fn refused_at_send(&mut self, e: &RpcError) -> bool {
         let refusal = UploadError::from_rpc(e);
-        if let Some(held) = e.args.get("fileId")
-            && refusal.reason.as_deref() == Some("heldFileGone")
-        {
-            self.file_gone(held, &refusal.message);
-        }
+        (e.args.get("fileId"))
+            .filter(|_| refusal.reason.as_deref() == Some("heldFileGone"))
+            .is_some_and(|held| self.file_gone(held, &refusal.message))
     }
 }
 

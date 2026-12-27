@@ -259,6 +259,7 @@ impl ChatPane {
     /// nowhere. One whose `queue.add` is out is told of with its answer.
     pub(super) fn unsent_of_last_account(&mut self, cx: &mut Context<Self>) {
         self.first = None;
+        self.first_over.clear();
         let behind = std::mem::take(&mut self.behind_first).into_iter();
         let mut unsent: Vec<OneShot> = (behind.flat_map(|next| next.take()))
             .map(|message| message.used)

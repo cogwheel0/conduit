@@ -144,6 +144,8 @@ pub struct ChatPane {
     first: Option<first_message::FirstMessage>,
     /// What waits behind each first message on its way, an older one's too.
     behind_first: Vec<first_message::Next>,
+    /// Who waits for the one shown ([`Self::next_first_over`]).
+    first_over: Vec<futures::channel::oneshot::Sender<()>>,
     /// The active account the composer's attachments belong to.
     account: Option<String>,
     /// The read-only notice's Continue Here or Continue in a Copy is on its
@@ -779,6 +781,7 @@ impl ChatPane {
             shown_report: crate::stores::chat_list::ShownReport::new(ChatView::Main),
             first: None,
             behind_first: vec![],
+            first_over: vec![],
             account,
             hermes_continuing: false,
             cloning_shared: false,
@@ -1181,6 +1184,14 @@ impl ChatPane {
         self.only_temporary(cx) && !model.is_some_and(is_hermes_agent_id)
     }
 
+    /// Whether the new chat selected as a `temporary` one or not is to be one:
+    /// a new chat starts temporary when the setting says so, unless the switch
+    /// was just moved by hand (`chosen`).
+    fn asks_temporary(&self, temporary: bool, chosen: bool, cx: &App) -> bool {
+        let default = self.composer_store.read(cx).prefs.temporary_by_default;
+        temporary || !chosen && default && self.offers_temporary(cx)
+    }
+
     /// Whether anything is in the box, or dictation listens for it.
     fn box_begun(&self, cx: &App) -> bool {
         let store = self.composer_store.read(cx);
@@ -1380,6 +1391,7 @@ impl ChatPane {
             self.keyboard_asked = None;
         }
         self.follow_selection(cx);
+        self.first_over.clear();
         self.report_shown(cx);
     }
 
@@ -1434,8 +1446,6 @@ impl ChatPane {
                 return;
             }
             Selection::New { temporary } => {
-                // A new chat starts temporary when the setting says so,
-                // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
                 self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
@@ -1446,9 +1456,7 @@ impl ChatPane {
                     .read(cx)
                     .new_chat_folder()
                     .map(str::to_string);
-                let default = self.composer_store.read(cx).prefs.temporary_by_default;
-                let default = default && self.offers_temporary(cx);
-                let asked = temporary || (!chosen && default);
+                let asked = self.asks_temporary(temporary, chosen, cx);
                 self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
                 let text = self.composer.read(cx).text(cx);
@@ -2292,6 +2300,7 @@ impl ChatPane {
             let result = call.await;
             if result.is_err() {
                 Self::accounts_settled(&this, cx).await;
+                Self::next_first_over(&this, &first, cx).await;
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 // Another account since: this send is the last one's. It

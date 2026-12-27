@@ -367,9 +367,12 @@ fn a_file_gone_at_send_is_failed_also_behind_a_draft_being_read(cx: &mut TestApp
     let reading = daemon.hold::<methods::DraftsGet>();
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
     sending.release();
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "", "not waiting for the draft");
+    let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+    assert_eq!(told, 0, "its chip says it");
     reading.release();
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "Which heron?");
@@ -610,6 +613,98 @@ fn new_chat_beside_a_first_message_on_its_way_is_another(cx: &mut TestAppContext
     }
 }
 
+/// New Chat of the other kind while a first message is on its way: what is typed
+/// goes along, and is no draft of the chat left. As a temporary chat's it is
+/// stored nowhere; as an ordinary one's it stands below New Chat's own draft.
+#[gpui_kit::test]
+fn what_is_typed_goes_along_to_a_new_chat_of_the_other_kind(cx: &mut TestAppContext) {
+    for to_temporary in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent_in(!to_temporary, false, cx);
+        if !to_temporary {
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+                text: "A list of birds".into(),
+                ..Default::default()
+            });
+        }
+        daemon.returns::<methods::DraftsSave>(Default::default());
+        type_text("Any owls?", &pane, vcx);
+        vcx.run_until_parked();
+        let saved = daemon.calls::<methods::DraftsSave>().len();
+        (stores.navigation).update(vcx, |n, cx| n.new_chat(to_temporary, cx));
+        vcx.run_until_parked();
+        let kind = pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary);
+        assert_eq!(kind, to_temporary);
+        assert!(pane.read_with(vcx, |p, cx| p.shown_store(cx).is_none()));
+        let words = match to_temporary {
+            true => "Any owls?",
+            false => "A list of birds\n\nAny owls?",
+        };
+        assert_eq!(typed(&pane, vcx), words);
+        if to_temporary {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+            vcx.run_until_parked();
+            let now = daemon.calls::<methods::DraftsSave>();
+            assert!(
+                now[saved..].iter().all(|save| save["text"] == ""),
+                "{now:?}"
+            );
+        }
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.submit(window, cx))
+        });
+        vcx.run_until_parked();
+        let sends = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sends.len(), 2);
+        assert_eq!(sends[1]["text"], words);
+        assert_eq!(sends[1]["temporary"], to_temporary);
+        drop(held);
+    }
+}
+
+/// A first message refused while the next new chat's own is on its way is New
+/// Chat's draft again, not the words of that next chat; were that one refused
+/// too, both are back in their order.
+#[gpui_kit::test]
+fn a_refused_first_message_is_not_the_next_new_chats(cx: &mut TestAppContext) {
+    for next_refused in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(true, cx);
+        daemon.returns::<methods::DraftsGet>(Default::default());
+        daemon.returns::<methods::DraftsSave>(Default::default());
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        daemon.on::<methods::TurnsSend>(move |p| {
+            if next_refused || p["text"] == "Any herons?" {
+                return Err(conduit_daemon::protocol::error("internal", "refused"));
+            }
+            Ok(serde_json::json!({
+                "chatId": "c2", "userMessageId": "m", "assistantMessageId": "a"
+            }))
+        });
+        type_and_send("Any owls?", &pane, vcx);
+        held.release_one();
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "", "given to the next chat");
+        held.release();
+        vcx.run_until_parked();
+        if next_refused {
+            assert_eq!(typed(&pane, vcx), "Any herons?\n\nAny owls?");
+            continue;
+        }
+        let open = pane.read_with(vcx, |p, cx| p.open_chat_id(cx));
+        assert_eq!(open.as_deref(), Some("c2"));
+        assert_eq!(typed(&pane, vcx), "");
+        // Stored once the draft has been read again.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        vcx.run_until_parked();
+        let kept = daemon.calls::<methods::DraftsSave>();
+        let kept = kept.iter().rfind(|save| save["text"] != "").expect("lost");
+        assert_eq!(kept["text"], "Any herons?");
+        assert!(kept["chatId"].is_null(), "{kept}");
+    }
+}
+
 /// What a share brings to New Chat while a first message is on its way lands in
 /// the chat begun beside it.
 #[gpui_kit::test]
@@ -745,10 +840,12 @@ fn a_refusal_before_the_accounts_are_read_again_waits_for_them(cx: &mut TestAppC
         account("a", "Avery", false, true),
         account("b", "Blake", true, true),
     ]);
-    daemon.returns::<methods::AccountsList>(to.clone());
+    // The first reading fails, which tells nothing.
+    daemon
+        .on::<methods::AccountsList>(|_| Err(conduit_daemon::protocol::error("internal", "busy")));
     daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
         outcome: conduit_protocol::AccountChangeOutcome::Done,
-        accounts: to,
+        accounts: to.clone(),
     });
     let switching = daemon.hold::<methods::AccountsSwitch>();
     let reading = daemon.hold::<methods::AccountsList>();
@@ -768,6 +865,12 @@ fn a_refusal_before_the_accounts_are_read_again_waits_for_them(cx: &mut TestAppC
     assert_eq!(typed(&pane, vcx), "", "taken for the last account's");
     assert_eq!(notices(&stores, vcx), 0, "told before it is known");
     reading.release();
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "", "taken by the list from before");
+    assert_eq!(notices(&stores, vcx), 0, "told by the list from before");
+    daemon.returns::<methods::AccountsList>(to);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "");
     assert_eq!(notices(&stores, vcx), 1);

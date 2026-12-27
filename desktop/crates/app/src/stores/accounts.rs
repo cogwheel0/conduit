@@ -13,6 +13,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -261,7 +262,8 @@ pub struct AccountsStore {
     daemon: Option<u32>,
     _fetch: Option<Task<()>>,
     /// A change is over, and no list read after it is here yet: its reply can be
-    /// older than a read under way, and a failed one tells nothing.
+    /// older than a read under way, and a failed one tells nothing. Nor does a
+    /// read that failed: it is asked again until one is in.
     change_unread: bool,
     /// Who waits for the change in flight ([`Self::settled`]).
     settling: Vec<oneshot::Sender<()>>,
@@ -487,31 +489,58 @@ impl AccountsStore {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        let call = self.rpc.call::<methods::AccountsList>(&NoParams);
+        let mut call = self.rpc.call::<methods::AccountsList>(&NoParams);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    if s.generation != generation {
+                let mut wait = Duration::from_secs(1);
+                loop {
+                    let result = call.await;
+                    let again = this.update(cx, |s, cx| s.fetched(generation, result, cx));
+                    if !matches!(again, Ok(true)) {
                         return;
                     }
-                    match result {
-                        Ok(list) => {
-                            s.load_error = None;
-                            s.set_list(list, cx);
-                        }
-                        Err(e) => {
-                            log::warn!("accounts.list: {e}");
-                            s.load_error = Some(e);
-                            cx.notify();
-                        }
-                    }
-                    if s.busy.is_none() {
-                        s.read_after_change();
-                    }
-                });
+                    cx.background_executor().timer(wait).await;
+                    wait = (wait * 2).min(Duration::from_secs(30));
+                    let asked = this.update(cx, |s, _| {
+                        (s.generation == generation)
+                            .then(|| s.rpc.call::<methods::AccountsList>(&NoParams))
+                    });
+                    let Ok(Some(asked)) = asked else {
+                        return;
+                    };
+                    call = asked;
+                }
             }),
         );
+    }
+
+    /// The list read for `generation` is in, or failed. Whether to ask again: a
+    /// change is over, and this told nothing of it.
+    fn fetched(
+        &mut self,
+        generation: u64,
+        result: Result<AccountList, RpcError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        match result {
+            Ok(list) => {
+                self.load_error = None;
+                self.set_list(list, cx);
+                if self.busy.is_none() {
+                    self.read_after_change();
+                }
+                false
+            }
+            Err(e) => {
+                log::warn!("accounts.list: {e}");
+                self.load_error = Some(e);
+                cx.notify();
+                self.change_unread
+            }
+        }
     }
 
     /// Takes a list another store fetched from the daemon (the session's
