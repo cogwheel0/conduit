@@ -959,7 +959,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           configWithCookies,
           token,
           validatedUser,
-          backendConfig,
         );
         return;
       }
@@ -988,7 +987,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ServerConfig serverConfig,
     String token,
     User validatedUser,
-    BackendConfig backendConfig,
   ) async {
     // Committing makes the new account the active one. While another account
     // is added, that leaves the one it was added from and stops a reply still
@@ -1018,21 +1016,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           'Proxy SSO login successful',
           scope: 'auth/connection',
         );
-        try {
-          await ref.read(activeServerProvider.future);
-          await ref.read(backendConfigProvider.future);
-          await ref
-              .read(backendConfigProvider.notifier)
-              .cacheForServer(backendConfig, serverConfig.id);
-        } catch (error) {
-          // The authenticated session is authoritative; a cache warmup failure
-          // must not roll it back or make the UI report auth failure.
-          DebugLogger.warning(
-            'proxy-backend-config-cache-failed',
-            scope: 'auth/connection',
-            data: {'errorType': error.runtimeType.toString()},
-          );
-        }
+        // What the server said before is not kept: the session asks itself.
         // Navigation is handled automatically by the router when auth state
         // changes to authenticated. The router redirect will navigate to chat.
       } else {

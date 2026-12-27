@@ -605,6 +605,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     await _publish(checked, tagged, ownership);
   }
 
+  /// [cacheForServer] for a check made before a sign-in that begins now, once
+  /// what is saved was read. A session begun by then has an answer of its own
+  /// on the way, which the check must not take the place of.
+  Future<void> cacheBeforeSignIn(BackendConfig config, String serverId) async {
+    final before = _session;
+    await future;
+    if (!ref.mounted || _session != before) return;
+    await cacheForServer(config, serverId);
+  }
+
   Future<void> _refreshBackendConfig({required bool join}) async {
     if (!ref.mounted) return;
     // The notifier's build method owns dependency subscriptions. Refresh can

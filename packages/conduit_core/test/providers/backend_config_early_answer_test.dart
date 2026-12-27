@@ -195,4 +195,44 @@ void main() {
     await settle();
     check(shown()).equals('0.14.3');
   });
+
+  for (final (signedIn, what) in [
+    (true, 'leaves the place to the answer the session waits for'),
+    (false, 'is shown while nobody is signed in'),
+  ]) {
+    test('a check from before the sign-in, kept once what is saved was read, '
+        '$what', () async {
+      storage.holdKept = Completer();
+      server.complete(_server);
+      container
+          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+          .set(_server.id);
+      final settings = container.read(backendConfigProvider.notifier);
+      final kept = settings.cacheBeforeSignIn(
+        const BackendConfig(version: 'checked'),
+        _server.id,
+      );
+      await settle();
+      Future<void>? asked;
+      if (signedIn) {
+        container.read(apiAuthTokenMirrorProvider.notifier).set('token');
+        asked = settings.refresh(firstWillDo: true);
+        await settle();
+        check(api.reads).isNotEmpty();
+      }
+      storage.holdKept!.complete();
+      await kept;
+      await settle();
+      check(shown()).equals(signedIn ? null : 'checked');
+      if (!signedIn) return;
+
+      for (final read in api.reads) {
+        read.complete(const BackendConfig(version: 'session'));
+      }
+      await asked;
+      await settle();
+      check(shown()).equals('session');
+      check(storage.saved.toSet()).deepEquals({'session'});
+    });
+  }
 }
