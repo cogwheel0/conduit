@@ -3630,6 +3630,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "その他の絵文字",
+  "folderIconOtherHint": "絵文字を1つ入力またはペースト",
+  "folderIconOtherDescription": "上のアイコンの代わりに使われます。",
   "folderIconDescription": "フォルダーアイコンを選択します。",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

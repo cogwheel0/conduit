@@ -5521,9 +5521,12 @@ private final class NativeSheetMultilineTextTableViewCell: UITableViewCell, UITe
 
 private final class NativeSheetTextFieldTableViewCell: UITableViewCell {
     /// Text, account passwords and other secrets share no field: `SecretTextField` says why.
-    static let reuseIds = ["NativeSheetTextCell", "NativeSheetPasswordCell", "NativeSheetSecretCell"]
+    static let reuseIds = [
+        "NativeSheetTextCell", "NativeSheetPasswordCell", "NativeSheetSecretCell", "NativeSheetEmojiCell",
+    ]
     static func reuseId(for item: NativeSheetItem) -> String {
-        reuseIds[item.kind != "secureTextField" ? 0 : item.passwordRole != nil ? 1 : 2]
+        if item.keyboard == "emoji" { return reuseIds[3] }
+        return reuseIds[item.kind != "secureTextField" ? 0 : item.passwordRole != nil ? 1 : 2]
     }
 
     private let stack = UIStackView()
@@ -5534,7 +5537,8 @@ private final class NativeSheetTextFieldTableViewCell: UITableViewCell {
     private var onDone: (() -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        textField = reuseIdentifier == Self.reuseIds[2] ? SecretTextField() : UITextField()
+        textField = reuseIdentifier == Self.reuseIds[2] ? SecretTextField()
+            : reuseIdentifier == Self.reuseIds[3] ? EmojiTextField() : UITextField()
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         NativeSheetSettingsStyle.applyCellStyle(self)

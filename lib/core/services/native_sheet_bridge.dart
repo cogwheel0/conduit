@@ -1628,6 +1628,9 @@ enum NativeSheetKeyboard {
 
   /// Digits with a sign and a decimal point.
   decimal,
+
+  /// One emoji: iOS opens its emoji keyboard, and the field takes nothing else.
+  emoji,
 }
 
 /// Which of the account's passwords a secure row holds: the one in use, or

@@ -83,6 +83,7 @@
 		E433D197A968E0CBAB1D23AF /* PushConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAE9782FF2DE370E5BD733C /* PushConfigStore.swift */; };
 		E6C41A0C2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C41A0B2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift */; };
 		B243A10C2F9E4D6C7B8A9012 /* SecretTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B243A10B2F9E4D6C7B8A9012 /* SecretTextField.swift */; };
+		B243A11A2F9E4D6C7B8A9012 /* EmojiTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B243A1192F9E4D6C7B8A9012 /* EmojiTextField.swift */; };
 		B243A10E2F9E4D6C7B8A9012 /* ModelSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B243A10D2F9E4D6C7B8A9012 /* ModelSearch.swift */; };
 		F15AFEC42EE5499D00A1FABB /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F15AFEC32EE5499D00A1FABB /* WidgetKit.framework */; };
 		F15AFEC62EE5499D00A1FABB /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F15AFEC52EE5499D00A1FABB /* SwiftUI.framework */; };
@@ -239,6 +240,7 @@
 		E536BB32010750795CF717F1 /* NotificationService.debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = NotificationService/NotificationService.debug.xcconfig; sourceTree = "<group>"; };
 		E6C41A0B2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeImageViewerBridge.swift; sourceTree = "<group>"; };
 		B243A10B2F9E4D6C7B8A9012 /* SecretTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SecretTextField.swift; path = ../ConduitScreens/Sources/ConduitScreens/SecretTextField.swift; sourceTree = "<group>"; };
+		B243A1192F9E4D6C7B8A9012 /* EmojiTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EmojiTextField.swift; path = ../ConduitScreens/Sources/ConduitScreens/EmojiTextField.swift; sourceTree = "<group>"; };
 		B243A10D2F9E4D6C7B8A9012 /* ModelSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelSearch.swift; path = ../ConduitScreens/Sources/ConduitScreens/ModelSearch.swift; sourceTree = "<group>"; };
 		EF9BA299CBDD47B7A39E896E /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F15AFEC22EE5499D00A1FABB /* ConduitWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ConduitWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -527,6 +529,7 @@
 				D2A0B1F32F5E4D6C7B8A9012 /* NativeDropdownBridge.swift */,
 				E6C41A0B2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift */,
 				B243A10B2F9E4D6C7B8A9012 /* SecretTextField.swift */,
+				B243A1192F9E4D6C7B8A9012 /* EmojiTextField.swift */,
 				B243A10D2F9E4D6C7B8A9012 /* ModelSearch.swift */,
 				D2A0B1F52F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift */,
 				734BA645D25363218B3E6A67 /* NativeResponseWaitCapture.swift */,
@@ -895,6 +898,7 @@
 				D2A0B1F42F5E4D6C7B8A9012 /* NativeDropdownBridge.swift in Sources */,
 				E6C41A0C2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift in Sources */,
 				B243A10C2F9E4D6C7B8A9012 /* SecretTextField.swift in Sources */,
+				B243A11A2F9E4D6C7B8A9012 /* EmojiTextField.swift in Sources */,
 				B243A10E2F9E4D6C7B8A9012 /* ModelSearch.swift in Sources */,
 				D2A0B1F62F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift in Sources */,
 				D2A0B2062F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift in Sources */,

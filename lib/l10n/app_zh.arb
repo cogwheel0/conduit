@@ -1717,6 +1717,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "其他表情符号",
+  "folderIconOtherHint": "输入或粘贴一个表情符号",
+  "folderIconOtherDescription": "将代替上方的图标。",
   "folderIconDescription": "选择文件夹图标。",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
