@@ -188,7 +188,9 @@ bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
 final chatDraftQueueOfferProvider = Provider<bool>(_chatDraftQueueOffer);
 
 bool _chatDraftQueueOffer(Ref ref) {
-  if (!_queueWaits(ref.watch)) return false;
+  if (!_queueWaits(ref.watch) && !ref.watch(queueAwaitsCopyProvider)) {
+    return false;
+  }
   return _queueableRoute(ref.watch);
 }
 
@@ -228,6 +230,8 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatMainAnswerActiveProvider.overrideWith(_chatMainAnswerActive),
   chatDraftQueueOfferProvider.overrideWith(_chatDraftQueueOffer),
   activeChatDraftQueueProvider.overrideWith(_activeChatDraftQueue),
+  chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
+  queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
@@ -359,6 +363,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       if (remap != null) _moveQueue(remap.fromId, remap.toId);
     });
     ref.listen(isNextMessageHeldProvider, reevaluate);
+    ref.listen(chatsAwaitingCopyProvider, reevaluate);
     ref.listen(primaryAccountKindProvider, reevaluate);
     ref.listen(activeLibreChatAccountProvider, reevaluate);
     ref.listen(hermesActiveConnectionIdProvider, reevaluate);
@@ -377,6 +382,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   ChatDraftQueue? get _active => _queueForActive(ref.read, state);
+
+  bool get _waits =>
+      _queueWaits(ref.read) ||
+      ref.read(chatsAwaitingCopyProvider).contains(_active?.chatId);
 
   int _indexOf(String queueId) =>
       state.indexWhere((queue) => queue.id == queueId);
@@ -406,7 +415,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
     if ((trimmed.isEmpty && tray.isEmpty) ||
-        !_queueWaits(ref.read) ||
+        !_waits ||
         !_queueableRoute(ref.read)) {
       return null;
     }
@@ -908,11 +917,19 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       _keepUnderOwnerOf(next!);
       return;
     }
-    if (!_beingSaved.contains(previous.id)) _dropTemporary(previous.id);
+    _dropTemporary(previous.id);
   }
 
-  void _dropTemporary(String chatId) =>
-      _drop((queue) => queue.temporary && queue.chatId == chatId);
+  /// The one place that lets the queue of the temporary chat [chatId] go: not
+  /// while the chat is open or being saved, nor while its batch is admitted.
+  /// Each of those asks here again as it ends.
+  void _dropTemporary(String? chatId) {
+    if (ref.read(activeConversationProvider)?.id == chatId ||
+        _beingSaved.contains(chatId)) {
+      return;
+    }
+    _drop((queue) => queue.temporary && queue.chatId == chatId);
+  }
 
   /// The temporary chats being saved ([whileSaved]).
   final Set<String> _beingSaved = <String>{};
@@ -925,9 +942,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       return await save();
     } finally {
       _beingSaved.remove(chatId);
-      if (ref.mounted && ref.read(activeConversationProvider)?.id != chatId) {
-        _dropTemporary(chatId);
-      }
+      if (ref.mounted) _dropTemporary(chatId);
     }
   }
 
@@ -1065,7 +1080,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null ||
         queue.drafts.isEmpty ||
         queue.phase != ChatDraftQueuePhase.idle ||
-        _queueWaits(ref.read) ||
+        _waits ||
         ref.read(isLoadingConversationProvider) ||
         !_canDrainRoute(ref.read)) {
       return;
@@ -1106,10 +1121,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
-        // A temporary chat left while its batch waited is gone, and its
-        // queue with it ([_leftTemporaryChat] let it be meanwhile).
-        final open = ref.read(activeConversationProvider)?.id;
-        _drop((q) => q.id == queueId && q.temporary && q.chatId != open);
+        final queue = state.where((queue) => queue.id == queueId).firstOrNull;
+        if (queue != null) _dropTemporary(queue.chatId);
         // A drain refused while this one ran is asked again: drafts queued
         // meanwhile go once this batch's answer is done.
         _scheduleDrain();
@@ -1211,7 +1224,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // Nor is it sent into a chat opened meanwhile: the batch is its own
     // chat's, and waits for it. An answer that failed meanwhile holds it.
     if (_active?.id != queueId ||
-        _queueWaits(ref.read) ||
+        _waits ||
         _holds(_active!)) {
       return _unfreeze(queueId);
     }

@@ -13,12 +13,15 @@ const String kConduitDirectNoFinalReplayOutputIdPrefix =
 const String kConduitDirectTransport = 'direct';
 
 /// What says, in a chat kept on an Open WebUI server, that the app saved it with
-/// a Direct model: its id alone can be a server model's own.
-const Map<String, dynamic> kSavedOnDirectConnection = {
-  'conduit': <String, dynamic>{'backend': kConduitDirectTransport},
+/// the Direct model [modelId]: an id alone can be a server model's own.
+Map<String, dynamic> savedOnDirectConnection(String modelId) => {
+  'conduit': <String, dynamic>{
+    'backend': kConduitDirectTransport,
+    'model': modelId,
+  },
 };
 
-/// [kSavedOnDirectConnection] in a conversation's metadata.
+/// The model id of [savedOnDirectConnection] in a conversation's metadata.
 const String kSavedOnDirectConnectionMetadataKey = 'savedOnDirectConnection';
 const String kConduitDirectRawAssistantContentMetadataKey =
     'conduitDirectRawAssistantContent';

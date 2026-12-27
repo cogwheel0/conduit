@@ -12,6 +12,9 @@ final class _Server implements HttpClientAdapter {
   final created = <Object?>[];
   bool refusesChats = false;
 
+  /// How it answers a read of the chat it made.
+  (int, Map<String, Object?>) chat = (404, const {});
+
   /// Run as a chat is to be made.
   Future<void> Function()? onChats;
   final completions = <Map<String, dynamic>>[];
@@ -64,6 +67,10 @@ final class _Server implements HttpClientAdapter {
         };
       case final path when path.startsWith('/api/v1/folders'):
         body = const <Object>[];
+      case '/api/v1/chats/server-chat':
+        final (code, read) = chat;
+        status = code;
+        body = read;
       case '/api/v1/chats/new':
         await onChats?.call();
         created.add(options.data);
@@ -826,7 +833,8 @@ class _MemoryDatabaseOpener implements DatabaseOpenerPort {
 /// Save Chat with a message that waits in [chatId], the chat [opened] with what
 /// was [asked].
 void _saveChatCases(
-  Future<ProviderContainer> Function(_Server server) opened,
+  Future<ProviderContainer> Function(_Server server, {List<Override> more})
+  opened,
   String chatId,
   List<ChatMessage> asked,
 ) {
@@ -1006,6 +1014,132 @@ void _saveChatCases(
       await box.bind(container.read(composerDraftContextProvider));
       check(input.text).equals(deleted ? '' : 'Half a thought');
     });
+  }
+
+  // The queue's waits pass at once, and what it sends is kept.
+  final sent = <String>[];
+  final queueOverrides = [
+    chatTurnGateSettingsProvider.overrideWithValue(
+      ChatTurnGateSettings.atOnce.withClock(pause: (_) => Future<void>(() {})),
+    ),
+    chatDraftQueueSendProvider.overrideWithValue((
+      ref,
+      text,
+      fileIds, {
+      required attachmentStates,
+      toolIds,
+      contextAttachments,
+      onAssistantPlaceholderCreated,
+      onCommitted,
+      agreed,
+      askedBy,
+    }) async {
+      sent.add(text);
+      onCommitted?.call();
+    }),
+  ];
+
+  /// The chat with a message that waits, whose answer ends as it is saved.
+  Future<TemporaryChatSaveOutcome> savedAsItsAnswerEnds(
+    ProviderContainer container,
+  ) {
+    sent.clear();
+    container
+      ..listen(chatDraftQueueProvider, (_, _) {})
+      ..read(chatMessagesProvider.notifier)
+          .setMessages([asked.first, asked.last.copyWith(isStreaming: true)])
+      ..read(chatDraftQueueProvider.notifier).enqueue('Any egrets?')
+      ..read(chatMessagesProvider.notifier).finishStreaming();
+    return saveTemporaryChat(container);
+  }
+
+  for (final fails in [false, true]) {
+    test('left for another as its answer ends and it is saved, the chat '
+        '${fails ? 'takes its waiting message with it when that fails' : 'has '
+                  'its waiting message in the saved one'}', () async {
+      final server = _Server()..refusesChats = fails;
+      final container = await opened(server, more: queueOverrides);
+      server.onChats = () async {
+        check(container.read(chatDraftQueueProvider)).length.equals(1);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              withChatStorageProvenance(
+                Conversation(
+                  id: 'other-chat',
+                  title: 'Boats',
+                  createdAt: DateTime.utc(2026),
+                  updatedAt: DateTime.utc(2026),
+                ),
+                ChatStorageKind.openWebUi,
+              ),
+            );
+        // The batch gives up its wait meanwhile.
+        await pumpEventQueue();
+      };
+      check(await savedAsItsAnswerEnds(container)).equals(
+        fails
+            ? TemporaryChatSaveOutcome.skipped
+            : TemporaryChatSaveOutcome.savedAside,
+      );
+      await pumpEventQueue();
+      check([
+        for (final queue in container.read(chatDraftQueueProvider))
+          (queue.chatId, queue.drafts.single.text),
+      ]).deepEquals([if (!fails) ('server-chat', 'Any egrets?')]);
+      check(sent).isEmpty();
+    });
+  }
+
+  for (final (what, first) in [
+    ('can\'t be read', 500),
+    ('is not there any more', 404),
+  ]) {
+    test(
+      'a message that waits in a chat just saved, whose copy $what, goes '
+      '${first == 404 ? 'at once' : 'once a later sync has stored it'}',
+      () async {
+        final server = _Server()
+          ..chat = (first, const {'detail': 'We could not find it.'});
+        final container = await opened(server, more: queueOverrides);
+        check(await savedAsItsAnswerEnds(container))
+            .equals(TemporaryChatSaveOutcome.saved);
+        await pumpEventQueue();
+        if (first == 404) {
+          check(sent).deepEquals(['Any egrets?']);
+          return;
+        }
+        check(sent).isEmpty();
+        // It waits as any other does, and the next message behind it.
+        final queue = container.read(activeChatDraftQueueProvider)!;
+        check(queue.phase).equals(ChatDraftQueuePhase.idle);
+        check(queue.admissionFailed || queue.held).isFalse();
+        check(composerBusyFacts(container.read))
+          ..has((facts) => facts.queue, 'queue').isTrue()
+          ..has((facts) => facts.answering, 'answering').isTrue();
+        container.read(chatDraftQueueProvider.notifier).enqueue('And rails?');
+
+        server.chat = (
+          200,
+          {
+            'id': 'server-chat',
+            'title': 'Herons',
+            'chat': {
+              'title': 'Herons',
+              'history': {'messages': <String, Object?>{}, 'currentId': null},
+            },
+            'created_at': 1782000000,
+            'updated_at': 1782000001,
+          },
+        );
+        await container
+            .read(syncEngineProvider.notifier)
+            .pullChatNow('server-chat');
+        await pumpEventQueue();
+        check(sent).deepEquals(['Any egrets?\n\nAnd rails?']);
+        check(composerBusyFacts(container.read).queue).isFalse();
+      },
+    );
   }
 }
 

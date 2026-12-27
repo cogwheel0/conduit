@@ -970,6 +970,29 @@ void main() {
     check(turns.openMessages(saved)!.map(_words)).contains('Rails tonight?');
   });
 
+  test('is saved with the model picked in it, not the one that answered '
+      'last', () async {
+    final picks = ModelsService(
+      runtime.container,
+      events: events,
+      temporary: (read: turns.readTemporary, change: turns.inTemporary),
+      scopeOf: turns.scopeOf,
+    );
+    turns.pickedIn = picks.pickedIn;
+    addTearDown(() => turns.pickedIn = null);
+    Future<Object?> savedWith({_By? picked}) async {
+      final chatId = await begunWith(_By.openWebUi);
+      if (picked != null) await picks.select(models[picked]!, chatId: chatId);
+      final saved = (await turns.saveTemporary(chatId)).chatId;
+      return (owui.chats.stored[saved]!['chat'] as Map)['models'];
+    }
+
+    check(await savedWith()).isA<List>().deepEquals([models[_By.openWebUi]!]);
+    check(await savedWith(picked: _By.direct))
+        .isA<List>()
+        .deepEquals([models[_By.direct]!]);
+  });
+
   test('files held for a chat that was saved go when it is deleted', () async {
     final chatId = await begunWith(_By.direct);
     final before = held().length;

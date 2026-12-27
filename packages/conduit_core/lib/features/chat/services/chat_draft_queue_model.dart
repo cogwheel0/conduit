@@ -300,3 +300,34 @@ ChatDraftReadiness chatDraftReadiness(
   }
   return uploading ? ChatDraftReadiness.uploading : ChatDraftReadiness.ready;
 }
+
+/// The chats just saved whose first copy is not stored here yet: it would
+/// replace the transcript without a turn begun before it, so what waits in them
+/// waits on.
+final chatsAwaitingCopyProvider =
+    NotifierProvider<ChatsAwaitingCopy, Set<String>>(ChatsAwaitingCopy.new);
+
+class ChatsAwaitingCopy extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const <String>{};
+
+  /// [chatId] is one of them until [stored] ends.
+  Future<void> until(String chatId, Future<void> stored) async {
+    state = {...state, chatId};
+    try {
+      await stored;
+    } finally {
+      if (ref.mounted) state = {...state}..remove(chatId);
+    }
+  }
+}
+
+/// Whether what waits in the open chat waits for its first copy: the next
+/// message goes behind it.
+final queueAwaitsCopyProvider = Provider<bool>(_queueAwaitsCopy);
+
+bool _queueAwaitsCopy(Ref ref) =>
+    ref
+        .watch(chatsAwaitingCopyProvider)
+        .contains(ref.watch(activeConversationProvider.select((c) => c?.id))) &&
+    ref.watch(activeChatDraftQueueProvider) != null;

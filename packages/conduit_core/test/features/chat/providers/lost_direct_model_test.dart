@@ -39,6 +39,8 @@ import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/direct_replay_output.dart'
+    show kSavedOnDirectConnectionMetadataKey;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -488,15 +490,21 @@ void main() {
   });
 
   // An account's chat may be on a server's model named like a Direct one, or
-  // on a Direct one that answered there.
-  for (final (:direct, :fallback, :taken) in [
-    (direct: false, fallback: 'server', taken: true),
-    (direct: false, fallback: 'local', taken: false),
-    (direct: true, fallback: 'server', taken: false),
-    (direct: true, fallback: 'local', taken: true),
+  // on a Direct one that answered there, or that it was saved with.
+  final another = DirectModelId.encode('local', 'other');
+  for (final (:direct, :savedOn, :fallback, :taken) in [
+    (direct: false, savedOn: null, fallback: 'server', taken: true),
+    (direct: false, savedOn: null, fallback: 'local', taken: false),
+    (direct: true, savedOn: null, fallback: 'server', taken: false),
+    (direct: true, savedOn: null, fallback: 'local', taken: true),
+    (direct: false, savedOn: localId, fallback: 'server', taken: false),
+    (direct: false, savedOn: another, fallback: 'server', taken: true),
   ]) {
     test('an account\'s chat on a gone ${direct ? 'Direct' : 'server'} model '
-        'with a Direct id, default on $fallback: '
+        'with a Direct id, saved on ${switch (savedOn) {
+          null => 'none',
+          final id => id == localId ? 'it' : 'another',
+        }}, default on $fallback: '
         '${taken ? 'it takes its place' : 'nothing is sent'}', () async {
       final app = await start(signedIn: true);
       final other = app.registry.replaceProfileModels(_profile('local'), [
@@ -513,6 +521,7 @@ void main() {
         app,
         withChatStorageProvenance(
           _chat(localId).copyWith(
+            metadata: {kSavedOnDirectConnectionMetadataKey: ?savedOn},
             messages: [
               ChatMessage(
                 id: 'a',

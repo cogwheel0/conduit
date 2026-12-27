@@ -1441,7 +1441,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
             (request.model != null || request.compareModels.isNotEmpty),
       );
       // Only now is it known whether it can go behind an answer that waits.
-      if (scope.read(isNextMessageHeldProvider)) throw _alreadyGenerating;
+      if (scope.read(isNextMessageHeldProvider) ||
+          scope.read(queueAwaitsCopyProvider)) {
+        throw _alreadyGenerating;
+      }
       // The context shown beside the files, as [_takeShownTray] found it, or
       // named with the message: refused now if the model takes none.
       final namedContext = tray == null
@@ -2870,12 +2873,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'an empty chat has nothing to save',
         );
       }
-      // The model the chat is saved with: its last answer's.
+      // The model the chat is saved with: the one picked in it, as the app
+      // saves its own, else its last answer's.
+      final picked = pickedIn?.call(chatId);
       final answeredWith = messages
           .where((m) => m.role == 'assistant')
           .lastOrNull
           ?.model;
-      final model = await _resolveModel(answeredWith);
+      final model = picked == null
+          ? await _resolveModel(answeredWith)
+          : await _resolveModel(picked.id).onError<RpcError>(
+              (_, _) => _resolveModel(answeredWith),
+            );
       // Saved into the account that asked, or not at all.
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
@@ -6216,6 +6225,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The model a window's chat shows now, for a turn that names none
   /// ([ModelsService.modelFor]): a queued message goes to it.
   Future<String> Function(String chatId)? modelNow;
+
+  /// The model picked by hand in a chat ([ModelsService.pickedIn]).
+  Model? Function(String chatId)? pickedIn;
 
   /// Opens [chatId]'s live scope, or joins the one open, and keeps it open
   /// until [releaseScope]: a window showing a Hermes chat follows its

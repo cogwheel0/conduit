@@ -61,6 +61,9 @@ class _Draft {
   bool postRewritten = false;
   String? queued;
 
+  /// Whether its last write failed: the row does not hold [content].
+  bool unsaved = false;
+
   /// The draft that the [text] shown here moved to, and the last write before
   /// that. It stays here too until a later write has stored it there, or until
   /// it was sent or removed there.
@@ -362,20 +365,23 @@ class ComposerDraftBinding {
   }
 
   /// Saves what was left in other chats before there was a store, where there
-  /// is one by now. For the host to call when one opens, too: the chat on
-  /// screen need not change then.
+  /// is one by now, and what could not be written there. For the host to call
+  /// when a store opens, too: the chat on screen need not change then.
   void saveLeft() {
     if (_disposed) return;
-    for (final draft in _drafts) {
-      if (draft == _draft ||
-          draft.context.store != null ||
-          draft.context.temporary ||
-          draft.content.isEmpty) {
-        continue;
-      }
-      unawaited(_write(draft));
-    }
+    _writeAll(
+      (draft) =>
+          draft.unsaved ||
+          draft.context.store == null &&
+              !draft.context.temporary &&
+              draft.content.isNotEmpty,
+    ).ignore();
   }
+
+  Future<void> _writeAll(bool Function(_Draft draft) left) => Future.wait([
+    for (final draft in _drafts)
+      if (draft != _draft && left(draft)) _write(draft),
+  ]);
 
   Future<void> _bind(
     ComposerDraftContext next, {
@@ -583,7 +589,7 @@ class ComposerDraftBinding {
 
   Future<void> _write(_Draft draft) async {
     if (draft.context case final left when left.store == null) {
-      final store = left.temporary ? null : storeOf?.call(left);
+      final store = left.temporary || _disposed ? null : storeOf?.call(left);
       if (store == null) return;
       draft.context = (
         owner: left.owner,
@@ -602,11 +608,14 @@ class ComposerDraftBinding {
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
         return draft.queued = draft.content;
       });
+      draft.unsaved = false;
       if (draft == _draft) _failureOver();
       if (context.store != null) _clearMoved(draft, write);
     } catch (error) {
       _logFailure('draft-save-failed', error);
-      draft.queued = null;
+      draft
+        ..queued = null
+        ..unsaved = true;
       if (!_disposed && draft == _draft && _context == _requested) {
         _report(_context!, loading: false);
       }
@@ -937,7 +946,7 @@ class ComposerDraftBinding {
       await _save();
       along.add(_markSentAlong(origin, sentSnapshot, isSent));
     }
-    if (_disposed ? null : _find(origin) case final draft?) {
+    if (_find(origin) case final draft?) {
       if (!isSent(draft)) {
         // A text put in during the send has it for its draft.
         final under = draft.under;
@@ -959,7 +968,9 @@ class ComposerDraftBinding {
   Future<void> flush() async {
     if (_disposed) return;
     final context = _context;
+    final left = _writeAll((draft) => draft.unsaved);
     await _save();
+    await left;
     await context?.store?.flush();
   }
 
@@ -972,7 +983,5 @@ class ComposerDraftBinding {
     _version++;
     _controller.removeListener(_changed);
     await write;
-    // One that is being sent is still to be taken out of its chat ([markSent]).
-    _drafts.removeWhere((draft) => draft.sentFrom == null);
   }
 }

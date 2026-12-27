@@ -7,8 +7,10 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show
         ChatDraftQueueController,
+        ChatsAwaitingCopy,
         activeChatDraftQueueProvider,
-        chatDraftQueueProvider;
+        chatDraftQueueProvider,
+        chatsAwaitingCopyProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show MessageBoxes, messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
@@ -296,7 +298,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     ref.read(activeConversationProvider.notifier).set(saved);
     if (picked) pick.set(true);
     _list(ref, saved);
-    _holdForFirstCopy(ref, saved.id);
+    _waitForFirstCopy(ref, api, account.database, saved.id);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -337,25 +339,53 @@ void temporaryChatSavedAside(
   );
 }
 
-/// Where a message waits in the chat just saved as [chatId], holds it until the
-/// server's copy is stored here: one that came after the message's turn began
-/// would replace the transcript without it.
-void _holdForFirstCopy(dynamic ref, String chatId) {
+/// Where a message waits in the chat just saved as [chatId], it waits until the
+/// server's copy is stored here ([chatsAwaitingCopyProvider]).
+void _waitForFirstCopy(
+  dynamic ref,
+  ApiService api,
+  AppDatabase? database,
+  String chatId,
+) {
   if (ref.read(activeChatDraftQueueProvider) == null) return;
   final SyncEngine engine = ref.read(syncEngineProvider.notifier);
-  final ChatTurnHolds holds = ref.read(chatTurnHoldsProvider.notifier);
-  unawaited(
-    holds
-        .holding(chatId, () => engine.pullChatNow(chatId))
-        .then<void>(
-          (_) {},
-          onError: (Object error) => DebugLogger.warning(
-            'saved-chat-first-copy-failed',
-            scope: 'chat/save',
-            data: {'errorType': error.runtimeType.toString()},
-          ),
-        ),
+  final ChatsAwaitingCopy awaiting = ref.read(
+    chatsAwaitingCopyProvider.notifier,
   );
+  unawaited(awaiting.until(chatId, _firstCopy(engine, api, database, chatId)));
+}
+
+/// Ends once chat [chatId] is stored in [database], by its pull now or by a
+/// later sync, or is known to be gone, here or on the server.
+Future<void> _firstCopy(
+  SyncEngine engine,
+  ApiService api,
+  AppDatabase? database,
+  String chatId,
+) async {
+  try {
+    if (await engine.pullChatNow(chatId) == null &&
+        await api.getChatRaw(chatId) == null) {
+      return;
+    }
+  } catch (error) {
+    DebugLogger.warning(
+      'saved-chat-first-copy-failed',
+      scope: 'chat/save',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+  // Nothing is stored here that could take the transcript's place.
+  if (database == null) return;
+  try {
+    final row = database.select(database.chats)
+      ..where((chat) => chat.id.equals(chatId));
+    await row.watchSingleOrNull().firstWhere(
+      (chat) => chat != null && (chat.bodySynced || chat.deleted),
+    );
+  } catch (_) {
+    // Closed, with its account.
+  }
 }
 
 /// The messages of the chat being saved, as they are while it is open and as

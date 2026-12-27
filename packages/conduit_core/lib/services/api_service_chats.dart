@@ -149,7 +149,8 @@ mixin _ChatsApi on _ApiServiceBase {
         'id': '',
         'title': title,
         'models': model != null ? [model] : [],
-        if (onDirectConnection) ...kSavedOnDirectConnection,
+        if (onDirectConnection && model != null)
+          ...savedOnDirectConnection(model),
         if (systemPrompt != null && systemPrompt.trim().isNotEmpty)
           'system': systemPrompt,
         'params': chatParams ?? <String, dynamic>{},
