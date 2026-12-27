@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'chat_message.dart';
 import 'openwebui_elicitation.dart';
@@ -164,11 +165,12 @@ OpenWebUiComposerPrompt? parseOpenWebUiAskUserPrompt(
     );
   }
 
-  final rawTimeout = data['timeout_ms'];
-  final timeoutMs =
-      rawTimeout is int && rawTimeout >= 60000 && rawTimeout <= 240000
-      ? rawTimeout
-      : 120000;
+  // Open WebUI's own page takes the question away after this time, however
+  // short; its server waits 240 seconds at most.
+  final timeoutMs = switch (data['timeout_ms']) {
+    final int asked when asked > 0 => min(asked, 240000),
+    _ => 120000,
+  };
   return OpenWebUiComposerPrompt(
     identity: identity,
     kind: OpenWebUiComposerPromptKind.askUser,

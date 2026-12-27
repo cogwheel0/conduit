@@ -1671,6 +1671,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         );
       }
     });
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
   }
 
   MessagesCompanion _messageCompanion(
@@ -2299,7 +2300,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       final found = await _storedAnswer(chatId, messageId);
       if (found == null) return AnswerTextSave.unavailable;
       final payload = _decodeJsonObject(found.message.payload);
-      final edited = _withoutRecoveryMarks(withEditedAnswerText(payload, text));
+      final edited = withoutRecoveryMarks(withEditedAnswerText(payload, text));
       if (edited == null) return AnswerTextSave.structured;
       if (edited['content'] == payload['content'] &&
           jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
@@ -2307,6 +2308,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       }
       final old = payload['content'];
       if (old is String) edited['originalContent'] = old;
+      // What it asked is gone with what it said.
+      await attachedDatabase.syncMetaDao.dropRanOutQuestion(chatId, messageId);
       await (update(
         messages,
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
@@ -2325,25 +2328,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
       return AnswerTextSave.saved;
     });
-  }
-
-  /// [message] without the marks a push reads to keep the server's longer
-  /// text over an answer stopped or cut off here: an edit is the user's
-  /// text, and goes as written.
-  static Map<String, dynamic>? _withoutRecoveryMarks(
-    Map<String, dynamic>? message,
-  ) {
-    final metadata = message?['metadata'];
-    if (message == null || metadata is! Map) return message;
-    final rest = <String, dynamic>{
-      for (final entry in metadata.entries)
-        if (entry.key != kSettledHereMetadataKey &&
-            entry.key != kStoppedHereMetadataKey)
-          '${entry.key}': entry.value,
-    };
-    message.remove('metadata');
-    if (rest.isNotEmpty) message['metadata'] = rest;
-    return message;
   }
 
   /// The text an edit of stored answer [messageId] starts from
@@ -2387,7 +2371,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         ..remove('annotation')
         ..remove('feedbackId')
         ..remove('originalContent');
-      final edited = _withoutRecoveryMarks(withEditedAnswerText(payload, text));
+      final edited = withoutRecoveryMarks(withEditedAnswerText(payload, text));
       if (edited == null) return AnswerTextSave.structured;
       edited
         ..['id'] = copyId
@@ -2822,6 +2806,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         await attachedDatabase.composerDraftsDao.deleteChatDraft(id);
       }
       await attachedDatabase.syncMetaDao.deleteChatRemapTargetsInvolving(ids);
+      await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
       return ids;
     });
   }
@@ -3368,6 +3353,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             ))
             .go();
         await _dropFromLegacyMessages(chatId, formerAnswers);
+        await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
       }
       await _keepHeldDeletes(
         chatId,
@@ -3544,6 +3530,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.isIn(goneIds))).go();
     await _dropFromLegacyMessages(chatId, goneIds);
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
     // Open WebUI keeps what a save leaves out, and a save may have put the
     // empty answer there. Queued ahead of the save that follows.
     if (goneIds.isNotEmpty && !chatId.startsWith('local:')) {
@@ -3964,6 +3951,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     await attachedDatabase.composerDraftsDao.deleteChatDraft(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTarget(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTargetsForServer(chatId);
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
   }
 
   /// Serializes [ChatRows] round-trip bookkeeping per amendment A3 (exact

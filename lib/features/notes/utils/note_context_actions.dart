@@ -145,7 +145,10 @@ Future<void> copyNoteMarkdown(
   var markdown = note.markdownContent;
   if (note.hasListPreviewOnly) {
     try {
-      final fullNote = await ref.read(noteByIdProvider(note.id).future);
+      final provider = noteByIdProvider(note.id);
+      // A read that failed is kept, and is not tried again by itself.
+      if (ref.read(provider).hasError) ref.invalidate(provider);
+      final fullNote = await ref.read(provider.future);
       markdown = fullNote?.markdownContent ?? markdown;
     } catch (_) {
       // Keep the previous copy behavior for transient detail-load failures.

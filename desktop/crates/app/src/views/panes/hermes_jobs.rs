@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, Switch, raised_fill};
@@ -710,13 +711,16 @@ fn run_history(
         .into_any_element()
 }
 
+#[track_caller]
 fn quiet(text: String, t: &ConduitTheme) -> AnyElement {
     div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(Role::Label)
         .px(px(8.))
         .py(px(6.))
         .text_size(px(t.metrics.small))
         .text_color(t.roles.text_subtle)
-        .child(SharedString::from(text))
+        .says(text)
         .into_any_element()
 }
 

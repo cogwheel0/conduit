@@ -1,0 +1,155 @@
+import 'package:conduit/features/notes/views/note_editor_page.dart';
+import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
+import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:drift/native.dart';
+import 'package:fleather/fleather.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _tides = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+
+class _QuietSyncEngine extends SyncEngine {
+  @override
+  Future<void> sendRestingNotes() async {}
+}
+
+class _Notes extends ApiService {
+  _Notes()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'harbour',
+          name: 'Harbour',
+          url: 'https://chat.example.com',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  @override
+  Future<Map<String, dynamic>> getNoteById(String id) async {
+    return {
+      'id': id,
+      'user_id': 'ada',
+      'title': 'Tide times',
+      'write_access': true,
+      'data': {
+        'content': {'md': 'High at six', 'html': '', 'json': null},
+      },
+      'meta': <String, dynamic>{},
+      'access_grants': <Map<String, dynamic>>[],
+      'created_at': 1713786305000000000,
+      'updated_at': 1713786305000000000,
+    };
+  }
+}
+
+void main() {
+  late AppDatabase db;
+  late _Notes api;
+  late ProviderContainer container;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    api = _Notes();
+    addTearDown(api.dispose);
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('token'),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'ada',
+            username: 'ada',
+            email: 'ada@example.com',
+            role: 'user',
+          ),
+        ),
+        connectivityStatusProvider.overrideWithValue(ConnectivityStatus.online),
+        isOnlineProvider.overrideWithValue(true),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        workspaceCapabilitiesProvider.overrideWith(
+          (ref) async => WorkspaceCapabilities.all,
+        ),
+        syncEngineProvider.overrideWith(_QuietSyncEngine.new),
+        workspacePrincipalLookupProvider.overrideWithValue(
+          WorkspacePrincipalLookup(
+            fetchUser: (_) async => null,
+            fetchGroups: () async => const [],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<AppLocalizations> open(WidgetTester tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const NoteEditorPage(noteId: _tides),
+        ),
+      ),
+    );
+    await settle(tester);
+    return AppLocalizations.of(tester.element(find.byType(NoteEditorPage)))!;
+  }
+
+  String shown(WidgetTester tester) => tester
+      .widget<FleatherEditor>(find.byType(FleatherEditor))
+      .controller
+      .document
+      .toPlainText()
+      .trim();
+
+  testWidgets('a save that failed says so in words, and the text stays', (
+    tester,
+  ) async {
+    final l10n = await open(tester);
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON notes '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller
+        .replaceText(0, 0, 'Low at noon. ');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(find.text(l10n.noteSaveFailed), findsOneWidget);
+    expect(find.textContaining('disk full'), findsNothing);
+    expect(shown(tester), 'Low at noon. High at six');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+}

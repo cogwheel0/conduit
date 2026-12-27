@@ -28,6 +28,8 @@ void main() {
   late void Function(HttpRequest request) answer;
   late Object epoch;
   late PrimaryAccountKind kind;
+  late ApiService? client;
+  late ({bool signedIn, bool loading, String? token}) auth;
   late ProviderContainer container;
   late FilesService files;
 
@@ -74,12 +76,16 @@ void main() {
       authToken: 'synthetic-token',
     );
     addTearDown(api.dispose);
+    client = api;
+    auth = (signedIn: true, loading: false, token: 'synthetic-token');
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
-        apiServiceProvider.overrideWithValue(api),
+        apiServiceProvider.overrideWith((ref) => client),
         activeServerProvider.overrideWith((ref) async => server),
-        authTokenProvider3.overrideWithValue('synthetic-token'),
+        authTokenProvider3.overrideWith((ref) => auth.token),
+        isAuthenticatedProvider2.overrideWith((ref) => auth.signedIn),
+        isAuthLoadingProvider2.overrideWith((ref) => auth.loading),
         primaryAccountKindProvider.overrideWith((ref) => kind),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         openWebUiAccountsProvider.overrideWith(
@@ -193,11 +199,71 @@ void main() {
     );
   });
 
+  test('an account without a client has no connection', () async {
+    await container.read(activeServerProvider.future);
+    client = null;
+    container.invalidate(apiServiceProvider);
+    await expectLater(
+      open('/api/v1/files/f-42'),
+      refused(ConduitErrorCodes.connectionFailed),
+    );
+  });
+
+  test('an account that is signed out, or being signed in, is asked for '
+      'nothing', () async {
+    for (final (:signedIn, :loading, :token, :asks) in [
+      (signedIn: false, loading: false, token: null, asks: false),
+      (signedIn: false, loading: true, token: 'synthetic-token', asks: false),
+      // Refused, but kept for Retry: the server says what it makes of it.
+      (signedIn: false, loading: false, token: 'synthetic-token', asks: true),
+    ]) {
+      auth = (signedIn: signedIn, loading: loading, token: token);
+      container
+        ..invalidate(isAuthenticatedProvider2)
+        ..invalidate(isAuthLoadingProvider2)
+        ..invalidate(authTokenProvider3);
+      askedHome.clear();
+      expect(await open('https://example.com/api/v1/files/f-42'), isNull);
+      if (asks) {
+        expect(await open('/api/v1/files/f-42'), pdf);
+      } else {
+        await expectLater(
+          open('/api/v1/files/f-42'),
+          refused(ConduitErrorCodes.sessionExpired),
+        );
+      }
+      expect(askedHome, asks ? [asked] : isEmpty);
+    }
+  });
+
   test('a link of another account\'s message, or one read while the account '
       'changed, opens nothing', () async {
-    await expectLater(
-      open('/api/v1/files/f-42', account: 'harbour'),
-      refused(ConduitErrorCodes.sessionExpired),
+    for (final (link, account) in [
+      ('/api/v1/files/f-42', 'harbour'),
+      ('https://harbour.example.test/api/v1/files/f-42', 'harbour'),
+      ('/api/v1/files/f-42', 'removed'),
+    ]) {
+      await expectLater(
+        open(link, account: account),
+        refused(ConduitErrorCodes.sessionExpired),
+        reason: '$link of $account',
+      );
+    }
+    // Any other site's is a link like any other there as well.
+    for (final account in ['harbour', 'removed']) {
+      expect(
+        await open(
+          'https://elsewhere.example.test/api/v1/files/f-42',
+          account: account,
+        ),
+        isNull,
+        reason: account,
+      );
+    }
+    // The server in use is any other site's to an account that is gone.
+    expect(
+      await open('${at(home)}/api/v1/files/f-42', account: 'removed'),
+      isNull,
     );
     expect(askedHome, isEmpty);
 

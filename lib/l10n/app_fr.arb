@@ -183,7 +183,6 @@
   "apiUnavailable": "Service API indisponible",
   "unableToLoadImage": "Impossible de charger l'image",
   "notAnImageFile": "Ce n'est pas un fichier image : {fileName}",
-  "failedToLoadImage": "Échec du chargement de l'image : {error}",
   "invalidDataUrl": "Format d'URL de données invalide",
   "failedToDecodeImage": "Échec du décodage de l'image",
   "invalidImageFormat": "Format d'image invalide",
@@ -863,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +944,8 @@
   "voiceInputUnavailable": "Entrée vocale non disponible",
   "failedToStartDictation": "Échec du démarrage de la dictée",
   "noteNotFound": "Note introuvable",
+  "noteNotOnDevice": "Cette note n'est pas encore sur cet appareil. Connectez-vous pour l'ouvrir.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Sans titre",
   "today": "Aujourd'hui",
   "yesterday": "Hier",
@@ -1179,6 +1171,9 @@
   "recordingFailed": "Enregistrement échoué",
   "removeFileConfirm": "Retirer ce fichier de la note ?",
   "fileRemoved": "Fichier retiré",
+  "noteSaveFailed": "Impossible d'enregistrer cette note. Votre texte est toujours là. Gardez la note ouverte et réessayez.",
+  "noteRefreshFailed": "Impossible d’actualiser la note.",
+  "noteFileRemoveFailed": "Impossible de retirer le fichier.",
   "playAudio": "Lire l'audio",
   "removeFile": "Retirer le fichier",
   "audioFileType": "Audio",

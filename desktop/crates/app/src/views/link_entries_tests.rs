@@ -1,18 +1,19 @@
 //! Every place a link can be clicked, and what each does with a channel's
-//! link, a shared chat's and any other: they all go through one function
+//! link, a file's, a shared chat's and any other: they all go through one function
 //! ([`crate::views::channels::link::clicked`]), and this is each one's wiring
 //! to it.
 
 use std::rc::Rc;
 
 use conduit_protocol::{
-    ChannelAppContentDto, ChannelAppReplyEvent, ChannelLinkTarget, MessageBlockDto,
+    ChannelAppContentDto, ChannelAppReplyEvent, ChannelLinkTarget, FileLinkTarget, MessageBlockDto,
     ServerWrittenRowDto, SharedLinkOpened, methods,
 };
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Modifiers, TestAppContext, WeakEntity, Window, div, point, px,
+    AnyElement, App, Context, Entity, Modifiers, TestAppContext, VisualTestContext, WeakEntity,
+    Window, div, point, px,
 };
 use serde_json::json;
 
@@ -31,6 +32,7 @@ const CHANNEL: &str = "/channels/c1?thread=m7";
 /// Shared on a server under a path that looks like a channel's, and naming
 /// one in its query.
 const SHARED: &str = "https://garden.example/channels/team/s/abc?next=/channels/c1";
+const FILE: &str = "/api/v1/files/f-42/content";
 const WEB: &str = "https://example.com/tides";
 
 type Draw = Rc<dyn Fn(&mut Window, &mut Context<Page>) -> AnyElement>;
@@ -50,6 +52,8 @@ impl Render for Page {
 enum Opened {
     /// The daemon was asked about a channel's link.
     Channel,
+    /// The daemon was asked about a file's.
+    File,
     /// The daemon was asked about a shared chat's.
     Shared,
     Browser,
@@ -293,51 +297,94 @@ fn entries() -> Vec<(&'static str, bool, Make)> {
     ]
 }
 
-#[gpui_kit::test]
-fn every_entry_opens_each_kind_of_link_alike(cx: &mut TestAppContext) {
-    let (daemon, stores, vcx) = bench(cx);
-    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+/// Clicks up the entry drawn by `draw` until its link opens something: each
+/// draws other lines above it, some of which close it.
+fn opened(daemon: &FakeDaemon, draw: Draw, vcx: &mut VisualTestContext) -> Option<Opened> {
+    let (_, page) = vcx.add_window_view(move |_, _| Page(draw));
+    page.run_until_parked();
+    let asked = || {
+        [
+            daemon.calls::<methods::ChannelsResolveLink>().len(),
+            daemon.calls::<methods::FilesResolveLink>().len(),
+            daemon.calls::<methods::ChatsOpenShared>().len(),
+        ]
+    };
+    let before = asked();
+    page.update(|_, cx| cx.open_url("about:none"));
+    for y in (4..400).step_by(8).rev() {
+        // Past an avatar beside the words.
+        page.simulate_click(point(px(90.), px(y as f32)), Modifiers::none());
+        page.run_until_parked();
+        let now = asked();
+        return Some(if now[0] > before[0] {
+            Opened::Channel
+        } else if now[1] > before[1] {
+            Opened::File
+        } else if now[2] > before[2] {
+            Opened::Shared
+        } else if page.opened_url().as_deref() == Some(WEB) {
+            Opened::Browser
+        } else {
+            continue;
+        });
+    }
+    None
+}
+
+fn answers(daemon: &FakeDaemon) {
     daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {
         channel_id: None,
         thread_id: None,
     });
+    daemon.returns::<methods::FilesResolveLink>(FileLinkTarget { file: None });
     daemon.returns::<methods::ChatsOpenShared>(
         serde_json::from_value::<SharedLinkOpened>(json!({"outcome": "unknown"})).unwrap(),
     );
+}
+
+#[gpui_kit::test]
+fn every_entry_opens_each_kind_of_link_alike(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    answers(&daemon);
     let rpc = daemon.rpc();
     let store = vcx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
     for (name, open_web_ui, make) in entries() {
         for (url, expected) in [
             (CHANNEL, open_web_ui.then_some(Opened::Channel)),
+            (FILE, open_web_ui.then_some(Opened::File)),
             (SHARED, Some(Opened::Shared)),
             (WEB, Some(Opened::Browser)),
         ] {
             let draw = vcx.update(|_, cx| make(url, &store, cx));
-            let (_, page) = vcx.add_window_view(move |_, _| Page(draw));
-            page.run_until_parked();
-            let before = (
-                daemon.calls::<methods::ChannelsResolveLink>().len(),
-                daemon.calls::<methods::ChatsOpenShared>().len(),
-            );
-            page.update(|_, cx| cx.open_url("about:none"));
-            // Up the entry until the link is met: each draws other lines above
-            // it, some of which close it. Past an avatar beside the words.
-            let mut opened = None;
-            for y in (4..400).step_by(8).rev() {
-                page.simulate_click(point(px(90.), px(y as f32)), Modifiers::none());
-                page.run_until_parked();
-                opened = if daemon.calls::<methods::ChannelsResolveLink>().len() > before.0 {
-                    Some(Opened::Channel)
-                } else if daemon.calls::<methods::ChatsOpenShared>().len() > before.1 {
-                    Some(Opened::Shared)
-                } else if page.opened_url().as_deref() == Some(WEB) {
-                    Some(Opened::Browser)
-                } else {
-                    continue;
-                };
-                break;
-            }
-            assert_eq!(opened, expected, "{name}: {url}");
+            let got = opened(&daemon, draw, vcx);
+            assert_eq!(got, expected, "{name}: {url}");
         }
+    }
+}
+
+/// A PDF's card and its chip in a sentence open as any link does, and only in
+/// words Open WebUI holds is one a file of the account's server.
+#[gpui_kit::test]
+fn a_pdf_link_opens_as_any_link_to_a_file(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    answers(&daemon);
+    let rpc = daemon.rpc();
+    let store = vcx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+    for (words, server) in [
+        (format!("[tides.pdf]({FILE})"), true),
+        (format!("[tides.pdf]({FILE})"), false),
+        // Another saved address of the server: the daemon knows it.
+        (format!("[tides.pdf](https://garden.example{FILE})"), true),
+    ] {
+        let block = serde_json::from_value(json!({"kind": "text", "markdown": words})).unwrap();
+        let item = RowItem {
+            blocks: vec![block],
+            ..item(WEB, server)
+        };
+        let draw = vcx.update(|_, cx| answer(item, RowFlags::default(), &store, cx));
+        let got = opened(&daemon, draw, vcx);
+        assert_eq!(got, server.then_some(Opened::File), "{words}, {server}");
     }
 }

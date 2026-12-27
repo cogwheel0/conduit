@@ -82,6 +82,12 @@ abstract interface class VoiceModeInput {
   Future<bool> prepareResponseWaitHandoff();
 
   Future<void> stopListening();
+
+  /// Stops the listen for a mute. `closed` completes once the microphone is
+  /// closed. `words` is what was said and not yet reported as final, once it
+  /// is recognized; empty when there is nothing. A new listen does not wait
+  /// for it.
+  ({Future<void> closed, Future<String> words}) finishListening();
 }
 
 /// The speech engine a voice call speaks through: device or server TTS,
@@ -286,6 +292,9 @@ class UnavailableVoiceModeInput implements VoiceModeInput {
   Future<bool> prepareResponseWaitHandoff() async => false;
   @override
   Future<void> stopListening() async {}
+  @override
+  ({Future<void> closed, Future<String> words}) finishListening() =>
+      (closed: Future.value(), words: Future.value(''));
 }
 
 /// A speech engine that says nothing and finishes at once.

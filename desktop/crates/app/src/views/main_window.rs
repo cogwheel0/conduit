@@ -61,6 +61,7 @@ use crate::views::chat_pane::ChatPane;
 use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
 use crate::views::panes::AreaPane;
+use crate::views::proxy_sign_in_again::{self, ProxySignInAgain};
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
@@ -166,6 +167,7 @@ pub struct MainWindow {
     pub sidebar: Entity<SidebarView>,
     pub palette: Entity<PaletteView>,
     pub approvals: Entity<ApprovalsView>,
+    pub proxy: Entity<ProxySignInAgain>,
     /// Right of the chat: the open chat's artifacts.
     #[cfg(target_os = "macos")]
     pub side_pane: Entity<crate::views::side_pane::SidePane>,
@@ -218,6 +220,7 @@ impl MainWindow {
             cx.new(|cx| AreaPane::new(stores, layout, window, cx))
         };
         let palette = cx.new(|cx| PaletteView::new(stores.clone(), window, cx));
+        let proxy = cx.new(|cx| ProxySignInAgain::new(stores.clone(), cx));
         // The Chat menu greys its commands for one chat while chats are
         // chosen: it follows the choosing, not every redraw of the list.
         let mut choosing = false;
@@ -234,6 +237,7 @@ impl MainWindow {
             cx.observe(&stores.accounts, |_, _, cx| cx.notify()),
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
             cx.observe(&approvals, |_, _, cx| cx.notify()),
+            cx.observe(&proxy, |_, _, cx| cx.notify()),
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
@@ -343,6 +347,7 @@ impl MainWindow {
             sidebar,
             palette,
             approvals,
+            proxy,
             #[cfg(target_os = "macos")]
             side_pane,
             focus,
@@ -474,8 +479,11 @@ impl MainWindow {
         self.stores
             .navigation
             .update(cx, |n, cx| n.new_chat(temporary, cx));
-        self.chat_pane
-            .update(cx, |p, cx| p.focus_composer(window, cx));
+        self.chat_pane.update(cx, |p, cx| {
+            // Also in the new chat already shown.
+            p.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+            p.focus_composer(window, cx)
+        });
     }
 
     /// A pinned model in the sidebar: a new chat, with that model picked
@@ -967,7 +975,8 @@ impl Render for MainWindow {
             }
             // A server newer than this app knows; after an update, What's
             // New. Each until it is put away.
-            _ if shows_main => server_version_banner(&self.stores.session, cx)
+            _ if shows_main => proxy_sign_in_again::banner(&self.proxy, cx)
+                .or_else(|| server_version_banner(&self.stores.session, cx))
                 .or_else(|| crate::views::release_notes::banner(window, cx)),
             _ => None,
         };

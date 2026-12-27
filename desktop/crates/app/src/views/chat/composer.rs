@@ -1218,7 +1218,9 @@ impl ChatComposer {
         if !self.can_send(cx) {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
-            self.composer.update(cx, |c, cx| c.ask_list_again(cx));
+            let had_message = self.has_message(cx);
+            self.composer
+                .update(cx, |c, cx| c.ask_list_again(had_message, cx));
             if self.streaming && self.has_message(cx) {
                 let waits = self.waits;
                 self.composer
@@ -4511,7 +4513,9 @@ impl Render for ChatComposer {
                     gpui_kit::MouseButton::Left,
                     cx.listener(|c, _, _, cx| {
                         if !c.send_offered(cx) {
-                            c.composer.update(cx, |s, cx| s.ask_list_again(cx));
+                            let had_message = c.has_message(cx);
+                            c.composer
+                                .update(cx, |s, cx| s.ask_list_again(had_message, cx));
                         }
                     }),
                 )
