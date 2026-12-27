@@ -16,18 +16,25 @@ use conduit_daemon::RpcError;
 pub(super) struct Sent {
     /// The newest one's number.
     newest: u64,
-    /// The messages known by their ids as that went out, and those that an
-    /// answer named since. None: the chat had not been read.
+    /// The messages known by their ids as that went out (an edit's: the ones
+    /// before its question), and those that an answer named since. None: the
+    /// chat had not been read.
     known: Option<HashSet<String>>,
 }
 
 impl ChatStore {
     /// `pending` goes out, and shows at once: the send's number.
     pub(super) fn send_begins(&mut self, pending: PendingMessage, cx: &mut Context<Self>) -> u64 {
-        let named = self.pending.iter().filter_map(|p| p.message_id.clone());
-        let live = self.live.iter().map(|l| l.message_id.clone());
-        let known = self.messages().iter().map(|m| m.id.clone());
-        let known = known.chain(named).chain(live).collect();
+        let stored = self.messages().iter().map(|m| m.id.clone());
+        let known = match &pending.replaces {
+            // Of an edit's chat, only what stands before the question stays.
+            Some(edited) => stored.take_while(|id| id != edited).collect(),
+            None => {
+                let named = self.pending.iter().filter_map(|p| p.message_id.clone());
+                let live = self.live.iter().map(|l| l.message_id.clone());
+                stored.chain(named).chain(live).collect()
+            }
+        };
         self.sent.known = self.detail.is_some().then_some(known);
         self.sent.newest += 1;
         self.pending = Some(pending);
