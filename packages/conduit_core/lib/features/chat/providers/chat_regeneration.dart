@@ -1552,7 +1552,7 @@ Future<void> regenerateMessage(
     if (isTemporary &&
         socketSessionId == null &&
         ref.read(temporaryChatNeedsSocketProvider)) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     if (isTemporary && socketSessionId != null) {
       regenerationOwner.chatId = await _temporaryChatIdForSession(

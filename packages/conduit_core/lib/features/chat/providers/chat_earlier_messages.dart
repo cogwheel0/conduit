@@ -283,7 +283,7 @@ Future<void>? readyToTakeEarlierMessages(
         ? await _ensureConnectedSocketSessionId(socket)
         : _connectedSocketSessionId(socket);
     if (needsSocket && socketSession == null) {
-      throw const TemporaryChatNeedsConnectionException();
+      throw await _withoutLiveUpdates(api);
     }
     yes._ready = (
       api: api,

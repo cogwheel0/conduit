@@ -27,6 +27,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -353,6 +354,10 @@ void main() {
     check(server.completions).length.equals(1);
     check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
   });
+
+  _withoutLiveUpdatesCases(
+    (server, more) => signedInTo(server, overrides: more),
+  );
 
   // Switched while the message waits, the switch is the next message's.
   for (final temporary in [true, false]) {
