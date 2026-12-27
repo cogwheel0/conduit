@@ -95,6 +95,18 @@ class NotePullSync {
     });
   }
 
+  /// Whether the stored note is the server's as of [updatedAt], in
+  /// nanoseconds, with no change here still to send.
+  Future<bool> holdsNoteAt(String id, int updatedAt) async {
+    final local = await _db.notesDao.getNote(id);
+    return local != null &&
+        !local.deleted &&
+        !local.dirtyTitle &&
+        !local.dirtyData &&
+        !local.dirtyPinned &&
+        local.serverUpdatedAt == updatedAt;
+  }
+
   /// Attempts the note-create crash-heal ([isSentNote]). Returns true when the
   /// pending local create was remapped to [serverId] and the caller must skip
   /// the normal server-row merge.

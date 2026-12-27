@@ -43,7 +43,7 @@ final class LibreChatApiService {
   /// The startup config with the signed-in parts: `interface` flags,
   /// `modelSpecs`, `balance`, `sharedLinksEnabled`, ...
   Future<Map<String, dynamic>> startupConfig() async =>
-      _map(await _get('/api/config'));
+      _map(await _sharedGet('/api/config'));
 
   /// The permissions of [role] (`/api/roles/:role`), by feature:
   /// `{PROMPTS: {USE: true, CREATE: true}, MEMORIES: {...}, ...}`.
@@ -167,7 +167,7 @@ final class LibreChatApiService {
   /// `{endpointName: {type, userProvide, order, capabilities, ...}}`. A
   /// disabled endpoint is missing or null.
   Future<Map<String, dynamic>> endpoints() async =>
-      _map(await _get('/api/endpoints'));
+      _map(await _sharedGet('/api/endpoints'));
 
   /// `{endpointName: [model, ...]}`.
   Future<Map<String, List<String>>> models() async {
@@ -590,6 +590,20 @@ final class LibreChatApiService {
   }
 
   // ---- plumbing -------------------------------------------------------------
+
+  /// The reads of [_sharedGet] under way.
+  final Map<Object, Future<Object?>> _sharedReads = {};
+
+  /// GET [path], or the answer of the same read when one is under way: what
+  /// the account may do and which models it has are asked for together. What
+  /// the server answers follows the user's role, so a read from before that
+  /// changed is not shared. Nothing is kept once it has answered.
+  Future<Object?> _sharedGet(String path) {
+    final key = (path, _client.session?.current?.user.role);
+    return _sharedReads[key] ??= _get(path).whenComplete(() {
+      _sharedReads.remove(key);
+    });
+  }
 
   Future<Object?> _get(
     String path, {

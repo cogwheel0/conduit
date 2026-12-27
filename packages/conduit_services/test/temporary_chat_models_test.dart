@@ -301,6 +301,34 @@ void main() {
     }
   }
 
+  test('read by the id it had, a temporary chat is the one that took its '
+      'place, and one that is gone is nothing: no server is asked', () async {
+    final asked = <String>[];
+    owui.onRequest = asked.add;
+    addTearDown(() => owui.onRequest = null);
+    List<String> askedByLocalId() => [
+      for (final request in asked)
+        if (Uri.decodeComponent(request).contains('chats/local:')) request,
+    ];
+    final first = await begunWith(_By.direct);
+    final sent = await ask(_By.openWebUi, 'Egrets?', first);
+    check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+    await turns.settled(sent.chatId);
+    final read = await chats.get(first);
+    check(read?.summary.id).equals(sent.chatId);
+    check(read!.temporary).isTrue();
+
+    await chats.delete(sent.chatId);
+    check(await chats.get(first)).isNull();
+    check(await chats.get(sent.chatId)).isNull();
+    check(askedByLocalId()).isEmpty();
+
+    final kept = await begunWith(_By.direct);
+    final saved = (await turns.saveTemporary(kept)).chatId;
+    check((await chats.get(kept))?.summary.id).equals(saved);
+    check(askedByLocalId()).isEmpty();
+  });
+
   test('a yes counts for the chat as it was asked about', () async {
     final chatId = await begunWith(_By.direct);
     SendTurn turn(String text, [String? agreement]) => SendTurn(

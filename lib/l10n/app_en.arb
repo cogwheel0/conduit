@@ -1312,11 +1312,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Chinese (Simplified)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Chinese (Traditional)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1336,7 +1336,7 @@
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "Polish",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -4029,6 +4029,19 @@
   "channelMessageReply": "Reply",
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
+  },
+  "channelReplies": "{count, plural, =1{1 reply} other{{count} replies}}",
+  "@channelReplies": {
+    "description": "Link under a channel message that opens its thread, with how many replies it has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelNoReplies": "No replies yet",
+  "@channelNoReplies": {
+    "description": "Shown in a channel message's thread while nobody has replied."
   },
   "channelMessageReact": "React",
   "@channelMessageReact": {
@@ -13258,6 +13271,16 @@
       }
     }
   },
+  "messageHintTextForFolder": "Message {folderName}",
+  "@messageHintTextForFolder": {
+    "description": "Hint in the empty message box on a folder's page: a message starts a chat in the folder.",
+    "placeholders": {
+      "folderName": {
+        "type": "String",
+        "example": "Garden"
+      }
+    }
+  },
   "showModelNameInComposer": "Show Model Name in Message Box",
   "@showModelNameInComposer": {
     "description": "Switch in Settings > Chat, with the message box settings: whether the empty message box names the selected model instead of Conduit."
@@ -13992,6 +14015,10 @@
         "type": "String"
       }
     }
+  },
+  "answerErrorProvider": "the provider",
+  "@answerErrorProvider": {
+    "description": "Takes the place of {name} in the answerError… sentences for a model provider of no known kind whose connection has no name. It has to read right in each of them, as the subject and after a preposition, without changing: in a language that declines nouns, put it in quotation marks like a name. Starts with a small letter where the language allows it; the app capitalizes the start of a line."
   },
   "labsTitle": "Labs",
   "@labsTitle": {

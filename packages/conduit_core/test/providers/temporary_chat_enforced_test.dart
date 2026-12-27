@@ -470,6 +470,16 @@ void main() {
       check(on()).isTrue();
     });
 
+    test('is what the user sets it to right as the new chat starts', () async {
+      for (final on in [false, true]) {
+        c.read(temporaryChatEnabledProvider.notifier)
+          ..startNewChat()
+          ..set(on);
+        await c.pump();
+        check(c.read(temporaryChatEnabledProvider)).equals(on);
+      }
+    });
+
     test('stays as the user set it when the box is emptied', () async {
       c.read(temporaryChatEnabledProvider.notifier).set(true);
       box.text = 'H';

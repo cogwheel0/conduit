@@ -1,0 +1,41 @@
+{
+  "about": "The day of each row of a message timeline (timelineDays), given when each row was written, oldest first, and the time now, all in local time; null is a row without a time. A row's day is a date, its kind how the label names it (today, yesterday or date), and starts whether a label goes above it; null where no row has a time.",
+  "cases": [
+    {
+      "name": "a day starts at local midnight, with a message on it",
+      "now": "2026-11-08T00:30:00",
+      "times": ["2026-11-06T12:00:00", "2026-11-07T23:59:59", "2026-11-08T00:00:00", "2026-11-08T00:10:00"],
+      "expected": [
+        {"day": "2026-11-06", "kind": "date", "starts": true},
+        {"day": "2026-11-07", "kind": "yesterday", "starts": true},
+        {"day": "2026-11-08", "kind": "today", "starts": true},
+        {"day": "2026-11-08", "kind": "today", "starts": false}
+      ]
+    },
+    {
+      "name": "a row without a time is in the day of the row before it",
+      "now": "2026-11-08T00:30:00",
+      "times": [null, "2026-11-07T09:00:00", null, "2026-11-08T00:01:00"],
+      "expected": [
+        {"day": "2026-11-07", "kind": "yesterday", "starts": true},
+        {"day": "2026-11-07", "kind": "yesterday", "starts": false},
+        {"day": "2026-11-07", "kind": "yesterday", "starts": false},
+        {"day": "2026-11-08", "kind": "today", "starts": true}
+      ]
+    },
+    {"name": "rows without any time have no day", "now": "2026-11-08T00:30:00", "times": [null, null], "expected": [null, null]},
+    {"name": "no rows", "now": "2026-11-08T00:30:00", "times": [], "expected": []},
+    {
+      "name": "a row out of order never splits a day in two, and one from the future is today's",
+      "now": "2026-11-08T00:30:00",
+      "times": ["2026-11-07T09:00:00", "2026-11-08T00:05:00", "2026-11-07T23:00:00", "2026-11-09T08:00:00", "2026-11-08T00:20:00"],
+      "expected": [
+        {"day": "2026-11-07", "kind": "yesterday", "starts": true},
+        {"day": "2026-11-08", "kind": "today", "starts": true},
+        {"day": "2026-11-08", "kind": "today", "starts": false},
+        {"day": "2026-11-08", "kind": "today", "starts": false},
+        {"day": "2026-11-08", "kind": "today", "starts": false}
+      ]
+    }
+  ]
+}
