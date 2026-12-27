@@ -608,6 +608,7 @@ impl NotePane {
         } else {
             title.trim().to_string()
         };
+        self.recovered |= detail.recovered_from.is_some();
         self.follow_id(&detail.summary.id, cx);
         self.copy.named(&detail);
         self.detail = Some(detail);
@@ -780,6 +781,7 @@ impl NotePane {
         }
         self.editor
             .update(cx, |e, cx| e.set_read_only(read_only, cx));
+        self.recovered |= detail.recovered_from.is_some();
         self.follow_id(&detail.summary.id, cx);
         self.copy.named(&detail);
         self.detail = Some(detail);

@@ -179,6 +179,18 @@ final class NotesService {
       id = await db.notesDao.resolveNoteRemapTarget(id);
       final (row, copy) = await db.notesDao.getNoteWithCopy(id);
       if (row != null && row.deleted) return null;
+      // Deleted elsewhere, with words of an editor here that never got there.
+      final left = row == null ? await db.notesDao.copyLeftOf(id) : null;
+      if (left != null) {
+        account.require('note $id was read');
+        final copy = Note.fromJson(noteRowToServer(left));
+        _moveRecordings(requested, copy);
+        return _detail(
+          copy,
+          access,
+          scope: scope,
+        ).copyWith(recoveredFrom: requested);
+      }
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
@@ -568,6 +580,20 @@ final class NotesService {
     final given = [
       for (final note in {id, resolved}) ...?_given[(note, pageId)]?.reversed,
     ];
+    if (existing == null) {
+      // What the editor shows is in the copy that is left of it: that is
+      // written on in.
+      final row = await db.notesDao.copyLeftOf(id);
+      account.require('note $id was saved');
+      final left = row == null ? null : Note.fromJson(noteRowToServer(row));
+      if (left != null &&
+          base != null &&
+          sameNoteText(left.markdownContent, base, rewritten: _rewritten)) {
+        final saved = await save(request.copyWith(id: left.id, pageId: null));
+        _moveRecordings(id, left);
+        return saved.copyWith(recoveredFrom: id);
+      }
+    }
     if (existing == null || existing.deleted) {
       return _recover(
         id,
@@ -686,16 +712,20 @@ final class NotesService {
     if (recovered == null) throw _saveFailed(creating: true);
     _container.invalidate(noteByIdProvider(id));
     _container.invalidate(noteByIdProvider(recovered.id));
-    // Recordings still waiting move with the text.
-    final recorder = _recorders.remove(id);
-    if (recorder != null) {
-      _recorders[recovered.id] = recorder;
-      recorder.note = recovered;
-      // Its news is the recovered note's from now on.
-      recorder.noteId = recovered.id;
-      unawaited(recorder.controller.rebindTo(previous, recovered));
-    }
+    _moveRecordings(id, recovered, previous: previous);
     return _detail(recovered, access).copyWith(recoveredFrom: id);
+  }
+
+  /// Recordings still waiting for note [id] move with its text to [to].
+  void _moveRecordings(String id, Note to, {Note? previous}) {
+    final recorder = _recorders.remove(id);
+    if (recorder == null) return;
+    previous ??= recorder.note ?? _seen[id] ?? to;
+    _recorders[to.id] = recorder;
+    recorder.note = to;
+    // Its news is the other note's from now on.
+    recorder.noteId = to.id;
+    unawaited(recorder.controller.rebindTo(previous, to));
   }
 
   /// Refuses work for note [id] when it was handed out under another

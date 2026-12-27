@@ -947,6 +947,7 @@
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
   "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "noteRecovered": "Deze notitie is op een ander apparaat verwijderd. Je wijzigingen zijn bewaard als nieuwe notitie.",
   "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",

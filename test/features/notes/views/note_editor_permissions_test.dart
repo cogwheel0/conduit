@@ -2341,6 +2341,7 @@ void main() {
     await storeLocally(note);
     // The editor holds the note by its server id, as once the note made
     // offline was remapped, while its location keeps the id it opened with.
+    await db.syncMetaDao.setNoteRemapTarget('local:draft', 'note-1');
     final container = await pumpEditor(
       tester,
       _DetailApi(detail: note),

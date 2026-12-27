@@ -778,6 +778,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
       serverAnswers: ref._serverAnswers,
+      onGone: () => letGoneNotesGo().ignore(),
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -1093,7 +1094,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     }
     _readMissingChats(ref);
     try {
-      await _buildNoteReconcile(ref)?.run(ReconcileReason.manualRefresh);
+      await _reconcileNotes(ref, ReconcileReason.manualRefresh);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'note-reconcile-manual-failed',

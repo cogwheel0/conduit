@@ -39,7 +39,7 @@ impl NotePane {
         } else if self.recovered {
             let dismiss = entity.clone();
             (
-                l.desktop_note_recovered(),
+                l.note_recovered(),
                 vec![
                     Button::new("note-recovered-ok", l.desktop_done())
                         .on_click(Rc::new(move |_, _, cx| {

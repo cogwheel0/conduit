@@ -48,6 +48,7 @@ import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart'
     show WorkspacePrincipalType;
+import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
@@ -437,6 +438,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             });
           },
       onFailure: () => _showError(AppLocalizations.of(context)!.errorMessage),
+      onLeft: _showCopyLeft,
+      onGone: () => AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.noteRecovered,
+        type: AdaptiveSnackBarType.info,
+      ),
     )..start();
     _loadNote();
     _titleController.addListener(_onContentChanged);
@@ -609,6 +616,37 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         );
       });
     }
+  }
+
+  /// Goes on in [copy], what is left of the note shown, deleted elsewhere. A
+  /// copy of other pages says something else: false with unsaved text then,
+  /// which has no place in it.
+  bool _showCopyLeft(Note copy) {
+    final stored = _pageMarkdown(copy);
+    final same = sameNoteText(stored, _persistence.savedMarkdown);
+    final unsaved = _persistence.dirty;
+    if (!same && unsaved) return false;
+    setState(() {
+      if (_titleController.text == _note?.title) {
+        _titleController.text = copy.title;
+      }
+      _note = copy;
+      _pageId = kNoteMainPageId;
+      _linkBase = stored;
+      if (!same) {
+        _dropDictation();
+        _installContentDocument(noteDocumentFromMarkdown(stored));
+        _updateWordCount();
+      }
+      _persistence.recovered(
+        same ? _persistence.savedMarkdown : _contentMarkdown,
+        title: copy.title,
+        stored: stored,
+        edited: unsaved,
+      );
+      if (!unsaved) _persistence.cancel();
+    });
+    return true;
   }
 
   /// Puts a card for each file the stored [note] gained on the page shown
@@ -1032,6 +1070,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       });
       if (result == NoteSaveResult.sessionChanged) {
         _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+      }
+      if (result == NoteSaveResult.failed) {
+        await _recovery.followGone(_recoverySession, unsaved: true);
       }
     } catch (error, stackTrace) {
       _logFailure('note-save-failed', error, stackTrace);
@@ -2615,7 +2656,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         },
         recover: () {
           setState(() {});
-          return _recovery.recover(_recoverySession);
+          return _recovery.followGone(_recoverySession, unsaved: true);
         },
         publish: (stored) {
           ref.invalidate(noteByIdProvider(id));

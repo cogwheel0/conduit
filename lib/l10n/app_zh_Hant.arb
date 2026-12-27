@@ -947,6 +947,7 @@
   "failedToStartDictation": "啟動聽寫失敗",
   "noteNotFound": "找不到筆記",
   "noteNotOnDevice": "此筆記尚未儲存到此裝置。請連線後開啟。",
+  "noteRecovered": "此筆記已在其他裝置上刪除。你的更動已保留為一則新筆記。",
   "madeItemCanvas": "畫布",
   "untitled": "無標題",
   "today": "今天",

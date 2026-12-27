@@ -2477,6 +2477,10 @@
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
   },
+  "noteRecovered": "Ta notatka została usunięta na innym urządzeniu. Twoje zmiany zachowano jako nową notatkę.",
+  "@noteRecovered": {
+    "description": "Said in a note that is open: it was deleted elsewhere while it had changes made here, which were kept as a new note."
+  },
   "madeItemCanvas": "Tablica",
   "@madeItemCanvas": {
     "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."

@@ -2178,6 +2178,7 @@
     "description": "Error message when a note cannot be found."
   },
   "noteNotOnDevice": "このノートはまだこのデバイスにありません。開くには接続してください。",
+  "noteRecovered": "このメモはほかのデバイスで削除されました。変更内容は新しいメモとして保持されています。",
   "madeItemCanvas": "キャンバス",
   "untitled": "無題",
   "@untitled": {

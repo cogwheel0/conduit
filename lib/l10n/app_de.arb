@@ -949,6 +949,7 @@
   "failedToStartDictation": "Diktat konnte nicht gestartet werden",
   "noteNotFound": "Notiz nicht gefunden",
   "noteNotOnDevice": "Diese Notiz ist noch nicht auf diesem Gerät. Stelle eine Verbindung her, um sie zu öffnen.",
+  "noteRecovered": "Diese Notiz wurde auf einem anderen Gerät gelöscht. Deine Änderungen wurden als neue Notiz behalten.",
   "madeItemCanvas": "Canvas",
   "untitled": "Unbenannt",
   "today": "Heute",
