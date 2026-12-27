@@ -11219,7 +11219,7 @@
   },
   "hermesClarifySkip": "Skip",
   "@hermesClarifySkip": {
-    "description": "Toggle on one question of a Hermes question form that sends no answer for it."
+    "description": "Toggle on one question of a Hermes question form that sends no answer for it; also the button on a card asking for a sudo password or a secret that goes on without one."
   },
   "hermesClarifySkipped": "Skipped",
   "@hermesClarifySkipped": {
