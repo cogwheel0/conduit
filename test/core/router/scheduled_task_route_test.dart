@@ -63,10 +63,11 @@ void main() {
     ('task 1/ä?&', 'acct a/b?c=d&e+ü%'),
   ]) {
     test('a tapped scheduled task opens the page of $task for $account '
-        'only', () {
+        'only', () async {
       container
           .read(_navigatorProvider)
           .openOpenWebUiScheduledTask(task, accountId: account);
+      await pumpEventQueue();
 
       check(
         _settingsPageAt(

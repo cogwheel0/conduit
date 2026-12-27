@@ -261,6 +261,9 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void openSignIn() => calls.add('sign-in');
 
   @override
+  void showOwnSignIn() => calls.add('own-sign-in');
+
+  @override
   Future<bool> useHermesConnection(String connectionId) async {
     calls.add('use-hermes:$connectionId');
     return hermesSwitchSucceeds;
@@ -1078,7 +1081,7 @@ void main() {
       await signedOut.openTap(
         tap(NotificationKind.chatCompletion, 'conv-1', scope: 'librechat:lc-1'),
       );
-      check(navigator.calls).isEmpty();
+      check(navigator.calls).deepEquals(['own-sign-in']);
 
       final stuck = build(
         libreChat: true,

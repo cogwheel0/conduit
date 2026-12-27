@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -12,6 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import '../../../core/utils/current_localizations.dart';
+import '../../../platform/uncover_app.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../hermes/widgets/hermes_session_tile.dart';
@@ -26,6 +28,10 @@ export 'package:conduit_core/features/notifications/services/notification_tap_ro
 part 'notification_tap_router.g.dart';
 
 /// The app's [NotificationTapNavigator], acting on the root navigator.
+///
+/// What it shows, a reason that nothing opens included, shows in the app: on
+/// the iPhone Settings and the in-app browser close first. A tap that ends with
+/// nothing to show leaves them.
 class AppNotificationTapNavigator implements NotificationTapNavigator {
   AppNotificationTapNavigator(this._ref);
 
@@ -42,25 +48,39 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     return null;
   }
 
-  void _showMessage(String message) {
+  /// Runs [show] once nothing lies over the app.
+  void _uncovered(void Function() show) => unawaited(
+    uncoverApp().then((_) {
+      if (_ref.mounted) show();
+    }),
+  );
+
+  void _showMessage(String message) => _uncovered(() {
     final context = NavigationService.context;
     if (context == null || !context.mounted) return;
     UiUtils.showMessage(context, message);
-  }
+  });
 
   @override
   Future<bool> confirmSwitchStopsReply() async {
+    await uncoverApp();
     final context = await _context();
     if (context == null || !context.mounted) return false;
     return accounts.confirmSwitchStopsReply(context);
   }
 
   @override
-  void openSignIn() =>
-      accounts.openActiveAccountSignIn(NavigationService.router);
+  void openSignIn() => _uncovered(
+    () => accounts.openActiveAccountSignIn(NavigationService.router),
+  );
+
+  @override
+  void showOwnSignIn() => _uncovered(() {});
 
   @override
   Future<bool> useHermesConnection(String connectionId) async {
+    // It may ask first, or say why not.
+    await uncoverApp();
     final context = await _context();
     if (context == null || !context.mounted) return false;
     return accounts.useHermesConnectionReading(
@@ -169,6 +189,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }
 
   Future<void> _showChat() async {
+    await uncoverApp();
+    if (!_ref.mounted) return;
     await NavigationService.navigateToChat();
     if (_ref.mounted) _dismissSidebar();
   }
@@ -195,8 +217,10 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   void openChannel(String channelId, {String? threadId}) {
     // A chat still loading is not opened, and marked read, behind it.
     _ref.read(conversationSelectionProvider.notifier).cancel();
-    NavigationService.navigateToChannel(channelId, threadId: threadId);
-    _dismissSidebar();
+    _uncovered(() {
+      NavigationService.navigateToChannel(channelId, threadId: threadId);
+      _dismissSidebar();
+    });
   }
 
   @override
@@ -208,9 +232,9 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     final context = await _context();
     if (context == null || !context.mounted) return;
     // A switch rebuilds the service; a cold start may still be loading it.
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    final deadline = clock.now().add(const Duration(seconds: 5));
     while (_ref.read(hermesApiServiceProvider) == null) {
-      if (DateTime.now().isAfter(deadline)) return;
+      if (clock.now().isAfter(deadline)) return showError();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     if (!_hermesConnectionInUse(connectionId)) return;
@@ -231,6 +255,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     // Opening reads whichever connection is in use. Another tap, or the
     // user, may have switched while the list loaded, and the session id
     // means nothing there.
+    if (!_ref.mounted || !_hermesConnectionInUse(connectionId)) return;
+    await uncoverApp();
     if (!context.mounted || !_hermesConnectionInUse(connectionId)) return;
     final outcome = await openHermesSessionReading(
       context,
@@ -253,34 +279,38 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
 
   @override
   void openOpenWebUiScheduledTask(String taskId, {required String accountId}) =>
-      unawaited(
-        NavigationService.router.pushNamed<void>(
-          RouteNames.scheduledTaskDetail,
-          pathParameters: {'id': taskId},
-          queryParameters: {'account': accountId},
-        ),
+      _push(
+        RouteNames.scheduledTaskDetail,
+        path: {'id': taskId},
+        query: {'account': accountId},
       );
+
+  void _push(
+    String name, {
+    Map<String, String> path = const {},
+    Map<String, String> query = const {},
+  }) => _uncovered(
+    () => unawaited(
+      NavigationService.router.pushNamed<void>(
+        name,
+        pathParameters: path,
+        queryParameters: query,
+      ),
+    ),
+  );
 
   @override
   void openCalendarEvent(
     String eventId, {
     required int startAtNs,
     required String accountId,
-  }) => unawaited(
-    NavigationService.router.pushNamed<void>(
-      RouteNames.calendar,
-      queryParameters: {
-        'event': eventId,
-        'start': '$startAtNs',
-        'account': accountId,
-      },
-    ),
+  }) => _push(
+    RouteNames.calendar,
+    query: {'event': eventId, 'start': '$startAtNs', 'account': accountId},
   );
 
   @override
-  void openHermesJobs() => unawaited(
-    NavigationService.router.pushNamed<void>(RouteNames.hermesJobs),
-  );
+  void openHermesJobs() => _push(RouteNames.hermesJobs);
 
   @override
   Future<void> openDirectConversation(

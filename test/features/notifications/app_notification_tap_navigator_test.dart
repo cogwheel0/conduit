@@ -10,6 +10,9 @@ import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dar
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart'
+    show NativeSheetHostApi;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -27,9 +30,11 @@ import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show BasicMessageChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' as app;
 
 import 'support/chat_stubs.dart';
 
@@ -230,10 +235,8 @@ void main() {
         reads.onRead = null;
 
         // Not over another chat chosen, or notification tapped, since.
-        check([for (final c in selected) c.id]).deepEquals([
-          'local:kiln',
-          if (since == 'nothing') 'kiln-log',
-        ]);
+        check([for (final c in selected) c.id])
+            .deepEquals(['local:kiln', if (since == 'nothing') 'kiln-log']);
       }
     });
 
@@ -264,6 +267,7 @@ void main() {
 
       check(container.read(conversationSelectionProvider).generation)
           .not((it) => it.equals(loading));
+      await pumpEventQueue();
       check(NavigationService.currentRoute).equals('/channel/general');
     });
 
@@ -382,6 +386,247 @@ void main() {
           },
         );
       }
+    }
+  });
+
+  group('on the iPhone, with Settings open over the app,', () {
+    const committed = ConversationSelectionResult.committed();
+    const canceled = ConversationSelectionResult.canceled();
+    final failed = ConversationSelectionResult.failed(
+      StateError('gone'),
+      StackTrace.empty,
+    );
+    const nothing = Duration.zero;
+    const hermes = Duration(seconds: 6);
+
+    for (final (what, answer, waits, open, page, says)
+        in <
+          (
+            String,
+            ConversationSelectionResult,
+            Duration,
+            FutureOr<Object?> Function(AppNotificationTapNavigator),
+            String?,
+            String Function(AppLocalizations)?,
+          )
+        >[
+          (
+            'a chat',
+            committed,
+            nothing,
+            (n) => n.openOpenWebUiChat('c1'),
+            Routes.chat,
+            null,
+          ),
+          (
+            'a chat kept on the device',
+            committed,
+            nothing,
+            (n) => n.openDirectConversation('c1', title: 'Plan'),
+            Routes.chat,
+            null,
+          ),
+          (
+            'a LibreChat chat',
+            committed,
+            nothing,
+            (n) => n.openLibreChatConversation('c1', title: 'Plan'),
+            Routes.chat,
+            null,
+          ),
+          (
+            'a channel',
+            committed,
+            nothing,
+            (n) => n.openChannel('ch1'),
+            '/channel/ch1',
+            null,
+          ),
+          (
+            'a scheduled task',
+            committed,
+            nothing,
+            (n) => n.openOpenWebUiScheduledTask('t1', accountId: 'a'),
+            '/task/t1',
+            null,
+          ),
+          (
+            'a calendar event',
+            committed,
+            nothing,
+            (n) => n.openCalendarEvent('e1', startAtNs: 1, accountId: 'a'),
+            '/calendar',
+            null,
+          ),
+          (
+            "Hermes's scheduled tasks",
+            committed,
+            nothing,
+            (n) => n.openHermesJobs(),
+            '/jobs',
+            null,
+          ),
+          (
+            'a sign-in',
+            committed,
+            nothing,
+            (n) => n.openSignIn(),
+            Routes.authentication,
+            null,
+          ),
+          (
+            'a chat that is gone',
+            failed,
+            nothing,
+            (n) => n.openDirectConversation('c1', title: 'Plan'),
+            null,
+            (l) => l.notificationDeviceChatGone,
+          ),
+          (
+            'a chat that does not load',
+            failed,
+            nothing,
+            (n) => n.openOpenWebUiChat('c1'),
+            null,
+            (l) => l.errorMessage,
+          ),
+          (
+            'a temporary chat that is gone',
+            committed,
+            nothing,
+            (n) => n.showChatGone(ChatGone.temporary),
+            null,
+            (l) => l.notificationTemporaryChatGone,
+          ),
+          (
+            'an account that was removed',
+            committed,
+            nothing,
+            (n) => n.showTargetUnavailable(),
+            null,
+            (l) => l.notificationTargetUnavailable,
+          ),
+          (
+            'a question before the switch',
+            committed,
+            nothing,
+            (n) {
+              unawaited(n.confirmSwitchStopsReply());
+              return null;
+            },
+            null,
+            (l) => l.accountsSwitchStopsReply,
+          ),
+          (
+            'a Hermes chat whose connection does not come up',
+            committed,
+            hermes,
+            (n) {
+              unawaited(
+                n.openHermesSession(
+                  's-1',
+                  connectionId: 'conn-home',
+                  title: 'Plan',
+                ),
+              );
+              return null;
+            },
+            null,
+            (l) => l.errorMessage,
+          ),
+          (
+            'nothing, another chat having been chosen,',
+            canceled,
+            nothing,
+            (n) => n.openOpenWebUiChat('c1'),
+            null,
+            null,
+          ),
+        ]) {
+      final shows = page != null || says != null;
+      testWidgets(
+        '$what ${shows ? 'shows once that has closed' : 'leaves it '
+                  'open'}',
+        (tester) async {
+          final order = <String>[];
+          final messenger = tester.binding.defaultBinaryMessenger;
+          final dismissal = BasicMessageChannel<Object?>(
+            'dev.flutter.pigeon.conduit.NativeSheetHostApi.dismiss',
+            NativeSheetHostApi.pigeonChannelCodec,
+          );
+          messenger.setMockDecodedMessageHandler<Object?>(dismissal, (_) async {
+            order.add('closed');
+            return <Object?>[true];
+          });
+          NativeSheetBridge.instance.debugIsIOSOverride = true;
+          addTearDown(() {
+            NativeSheetBridge.instance.debugIsIOSOverride = null;
+            messenger.setMockDecodedMessageHandler<Object?>(dismissal, null);
+          });
+          final container = ProviderContainer(
+            overrides: [
+              conversationSelectionProvider.overrideWith(
+                () => _RecordingSelection(answer, []),
+              ),
+              activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+              hermesApiServiceProvider.overrideWithValue(null),
+            ],
+          );
+          addTearDown(container.dispose);
+          GoRoute at(String path, [String? name]) => GoRoute(
+            path: path,
+            name: name,
+            builder: (_, state) =>
+                app.Scaffold(body: Text('at ${state.uri.path}')),
+          );
+          final router = GoRouter(
+            navigatorKey: NavigationService.navigatorKey,
+            initialLocation: '/start',
+            routes: [
+              at('/start'),
+              at(Routes.chat),
+              at(Routes.channel),
+              at(Routes.authentication),
+              at('/task/:id', RouteNames.scheduledTaskDetail),
+              at('/calendar', RouteNames.calendar),
+              at('/jobs', RouteNames.hermesJobs),
+            ],
+          );
+          addTearDown(router.dispose);
+          router.routerDelegate.addListener(() => order.add('shown'));
+          NavigationService.attachRouter(router);
+          addTearDown(NavigationService.detachRouter);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: app.MaterialApp.router(
+                routerConfig: router,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+              ),
+            ),
+          );
+          order.clear();
+
+          await open(container.read(_navigatorProvider));
+          if (waits > Duration.zero) {
+            check(order).isEmpty();
+            await tester.pump(waits);
+          }
+          for (var frame = 0; frame < 5; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          final l10n = AppLocalizations.of(
+            NavigationService.navigatorKey.currentContext!,
+          )!;
+          check(order.firstOrNull).equals(shows ? 'closed' : null);
+          if (page != null)
+            check(find.text('at $page').evaluate()).isNotEmpty();
+          if (says != null)
+            check(find.text(says(l10n)).evaluate()).isNotEmpty();
+        },
+      );
     }
   });
 
