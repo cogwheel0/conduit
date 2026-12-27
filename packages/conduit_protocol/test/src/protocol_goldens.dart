@@ -8396,7 +8396,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "held": false,
       "questionRanOut": false,
       "serverRows": [],
-      "hidden": false
+      "hidden": false,
+      "timeLineMs": 1700000000000
     }
   ],
   "readOnly": true,

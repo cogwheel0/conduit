@@ -14179,6 +14179,11 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// stays. Null for this message itself. A comparison's column names its
   /// own answer.
   public var regenerateFrom: String?
+  /// When this message was written, where a line saying so stands above it:
+  /// the chat's first message, the first of a day, and one after a pause.
+  /// Null for every other message, and for one whose time isn't known. The
+  /// host words it, so that "Today" stays right after midnight.
+  public var timeLineMs: Int?
 
   public init(
     id: String,
@@ -14214,7 +14219,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     serverWritten: ServerWrittenKind? = nil,
     hidden: Bool = false,
     answerParts: [String]? = nil,
-    regenerateFrom: String? = nil
+    regenerateFrom: String? = nil,
+    timeLineMs: Int? = nil
   ) {
     self.id = id
     self.role = role
@@ -14250,6 +14256,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.hidden = hidden
     self.answerParts = answerParts
     self.regenerateFrom = regenerateFrom
+    self.timeLineMs = timeLineMs
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14287,6 +14294,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case hidden
     case answerParts
     case regenerateFrom
+    case timeLineMs
   }
 
   public init(from decoder: Decoder) throws {
@@ -14325,6 +14333,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     self.answerParts = try container.decodeIfPresent([String].self, forKey: .answerParts)
     self.regenerateFrom = try container.decodeIfPresent(String.self, forKey: .regenerateFrom)
+    self.timeLineMs = try container.decodeIfPresent(Int.self, forKey: .timeLineMs)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14363,47 +14372,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.answerParts, forKey: .answerParts)
     try container.encodeIfPresent(self.regenerateFrom, forKey: .regenerateFrom)
-  }
-}
-
-/// One model's column of a Compare Models answer.
-public struct ComparisonSlotDto: Codable, Equatable, Sendable {
-  /// Open WebUI's `modelIdx`.
-  public var index: Int
-  /// The column's answers, oldest first: regenerating one column adds to
-  /// its own. The last is the one it shows.
-  public var answerIds: [String]
-  /// The model that answered, by id.
-  public var model: String?
-
-  public init(
-    index: Int,
-    answerIds: [String] = [],
-    model: String? = nil
-  ) {
-    self.index = index
-    self.answerIds = answerIds
-    self.model = model
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case index
-    case answerIds
-    case model
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.index = try container.decode(Int.self, forKey: .index)
-    self.answerIds = try container.decodeIfPresent([String].self, forKey: .answerIds) ?? []
-    self.model = try container.decodeIfPresent(String.self, forKey: .model)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.index, forKey: .index)
-    try container.encode(self.answerIds, forKey: .answerIds)
-    try container.encodeIfPresent(self.model, forKey: .model)
+    try container.encodeIfPresent(self.timeLineMs, forKey: .timeLineMs)
   }
 }
 
@@ -17068,6 +17037,47 @@ public struct ShownChat: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.view, forKey: .view)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
+  }
+}
+
+/// One model's column of a Compare Models answer.
+public struct ComparisonSlotDto: Codable, Equatable, Sendable {
+  /// Open WebUI's `modelIdx`.
+  public var index: Int
+  /// The column's answers, oldest first: regenerating one column adds to
+  /// its own. The last is the one it shows.
+  public var answerIds: [String]
+  /// The model that answered, by id.
+  public var model: String?
+
+  public init(
+    index: Int,
+    answerIds: [String] = [],
+    model: String? = nil
+  ) {
+    self.index = index
+    self.answerIds = answerIds
+    self.model = model
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case index
+    case answerIds
+    case model
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.index = try container.decode(Int.self, forKey: .index)
+    self.answerIds = try container.decodeIfPresent([String].self, forKey: .answerIds) ?? []
+    self.model = try container.decodeIfPresent(String.self, forKey: .model)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.index, forKey: .index)
+    try container.encode(self.answerIds, forKey: .answerIds)
+    try container.encodeIfPresent(self.model, forKey: .model)
   }
 }
 
@@ -59876,7 +59886,7 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xa2d7dab0204b, // dto ChatMenuAbilities
-  0x25627fa19dbf, // dto ChatMessageDto
+  0x79b8889b4584, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer

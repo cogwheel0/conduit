@@ -119,6 +119,11 @@ abstract interface class SyncApiClient {
   /// `{id, title, updated_at, created_at, last_read_at}`.
   Future<List<Map<String, dynamic>>> getChatListPage(int page);
 
+  /// Whether the pages of [getChatListPage] are known to hold
+  /// `kOpenWebUiChatListPageSize` chats each, by the version the server said
+  /// last ([ServerVersionCompat.chatListReadVersion]).
+  bool get pagesChatsAsKnown;
+
   /// GET `/api/v1/chats/archived?page=N&order_by=updated_at&direction=desc` —
   /// raw maps.
   ///
@@ -379,6 +384,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       authSnapshot: _session,
     );
   }
+
+  @override
+  bool get pagesChatsAsKnown => api.pagesChatsAsKnown;
 
   @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) {

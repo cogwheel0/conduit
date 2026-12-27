@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'answer_presentation.dart';
+import 'comparison_slot.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 import 'shared_links.dart';
@@ -337,29 +338,16 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// stays. Null for this message itself. A comparison's column names its
     /// own answer.
     String? regenerateFrom,
+
+    /// When this message was written, where a line saying so stands above it:
+    /// the chat's first message, the first of a day, and one after a pause.
+    /// Null for every other message, and for one whose time isn't known. The
+    /// host words it, so that "Today" stays right after midnight.
+    int? timeLineMs,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
       _$ChatMessageDtoFromJson(json);
-}
-
-/// One model's column of a Compare Models answer.
-@freezed
-abstract class ComparisonSlotDto with _$ComparisonSlotDto {
-  const factory ComparisonSlotDto({
-    /// Open WebUI's `modelIdx`.
-    required int index,
-
-    /// The column's answers, oldest first: regenerating one column adds to
-    /// its own. The last is the one it shows.
-    @Default(<String>[]) List<String> answerIds,
-
-    /// The model that answered, by id.
-    String? model,
-  }) = _ComparisonSlotDto;
-
-  factory ComparisonSlotDto.fromJson(Map<String, dynamic> json) =>
-      _$ComparisonSlotDtoFromJson(json);
 }
 
 /// One source an answer cites.

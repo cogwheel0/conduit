@@ -47,6 +47,10 @@ class ServerVersionCompat {
   /// too, but their web client leaves such an account's memory off.
   static const String memoryDefaultVersion = '0.10.0';
 
+  /// The Open WebUI release whose list of chats was read for the length of its
+  /// pages. An older one may page differently.
+  static const String chatListReadVersion = '0.14.3';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 

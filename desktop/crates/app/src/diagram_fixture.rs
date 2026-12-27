@@ -97,6 +97,7 @@ fn chat_value() -> Value {
                 server_written: None,
                 answer_parts: None,
                 regenerate_from: None,
+                time_line_ms: None,
                 hidden: false,
             }
         })

@@ -112,6 +112,9 @@ class FakeSyncApiClient implements SyncApiClient {
   }
 
   @override
+  bool pagesChatsAsKnown = true;
+
+  @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) async {
     archivedListPageRequests++;
     if (failArchivedListPages.contains(page)) {
