@@ -312,8 +312,14 @@ void main() {
     messages.show([question, first]);
     pass(const Duration(milliseconds: 100));
     reader.noLongerInFront();
-    messages.show([question, first, _message('b2', writing: true)]);
-    pass();
+    for (final text in ['', 'Mid', 'Midnight']) {
+      messages.show([
+        question,
+        first,
+        _message('b2', text: text, writing: true),
+      ]);
+      pass();
+    }
     messages.show([question, first, _message('b2', text: 'Midnight.')]);
     pass();
     check(speech.heard).deepEquals(['b2']);
@@ -343,8 +349,10 @@ void main() {
 
     // Still written after the return, it ends in front.
     leavesAsItIsWritten();
-    messages.show([question, _message('a1', text: 'Noon', writing: true)]);
-    pass();
+    for (final text in ['Noon', 'Noon, or']) {
+      messages.show([question, _message('a1', text: text, writing: true)]);
+      pass();
+    }
     messages.show([question, _message('a1', text: 'Noon.', versions: 2)]);
     pass();
     check(speech.heard).deepEquals(['a1']);

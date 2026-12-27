@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -20,9 +21,9 @@ import 'text_to_speech_controller.dart';
 /// stored copy can bring the last words.
 const _settles = Duration(milliseconds: 400);
 
-/// How long an answer has to go on being written after the return to the app
-/// for its end to count as seen: what was written meanwhile comes at once.
-const _goesOn = Duration(milliseconds: 700);
+/// How far apart new words have to come after the return to the app for the
+/// answer to count as going on: what was written meanwhile comes at once.
+const _goesOnFor = Duration(milliseconds: 700);
 
 /// The readers there are, for the Stop of an answer to reach them.
 final finishedAnswerReadersProvider = Provider<FinishedAnswerReaders>(
@@ -61,21 +62,15 @@ class _Turn {
   /// Whether the chat was left since it was last seen being written there.
   bool left = false;
 
-  /// Runs from the first words that come after the return.
-  Timer? returned;
+  /// When its first new words came after the return.
+  DateTime? wentOn;
 
-  /// How much of it was written when last heard of.
+  /// How much of it was shown when last heard of.
   int? length;
 
   void leave() {
     left = true;
-    returned?.cancel();
-    returned = null;
-  }
-
-  void cancel() {
-    settling?.cancel();
-    returned?.cancel();
+    wentOn = null;
   }
 }
 
@@ -131,6 +126,7 @@ class FinishedAnswerReader {
   late final FinishedAnswerReaders _all;
   late final List<ProviderSubscription<Object?>> _subs;
   ProviderSubscription<bool>? _calls;
+  ProviderSubscription<String?>? _words;
   late Object _chat;
   bool _closed = false;
 
@@ -171,10 +167,11 @@ class FinishedAnswerReader {
 
   void _forgetTurns() {
     for (final turn in _turns) {
-      turn.cancel();
+      turn.settling?.cancel();
     }
     _endedUnseen.clear();
     _turns.clear();
+    _followWords();
   }
 
   void _leaveIfAnother() {
@@ -189,8 +186,11 @@ class FinishedAnswerReader {
   /// dropped, what would sound later, and what just ended. What sounds goes on.
   void noLongerInFront() {
     for (final turn in _turns) {
-      turn.leave();
+      turn
+        ..leave()
+        ..length = _shownLengthOf(turn);
     }
+    _followWords();
     _dropUnheard();
   }
 
@@ -229,24 +229,59 @@ class FinishedAnswerReader {
       if (turn.ids.any(writing.contains)) {
         turn.settling?.cancel();
         turn.settling = null;
-        final length = messages
-            .where((m) => turn.ids.contains(m.id))
-            .fold(0, (sum, m) => sum + m.content.length);
-        final goesOn = turn.length != null && length != turn.length;
-        turn.length = length;
-        if (!isInFront()) {
-          turn.leave();
-        } else if (turn.left && goesOn) {
-          turn.returned ??= Timer(_goesOn, () => turn.left = false);
-        }
+        _grew(turn);
       } else if (turn.settling == null) {
         // Where it ended is where it counts.
         if (!isInFront()) turn.leave();
-        turn.returned?.cancel();
-        turn.returned = null;
         turn.settling = Timer(_settles, () => _ended(turn));
       }
     }
+    _followWords();
+  }
+
+  /// More of [turn] may be shown than before. One that was left is seen to go
+  /// on once new words came twice, some time apart.
+  void _grew(_Turn turn) {
+    final before = turn.length;
+    final length = turn.length = _shownLengthOf(turn);
+    if (!isInFront()) return turn.leave();
+    if (!turn.left || before == null || length <= before) return;
+    final now = clock.now();
+    final wentOn = turn.wentOn ??= now;
+    if (now.difference(wentOn) >= _goesOnFor) turn.left = false;
+  }
+
+  /// The last message's words are shown as they come, and are in the messages
+  /// only later, at its end above all: that is no more of it.
+  int _shownLengthOf(_Turn turn) {
+    final messages = _messages;
+    final streamed = _container.read(streamingContentProvider)?.length ?? 0;
+    var length = 0;
+    for (final (index, message) in messages.indexed) {
+      if (!turn.ids.contains(message.id)) continue;
+      final own = message.content.length;
+      final last = index == messages.length - 1 && message.isStreaming;
+      length += last && streamed > own ? streamed : own;
+    }
+    return length;
+  }
+
+  /// Follows the words as they are shown, only while an answer being written
+  /// was left and isn't seen to go on yet.
+  void _followWords() {
+    if (_turns.every((turn) => !turn.left || turn.settling != null)) {
+      _words?.close();
+      _words = null;
+      return;
+    }
+    _words ??= _container.listen(streamingContentProvider, (_, words) {
+      final last = _messages.lastOrNull;
+      if (words == null || last == null) return;
+      for (final turn in _turns) {
+        if (turn.left && turn.ids.contains(last.id)) _grew(turn);
+      }
+      _followWords();
+    });
   }
 
   /// Whether message [id] goes on with the answer of [turn]: no message of
