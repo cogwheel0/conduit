@@ -11188,6 +11188,7 @@
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
   },
+  "fileMayHaveArrived": "Przesyłanie zostało przerwane. Plik może już być na serwerze.",
   "mermaidPreviewTitle": "Podgląd Mermaid",
   "mermaidPreviewOpen": "Otwórz podgląd Mermaid",
   "mermaidPreviewClose": "Zamknij podgląd Mermaid",

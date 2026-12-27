@@ -6037,6 +6037,7 @@
   "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
   "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo.",
   "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo.",
+  "fileMayHaveArrived": "La subida se interrumpió. Puede que el archivo ya esté en el servidor.",
   "mermaidPreviewTitle": "Vista previa de Mermaid",
   "mermaidPreviewOpen": "Abrir vista previa de Mermaid",
   "mermaidPreviewClose": "Cerrar vista previa de Mermaid",

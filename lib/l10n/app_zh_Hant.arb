@@ -6037,6 +6037,7 @@
   "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
   "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
   "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。",
+  "fileMayHaveArrived": "上傳中斷。檔案可能已在伺服器上。",
   "mermaidPreviewTitle": "Mermaid 預覽",
   "mermaidPreviewOpen": "開啟 Mermaid 預覽",
   "mermaidPreviewClose": "關閉 Mermaid 預覽",

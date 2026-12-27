@@ -7871,6 +7871,7 @@
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
   "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
   "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。",
+  "fileMayHaveArrived": "アップロードが途中で切れました。ファイルはすでにサーバーにある可能性があります。",
   "mermaidPreviewTitle": "Mermaid のプレビュー",
   "mermaidPreviewOpen": "Mermaid のプレビューを開く",
   "mermaidPreviewClose": "Mermaid のプレビューを閉じる",

@@ -8177,6 +8177,7 @@
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
   "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
+  "fileMayHaveArrived": "Nahrávanie sa prerušilo. Súbor už možno je na serveri.",
   "mermaidPreviewTitle": "Ukážka Mermaid",
   "mermaidPreviewOpen": "Otvoriť ukážku Mermaid",
   "mermaidPreviewClose": "Zavrieť ukážku Mermaid",

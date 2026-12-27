@@ -6036,6 +6036,7 @@
   "earlierMessagesStaysTemporary": "De chat blijft tijdelijk.",
   "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat.",
   "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan.",
+  "fileMayHaveArrived": "Het uploaden is onderbroken. Het bestand staat misschien al op de server.",
   "mermaidPreviewTitle": "Mermaid-voorbeeld",
   "mermaidPreviewOpen": "Mermaid-voorbeeld openen",
   "mermaidPreviewClose": "Mermaid-voorbeeld sluiten",
