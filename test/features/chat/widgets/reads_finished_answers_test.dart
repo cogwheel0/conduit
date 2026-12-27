@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/widgets/reads_finished_answers.dart';
+import 'package:conduit/platform/native_screens.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
@@ -41,7 +44,8 @@ class _Lifecycle implements AppLifecyclePort {
   AppLifecyclePhase? current = AppLifecyclePhase.resumed;
 
   @override
-  Stream<AppLifecyclePhase> get changes => const Stream.empty();
+  Stream<AppLifecyclePhase> get changes => _changes.stream;
+  final _changes = StreamController<AppLifecyclePhase>.broadcast();
 }
 
 ChatMessage _answer(String id, {bool writing = false}) => ChatMessage(
@@ -56,6 +60,8 @@ void main() {
   testWidgets('answers are read while their chat is on screen in the app in '
       'front, also under a sheet, and not under another page', (tester) async {
     final lifecycle = _Lifecycle();
+    final native = ValueNotifier(false);
+    addTearDown(native.dispose);
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       ProviderScope(
@@ -65,6 +71,7 @@ void main() {
           voiceSamplesAllowedProvider.overrideWithValue(true),
           readFinishedAnswersProvider.overrideWith(_On.new),
           appLifecycleProvider.overrideWithValue(lifecycle),
+          nativeScreenPushedProvider.overrideWithValue(native),
         ],
         child: MaterialApp(
           navigatorKey: navigator,
@@ -88,7 +95,12 @@ void main() {
     await answered('shown');
     lifecycle.current = AppLifecyclePhase.paused;
     await answered('in the background');
+    lifecycle.current = AppLifecyclePhase.inactive;
+    await answered('under Control Center');
     lifecycle.current = AppLifecyclePhase.resumed;
+    native.value = true;
+    await answered('under a native screen');
+    native.value = false;
 
     showModalBottomSheet<void>(
       context: navigator.currentContext!,

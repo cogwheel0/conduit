@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -56,17 +58,41 @@ class _Speech extends TextToSpeechController {
     required String text,
   }) async {
     asked.add((messageId, text));
+    // As the real one: named first, over what the last reading left; then
+    // prepared; then heard.
+    final request = ++_request;
+    state = state.copyWith(activeMessageId: messageId);
+    await null;
+    if (request != _request) return;
+    state = TextToSpeechState(
+      status: TtsPlaybackStatus.loading,
+      activeMessageId: messageId,
+    );
+    await prepared;
+    if (request != _request) return;
+    heard.add(messageId);
     state = TextToSpeechState(
       status: TtsPlaybackStatus.speaking,
       activeMessageId: messageId,
     );
   }
 
-  @override
-  Future<void> stop() async => state = const TextToSpeechState();
+  var _request = 0;
+  Future<void>? prepared;
+  final heard = <String>[];
 
-  void fails() =>
-      state = const TextToSpeechState(status: TtsPlaybackStatus.error);
+  @override
+  Future<void> stop() async {
+    _request++;
+    state = const TextToSpeechState();
+  }
+
+  void progresses() => state = state.copyWith(activeSentenceIndex: 1);
+
+  void fails() => state = TextToSpeechState(
+    status: TtsPlaybackStatus.error,
+    activeMessageId: state.activeMessageId,
+  );
 }
 
 class _Switch extends ReadFinishedAnswers {
@@ -92,6 +118,15 @@ class _Box implements ComposerDraftInput {
   @override
   void removeListener(void Function() listener) {}
 }
+
+class _MayReadAloud extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void become(bool may) => state = may;
+}
+
+final _mayReadAloud = NotifierProvider<_MayReadAloud, bool>(_MayReadAloud.new);
 
 final _calls = NotifierProvider<_Calls, bool>(_Calls.new);
 
@@ -119,6 +154,17 @@ void main() {
           chatMessagesProvider.overrideWith(_Messages.new),
           textToSpeechControllerProvider.overrideWith(_Speech.new),
           readFinishedAnswersProvider.overrideWith(_Switch.new),
+          activeChatPermissionsProvider.overrideWith(
+            (ref) => (
+              delete: true,
+              deleteMessage: true,
+              edit: true,
+              rate: true,
+              readAloud: ref.watch(_mayReadAloud),
+              regenerate: true,
+              share: true,
+            ),
+          ),
           voiceSamplesAllowedProvider.overrideWith((ref) => !ref.watch(_calls)),
           activeConversationProvider.overrideWithBuild(
             (_, _) => Conversation(
@@ -173,6 +219,122 @@ void main() {
     time.flushMicrotasks();
   }
 
+  void stopped(Set<String> ids) =>
+      container.read(finishedAnswerReadersProvider).answersStopped(ids);
+
+  /// [first] ends, and the person's next question is being answered before
+  /// it has settled; [between] comes as [first] ends.
+  void nextAtOnce({void Function()? between}) {
+    messages.show([question, _message('a1', writing: true)]);
+    pass();
+    between?.call();
+    messages.show(afterNoon.take(2).toList());
+    pass(const Duration(milliseconds: 100));
+    messages.show([...afterNoon, _message('a2', writing: true)]);
+    pass();
+    messages.show([...afterNoon, _message('a2', text: 'Midnight.')]);
+    pass();
+  }
+
+  run('an answer whose next question is answered at once is read too', () {
+    nextAtOnce();
+    speech.stop();
+    pass();
+    check(speech.asked.map((asked) => asked.$1)).deepEquals(['a1', 'a2']);
+  });
+
+  run('a stop is for its own answer, not for the next or another one', () {
+    nextAtOnce(between: () => stopped({'a1'}));
+    check(speech.asked.map((asked) => asked.$1)).deepEquals(['a2']);
+    speech.stop();
+    answer('a3', 'Six.', meanwhile: () => stopped({'elsewhere'}));
+    pass();
+    check(speech.asked.last.$1).equals('a3');
+    // None named, as between two messages of an answer: what is written.
+    speech.stop();
+    answer('a4', 'Seven.', meanwhile: () => stopped({}));
+    pass();
+    check(speech.asked.last.$1).equals('a3');
+  });
+
+  run('three answers are read in turn, however long each takes to start', () {
+    final asked = [
+      question,
+      for (final id in ['a1', 'a2', 'a3']) ...[
+        _message(id, text: 'Noon.'),
+        _message('q-$id', role: 'user', text: 'And then?'),
+      ],
+    ];
+    final slow = Completer<void>();
+    speech.prepared = slow.future;
+    answer('a1', 'Noon.');
+    pass();
+    answer('a2', 'Midnight.', before: asked.sublist(0, 3));
+    pass();
+    answer('a3', 'Six.', before: asked.sublist(0, 5));
+    pass();
+    check(speech.asked).length.equals(1);
+    slow.complete();
+    speech.prepared = null;
+    pass();
+    speech.stop();
+    pass();
+    speech.stop();
+    pass();
+    check(speech.heard).deepEquals(['a1', 'a2', 'a3']);
+  });
+
+  run('an answer waits for one the person has read, however far that is', () {
+    speech.readShown(
+      messageId: 'a0',
+      owner: AnswerOwner.open(container.read, model: 'heron'),
+      text: 'Earlier.',
+    );
+    answer('a1', 'Noon.');
+    pass();
+    speech.progresses();
+    pass();
+    speech.stop();
+    pass();
+    check(speech.heard).deepEquals(['a0', 'a1']);
+  });
+
+  run('the page covered drops what waits, and leaves what is heard', () {
+    answer('a1', 'Noon.');
+    pass();
+    answer('a2', 'Midnight.', before: afterNoon);
+    pass();
+    reader.noLongerInFront();
+    pass();
+    check(container.read(textToSpeechControllerProvider).activeMessageId)
+        .equals('a1');
+    speech.stop();
+    pass();
+    check(speech.heard).deepEquals(['a1']);
+  });
+
+  run('a reading that would start too late is not heard', () {
+    for (final (id, change) in [
+      ('a1', () => reader.noLongerInFront()),
+      ('a2', () => container.read(_calls.notifier).become(true)),
+      ('a3', container.read(chatPicksSessionProvider.notifier).newConversation),
+    ]) {
+      container.read(_calls.notifier).become(false);
+      final slow = Completer<void>();
+      speech.prepared = slow.future;
+      answer(id, 'Noon.');
+      pass();
+      check(speech.asked.last.$1).equals(id);
+      change();
+      messages.show([question, _message(id, text: 'Noon, as stored.')]);
+      pass();
+      slow.complete();
+      pass();
+      check(container.read(textToSpeechControllerProvider).hasPlayback)
+          .isFalse();
+    }
+  });
+
   run('an answer is read once it is finished, without its markup', () {
     answer('a1', '**Noon.**');
     check(speech.asked).isEmpty();
@@ -221,11 +383,7 @@ void main() {
   run('one that failed, was stopped or says nothing is not read', () {
     answer('a1', 'Noo', error: const ChatMessageError(content: 'Broke off'));
     pass();
-    answer(
-      'a2',
-      'Noo',
-      meanwhile: container.read(finishedAnswerReadersProvider).answerStopped,
-    );
+    answer('a2', 'Noo', meanwhile: () => stopped({'a2'}));
     pass();
     answer('a3', '  ');
     pass();
@@ -239,6 +397,8 @@ void main() {
   final notNow = <String, void Function(bool)>{
     'the app is not in front': (on) => inFront = !on,
     'a call runs': (on) => container.read(_calls.notifier).become(on),
+    'the account may not have answers read': (on) =>
+        container.read(_mayReadAloud.notifier).become(!on),
     'it is switched off': (on) =>
         (container.read(readFinishedAnswersProvider.notifier) as _Switch)
             .become(!on),

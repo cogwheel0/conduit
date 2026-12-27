@@ -533,7 +533,6 @@ Future<bool> _stopAnswers(
   Map<String, AnswerState> outbox, {
   ChatMessage? named,
 }) {
-  ref.read(finishedAnswerReadersProvider).answerStopped();
   final settled = <Future<bool>>[];
   // The writes of the stopped answers' ends.
   final stored = <Future<bool>>[];
@@ -597,6 +596,7 @@ Future<bool> _stopAnswers(
       ...notifier._answersThisAccountRuns(inMessage: answer.id),
     ],
   };
+  ref.read(finishedAnswerReadersProvider).answersStopped(stoppedIds);
   final askAgainWith = _stopAskAgain(ref, stopping, userId);
   bool runsOnLast() {
     final tail = ref.read(chatMessagesProvider).lastOrNull;

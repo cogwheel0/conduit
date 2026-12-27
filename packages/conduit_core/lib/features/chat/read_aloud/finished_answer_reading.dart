@@ -27,12 +27,25 @@ final finishedAnswerReadersProvider = Provider<FinishedAnswerReaders>(
 class FinishedAnswerReaders {
   final _readers = <FinishedAnswerReader>{};
 
-  /// What is being written in the open chat was stopped: it is not read.
-  void answerStopped() {
+  /// The answers [ids] were stopped, or whatever is being written where none
+  /// is named: they are not read.
+  void answersStopped(Set<String> ids) {
     for (final reader in _readers) {
-      reader._stoppedByPerson();
+      for (final turn in reader._turns) {
+        if (ids.isEmpty || turn.ids.any(ids.contains)) turn.stopped = true;
+      }
     }
   }
+}
+
+/// One answer being written: the messages of it seen so, up to the person's
+/// next one.
+class _Turn {
+  final ids = <String>{};
+  bool stopped = false;
+
+  /// Runs while none of it is being written.
+  Timer? settling;
 }
 
 typedef _Answer = ({List<String> ids, String text, AnswerOwner owner});
@@ -51,14 +64,17 @@ class FinishedAnswerReader {
     _chat = _conversation;
     _subs = <ProviderSubscription<Object?>>[
       // The container's, as those of an unwatched provider pause.
-      _container.listen<String?>(
+      _container.listen<String>(
         chatMessagesProvider.select(
-          (messages) => messages.reversed
-              .where((message) => message.isStreaming)
-              .firstOrNull
-              ?.id,
+          (messages) => [
+            for (final message in messages)
+              if (message.isStreaming) message.id,
+          ].join('\n'),
         ),
-        (_, id) => _writing(id),
+        (_, ids) => _writing({
+          for (final id in ids.split('\n'))
+            if (id.isNotEmpty) id,
+        }),
         fireImmediately: true,
       ),
       _container.listen(
@@ -70,7 +86,7 @@ class FinishedAnswerReader {
         _speechChanged,
       ),
       _container.listen<bool>(readFinishedAnswersProvider, (_, on) {
-        if (!on) _waiting.clear();
+        if (!on) _dropUnheard();
       }),
     ];
   }
@@ -83,15 +99,15 @@ class FinishedAnswerReader {
   late Object _chat;
   bool _closed = false;
 
-  /// The answers of the turn under way that were seen being written.
-  final _turn = <String>{};
-  bool _stopped = false;
-  Timer? _settling;
+  final _turns = <_Turn>[];
 
   final _waiting = <_Answer>[];
 
-  /// The answer this reader had read last, while it is.
+  /// The answer this reader had read last, from when it is asked for until it
+  /// ends, and whether it sounds yet: the engine, or a server, can take a
+  /// while before it does.
   String? _reading;
+  bool _sounds = false;
 
   /// What was read, or could have been: an answer in one version is taken
   /// once, however often it ends.
@@ -102,7 +118,7 @@ class FinishedAnswerReader {
 
   void close() {
     _closed = true;
-    _settling?.cancel();
+    _forgetTurns();
     for (final sub in _subs) {
       sub.close();
     }
@@ -110,47 +126,84 @@ class FinishedAnswerReader {
     _all._readers.remove(this);
   }
 
-  void _stoppedByPerson() {
-    if (_turn.isNotEmpty) _stopped = true;
+  void _forgetTurns() {
+    for (final turn in _turns) {
+      turn.settling?.cancel();
+    }
+    _turns.clear();
   }
 
   void _leaveIfAnother() {
     final now = _conversation;
     if (identical(now, _chat)) return;
     _chat = now;
-    _settling?.cancel();
-    _turn.clear();
-    _stopped = false;
-    _waiting.clear();
+    _forgetTurns();
+    _dropUnheard();
   }
 
-  void _writing(String? id) {
+  /// The page is covered, or the app no longer in front: what waits is
+  /// dropped, and what would sound later. What sounds goes on.
+  void noLongerInFront() => _dropUnheard();
+
+  void _dropUnheard() {
+    _waiting.clear();
+    if (_reading == null || _sounds) return;
+    _reading = null;
+    // As Stop Speaking ends it, whoever speaks. Not from within the change
+    // that is being told.
+    scheduleMicrotask(() {
+      if (_closed) return;
+      unawaited(
+        _container.read(textToSpeechControllerProvider.notifier).stop(),
+      );
+    });
+  }
+
+  void _writing(Set<String> writing) {
     _leaveIfAnother();
-    _settling?.cancel();
-    if (id != null) {
-      _turn.add(id);
-      return;
+    for (final id in writing) {
+      if (_turns.any((turn) => turn.ids.contains(id))) continue;
+      final turn = _turns.lastOrNull;
+      (turn != null && _sameAnswer(turn, id)
+              ? turn
+              : (_turns..add(_Turn())).last)
+          .ids
+          .add(id);
     }
-    if (_turn.isEmpty) return;
     // Where it ended is where it counts.
     final inFront = isInFront();
-    _settling = Timer(_settles, () => _ended(inFront: inFront));
+    for (final turn in _turns) {
+      if (turn.ids.any(writing.contains)) {
+        turn.settling?.cancel();
+        turn.settling = null;
+      } else {
+        turn.settling ??= Timer(_settles, () => _ended(turn, inFront: inFront));
+      }
+    }
   }
 
-  void _ended({required bool inFront}) {
-    _leaveIfAnother();
-    final turn = {..._turn};
-    final stopped = _stopped;
-    _turn.clear();
-    _stopped = false;
-    if (turn.isEmpty) return;
+  /// Whether message [id] goes on with the answer of [turn]: no message of
+  /// the person's stands between them.
+  bool _sameAnswer(_Turn turn, String id) {
     final messages = _container.read(chatMessagesProvider);
-    final answer = _answerOf(messages, turn);
+    final last = messages.lastIndexWhere((m) => turn.ids.contains(m.id));
+    final next = messages.indexWhere((m) => m.id == id);
+    return last >= 0 &&
+        !messages
+            .getRange(last < next ? last : next, last < next ? next : last)
+            .any((message) => message.role == 'user');
+  }
+
+  void _ended(_Turn turn, {required bool inFront}) {
+    _leaveIfAnother();
+    if (!_turns.remove(turn)) return;
+    final messages = _container.read(chatMessagesProvider);
+    final answer = _answerOf(messages, turn.ids);
     if (answer == null) return;
     final last = messages.lastWhere((m) => m.id == answer.ids.last);
     // Taken also when it isn't read: switched on later, nothing is caught up.
     if (!_taken.add((last.id, last.versions.length))) return;
-    if (stopped || !inFront || !_mayRead) return;
+    if (turn.stopped || !inFront || !_mayRead) return;
     _waiting.add(answer);
     _next();
   }
@@ -183,14 +236,22 @@ class FinishedAnswerReader {
   bool get _mayRead =>
       _container.read(readFinishedAnswersProvider) &&
       isInFront() &&
+      // Else its messages have no Read Aloud either.
+      _container.read(activeChatPermissionsProvider).readAloud &&
       // A call has the speech.
       _container.read(voiceSamplesAllowedProvider) &&
       // Nor is anything read into a dictation.
       !_container.read(messageBoxesProvider).listen;
 
   void _next() {
-    if (_closed || _waiting.isEmpty) return;
-    if (_container.read(textToSpeechControllerProvider).hasPlayback) return;
+    if (_closed || _reading != null || _waiting.isEmpty) return;
+    final speech = _container.read(textToSpeechControllerProvider);
+    if (speech.hasPlayback) return;
+    // The person's, still being prepared.
+    if (speech.activeMessageId != null &&
+        speech.status != TtsPlaybackStatus.error) {
+      return;
+    }
     _leaveIfAnother();
     if (!_mayRead) return _waiting.clear();
     final shown = {
@@ -199,32 +260,51 @@ class FinishedAnswerReader {
     while (_waiting.isNotEmpty) {
       final answer = _waiting.removeAt(0);
       if (!answer.ids.every(shown.contains)) continue;
-      _reading = answer.ids.last;
+      final id = _reading = answer.ids.last;
+      _sounds = false;
       unawaited(
         _container
             .read(textToSpeechControllerProvider.notifier)
-            .readShown(
-              messageId: answer.ids.last,
-              owner: answer.owner,
-              text: answer.text,
-            ),
+            .readShown(messageId: id, owner: answer.owner, text: answer.text)
+            .whenComplete(() {
+              // It never came to a reading, and no change told so.
+              if (_closed || _reading != id) return;
+              final speech = _container.read(textToSpeechControllerProvider);
+              if (!speech.hasPlayback) _over();
+            }),
       );
       return;
     }
   }
 
   void _speechChanged(TextToSpeechState? before, TextToSpeechState now) {
-    if (now.hasPlayback) {
-      final id = now.activeMessageId;
-      if (id == null || id == _reading) return;
+    final id = now.activeMessageId;
+    final isNew = before?.activeMessageId != id;
+    if (id != null && id == _reading) {
+      if (now.hasPlayback) {
+        if (_sounds) return;
+        // Asked again until it sounds, and as it does.
+        _leaveIfAnother();
+        if (_reading == null) return;
+        if (!_mayRead) return _dropUnheard();
+        _sounds = now.isSpeaking || now.status == TtsPlaybackStatus.paused;
+      }
+      // Only named so far, the state is still the last reading's.
+      if (isNew || now.status != TtsPlaybackStatus.error) return;
+    } else if (id != null && now.status != TtsPlaybackStatus.error) {
       // The person asked for this one: it is the only one read.
+      if (!isNew) return;
       _reading = null;
       _waiting.clear();
       return;
     }
-    _reading = null;
     // An engine that failed would fail the next one too.
-    if (now.status == TtsPlaybackStatus.error) return _waiting.clear();
-    if (before?.hasPlayback ?? false) scheduleMicrotask(_next);
+    if (now.status == TtsPlaybackStatus.error) _waiting.clear();
+    _over();
+  }
+
+  void _over() {
+    _reading = null;
+    scheduleMicrotask(_next);
   }
 }
