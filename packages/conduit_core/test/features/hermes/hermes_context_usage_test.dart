@@ -880,7 +880,6 @@ void main() {
       options: const HermesDesktopSessionOptions(),
     );
     final events = stream.events.toList();
-    await _settle();
     final call = <String, dynamic>{
       'name': 'terminal',
       'args': {'command': 'echo a b'},

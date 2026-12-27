@@ -4,8 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
-import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show hermesToolArgumentsItem;
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
@@ -357,29 +356,29 @@ void main() {
     check(joined.found[kept]!.whole).isTrue();
   });
 
-  test(
-    'a stored call tells nothing of a tool whose arguments are not known',
-    () {
-      for (final finished in [true, false]) {
-        final own = _tool('write', done: finished);
-        final joined = joinHermesKeptTurns(
-          [
-            asked,
-            _message(
-              'assistant',
-              '',
-              row: 2,
-              tools: [_tool('write', arguments: '{"at":"pier"}', result: 'ok')],
-            ),
-          ],
-          [
-            turn('It is.', finished: finished, tools: [own]),
-          ],
-        );
-        check(joined.messages.last.statusHistory).deepEquals([own]);
-      }
-    },
-  );
+  // As over SSE, which tells no arguments.
+  test('a row that is hidden gives what it has of a tool, whether or not its '
+      'arguments came here', () {
+    for (final finished in [true, false]) {
+      final stored = _tool('write', arguments: '{"at":"pier"}', result: 'ok');
+      final joined = joinHermesKeptTurns(
+        [
+          asked,
+          _message('assistant', '', row: 2, tools: [stored]),
+        ],
+        [
+          turn(
+            'It is.',
+            finished: finished,
+            tools: [_tool('write', done: finished)],
+          ),
+        ],
+      );
+      check(joined.messages).length.equals(2);
+      check(joined.messages.last.statusHistory.single.items)
+          .deepEquals(stored.items);
+    }
+  });
 
   test('a row is one turn\'s only', () {
     final turns = [for (var i = 0; i < 2; i++) turn('It is.', finished: true)];
@@ -418,6 +417,23 @@ void main() {
       }
     }
   });
+
+  test(
+    'a turn stored whole has the time its last row has, or else its own',
+    () {
+      for (final row in [DateTime.utc(2026, 12, 27, 9), DateTime.utc(1970)]) {
+        final joined = joinHermesKeptTurns(
+          [
+            asked,
+            _message('assistant', 'It is.', row: 2).copyWith(timestamp: row),
+          ],
+          [turn('It is.', finished: true)],
+        );
+        check(joined.messages.last.timestamp)
+            .equals(row.year > 1970 ? row : DateTime.utc(2026, 12, 27));
+      }
+    },
+  );
 
   test('a finished turn stored in part keeps its answer until it is whole', () {
     final tools = [_tool('look_up')];

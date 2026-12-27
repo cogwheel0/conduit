@@ -29,8 +29,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
-import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
@@ -2002,24 +2002,20 @@ void _handleEvent(
           ? null
           : sanitizeHermesProviderErrorMessage(
               failureDetail,
-              sensitiveValues: sensitiveValues,
+              sensitiveValues: secretsAsSpelled(sensitiveValues),
             );
       final safeDetail = failed
           ? safeFailureDetail
           : _sanitizeHermesStatusDetail(
               detail ?? '',
-              sensitiveValues: sensitiveValues,
+              sensitiveValues: secretsAsSpelled(sensitiveValues),
             );
       final details = <ChatStatusItem>[
         ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
-        ?hermesToolDetailItem(
+        ?hermesToolResultItem(
           failed ? 'Error' : 'Result',
           result,
-          sanitize: (raw) => sanitizeHermesProviderErrorMessage(
-            raw,
-            sensitiveValues: sensitiveValues,
-            maxCharacters: 2048,
-          ),
+          sensitiveValues: sensitiveValues,
         ),
         // Kept line by line, so the reply can show it as a diff card.
         if (inlineDiff == null

@@ -21,6 +21,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesRunNoticeAction;
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 const int kHermesMaxHistoryMessageTextCharacters = 512 * 1024;
@@ -47,52 +48,6 @@ int? hermesChatMessageRowId(ChatMessage message) {
 }
 
 final Expando<bool> _trustedLocalDocumentDescriptors = Expando<bool>();
-
-const String kHermesToolArgumentsTitle = 'Arguments';
-
-/// What a tool was called with, [value] as the stream or the stored row has it:
-/// the same text from both, as they are told apart by it. Redacted of
-/// [sensitiveValues] and labelled keys.
-ChatStatusItem? hermesToolArgumentsItem(
-  Object? value, {
-  Iterable<String> sensitiveValues = const <String>[],
-}) {
-  var arguments = value;
-  if (value is String) {
-    try {
-      final decoded = jsonDecode(value);
-      if (decoded is Map || decoded is List) arguments = decoded;
-    } on FormatException {
-      // Text of the tool's own.
-    }
-  }
-  return hermesToolDetailItem(
-    kHermesToolArgumentsTitle,
-    arguments,
-    sanitize: (raw) => sanitizeProviderErrorMessage(
-      raw,
-      fallback: '',
-      sensitiveValues: sensitiveValues,
-      maxCharacters: 2048,
-    ),
-  );
-}
-
-ChatStatusItem? hermesToolDetailItem(
-  String title,
-  Object? value, {
-  required String? Function(String) sanitize,
-}) {
-  if (value == null) return null;
-  final raw = value is String ? value : jsonEncode(value);
-  final safe = sanitize(raw);
-  if (safe == null || safe.trim().isEmpty) return null;
-  return ChatStatusItem(
-    title: title,
-    snippet: safe,
-    presentation: ChatStatusItemPresentation.detail,
-  );
-}
 
 /// Whether [descriptor] was reconstructed in this process from a separately
 /// verified local provenance record. The marker is object identity, so it is
@@ -388,18 +343,6 @@ String _persistedHermesToolAction(String raw, String safeName) {
   return 'hermes_tool_opaque';
 }
 
-/// [text], a stored result, redacted as a live one is, but with its lines.
-String? _persistedHermesToolDetail(String text, Iterable<String> secrets) {
-  final redacted = redactSecretsAndCredentialLabels(
-    text,
-    sensitiveValues: secrets,
-  );
-  if (redacted == null) return null;
-  final safe = redacted.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '�');
-  if (safe.trim().isEmpty) return null;
-  return String.fromCharCodes(safe.runes.take(2048));
-}
-
 /// A stored row's `display_metadata`, which Hermes serves as JSON text or
 /// an object; empty when it holds neither.
 Map<Object?, Object?> _storedDisplayMetadata(Map<String, dynamic> item) {
@@ -486,10 +429,10 @@ void _completePersistedHermesTool(
       : null;
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
-    ?hermesToolDetailItem(
+    ?hermesStoredToolResultItem(
       item['error'] != null ? 'Error' : 'Result',
       item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
-      sanitize: (raw) => _persistedHermesToolDetail(raw, sensitiveValues),
+      sensitiveValues: sensitiveValues,
     ),
     if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),
   ];

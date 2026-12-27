@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 
 import '../../../models/chat_message.dart';
 import 'hermes_message_mapper.dart';
+import 'hermes_tool_details.dart';
 
 /// A turn sent from this device, with the answer as it came here: one message,
 /// where Hermes's transcript holds a row for each step.
@@ -342,6 +343,8 @@ List<ChatMessage> _withKept(
     ...stored,
     answer.copyWith(
       content: last.content,
+      // A row without a time of its own is mapped to the first of the epoch.
+      timestamp: last.timestamp.year > 1970 ? last.timestamp : answer.timestamp,
       attachmentIds: last.attachmentIds,
       files: files.isEmpty ? null : files,
       statusHistory: [
@@ -375,18 +378,13 @@ String? _arguments(ChatStatusUpdate tool) => tool.items
 
 /// [tool] with the details [first] has, or those it lacks itself and [more]
 /// has, and done if it [ended] there. What a failed one says is an error to its
-/// stream and can be a result to its row: only one of the two is taken. Nothing
-/// is where it isn't known that both were called with the same.
+/// stream and can be a result to its row: only one of the two is taken.
 ChatStatusUpdate _withDetails(
   ChatStatusUpdate tool, {
   ChatStatusUpdate? first,
   ChatStatusUpdate? more,
   required bool ended,
 }) {
-  final done = tool.done == true || ended;
-  if (_arguments(tool) == null || _arguments(first ?? more!) == null) {
-    return tool.copyWith(done: done);
-  }
   String? kind(ChatStatusItem item) =>
       item.title == 'Error' ? 'Result' : item.title;
   final own = first?.items ?? tool.items;
@@ -398,7 +396,7 @@ ChatStatusUpdate _withDetails(
       for (final item in others)
         if (!kinds.contains(kind(item))) item,
     ],
-    done: done,
+    done: tool.done == true || ended,
   );
 }
 
