@@ -7811,6 +7811,8 @@
   "@desktopHermesSettingOutcomeUnknown": {"description": "Settings › Hermes Agent's gateway settings: under a setting whose change was not confirmed; the setting shows what the gateway holds now."},
   "desktopHermesSettingOutcomeUnverified": "Hermes didn’t confirm the change, so it isn’t known whether it was made, and Hermes couldn’t be asked again.",
   "@desktopHermesSettingOutcomeUnverified": {"description": "Settings › Hermes Agent's gateway settings: under a setting whose change was not confirmed and the gateway could not be read again."},
+  "desktopHermesApprovalModeKept": "The approval mode wasn’t changed. It’s set to “{mode}”.",
+  "@desktopHermesApprovalModeKept": {"description": "Notice on the Mac when Hermes did not take a change of when it asks before acting, picked in the message box's model menu. {mode} is the mode Hermes has: Manual, Smart or Off.", "placeholders": {"mode": {"type": "String"}}},
   "desktopHermesSettingChangedElsewhere": "“{setting}” was changed on Hermes meanwhile. This shows what Hermes has now.",
   "@desktopHermesSettingChangedElsewhere": {"description": "Settings › Hermes Agent's gateway settings: under a setting changed on the gateway since it was shown; nothing was sent. {setting} is the setting's name.", "placeholders": {"setting": {"type": "String"}}},
   "desktopHermesSettingsNotStored": "Hermes didn’t keep the change. Its settings may be managed by the system it’s installed with.",

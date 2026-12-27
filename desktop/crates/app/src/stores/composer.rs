@@ -49,6 +49,7 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
+mod approval;
 mod aside;
 mod comparison;
 mod kind;
@@ -817,10 +818,16 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// Hermes didn't change its approval mode: the one it has, None when that
+    /// can't be read either.
+    ApprovalModeNotChanged { kept: Option<String> },
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
     /// The new chat has a model by now: what was said of it goes.
     ModelChosen,
+    /// Another change of the approval mode was asked for: what was said of
+    /// the last one is over.
+    ApprovalModeChangeBegun,
     /// What came from outside is left for another chat: the box still shows it
     /// ([`ComposerStore::leave_mentions`]).
     OutsideLeft,
@@ -952,18 +959,15 @@ pub struct ComposerStore {
     /// A Hermes command's words: the gateway's completions, with the chat
     /// and text they answer (`hermes.completeSlash`).
     arg_results: Option<(String, conduit_protocol::HermesCompletions)>,
-    /// When the Desktop Gateway's agent asks before acting, as shown
-    /// (`hermes.approvalMode.get`); unavailable where it cannot be set.
+    /// When the Desktop Gateway's agent asks before acting, as the gateway
+    /// last said (`hermes.approvalMode.get`), never as asked for; unavailable
+    /// where it cannot be set, and with no `mode` where it isn't known.
     pub approval_mode: Option<conduit_protocol::HermesApprovalModeDto>,
-    /// The mode the gateway last confirmed: a refused change goes back to it.
-    approval_confirmed: Option<conduit_protocol::HermesApprovalModeDto>,
-    /// Bumped by each change: only the latest one's answer is shown.
-    approval_change: u64,
-    /// The change [`Self::approval_confirmed`] answered.
-    approval_confirmed_change: u64,
-    /// The latest change was refused: an earlier one confirmed after it is
-    /// the mode the gateway kept, and is shown.
-    approval_refused: bool,
+    /// Counts what was asked about the mode, reads and changes alike, and
+    /// each time it was forgotten. Only the newest question's failure is told.
+    approval_asked: u64,
+    /// The newest of them answered or forgotten: no older one's answer shows.
+    approval_answered: u64,
     /// Changes of the mode still out. No read starts meanwhile: its answer
     /// could be of before the change, and come after the change's own.
     approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
@@ -1139,23 +1143,6 @@ pub enum Search {
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
 
-/// One change of the approval mode still out: counted from when it is sent
-/// until it is answered, or dropped unanswered.
-struct ApprovalSetOut(std::rc::Rc<std::cell::Cell<u32>>);
-
-impl ApprovalSetOut {
-    fn begin(count: &std::rc::Rc<std::cell::Cell<u32>>) -> Self {
-        count.set(count.get() + 1);
-        Self(count.clone())
-    }
-}
-
-impl Drop for ApprovalSetOut {
-    fn drop(&mut self) {
-        self.0.set(self.0.get().saturating_sub(1));
-    }
-}
-
 impl ComposerStore {
     pub fn new(rpc: Rpc, uploader: Option<Uploader>) -> Self {
         Self {
@@ -1190,10 +1177,8 @@ impl ComposerStore {
             path_results: None,
             arg_results: None,
             approval_mode: None,
-            approval_confirmed: None,
-            approval_change: 0,
-            approval_confirmed_change: 0,
-            approval_refused: false,
+            approval_asked: 0,
+            approval_answered: 0,
             approval_sets_out: Default::default(),
             _approval: None,
             mention_results: MentionList::default(),
@@ -2157,18 +2142,10 @@ impl ComposerStore {
         self.options = options;
         if !paths {
             self.forget_approval_mode();
-        } else if self.approval_mode.is_none() && self._approval.is_none() {
-            self.load_approval_mode(cx);
+        } else if self.approval_mode.is_none() {
+            self.refresh_approval_mode(cx);
         }
         cx.notify();
-    }
-
-    fn forget_approval_mode(&mut self) {
-        self.approval_mode = None;
-        self.approval_confirmed = None;
-        self.approval_change += 1;
-        self.approval_refused = false;
-        self._approval = None;
     }
 
     fn forget_hermes_completions(&mut self) {
@@ -2306,112 +2283,6 @@ impl ComposerStore {
                 s.arg_results = answered.then_some((asked, list));
             },
         );
-    }
-
-    /// Reads the gateway's approval mode again (the model menu opens): the
-    /// mode is the gateway's, and another window, or Hermes itself, may have
-    /// changed it since this composer read it.
-    pub fn refresh_approval_mode(&mut self, cx: &mut Context<Self>) {
-        if self.options.hermes_paths
-            && self._approval.is_none()
-            && self.approval_sets_out.get() == 0
-        {
-            self.load_approval_mode(cx);
-        }
-    }
-
-    /// `hermes.approvalMode.get`: when a Desktop Gateway composer first
-    /// shows, and each time its model menu opens.
-    fn load_approval_mode(&mut self, cx: &mut Context<Self>) {
-        let call = self.rpc.call::<methods::HermesApprovalModeGet>(&NoParams);
-        let scope = self.scope;
-        let change = self.approval_change;
-        self._approval = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    if s.scope != scope || s.approval_change != change {
-                        return;
-                    }
-                    // Done: a failed read is asked again with the next options.
-                    s._approval = None;
-                    match result {
-                        Ok(mode) => {
-                            s.approval_confirmed = Some(mode.clone());
-                            s.approval_confirmed_change = change;
-                            s.approval_mode = Some(mode);
-                        }
-                        Err(e) => log::info!("hermes.approvalMode.get: {e}"),
-                    }
-                    cx.notify();
-                });
-            }),
-        );
-    }
-
-    /// Sets when the agent asks before acting, on `connection` (the Hermes
-    /// connection in use). Shown at once; put back if the gateway refuses.
-    pub fn set_approval_mode(
-        &mut self,
-        mode: &str,
-        connection: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), RpcError>> {
-        self.approval_change += 1;
-        let change = self.approval_change;
-        self.approval_refused = false;
-        // A read still out would answer for the mode before this change.
-        self._approval = None;
-        if let Some(current) = &mut self.approval_mode {
-            current.mode = Some(mode.to_string());
-        }
-        cx.notify();
-        let call = self.rpc.call::<methods::HermesApprovalModeSet>(
-            &conduit_protocol::HermesApprovalModeSet {
-                mode: mode.to_string(),
-                connection,
-            },
-        );
-        let scope = self.scope;
-        let out = ApprovalSetOut::begin(&self.approval_sets_out);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            // Counted until it is answered, or dropped unanswered.
-            let _out = out;
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                if s.scope != scope {
-                    return;
-                }
-                // Answers may come out of order: an older one never
-                // replaces a newer confirmation.
-                let confirmed = match &result {
-                    Ok(kept) if change >= s.approval_confirmed_change => {
-                        s.approval_confirmed = Some(kept.clone());
-                        s.approval_confirmed_change = change;
-                        true
-                    }
-                    _ => false,
-                };
-                // A later change shows its own answer; refused already,
-                // it left the gateway with this one.
-                if s.approval_change != change {
-                    if confirmed && s.approval_refused {
-                        s.approval_mode = s.approval_confirmed.clone();
-                        cx.notify();
-                    }
-                    return;
-                }
-                match &result {
-                    Ok(kept) => s.approval_mode = Some(kept.clone()),
-                    Err(_) => {
-                        s.approval_refused = true;
-                        s.approval_mode = s.approval_confirmed.clone();
-                    }
-                }
-                cx.notify();
-            });
-            result.map(|_| ())
-        })
     }
 
     pub fn toggle_web_search(&mut self, cx: &mut Context<Self>) {
@@ -9381,161 +9252,12 @@ mod tests {
         });
     }
 
-    /// A Desktop Gateway composer reads the approval mode once; a change
-    /// shows at once and goes back if the gateway refuses it.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_read_once_and_a_refused_change_goes_back(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.once::<methods::HermesApprovalModeSet>(Err(RpcError::new(
-            conduit_protocol::ErrorCode::InvalidParams,
-        )));
-        let store = store(&daemon, Arc::default(), cx);
-        let hermes = ComposerOptions {
-            steer: true,
-            hermes_paths: true,
-            ..Default::default()
-        };
-        store.update(cx, |s, cx| {
-            s.set_options(hermes.clone(), cx);
-            s.set_options(hermes.clone(), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        assert_eq!(mode(cx).as_deref(), Some("smart"));
-        let task = store.update(cx, |s, cx| {
-            s.set_approval_mode("off", Some("0a1b2c3d:1".into()), cx)
-        });
-        assert_eq!(mode(cx).as_deref(), Some("off"), "shown at once");
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert_eq!(
-            mode(cx).as_deref(),
-            Some("smart"),
-            "refused: back as it was"
-        );
-        assert_eq!(
-            daemon.calls::<methods::HermesApprovalModeSet>(),
-            vec![json!({"mode": "off", "connection": "0a1b2c3d:1"})]
-        );
-        // Another model's composer has no approval mode.
-        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
-        assert!(mode(cx).is_none());
-    }
-
     fn hermes_options() -> ComposerOptions {
         ComposerOptions {
             steer: true,
             hermes_paths: true,
             ..Default::default()
         }
-    }
-
-    /// A failed read of the approval mode is asked again with the next
-    /// options, and a reconnect reads it anew.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_read_again_after_a_failure_or_a_reconnect(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.once::<methods::HermesApprovalModeGet>(Err(RpcError::new(
-            conduit_protocol::ErrorCode::InvalidParams,
-        )));
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("manual".into()),
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        assert_eq!(mode(cx).as_deref(), Some("manual"));
-        store.update(cx, |s, cx| s.reconnected(cx));
-        assert!(mode(cx).is_none(), "the last daemon session's mode goes");
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 3);
-    }
-
-    /// Two changes answered out of order: the latest one shows, and a
-    /// refusal goes back to the mode the gateway confirmed.
-    #[gpui_kit::test]
-    fn only_the_latest_approval_change_shows(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(manual).is_ok());
-        drop(first);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        let mode = store.read_with(cx, |s, _| {
-            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-        });
-        assert_eq!(
-            mode.as_deref(),
-            Some("manual"),
-            "the earlier answer came last"
-        );
-    }
-
-    /// The later of two changes is refused before the earlier one is
-    /// confirmed: the mode shown is the one the gateway kept.
-    #[gpui_kit::test]
-    fn a_refused_approval_change_shows_an_earlier_one_confirmed_after_it(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            if params["mode"] == "manual" {
-                return Err(RpcError::new(conduit_protocol::ErrorCode::InvalidParams));
-            }
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let mode = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-            })
-        };
-        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(manual).is_err());
-        assert_eq!(mode(cx).as_deref(), Some("smart"), "the last confirmed");
-        drop(first);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        assert_eq!(mode(cx).as_deref(), Some("off"), "the gateway kept Off");
     }
 
     /// A new Hermes chat's commands are not another chat's while that
@@ -9573,40 +9295,6 @@ mod tests {
             assert!(s.hermes_command("/new ").is_none());
         });
         drop(held);
-    }
-
-    /// While a change of the mode is out, the menu's read waits: its answer
-    /// could be of before the change and come after the change's own.
-    #[gpui_kit::test]
-    fn the_approval_mode_is_not_read_while_a_change_is_out(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
-            available: true,
-            mode: Some("smart".into()),
-        });
-        daemon.on::<methods::HermesApprovalModeSet>(|params| {
-            Ok(json!({"available": true, "mode": params["mode"]}))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
-        cx.run_until_parked();
-        let held = daemon.hold::<methods::HermesApprovalModeSet>();
-        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
-        drop(held);
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(off).is_ok());
-        let mode = store.read_with(cx, |s, _| {
-            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
-        });
-        assert_eq!(mode.as_deref(), Some("off"));
-        // Answered: the menu reads again.
-        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
     }
 
     /// A catalog asked of the connection in use before a switch is not the
@@ -11069,5 +10757,6 @@ mod tests {
         }
     }
 
+    mod approval;
     mod routing;
 }

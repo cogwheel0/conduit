@@ -3,7 +3,10 @@
 //! server wrote), as the daemon places it (`ChatMessageDto.answerParts`,
 //! the core's grouping), and what the chat's commands act on.
 
-use conduit_protocol::{AnswerPresentationDto, ChatMessageDto, MessageBlockDto, MessageBlockKind};
+use conduit_protocol::{
+    AnswerPresentationDto, AnswerRef, ChatMessageDto, MessageBlockDto, MessageBlockKind,
+    MessageCopyRef, methods,
+};
 use gpui_kit::{AppContext as _, Context, Task};
 
 use super::{ChatStore, CompareColumn, LiveTurn, Row, RowItem};
@@ -286,6 +289,37 @@ impl ChatStore {
     pub fn regenerate_whole_without_effort(&mut self, part: &str, cx: &mut Context<Self>) {
         let from = self.written_again_from(part);
         self.regenerate_with(&from, None, true, cx);
+    }
+
+    /// Answer `target`'s words as stored (`messages.answerText`); where there
+    /// are none as one text (split around tool calls, or another backend's), as
+    /// the core copies them (`messages.copyText`). None where the daemon has
+    /// neither, and for the part Continue Response writes: the core's copy may
+    /// be of the words before.
+    pub fn stored_answer_text(&self, target: &str, cx: &mut Context<Self>) -> Task<Option<String>> {
+        let continued = self
+            .live_goes_on_in()
+            .is_some_and(|(_, live)| live.message_id == target);
+        let rpc = self.rpc.clone();
+        let (chat_id, message_id) = (self.chat_id.clone(), target.to_string());
+        cx.background_spawn(async move {
+            let answer = AnswerRef {
+                chat_id: chat_id.clone(),
+                message_id: message_id.clone(),
+            };
+            let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
+            let stored = stored.ok().and_then(|answer| answer.text);
+            if stored.is_some() || continued {
+                return stored;
+            }
+            let copy = MessageCopyRef {
+                chat_id,
+                message_ids: vec![message_id],
+                version: None,
+            };
+            let copy = rpc.call::<methods::MessagesCopyText>(&copy).await.ok()?;
+            Some(copy.text).filter(|text| !text.is_empty())
+        })
     }
 
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,

@@ -76,10 +76,16 @@ impl Finder {
     }
 }
 
-/// Where `needle` occurs in `haystack`, ignoring case: byte ranges of
-/// `haystack` on character boundaries, left to right, never overlapping.
+/// Where `needle` occurs in `haystack`, ignoring case, and the end of a line
+/// being a space in either: byte ranges of `haystack` on character boundaries,
+/// left to right, never overlapping.
 pub fn find_ranges(haystack: &str, needle: &str) -> Vec<Range<usize>> {
-    let needle: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
+    let spaced = |c: char| if c == '\n' { ' ' } else { c };
+    let needle: Vec<char> = needle
+        .chars()
+        .map(spaced)
+        .flat_map(char::to_lowercase)
+        .collect();
     if needle.is_empty() {
         return vec![];
     }
@@ -89,7 +95,7 @@ pub fn find_ranges(haystack: &str, needle: &str) -> Vec<Range<usize>> {
         .char_indices()
         .flat_map(|(i, c)| {
             let end = i + c.len_utf8();
-            c.to_lowercase().map(move |l| (l, i, end))
+            spaced(c).to_lowercase().map(move |l| (l, i, end))
         })
         .collect();
     let mut out: Vec<Range<usize>> = vec![];
@@ -983,6 +989,9 @@ mod tests {
             ["Tide", "tide", "TIDE"]
         );
         assert_eq!(found("aaaa", "aa"), ["aa", "aa"]);
+        for needle in ["pier at", "pier\nat"] {
+            assert_eq!(found("the pier\nat noon", needle), ["pier\nat"]);
+        }
         assert!(found("moon", "").is_empty());
         assert!(found("moon", "sun").is_empty());
         assert!(found("", "x").is_empty());

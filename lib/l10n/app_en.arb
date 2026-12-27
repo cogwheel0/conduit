@@ -4911,6 +4911,18 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Other Emoji",
+  "@folderIconOther": {
+    "description": "Label of the field for a folder icon that is none of the listed ones: any one emoji."
+  },
+  "folderIconOtherHint": "Type or paste one emoji",
+  "@folderIconOtherHint": {
+    "description": "Hint in the folder icon field that takes one emoji."
+  },
+  "folderIconOtherDescription": "Used instead of the icon above.",
+  "@folderIconOtherDescription": {
+    "description": "Explains the Other Emoji field under the folder icon list on the iPhone: a typed emoji goes before the icon picked in the list."
+  },
   "folderIconDescription": "Choose the folder icon.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."

@@ -520,7 +520,7 @@ pub(super) fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::BranchFromHere => RowCommand::BranchFromHere,
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
         MessageAction::EditAnswer => RowCommand::EditAnswer,
-        MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
+        MessageAction::SaveAsNote => RowCommand::SaveAsNote(whole_markdown(item)),
         MessageAction::ContinueResponse => RowCommand::ContinueResponse,
         MessageAction::Share => RowCommand::Share(whole_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,

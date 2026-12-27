@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "„{setting}“ nešlo změnit.",
   "desktopHermesSettingOutcomeUnknown": "Hermes změnu nepotvrdil, takže není známo, zda byla provedena. Zobrazuje se, co má Hermes teď.",
   "desktopHermesSettingOutcomeUnverified": "Hermes změnu nepotvrdil, takže není známo, zda byla provedena, a Hermes se nepodařilo znovu zeptat.",
+  "desktopHermesApprovalModeKept": "Režim schvalování se nezměnil. Je nastaveno „{mode}“.",
   "desktopHermesSettingChangedElsewhere": "„{setting}“ se mezitím v Hermes změnilo. Zobrazuje se, co má Hermes teď.",
   "desktopHermesSettingsNotStored": "Hermes změnu neuložil. Jeho nastavení může spravovat systém, kterým byl nainstalován.",
   "desktopHermesTimeZoneUnknown": "„{zone}“ není časové pásmo, které Hermes zná.",

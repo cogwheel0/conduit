@@ -6143,9 +6143,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!session.scope.isDisposed) _project(session);
     if (!turn.finished) {
       final answer = await _settledAnswer(session, turn);
-      if (answer != null && !answer.isStreaming) {
-        turn.text = _wordsOf(answer, turn.chatId);
-      }
+      turn.text = answer != null && !answer.isStreaming
+          ? _wordsOf(answer, turn.chatId)
+          : _lastWords(turn);
       _endExpired(session, turn);
     }
     _close(session, afterRead: true);
