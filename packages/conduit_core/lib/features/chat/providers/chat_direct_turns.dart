@@ -1167,6 +1167,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     maxEvents: streamLimits.maxEvents,
     maxWorkUnits: streamLimits.maxWorkUnits,
   );
+  // Asked last, whatever a step before this one made of being called off: a
+  // summary that failed lets the turn go on without it.
+  if (registry.isCancelled(reservation)) {
+    await closeMcpSessionBestEffort();
+    throw _preflightEnd(registry, reservation);
+  }
   late final DirectCompletionRun run;
   final consumesImageGenerationAction =
       route.profile.isOpenRouter &&

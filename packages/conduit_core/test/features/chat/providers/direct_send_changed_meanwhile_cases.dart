@@ -105,6 +105,37 @@ void _changedMeanwhileCases() {
     ]);
   });
 
+  test('a Direct connection that goes while the chat is summarised is asked '
+      'nothing more', () async {
+    final adapter = _WaitingAdapter();
+    final container = _directContainer(
+      adapter,
+      trustKey: () async => List.filled(32, 7),
+    );
+    await container.read(directConnectionProfilesProvider.future);
+    // More than the model takes at once, so the next turn begins by summing up.
+    final first = durableSend(container, 'Herons at dawn. ' * 6000, null);
+    await adapter.asked.future;
+    adapter.events
+      ..add(const DirectContentDelta('Two.'))
+      ..add(const DirectStreamDone());
+    await adapter.finish();
+    await first;
+
+    adapter.prepareNextRun();
+    final second = durableSend(container, 'And egrets?', null);
+    await adapter.asked.future;
+    check(because: 'the summary', adapter.runs).equals(2);
+    await container
+        .read(directConnectionProfilesProvider.notifier)
+        .remove('profile-one');
+    await second.onError((_, _) => null);
+
+    check(adapter.runs).equals(2);
+    check(container.read(chatMessagesProvider).last.error?.content)
+        .equals('The selected Direct connection changed before sending.');
+  });
+
   final other = DirectConnectionProfile(
     id: 'profile-one',
     name: 'Local provider',
