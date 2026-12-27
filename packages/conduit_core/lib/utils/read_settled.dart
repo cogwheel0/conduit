@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 /// Awaits [provider]'s value while holding a listener on it.
@@ -61,4 +61,14 @@ Future<T> readFirstAnswer<T>(
   if (now.isLoading) earlier = now;
   take(now);
   return answer.future.whenComplete(subscription.close);
+}
+
+/// Makes the next read of [provider] ask again when the last one failed. One
+/// that is kept alive keeps its failure too, and once Riverpod's own tries have
+/// ended, reading it only gives that failure back.
+void forgetFailure(
+  ProviderContainer container,
+  ProviderBase<AsyncValue<Object?>> provider,
+) {
+  if (container.read(provider).hasError) container.invalidate(provider);
 }

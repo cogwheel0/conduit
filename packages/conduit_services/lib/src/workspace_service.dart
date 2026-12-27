@@ -1140,6 +1140,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> files(WorkspaceFilesQuery query) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(query.knowledgeId);
+    forgetFailure(_container, provider);
     var state = await readFirstAnswer(_container, provider);
     final notifier = _container.read(provider.notifier);
     if (query.more && state.directoryId == query.directoryId) {

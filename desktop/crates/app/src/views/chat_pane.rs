@@ -60,6 +60,7 @@ use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
+use crate::stores::session::SessionEvent;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
@@ -708,6 +709,10 @@ impl ChatPane {
             cx.observe(&stores.session, |this, _, cx| {
                 this.follow_temporary_rule(cx);
                 cx.notify();
+            }),
+            // The server is back while the network never went.
+            cx.subscribe(&stores.session, |this, _, event, cx| match event {
+                SessionEvent::ServerBack => this.read_failed_chat_again(cx),
             }),
             cx.observe(&composer_store, |this, _, cx| {
                 this.follow_temporary_rule(cx);

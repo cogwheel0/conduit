@@ -274,7 +274,7 @@ impl ImageViewer {
             }
             Err(e) => {
                 log::warn!("viewer: share: {e}");
-                cx.update(|cx| say_failed(cx.l10n().desktop_file_open_failed(), cx));
+                cx.update(|cx| say_failed(cx.l10n().desktop_file_download_failed(), cx));
             }
         })
         .detach();

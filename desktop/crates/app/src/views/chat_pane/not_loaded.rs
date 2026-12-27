@@ -72,7 +72,7 @@ pub(super) fn listed_title(stores: &Stores, s: &ChatStore, cx: &App) -> Option<S
 }
 
 impl ChatPane {
-    /// The connection is back: an open chat that couldn't be read is read.
+    /// The connection or the server is back: an open chat that couldn't be read is read.
     pub(super) fn read_failed_chat_again(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {

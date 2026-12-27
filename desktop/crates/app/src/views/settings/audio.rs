@@ -1017,10 +1017,13 @@ impl AudioPane {
                 cx,
             ))
             .child(preview);
-        let voices_unread = (self.voices_failed && server_ok && !device).then(|| {
+        // Not only when the server is known to speak: out of reach, it could not
+        // say that either.
+        let voices_unread = (self.voices_failed && !device).then(|| {
             let retry = Rc::new(cx.listener(|s, _, _, cx| {
                 let voices = s.rpc(cx).call::<methods::VoiceVoices>(&NoParams);
                 Self::read_again(voices, Self::take_voices, cx);
+                s.refresh_voice(cx);
             }));
             not_loaded::row(
                 "voice-voices-retry",

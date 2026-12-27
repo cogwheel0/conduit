@@ -230,6 +230,11 @@ fn voice<'a>(
 #[gpui_kit::test]
 fn the_servers_voices(cx: &mut TestAppContext) {
     let (daemon, stores, vcx) = bench(cx);
+    // Out of reach, the server can't say either that it speaks.
+    daemon.once::<methods::VoiceSettings>(Ok(VoiceSettings {
+        stt_engine: "server".into(),
+        ..Default::default()
+    }));
     daemon.once::<methods::VoiceVoices>(away());
     daemon.returns::<methods::VoiceVoices>(VoiceVoices::default());
     let settings = AppSettingsDto {

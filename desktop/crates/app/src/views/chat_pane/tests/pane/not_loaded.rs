@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::session::SessionEvent;
 
 /// The page says it, with no passing notice beside it, until the chat is read:
 /// by Try Again, or once the server can be reached again. A later read that
@@ -35,9 +36,17 @@ fn a_chat_that_cannot_be_read_says_so_until_it_is(cx: &mut TestAppContext) {
     refuse();
     read(vcx);
     assert_eq!(said(vcx), (true, 0), "failed again");
+    // The Mac's network is back, or the server while the network never went.
     pane.update(vcx, |p, cx| {
         p.on_connection(&ConnectionEvent::Reachable, cx)
     });
+    assert_eq!(said(vcx), (false, 0));
+    refuse();
+    stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+    assert_eq!(said(vcx), (true, 0));
+    stores
+        .session
+        .update(vcx, |_, cx| cx.emit(SessionEvent::ServerBack));
     assert_eq!(said(vcx), (false, 0));
     refuse();
     read(vcx);
