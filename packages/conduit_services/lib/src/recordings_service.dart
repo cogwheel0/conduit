@@ -312,8 +312,12 @@ final class RecordingsService {
         wav,
         contentType: 'audio/wav',
         engine: request.engine,
-        modelId: request.modelId,
-        chatId: request.openChat ? null : request.chatId,
+        modelId:
+            request.modelId ??
+            (request.openChat
+                ? await _dictation.openChatModel(request.chatId)
+                : null),
+        chatId: request.chatId,
         session: session,
       );
       if (transcript.text.trim().isEmpty) {

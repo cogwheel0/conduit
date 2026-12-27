@@ -1,6 +1,7 @@
 //! NotePane's dictation and audio recordings, moved out of pane.rs whole.
 
 use super::*;
+use crate::stores::dictation::Target;
 use crate::stores::dictation::{Notice, open_settings_label};
 use crate::stores::toasts::Retry;
 use crate::views::chat::dictation::notice_text;
@@ -25,7 +26,11 @@ impl NotePane {
             started: false,
             revision: self.editor.read(cx).revision(),
         });
-        self.dictation.update(cx, |d, cx| d.start(cx));
+        let note = Target::note(self.account_of_note(cx));
+        self.dictation.update(cx, |d, cx| {
+            d.set_target(note, cx);
+            d.start(cx)
+        });
         cx.notify();
     }
 
@@ -257,6 +262,14 @@ impl NotePane {
                 .map(|r| format!("waiting:{}", r.id)),
         );
         keys
+    }
+
+    /// Whose Open WebUI server hears what is said into the note: the account
+    /// it was opened under, whichever is in use by the time it is sent.
+    pub(super) fn account_of_note(&self, cx: &App) -> Option<String> {
+        self.opened_under
+            .clone()
+            .or_else(|| self.active_account(cx))
     }
 
     /// The account in charge now (none while the list is being read).

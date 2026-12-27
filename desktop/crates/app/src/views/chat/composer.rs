@@ -767,6 +767,7 @@ impl ChatComposer {
             folder_id: key.as_ref().and_then(|k| k.folder_id.clone()),
             model_id: composer.selected_model().map(|m| m.id.clone()),
             keeps_recordings: key.is_some() && !composer.is_temporary(),
+            note: None,
         };
         let scope = composer.scope();
         store.update(cx, |s, cx| s.set_target_in(scope, target, cx));

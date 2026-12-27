@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart'
     show RealtimeCallBlock;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
+import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart'
+    show TtsManager;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
@@ -20,6 +22,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'chat_speech.dart';
 import 'event_bus.dart';
 import 'speech_service.dart';
 import 'turns_service.dart';
@@ -174,6 +177,11 @@ final class CallsService {
           (_, _) => _follow(call, scope.read(chatVoiceModeControllerProvider)),
         ),
       );
+    // Its answers are said by the server of the model it talks to.
+    _watches.add(
+      scope.listen(selectedModelProvider, (_, _) => unawaited(_speakAs(call))),
+    );
+    unawaited(_speakAs(call));
     unawaited(
       controller
           .start(
@@ -196,6 +204,23 @@ final class CallsService {
           ),
     );
     return _state;
+  }
+
+  /// Has the call's answers said by the backend of its scope's model, and
+  /// until that is known by this Mac: never by that of a chat read aloud
+  /// before, or of the model selected in the app.
+  Future<void> _speakAs(int call) async {
+    final scope = _hold?.scope;
+    if (call != _call || scope == null || scope.isDisposed) return;
+    final model = scope.container.read(selectedModelProvider);
+    TtsManager.instance.setServerSpeech(null);
+    final speech = await speechOfModel(_container, model);
+    if (call != _call || !identical(scope, _hold?.scope) || scope.isDisposed) {
+      return;
+    }
+    if (identical(scope.container.read(selectedModelProvider), model)) {
+      TtsManager.instance.setServerSpeech(speech);
+    }
   }
 
   Future<void> _stopReading() async {
