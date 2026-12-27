@@ -14,6 +14,7 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
+import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
@@ -568,16 +569,18 @@ final class ChannelsService {
   Future<void> react(ChannelReact react) async {
     final api = _api();
     if (react.add) {
-      await api.addMessageReaction(
+      await api.addEmojiReaction(
         react.channelId,
         react.messageId,
         react.emoji,
       );
     } else {
-      await api.removeMessageReaction(
+      await api.removeEmojiReaction(
         react.channelId,
         react.messageId,
         react.emoji,
+        reactions: _find(react.channelId, react.messageId)?.reactions ?? const [],
+        userId: _me,
       );
     }
     await _refresh(react.channelId, react.messageId);
@@ -1366,20 +1369,12 @@ final class ChannelsService {
       // Open WebUI stamps both on creation; only a later one is an edit.
       editedAtMs: updated != null && updated > created + 1000 ? updated : null,
       reactions: <ChannelReaction>[
-        for (final reaction in message.reactions)
+        for (final reaction in reactionsByEmoji(message.reactions, userId: me))
           ChannelReaction(
-            name: reaction.name,
+            name: reaction.emoji,
             count: reaction.count,
-            mine:
-                me != null &&
-                reaction.users.any(
-                  (user) => '${user['id'] ?? user['user_id']}' == me,
-                ),
-            names: <String>[
-              for (final user in reaction.users)
-                if (user['name'] case final String name when name.isNotEmpty)
-                  name,
-            ],
+            mine: reaction.mine.isNotEmpty,
+            names: reaction.people,
           ),
       ],
       mine: !app && me != null && (message.userId ?? message.user?.id) == me,

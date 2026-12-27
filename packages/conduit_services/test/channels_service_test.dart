@@ -340,6 +340,51 @@ void main() {
     expect(shown(), 3);
   });
 
+  // Open WebUI's web saves an emoji by its name; earlier app versions saved
+  // the emoji itself.
+  test('a reaction from the web is sent as its emoji, together with the same '
+      'one from the app', () async {
+    const query = ChannelMessagesQuery(channelId: 'c1');
+    await channels.messages(query);
+    container
+        .read(channelMessagesProvider('c1').notifier)
+        .prependMessage(
+          const ChannelMessage(
+            id: 'm1',
+            channelId: 'c1',
+            createdAt: 1,
+            reactions: [
+              MessageReaction(
+                name: '+1',
+                count: 1,
+                users: [
+                  {'id': 'juniper', 'name': 'Juniper'},
+                ],
+              ),
+              MessageReaction(
+                name: '👍',
+                count: 1,
+                users: [
+                  {'id': 'me', 'name': 'Robin'},
+                ],
+              ),
+            ],
+          ),
+        );
+    final reactions = (await channels.messages(query))
+        .messages
+        .single
+        .reactions;
+    expect(reactions, const [
+      ChannelReaction(
+        name: '👍',
+        count: 2,
+        mine: true,
+        names: ['Juniper', 'Robin'],
+      ),
+    ]);
+  });
+
   test('the channel in front goes with the account it was shown for, and stays '
       'while that account signs in again', () async {
     Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
@@ -546,7 +591,7 @@ void main() {
       );
       expect(edited.content, 'Sow in April');
       expect(edited.replyCount, 80);
-      expect(edited.reactions.single.name, 'seedling');
+      expect(edited.reactions.single.name, '🌱');
       expect(edited.user?.name, 'Juniper');
       expect(told().single.upserts.single, edited);
     });
