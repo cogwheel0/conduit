@@ -6739,14 +6739,14 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words. Absent when
-    /// `errorType` names it.
+    /// The last failure, in the server's words. Absent when it said none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-    /// the server takes messages at its https address only. A type a screen
+    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+    /// the server takes messages at its https address only, or `notAllowed`
+    /// when it stopped as the account may not do this there. A type a screen
     /// does not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
@@ -9205,6 +9205,67 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
+}
+
+/// Params for `embeds.htmlFile`: a file's `text`, with the name and type its
+/// holder gives it. The text is untrusted.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlFileQuery {
+    pub name: String,
+    #[serde(default)]
+    pub content_type: String,
+    pub text: String,
+    /// Whether the page itself is wanted. A UI that draws its own asks only what
+    /// there is to say of it, `HtmlFileDocument.tooLong` and
+    /// `HtmlFileDocument.missesParts`: a long one, escaped, can be more than a
+    /// socket takes in one message.
+    #[serde(default = "default_html_file_query_with_page")]
+    pub with_page: bool,
+}
+
+impl std::fmt::Debug for HtmlFileQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HtmlFileQuery(<redacted>)")
+    }
+}
+
+fn default_html_file_query_with_page() -> bool {
+    true
+}
+
+/// Reply to `embeds.htmlFile`: the file as a page that loads nothing. Without
+/// `html` there is its source alone.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlFileDocument {
+    /// The page, to load as a string. Null for a file that is no HTML, or one
+    /// that is `tooLong`, or when it wasn't wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    /// The address to load `html` at.
+    #[serde(default)]
+    pub base_url: String,
+    /// Run this in every frame, before the page's own scripts.
+    #[serde(default)]
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that hold the page to no host:
+    /// set them before the page loads, and load none where they can't be set.
+    #[serde(default)]
+    pub content_rules: String,
+    /// An HTML file too long to be drawn: say so above its source.
+    #[serde(default)]
+    pub too_long: bool,
+    /// It would load something it doesn't hold itself: say that parts of it may
+    /// be missing.
+    #[serde(default)]
+    pub misses_parts: bool,
+}
+
+impl std::fmt::Debug for HtmlFileDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HtmlFileDocument(<redacted>)")
+    }
 }
 
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
@@ -19871,13 +19932,17 @@ pub struct SendTurn {
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
-    /// to that Direct connection or Private Cloud Compute, which has not been
-    /// sent it. Not on Apple's on-device model, which sends nothing. The
+    /// to that Direct connection, Private Cloud Compute or Hermes, which has not
+    /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
     /// account's server or of the connection; `serverHost`, where another one has
     /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along; and
-    /// `onlyTemporary`, where every chat of the account is temporary.
+    /// stays on this device; `documentsSent`, where their text goes along;
+    /// `hermesKeeps`, where Hermes answers, which keeps the question and the
+    /// answer in a session of its own until somebody deletes it there;
+    /// `staysHere`, where nothing said before goes along and that is all there is
+    /// to ask, once in a chat; and `onlyTemporary`, where every chat of the
+    /// account is temporary.
     ///
     /// After a yes, the same message with this set to the refusal's
     /// `agreement`. On a model of the account's the chat goes on as another
@@ -25443,6 +25508,18 @@ pub mod methods {
         type Result = super::EmbedDocument;
     }
 
+    /// A file's text as a page: HTML a model wrote, say.
+    ///
+    /// `embeds.htmlFile`: HtmlFileQuery -> HtmlFileDocument.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsHtmlFile;
+
+    impl RpcMethod for EmbedsHtmlFile {
+        const NAME: &'static str = "embeds.htmlFile";
+        type Params = super::HtmlFileQuery;
+        type Result = super::HtmlFileDocument;
+    }
+
     /// `embeds.artifact`: ArtifactDocumentQuery -> ArtifactDocument.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct EmbedsArtifact;
@@ -30084,6 +30161,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("EmbedDocument"),
     },
     MethodSpec {
+        name: "embeds.htmlFile",
+        params: Some("HtmlFileQuery"),
+        result: Some("HtmlFileDocument"),
+    },
+    MethodSpec {
         name: "embeds.artifact",
         params: Some("ArtifactDocumentQuery"),
         result: Some("ArtifactDocument"),
@@ -32977,6 +33059,8 @@ pub mod conformance {
         "HermesWork",
         "HermesWorkChat",
         "HermesWorkWatch",
+        "HtmlFileDocument",
+        "HtmlFileQuery",
         "IntentAnswer",
         "IntentAsk",
         "IntentChat",
@@ -33879,6 +33963,8 @@ pub mod conformance {
             "HermesWork" => roundtrip::<super::HermesWork>(json),
             "HermesWorkChat" => roundtrip::<super::HermesWorkChat>(json),
             "HermesWorkWatch" => roundtrip::<super::HermesWorkWatch>(json),
+            "HtmlFileDocument" => roundtrip::<super::HtmlFileDocument>(json),
+            "HtmlFileQuery" => roundtrip::<super::HtmlFileQuery>(json),
             "IntentAnswer" => roundtrip::<super::IntentAnswer>(json),
             "IntentAsk" => roundtrip::<super::IntentAsk>(json),
             "IntentChat" => roundtrip::<super::IntentChat>(json),
@@ -34780,6 +34866,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8765ce08238c, // dto HermesWork
     0x8be205386138, // dto HermesWorkChat
     0xe857cfa4a53c, // dto HermesWorkWatch
+    0xa3410389cb25, // dto HtmlFileDocument
+    0x10b337688415, // dto HtmlFileQuery
     0x9ae3a5bbd094, // dto IntentAnswer
     0x1275601b86cf, // dto IntentAsk
     0x9a4ff4d687c3, // dto IntentChat
@@ -35585,6 +35673,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x392cf0d80c18, // method embeds.artifact
     0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
+    0x4e244ef1fc23, // method embeds.htmlFile
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
@@ -36256,6 +36345,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
     0x5ada004680ae, // name ConduitMethods.embedsArtifactMessage
     0xdcef53795d97, // name ConduitMethods.embedsDocument
+    0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
     0x117b5e850531, // name ConduitMethods.eventsSubscribe
     0x0f9ffe22f422, // name ConduitMethods.filesList

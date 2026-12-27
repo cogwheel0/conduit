@@ -57,6 +57,16 @@
       "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
+      "name": "a new Hermes chat offers the switch only to turn it off",
+      "inputs": { "chat": null, "hermes": true, "temporary": true },
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
+    },
+    {
+      "name": "a new Hermes chat of an account whose chats are all temporary has no switch",
+      "inputs": { "chat": null, "hermes": true, "temporary": true, "temporaryChatEnforced": true },
+      "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
+    },
+    {
       "name": "a new LibreChat chat offers the switch only to turn it off",
       "inputs": { "chat": null, "libreChat": true, "temporary": true },
       "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }

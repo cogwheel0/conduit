@@ -37,4 +37,17 @@ const Map<String, Object> chatFileFixtures = <String, Object>{
       contentType: 'application/pdf',
     ),
   ),
+  'htmlFileQuery': HtmlFileQuery(
+    name: 'tides.html',
+    contentType: 'text/html',
+    text: '<h1>High water</h1>',
+    withPage: false,
+  ),
+  'htmlFileDocument': HtmlFileDocument(
+    html: '<!DOCTYPE html><h1>High water</h1>',
+    baseUrl: 'https://embed.conduit.local/',
+    frameScripts: 'start();',
+    contentRules: '[]',
+    missesParts: true,
+  ),
 };

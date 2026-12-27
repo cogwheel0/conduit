@@ -16,7 +16,8 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show
         addressChangeRepliesProvider,
         addressChangeReplyGuardProvider,
-        addressChangeStopRepliesProvider;
+        addressChangeStopRepliesProvider,
+        replyStopsProvider;
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
     show OpenWebUiRouteStatus, openWebUiRouteResolverProvider;
 import 'package:conduit_core/providers/server_version_warning_controller.dart';
@@ -1152,6 +1153,8 @@ final class ServersService {
     await replies?.stopAddressAnswers();
     try {
       _container.read(addressChangeStopRepliesProvider)();
+      // Its connection closes with the change, and a stop on its way with that.
+      await _container.read(replyStopsProvider).answered();
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
         'address-change-stop-replies-failed',

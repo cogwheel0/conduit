@@ -7,13 +7,15 @@
 //! other file opens in its app.
 
 use std::path::Path;
+use std::time::Duration;
 
-use conduit_protocol::{NoticeLevel, TerminalHtmlFile};
+use conduit_protocol::{HtmlFileQuery, NoticeLevel, TerminalHtmlFile, methods};
 use gpui_kit::{App, Task, Window};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::files::{FileRef, OpenWith, open_attachment, read_file, safe_name};
+use crate::stores::rpc::Rpc;
 use crate::views::terminal::viewer::{self, Held, Turn, Until};
 
 /// How a file is shown: the rule of `preview_source.json`.
@@ -33,11 +35,16 @@ const MARKUP: &[&str] = &[
 ];
 const ARCHIVES: &[&str] = &["webarchive", "mht", "mhtml"];
 
+/// The name a file is judged by: the one it would have in its folder.
+fn plain_name(name: &str) -> String {
+    safe_name(name).trim_end_matches(['.', ' ']).to_string()
+}
+
 /// By the name it would be opened under and by its type; either may be wrong,
 /// so either is enough.
 pub fn shown(name: &str, content_type: &str) -> Shown {
-    let name = safe_name(name);
-    let ending = Path::new(name.trim_end_matches(['.', ' ']))
+    let name = plain_name(name);
+    let ending = Path::new(&name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
@@ -67,9 +74,6 @@ pub fn shown(name: &str, content_type: &str) -> Shown {
 
 /// The longest file read to be shown, as a terminal's.
 const LONGEST: usize = 50 * 1024 * 1024;
-
-/// The longest text drawn as a page: the core's `kHtmlFilePageMaxLength`.
-const LONGEST_PAGE: usize = 5 * 1024 * 1024;
 
 /// [`open`] in its app, for a click in a chat.
 pub fn clicked(file: FileRef, name: &str, kind: &str, window: &mut Window, cx: &mut App) {
@@ -111,7 +115,8 @@ pub fn open(
             })
             .detach();
     }
-    let name = name.to_string();
+    let (name, content_type) = (name.to_string(), content_type.to_string());
+    let rpc = stores.connection.read(cx).rpc();
     let turn = Turn::new(handle, true, until.clone(), cx);
     let read = (kind != Shown::Nothing).then(|| read_file(file.clone(), cx));
     let opening = cx.spawn(async move |cx| {
@@ -128,7 +133,19 @@ pub fn open(
                 }
             },
         };
-        let held = held(file, name, kind, bytes);
+        let text = bytes.and_then(text_of);
+        let html = match &text {
+            Some(text) if kind == (Shown::Source { html: true }) => {
+                page_of(&rpc, &name, &content_type, text).await
+            }
+            _ => None,
+        };
+        let held = Held {
+            file,
+            name,
+            text,
+            html,
+        };
         handle
             .update(cx, |_, window, cx| {
                 if until.holds(cx) {
@@ -140,26 +157,40 @@ pub fn open(
     viewer::opens(turn, opening, cx);
 }
 
-fn held(file: FileRef, name: String, kind: Shown, bytes: Option<Vec<u8>>) -> Held {
+fn text_of(bytes: Vec<u8>) -> Option<String> {
     // UTF-16 is not read as text: such a file is there to download.
-    let utf16 = |b: &[u8]| b.starts_with(&[0xff, 0xfe]) || b.starts_with(&[0xfe, 0xff]);
-    let bytes = bytes.filter(|b| b.len() <= LONGEST && !utf16(b));
-    let text = bytes.map(|bytes| {
-        let text = String::from_utf8_lossy(&bytes);
-        text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
-    });
-    let html = text
-        .as_ref()
-        .filter(|_| kind == Shown::Source { html: true })
-        .map(|text| TerminalHtmlFile {
-            too_long: text.encode_utf16().count() > LONGEST_PAGE,
-            misses_parts: false,
-        });
-    Held {
-        file,
-        name,
-        text,
-        html,
+    let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+    let text = (bytes.len() <= LONGEST && !utf16).then(|| String::from_utf8_lossy(&bytes))?;
+    Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
+/// How long the source waits for what the core says of the page.
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
+
+/// What the core says of an HTML file's page: whether it is too long to draw,
+/// and whether it misses parts. Without its word there is the source alone.
+async fn page_of(
+    rpc: &Rpc,
+    name: &str,
+    content_type: &str,
+    text: &str,
+) -> Option<TerminalHtmlFile> {
+    let file = HtmlFileQuery {
+        name: plain_name(name),
+        content_type: content_type.into(),
+        text: text.into(),
+        with_page: false,
+    };
+    let asked = rpc.call_with_timeout::<methods::EmbedsHtmlFile>(&file, LONGEST_WAIT);
+    match asked.await {
+        Ok(page) => Some(TerminalHtmlFile {
+            too_long: page.too_long,
+            misses_parts: page.misses_parts,
+        }),
+        Err(e) => {
+            log::warn!("embeds.htmlFile: {e}");
+            None
+        }
     }
 }
 
@@ -230,27 +261,45 @@ mod tests {
         assert_eq!(shown("tides.mhtml", ""), Shown::Nothing);
     }
 
-    /// HTML is a page as well as its source, but for one too long to draw;
-    /// markup of another kind its source alone.
-    #[test]
-    fn html_is_a_page_and_its_source() {
-        let of = |kind, bytes: Vec<u8>| held(file(), "tides.html".into(), kind, Some(bytes));
-        let html = Shown::Source { html: true };
-        let page = of(html, b"\xef\xbb\xbf<p>High water</p>".to_vec());
-        assert_eq!(page.text.as_deref(), Some("<p>High water</p>"));
-        assert!(!page.html.unwrap().too_long);
-        assert!(
-            of(html, vec![b'a'; LONGEST_PAGE + 1])
-                .html
-                .unwrap()
-                .too_long
-        );
-        for utf16 in [b"\xff\xfe<\0p\0>\0", b"\xfe\xff\0<\0p\0>"] {
-            let page = of(html, utf16.to_vec());
-            assert_eq!((page.text, page.html), (None, None));
+    /// The core is asked about the file, by the name it was judged by, and its
+    /// word is taken: a page, with what it misses, or one too long to draw.
+    /// Without it, none.
+    #[gpui_kit::test]
+    async fn a_page_is_the_cores_word(_: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        use serde_json::json;
+        for (said, page) in [
+            (json!({}), Some((false, false))),
+            (json!({"missesParts": true}), Some((false, true))),
+            (json!({"tooLong": true}), Some((true, false))),
+            (serde_json::Value::Null, None),
+        ] {
+            let daemon = FakeDaemon::new();
+            if !said.is_null() {
+                let said = said.clone();
+                daemon.on::<methods::EmbedsHtmlFile>(move |_| Ok(said.clone()));
+            }
+            let got = page_of(
+                &daemon.rpc(),
+                "tides.html.",
+                "text/plain",
+                "<p>High water</p>",
+            )
+            .await;
+            assert_eq!(got.map(|p| (p.too_long, p.misses_parts)), page, "{said}");
+            assert_eq!(
+                daemon.calls::<methods::EmbedsHtmlFile>(),
+                [json!({
+                    "name": "tides.html", "contentType": "text/plain",
+                    "text": "<p>High water</p>", "withPage": false,
+                })]
+            );
         }
-        let svg = of(Shown::Source { html: false }, b"<svg/>".to_vec());
-        assert_eq!((svg.text.as_deref(), svg.html), (Some("<svg/>"), None));
+        let text = text_of(b"\xef\xbb\xbf<p>High water</p>".to_vec());
+        assert_eq!(text.as_deref(), Some("<p>High water</p>"));
+        for utf16 in [b"\xff\xfe<\0p\0>\0", b"\xfe\xff\0<\0p\0>"] {
+            assert_eq!(text_of(utf16.to_vec()), None);
+        }
     }
 
     /// A web archive opens no app: the sheet offers its download, in the chat

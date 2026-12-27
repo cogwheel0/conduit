@@ -2186,6 +2186,7 @@
     "description": "Error message when a note cannot be found."
   },
   "noteNotOnDevice": "Tato poznámka v tomto zařízení ještě není. Otevřete ji po připojení.",
+  "noteRecovered": "Tato poznámka byla smazána v jiném zařízení. Vaše změny byly uloženy jako nová poznámka.",
   "madeItemCanvas": "Plátno",
   "untitled": "Bez názvu",
   "@untitled": {
@@ -7003,6 +7004,7 @@
   "temporaryChatNotAllowed": "Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat.",
   "temporaryChatCannotGoOn": "Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru.",
   "temporaryChatFileNotUploaded": "Váš server pro váš účet vypnul dočasné chaty, proto se tento soubor nenahrál. S vypnutým dočasným chatem ho odeberte a přidejte znovu.",
+  "hermesTemporaryChatOff": "Hermes ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTemporaryChatOff": "LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
@@ -8216,6 +8218,8 @@
   "earlierMessagesStaysTemporary": "Chat zůstane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentů zůstane v tomto zařízení.",
   "earlierMessagesDocumentsSent": "Odešle se i text vašich dokumentů.",
+  "hermesKeepsTitle": "Odeslat do {server}?",
+  "hermesKeepsMessage": "Hermes si otázku i odpověď ponechá ve vlastní relaci, dokud ji tam někdo nesmaže.",
   "terminalFileTooLongToCopy": "Tento soubor je na zkopírování příliš dlouhý. Místo toho ho stáhněte.",
   "fileMayHaveArrived": "Nahrávání se přerušilo. Soubor už možná je na serveru.",
   "mermaidPreviewTitle": "Náhled Mermaid",

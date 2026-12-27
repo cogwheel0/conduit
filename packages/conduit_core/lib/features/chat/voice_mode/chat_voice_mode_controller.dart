@@ -2539,7 +2539,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   void _syncAssistantSpeechChunks(String text) {
-    _assistantSpeechChunks = _textToSpeech!.splitTextForSpeech(text);
+    _assistantSpeechChunks = _textToSpeech!.splitReplyForSpeech(text);
 
     final index = _activeAssistantSpeechChunkIndex;
     if (index >= 0 && index < _assistantSpeechChunks.length) {

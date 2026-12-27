@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show min;
 
@@ -932,6 +933,12 @@ WHERE deleted = 0
 
   static const int goneElsewhereKept = 20;
 
+  final _wentElsewhere = StreamController<Set<String>>.broadcast();
+
+  /// The ids of each note that goes from here because it was deleted elsewhere,
+  /// as it goes ([letGoneNoteGo]): an editor may still show it.
+  Stream<Set<String>> get wentElsewhere => _wentElsewhere.stream;
+
   /// §7.5 reconcile purge of a CONFIRMED server-side delete: hard-delete the
   /// row + drop every pending outbox op for it. Caller holds the note lock.
   Future<void> purgeReconciledNote(String id) {
@@ -955,6 +962,7 @@ WHERE deleted = 0
     String? accountId,
     bool recordingWaits = false,
   }) async {
+    Set<String>? went;
     final gone = await transaction(() async {
       final row = await getNote(id);
       if (row == null || row.deleted) {
@@ -965,6 +973,7 @@ WHERE deleted = 0
         id,
         ...await attachedDatabase.syncMetaDao.noteIdsRemappedTo(id),
       };
+      went = ids;
       if (!(row.dirtyData || recordingWaits)) {
         await purgeReconciledNote(id);
         return (row: row, ids: ids);
@@ -976,9 +985,11 @@ WHERE deleted = 0
       await _setCopy(ids, copy);
       return null;
     });
-    if (gone == null) return;
-    _goneElsewhere.add(gone);
-    if (_goneElsewhere.length > goneElsewhereKept) _goneElsewhere.removeAt(0);
+    if (gone != null) {
+      _goneElsewhere.add(gone);
+      if (_goneElsewhere.length > goneElsewhereKept) _goneElsewhere.removeAt(0);
+    }
+    if (went case final ids?) _wentElsewhere.add(ids);
   }
 
   Future<void> _setCopy(Set<String> goneIds, String copy) async {
@@ -1014,7 +1025,7 @@ WHERE deleted = 0
 
   /// The note a recording made in note [id] goes to: that one, by the id it has
   /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.
-  Future<String> noteOfRecording(String id) async {
+  Future<String> noteOfRecording(String id) => transaction(() async {
     final passed = <String>{};
     var noteId = await _resolveLocalRemapTarget(id);
     while (passed.add(noteId) && await getNote(noteId) == null) {
@@ -1025,7 +1036,16 @@ WHERE deleted = 0
       noteId = await _resolveLocalRemapTarget(copy);
     }
     return noteId;
-  }
+  });
+
+  /// What is left here of note [id], which was deleted elsewhere: the copy that
+  /// holds what was written here and never got there. Null while the note is
+  /// here, or when nothing is left.
+  Future<NoteRow?> copyLeftOf(String id) => transaction(() async {
+    if (await getNote(await _resolveLocalRemapTarget(id)) != null) return null;
+    final row = await getNote(await noteOfRecording(id));
+    return row == null || row.deleted ? null : row;
+  });
 
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the

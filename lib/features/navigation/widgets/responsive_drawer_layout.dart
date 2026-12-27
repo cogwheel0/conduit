@@ -468,10 +468,18 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
 
   @override
   void closeThen(VoidCallback action) {
-    if (widget.externalDrawer?.isOpen ?? true) close();
-    if (_isTablet(context) ||
-        widget.externalDrawer != null ||
-        _controller.isDismissed) {
+    if (!_isTablet(context)) {
+      if (widget.externalDrawer case final external?) {
+        unawaited(
+          external.closeAndWait().then((_) {
+            if (mounted && !external.isOpen) action();
+          }),
+        );
+        return;
+      }
+    }
+    close();
+    if (_isTablet(context) || _controller.isDismissed) {
       action();
     } else {
       _afterClose = action;

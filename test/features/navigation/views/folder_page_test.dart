@@ -101,6 +101,7 @@ import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
 import '../../../support/attached_router.dart';
 
+part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
@@ -112,6 +113,7 @@ Future<void> _databaseIdle(WidgetTester tester, AppDatabase db) =>
     pumpDatabaseOperation(tester, () => db.customSelect('SELECT 1').get());
 
 void main() {
+  _editIconTests();
   test('pasted attachments acknowledge before terminal uploads', () async {
     final directory = await Directory.systemTemp.createTemp(
       'conduit_folder_paste_',

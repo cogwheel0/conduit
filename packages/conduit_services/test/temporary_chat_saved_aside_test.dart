@@ -31,6 +31,7 @@ void main() {
   late ChatsService chats;
   late Directory held;
   late List<Object?> moved;
+  void Function(String id)? onMoved;
 
   Iterable<File> onDisk() => held
       .listSync(recursive: true)
@@ -54,9 +55,12 @@ void main() {
     owui.models = const ['harbor-model'];
     final events = EventBus();
     moved = [];
+    onMoved = null;
     addTearDown(
       events.tap((event, _, payload) {
-        if (event == ConduitEvents.routeRemap) moved.add(payload['toId']);
+        if (event != ConduitEvents.routeRemap) return;
+        moved.add(payload['toId']);
+        onMoved?.call(payload['toId'] as String);
       }),
     );
     files = DirectFilesService(
@@ -136,6 +140,29 @@ void main() {
     final saving = turns.saveTemporary(_temporary);
     await owui.chats.newChatAsked.future;
     return (saving, made);
+  }
+
+  for (final left in [false, true]) {
+    test('takes the words of its box as soon as its new id is told'
+        '${left ? ', left by then' : ''}', () async {
+      final drafts = DraftsService(
+        runtime.container,
+        temporary: turns.temporary,
+        windowsPickModels: true,
+      );
+      final kept = Completer<Draft>();
+      onMoved = (id) =>
+          kept.complete(drafts.save(DraftSave(chatId: id, text: 'And low?')));
+      final (saving, made) = await savingAtServer();
+      if (left) {
+        runtime.container.read(activeConversationProvider.notifier).clear();
+      }
+      made.complete();
+      final saved = (await saving).chatId;
+      check((await kept.future).stored).isTrue();
+      check((await drafts.get(DraftRef(chatId: saved))).text)
+          .equals('And low?');
+    });
   }
 
   test('goes on as the saved chat, with what is held for it, and a delete by '

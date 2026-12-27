@@ -22,6 +22,8 @@ pub(super) struct Owed {
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
+    /// The temporary chat Save Chat is on its way for, and the words of its box.
+    pub(super) saving: Option<(String, String)>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -49,6 +51,7 @@ impl Owed {
         self.emptied.clear();
         self.below.clear();
         self.moved.clear();
+        self.saving = None;
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -89,6 +92,33 @@ impl Owed {
             key.chat_id = Some(to.clone());
         }
         key
+    }
+}
+
+impl OneShot {
+    /// Whether it had that file.
+    fn file_gone(&mut self, held: &str, error: &str) -> bool {
+        let mut had = false;
+        for file in &mut self.attachments {
+            if file.held_id().as_deref() == Some(held) {
+                had = true;
+                file.state = UploadState::Failed {
+                    error: error.to_string(),
+                    retry: file.bytes.is_some(),
+                };
+            }
+        }
+        had
+    }
+
+    /// [`ComposerStore::refused_at_send`] for a message that isn't back in the
+    /// box yet: a file the daemon no longer holds comes back as failed. True
+    /// when it has that file, whose chip says so then.
+    pub fn refused_at_send(&mut self, e: &RpcError) -> bool {
+        let refusal = UploadError::from_rpc(e);
+        (e.args.get("fileId"))
+            .filter(|_| refusal.reason.as_deref() == Some("heldFileGone"))
+            .is_some_and(|held| self.file_gone(held, &refusal.message))
     }
 }
 
@@ -257,15 +287,8 @@ impl ComposerStore {
     /// where the daemon held it: once it is back, only Try Again sends it.
     pub(super) fn gone_from_unsent(&mut self, held: &str, error: &str) {
         let aside = self.aside.as_mut().map(|aside| &mut aside.used);
-        let unsent = self.owed.unsent.values_mut().chain(aside);
-        for file in unsent.flat_map(|used| &mut used.attachments) {
-            if file.held_id().as_deref() != Some(held) {
-                continue;
-            }
-            file.state = UploadState::Failed {
-                error: error.to_string(),
-                retry: file.bytes.is_some(),
-            };
+        for used in self.owed.unsent.values_mut().chain(aside) {
+            used.file_gone(held, error);
         }
     }
 
@@ -316,6 +339,11 @@ impl ComposerStore {
                 let key = s.owed.now(&key);
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
                     stored = Ok(text.clone());
+                }
+                if let Some((chat, words)) = &s.owed.saving
+                    && key.chat_id.as_deref() == Some(chat)
+                {
+                    stored = Ok(words.clone());
                 }
                 if let Ok(text) = &mut stored
                     && let Some(typed) = s.owed.below.remove(&key)

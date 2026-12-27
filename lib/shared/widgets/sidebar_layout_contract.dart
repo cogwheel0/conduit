@@ -35,6 +35,9 @@ abstract interface class ExternalDrawer {
 
   void close();
 
+  /// Closes, and completes once it has gone.
+  Future<void> closeAndWait();
+
   void dragStarted(TextDirection direction);
 
   /// The drag is [offset] points toward open from where it began, at the

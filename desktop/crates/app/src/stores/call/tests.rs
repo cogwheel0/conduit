@@ -1,6 +1,7 @@
 //! The call store's tests.
 
 use super::*;
+use crate::stores::accounts::tests::{account, list};
 
 /// A call that started while the refresh was out stays: the refresh's
 /// older answer is not applied over it.
@@ -323,10 +324,17 @@ fn a_muted_listens_words_still_come_while_the_next_one_listens(cx: &mut gpui_kit
         serde_json::from_value(serde_json::json!({"id": listen, "kind": kind, "listen": listen}))
             .unwrap()
     };
+    let accounts = stores.accounts.clone();
+    accounts.update(vcx, |s, cx| {
+        s.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+    });
     let first = stores.call.update(vcx, |c, cx| {
         c.set_input(Some(InputOverride::Denied), cx);
         c.apply(on, cx);
+        c.accounts = Some(accounts);
         c.on_command(command("listen", 1), cx);
+        // Its words are the account's that has the chats.
+        assert_eq!(c.listen.as_ref().unwrap().account.as_deref(), Some("a"));
         // What was said is with the server.
         c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
         let first = c.ears.clone();
@@ -378,6 +386,7 @@ fn an_ended_call_drops_the_ears_of_a_muted_listen(cx: &mut gpui_kit::TestAppCont
             listen: 1,
             continuous: false,
             model_id: None,
+            account: None,
         });
         c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
         c.finish_listening(cx);
@@ -404,6 +413,7 @@ fn a_muted_listen_that_fails_says_why(cx: &mut gpui_kit::TestAppContext) {
             listen: 1,
             continuous: false,
             model_id: None,
+            account: None,
         });
         c.ears.update(cx, |e, _| e.phase = Phase::Transcribing);
         let ears = c.ears.clone();

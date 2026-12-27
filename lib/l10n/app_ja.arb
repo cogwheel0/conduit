@@ -2186,6 +2186,7 @@
     "description": "Error message when a note cannot be found."
   },
   "noteNotOnDevice": "このノートはまだこのデバイスにありません。開くには接続してください。",
+  "noteRecovered": "このメモはほかのデバイスで削除されました。変更内容は新しいメモとして保持されています。",
   "madeItemCanvas": "キャンバス",
   "untitled": "無題",
   "@untitled": {
@@ -6697,6 +6698,7 @@
   "temporaryChatNotAllowed": "サーバーがこのアカウントの一時チャットをオフにしています。送信するには一時チャットをオフにしてください。",
   "temporaryChatCannotGoOn": "サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。",
   "temporaryChatFileNotUploaded": "サーバーがこのアカウントの一時チャットをオフにしているため、このファイルはアップロードされませんでした。一時チャットをオフにした状態で、削除してからもう一度追加してください。",
+  "hermesTemporaryChatOff": "Hermes はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。",
   "libreChatTemporaryChatOff": "LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",
@@ -7910,6 +7912,8 @@
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
   "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
   "earlierMessagesDocumentsSent": "書類の本文も送信されます。",
+  "hermesKeepsTitle": "{server} に送信しますか？",
+  "hermesKeepsMessage": "Hermes は質問と回答を独自のセッションに保存し、そこで誰かが削除するまで残します。",
   "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。",
   "fileMayHaveArrived": "アップロードが途中で切れました。ファイルはすでにサーバーにある可能性があります。",
   "mermaidPreviewTitle": "Mermaid のプレビュー",

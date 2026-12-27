@@ -684,63 +684,74 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   }
 
   /// Shows the answer to [read], unless the account it was asked for moved on
-  /// meanwhile. No answer leaves what is shown.
+  /// meanwhile. No answer leaves what is shown. An account that was only
+  /// confirmed meanwhile, as right after a sign-in, is the same one: whoever
+  /// asked would otherwise be left with the answer from before.
   Future<void> _take(_ConfigRead read) async {
     final api = read.api;
-    final ownership = captureOpenWebUiCacheOwnership(
-      ref,
-      api: api,
-      requireAuthenticated: false,
-    );
-    if (ownership == null) return;
-    final BackendConfig? config;
-    try {
-      config = await read.answer;
-    } catch (_) {
-      return;
+    while (true) {
+      final ownership = captureOpenWebUiCacheOwnership(
+        ref,
+        api: api,
+        requireAuthenticated: false,
+      );
+      if (ownership == null) return;
+      final BackendConfig? config;
+      try {
+        config = await read.answer;
+      } catch (_) {
+        return;
+      }
+      if (config == null) return;
+      // Tag the config with the server it was fetched from so the compatibility
+      // warning can ignore a globally-cached config that belongs to a different
+      // server (e.g. after a server switch, or a stale config restored on a
+      // cold start). See serverIncompatibleProvider.
+      final settled = await _publish(
+        read,
+        config.copyWith(serverId: api.serverConfig.id),
+        ownership,
+      );
+      if (settled || !_isForAccountInUse(read)) return;
     }
-    if (config == null || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
-      return;
-    }
-    // Tag the config with the server it was fetched from so the compatibility
-    // warning can ignore a globally-cached config that belongs to a different
-    // server (e.g. after a server switch, or a stale config restored on a
-    // cold start). See serverIncompatibleProvider.
-    await _publish(
-      read,
-      config.copyWith(serverId: api.serverConfig.id),
-      ownership,
-    );
   }
+
+  /// Whether who is signed in now, on the server in use, is who [read] was
+  /// asked for.
+  bool _isForAccountInUse(_ConfigRead read) =>
+      ref.mounted &&
+      read.isFor(ref.read(apiServiceProvider), _session) &&
+      openWebUiSessionKey(ref.read(authTokenProvider3)) == read.session;
 
   Future<void> _publishing = Future.value();
 
   /// Saves and shows [config], the answer to [read], and takes on its
   /// transport: the one place that does, one answer after another, each once,
-  /// and none older than the one shown.
-  Future<void> _publish(
+  /// and none older than the one shown. False when [ownership] was lost first.
+  Future<bool> _publish(
     _ConfigRead read,
     BackendConfig config,
     OpenWebUiCacheOwnershipSnapshot ownership,
   ) {
-    bool current() =>
-        read.order >= (_shown?.order ?? 0) &&
-        openWebUiCacheOwnershipIsCurrent(ref, ownership);
+    bool owned() => openWebUiCacheOwnershipIsCurrent(ref, ownership);
+    bool current() => read.order >= (_shown?.order ?? 0) && owned();
     final published = _publishing.then((_) async {
       // Whoever shares a read brings its answer here.
-      if (identical(_shown, read) || !current()) return;
+      if (identical(_shown, read)) return true;
+      if (!current()) return owned();
       _followTransportMode(ref, config, current);
       await _storage.saveLocalBackendConfig(config);
-      if (!current()) return;
+      if (!current()) return owned();
       // Persist resolved transport options based on backend config
       await _storage.saveLocalTransportOptions(
         _resolveTransportAvailability(config),
       );
-      if (!current()) return;
+      if (!current()) return owned();
       _shown = read;
       state = AsyncData(config);
+      return true;
     });
-    _publishing = published.catchError((Object _) {});
+    _publishing = published.then<void>((_) {}, onError: (Object _) {});
     return published;
   }
 }

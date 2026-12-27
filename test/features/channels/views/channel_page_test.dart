@@ -532,7 +532,8 @@ void main() {
     expect(chip, findsOneWidget);
     tester.widget<ActionChip>(chip).onPressed!();
     await tester.pump(const Duration(milliseconds: 1));
-    check(api.reactedMessageIds).deepEquals(['reply-1']);
+    // Saved under the name Open WebUI's web knows it by.
+    check(api.reactions).deepEquals(['reply-1 tada']);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
@@ -1610,7 +1611,7 @@ class _ChannelApi extends ApiService {
   final List<Map<String, dynamic>> channels;
   final Map<String, dynamic> interactionResponse;
   final Object? interactionError;
-  final List<String> reactedMessageIds = [];
+  final List<String> reactions = [];
   final List<String> interactions = [];
   final List<String> muteRequests = [];
   int getChannelCalls = 0;
@@ -1664,7 +1665,7 @@ class _ChannelApi extends ApiService {
     String name,
   ) async {
     addMessageReactionCalls += 1;
-    reactedMessageIds.add(messageId);
+    reactions.add('$messageId $name');
     return true;
   }
 

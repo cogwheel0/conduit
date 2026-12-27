@@ -8,6 +8,8 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show ConduitMarkdownPreprocessor;
 
 import 'tts_manager.dart';
 
@@ -238,13 +240,19 @@ class TextToSpeechService implements VoiceModeSpeech {
     if (!_initialized) {
       await initialize();
     }
-    await TtsManager.instance.feedStreamingText(accumulatedText);
+    await TtsManager.instance.feedStreamingText(
+      ConduitMarkdownPreprocessor.replyToSpeak(accumulatedText, growing: true),
+    );
   }
 
   /// Finalizes the active streaming TTS session and flushes remaining text.
   @override
   Future<void> finishStreamingTts({String? finalText}) async {
-    await TtsManager.instance.finishStreaming(finalText: finalText);
+    await TtsManager.instance.finishStreaming(
+      finalText: finalText == null
+          ? null
+          : ConduitMarkdownPreprocessor.replyToSpeak(finalText, growing: false),
+    );
   }
 
   /// Cancels an active streaming TTS session.
@@ -328,8 +336,12 @@ class TextToSpeechService implements VoiceModeSpeech {
     return TtsManager.instance.getDeviceVoices();
   }
 
-  /// Splits text into chunks for TTS playback.
   @override
+  List<String> splitReplyForSpeech(String text) => splitTextForSpeech(
+    ConduitMarkdownPreprocessor.replyToSpeak(text, growing: false),
+  );
+
+  /// Splits text into chunks for TTS playback.
   List<String> splitTextForSpeech(String text, {bool seekable = false}) {
     return TtsManager.instance.splitTextForSpeech(text, seekable: seekable);
   }

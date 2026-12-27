@@ -332,6 +332,13 @@ class AttachmentUploadQueue {
   final Set<String> _ownerHeldIds = <String>{};
   final Set<String> _removalPendingIds = <String>{};
 
+  /// Rows of an earlier run that nothing holds: they are held back, and go. A
+  /// share's waits until it is known whether that comes again.
+  final Set<String> _unclaimedIds = <String>{};
+
+  /// Rows whose file a message still being written holds: it stays.
+  final Set<String> _heldIds = <String>{};
+
   // Dependencies
   UploadCallback? _onUpload;
   AttachmentsEventCallback? _onQueueChanged;
@@ -353,24 +360,30 @@ class AttachmentUploadQueue {
   /// a `FutureProvider.future`, awaiting it cannot hang across a server switch.
   Future<void> get ready => _readyFuture ?? Future<void>.value();
 
+  /// [isHeld] tells whether a message still being written holds the file at a
+  /// path. A stored upload that none holds never goes out, and goes: it would
+  /// reach the server without a message, after its file is gone from the app. Without
+  /// [isHeld] all stored ones go on.
   Future<void> initialize({
     required UploadCallback onUpload,
     required AppDatabase? Function() database,
+    bool Function(String filePath)? isHeld,
     AttachmentsEventCallback? onQueueChanged,
   }) {
     _onUpload = onUpload;
     _onQueueChanged = onQueueChanged;
     _databaseResolver = database;
-    final future = _initInternal();
+    final future = _initInternal(isHeld);
     _readyFuture = future;
     return future;
   }
 
-  Future<void> _initInternal() async {
+  Future<void> _initInternal(bool Function(String filePath)? isHeld) async {
     try {
       await _initialLoadBarrier?.call();
       await _load();
       if (_disposed) return;
+      if (isHeld != null) await _holdBackUnclaimed(isHeld);
       // Replay durable terminal outcomes before any restore-time cleanup. A
       // consumer may need the completed file ID or failure state to settle its
       // own UI. Cleanup may release the staging bytes, but the row itself stays
@@ -463,6 +476,7 @@ class AttachmentUploadQueue {
             data: {'id': existing.id},
           );
         }
+        if (_unclaimedIds.remove(existing.id)) releaseOwnerHold(existing.id);
         final insert = _initialInserts[existing.id];
         if (insert != null) {
           // Not durable yet: the join is accepted only once the row is, and
@@ -803,8 +817,9 @@ class AttachmentUploadQueue {
   /// nothing completes against the account just left), and closes [queueStream]
   /// so any listener awaiting an upload (e.g. a `MediaUploadController`
   /// completer) resolves via `onDone` instead of hanging. Persisted queue rows
-  /// are left untouched: the next server-scoped instance reloads and resumes
-  /// them from that server's Drift table. Idempotent.
+  /// are left untouched: the next server-scoped instance reloads them from
+  /// that server's Drift table, and goes on with those a message still holds.
+  /// Idempotent.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -1068,7 +1083,11 @@ class AttachmentUploadQueue {
     }
 
     for (final item in released.toList(growable: false)) {
-      await acknowledgeTerminal(item.id);
+      if (_unclaimedIds.contains(item.id)) {
+        await _giveUp(item);
+      } else {
+        await acknowledgeTerminal(item.id);
+      }
     }
     _notify();
     _processSafe();
@@ -1104,6 +1123,48 @@ class AttachmentUploadQueue {
       ..addAll(loaded);
     _ownerHeldIds.clear();
     _removalPendingIds.clear();
+    _unclaimedIds.clear();
+    _heldIds.clear();
+  }
+
+  /// The keys of shares whose uploads nothing holds yet.
+  Set<String> get unclaimedShares => {
+    for (final item in _queue)
+      if (_unclaimedIds.contains(item.id)) ?item.durableKey,
+  };
+
+  Future<void> _holdBackUnclaimed(
+    bool Function(String filePath) isHeld,
+  ) async {
+    final unclaimed = <QueuedAttachment>[];
+    for (final item in _queue) {
+      if (isHeld(item.filePath)) {
+        _heldIds.add(item.id);
+      } else if (item.status != QueuedAttachmentStatus.cancelled) {
+        unclaimed.add(item);
+        _ownerHeldIds.add(item.id);
+        _unclaimedIds.add(item.id);
+      }
+    }
+    for (final item in unclaimed) {
+      if (!item.receiptHeld) await _giveUp(item);
+    }
+  }
+
+  /// Ends the unclaimed upload [item], and deletes its copy.
+  Future<void> _giveUp(QueuedAttachment item) async {
+    final given = item.copyWith(status: QueuedAttachmentStatus.cancelled);
+    _update(item.id, given);
+    if (!await _persistTransitionAndNotify(
+      given,
+      failureEvent: 'unclaimed-attachment-persistence-failed',
+    )) {
+      return;
+    }
+    if (await _cleanupRestoredTerminalEntry(given)) {
+      _unclaimedIds.remove(item.id);
+      await acknowledgeTerminal(item.id);
+    }
   }
 
   Future<void> _persist(QueuedAttachment item) async {
@@ -1229,11 +1290,11 @@ class AttachmentUploadQueue {
           (item) =>
               // One that the share sheet's side still names comes again.
               !item.receiptHeld &&
+              !_heldIds.contains(item.id) &&
               (item.status == QueuedAttachmentStatus.completed ||
                   item.status == QueuedAttachmentStatus.cancelled),
         )
         .toList(growable: false);
-    if (terminal.isEmpty) return;
     for (final item in terminal) {
       if (protectedPaths.contains(
         path.normalize(path.absolute(item.filePath)),
@@ -1242,44 +1303,51 @@ class AttachmentUploadQueue {
         // consumer acknowledgement, and never unlink the replacement bytes.
         continue;
       }
-      var cleaned = false;
-      final identityAdmission = _RestoredAttachmentIdentityAdmission(item);
-      try {
-        cleaned = await _terminalAttachmentCleanup(
-          item.filePath,
-          beforeDeleteAdmission: identityAdmission.verifyBeforeDelete,
-          canDelete: identityAdmission.canDeleteNow,
-        );
-        if (identityAdmission.state == _RestoredIdentityState.indeterminate) {
-          // A transient read/stat error is not proof that the durable owner is
-          // stale. Keep the row so a later launch can verify and clean it.
-          cleaned = false;
-        }
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'restored-terminal-attachment-cleanup-failed',
-          scope: 'attachments/queue',
-          stackTrace: stackTrace,
-          data: {'id': item.id, 'errorType': error.runtimeType.toString()},
-        );
+      await _cleanupRestoredTerminalEntry(item);
+    }
+  }
+
+  /// Deletes the copy of [item], if it is still the one that was queued. False
+  /// when that has to be tried again at a later start.
+  Future<bool> _cleanupRestoredTerminalEntry(QueuedAttachment item) async {
+    var cleaned = false;
+    final identityAdmission = _RestoredAttachmentIdentityAdmission(item);
+    try {
+      cleaned = await _terminalAttachmentCleanup(
+        item.filePath,
+        beforeDeleteAdmission: identityAdmission.verifyBeforeDelete,
+        canDelete: identityAdmission.canDeleteNow,
+      );
+      if (identityAdmission.state == _RestoredIdentityState.indeterminate) {
+        // A transient read/stat error is not proof that the durable owner is
+        // stale. Keep the row so a later launch can verify and clean it.
+        cleaned = false;
       }
-      if (cleaned) {
-        if (!identityAdmission.hasDurableIdentity ||
-            identityAdmission.state == _RestoredIdentityState.differs) {
-          DebugLogger.warning(
-            'restored-terminal-attachment-identity-mismatch',
-            scope: 'attachments/queue',
-            data: {'id': item.id},
-          );
-        }
-      } else {
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'restored-terminal-attachment-cleanup-failed',
+        scope: 'attachments/queue',
+        stackTrace: stackTrace,
+        data: {'id': item.id, 'errorType': error.runtimeType.toString()},
+      );
+    }
+    if (cleaned) {
+      if (!identityAdmission.hasDurableIdentity ||
+          identityAdmission.state == _RestoredIdentityState.differs) {
         DebugLogger.warning(
-          'restored-terminal-attachment-cleanup-deferred',
+          'restored-terminal-attachment-identity-mismatch',
           scope: 'attachments/queue',
           data: {'id': item.id},
         );
       }
+    } else {
+      DebugLogger.warning(
+        'restored-terminal-attachment-cleanup-deferred',
+        scope: 'attachments/queue',
+        data: {'id': item.id},
+      );
     }
+    return cleaned;
   }
 
   static QueuedAttachment _rowToModel(AttachmentQueueData row) {

@@ -25,10 +25,9 @@ void main() {
         ),
         ['First paragraph', 'Second paragraph'],
       );
-      expect(
-        getMessageContentParts('One.\nTwo.', splitOn: speechSplitOnNone),
-        ['One.\nTwo.'],
-      );
+      expect(getMessageContentParts('One.\nTwo.', splitOn: speechSplitOnNone), [
+        'One.\nTwo.',
+      ]);
     });
 
     test('never speaks a reasoning block, even an open one', () {
@@ -43,6 +42,114 @@ void main() {
   });
 
   group('advanceStreamingChunks', () {
+    test('says a link by its words, and nothing of the addresses after it, as '
+        'the answer is written', () {
+      const long = 'The harbour opens at six in the morning, on every day.';
+      for (final (written, said) in [
+        (
+          '$long See [the table][t].\n\n'
+              '[t]: https://a.example/t.html "When is it? A guide for all."\n',
+          '$long See the table.',
+        ),
+        (
+          '$long\n\n[a]: <https://a.example/one. two>\n'
+              "  [b]: https://a.example/b 'One. Two'\n> [c]: /c (One! Two)\n\n"
+              'That is all of it for today.',
+          '$long That is all of it for today.',
+        ),
+        ('$long\n- [1]: https://a.example/1\n- [2]: /2 "A? B"', long),
+        ('$long\n- [x] Done\n- [ ] Not done', '$long [x] Done [ ] Not done'),
+        // Text that only looks like an address, in the middle and at the end.
+        (
+          '$long\n[Al]: Hello\n[10:30]: started\nThat is all of it for today.',
+          '$long [Al]: Hello [10:30]: started That is all of it for today.',
+        ),
+        (
+          '$long\n[Al]: Hello\n[10:30]: started',
+          '$long [Al]: Hello [10:30]: started',
+        ),
+        (
+          '$long\n\n[Al]: Hello to you. How are you?\n[Bo]: Quite well.',
+          '$long [Al]: Hello to you. How are you? [Bo]: Quite well.',
+        ),
+        ('$long\n[r:1]: #\nThat is all of it.', '$long That is all of it.'),
+        ('$long[^1]\n\n[^1]: Except on Sunday.', '$long Except on Sunday.'),
+        ('$long\n\n[t]:\n  https://a.example/t\n\nBye now.', '$long Bye now.'),
+        ('$long\n[Al]:\nHello\n[Bo]:\nHi.', '$long [Al]: Hello [Bo]: Hi.'),
+        // An address with its title over two lines.
+        (
+          '$long\n\n[t]: /t (When is it?\nA guide)\n\nBye now.',
+          '$long Bye now.',
+        ),
+        (
+          '$long\n\n[t]: /t "When is it?\nA guide. For all"\n\nBye now.',
+          '$long Bye now.',
+        ),
+        (
+          '$long\n\n[t]:\n  /t\n  "When is it? A guide"\n\nBye now.',
+          '$long Bye now.',
+        ),
+        // What looks like one in code is code.
+        (
+          '$long `a\n[t]: /t\nb` is all.\n\nBye now.',
+          '$long `a [t]: /t b` is all. Bye now.',
+        ),
+        // Text of the paragraph above, by the parser's rules, and none.
+        (
+          '$long\n2) [10:30]: started\n\nBye now.',
+          '$long 2) [10:30]: started Bye now.',
+        ),
+        (
+          '> $long\nSo it is.\n> [t]: /t\n\nBye now.',
+          '$long So it is. [t]: /t Bye now.',
+        ),
+        ('> $long\n> > [t]: /t\n\nBye now.', '$long Bye now.'),
+        ('> [t]: /t\n> "When is it? A guide"\n\n$long', long),
+        (
+          '$long It is in [1].\n\n[1]: https://a.example/1',
+          '$long It is in [1].',
+        ),
+        ('$long It is in [1].', '$long It is in [1].'),
+      ]) {
+        for (final splitOn in [
+          speechSplitOnPunctuation,
+          speechSplitOnParagraphs,
+        ]) {
+          final spoken = <String>[];
+          var fed = 0;
+          var heard = '';
+          for (var end = 1; end <= written.length + 1; end++) {
+            final whole = end > written.length;
+            final advance = advanceStreamingChunks(
+              chunks: getMessageContentParts(
+                ConduitMarkdownPreprocessor.replyToSpeak(
+                  whole ? written : written.substring(0, end),
+                  growing: !whole,
+                ),
+                splitOn: splitOn,
+              ),
+              fedChunkCount: fed,
+              spokenText: heard,
+              finalized: whole,
+            );
+            fed = advance.fedChunkCount;
+            heard = advance.spokenText;
+            spoken.addAll(advance.chunks);
+          }
+          expect(spoken.join(' '), said, reason: '$splitOn: $written');
+        }
+      }
+    });
+
+    test('what looks like an address in a block of code ends with it', () {
+      const written =
+          'So:\n\n```\n[t]: /t (a\n```\nIt is open. Come in (or not).';
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
+        written,
+      );
+    });
+
     test('holds the growing chunk back until the answer is done', () {
       final first = advanceStreamingChunks(
         chunks: const ['One sentence here.', 'Two is still'],

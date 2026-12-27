@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui'
     show
         DisplayFeature,
@@ -477,6 +479,31 @@ void main() {
     expect(committedWidths, [440]);
     await tester.pump(const Duration(milliseconds: 200));
     expect(committedWidths, [440]);
+  });
+
+  testWidgets('what waits for a drawer drawn outside Flutter waits until it '
+      'has gone', (tester) async {
+    final layoutKey = GlobalKey<ResponsiveDrawerLayoutState>();
+    final outside = DrawerTestExternalDrawer()..shown = true;
+    final leaving = outside.leaving = Completer<void>();
+    await tester.pumpWidget(
+      drawerTestBuildHarness(
+        size: drawerTestMobileSize,
+        layoutKey: layoutKey,
+        externalDrawer: outside,
+      ),
+    );
+    var ran = 0;
+    layoutKey.currentState!.closeThen(() => ran++);
+    await tester.pump();
+    check(outside.calls).deepEquals(['close']);
+    check(ran).equals(0);
+    leaving.complete();
+    await tester.pump();
+    check(ran).equals(1);
+    layoutKey.currentState!.closeThen(() => ran++);
+    await tester.pump();
+    check(ran).equals(2);
   });
 
   testWidgets('dismissed tablet drawer releases chrome after closing', (

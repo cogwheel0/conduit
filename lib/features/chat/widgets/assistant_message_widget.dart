@@ -126,6 +126,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'made_artifacts.dart';
+import 'queued_card_words.dart';
 import 'made_items.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
@@ -1762,6 +1763,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       offline: info.isOffline,
       settingsUnread: info.settingsUnread,
       httpsOnly: info.httpsOnly,
+      notAllowed: info.notAllowed,
       alwaysRefused: info.showsFailed
           ? null
           : ref.watch(queuedAlwaysRefusalProvider),
@@ -1771,18 +1773,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardTitle.offline => l10n.chatQueuedOfflineTitle,
       QueuedCardTitle.pending => l10n.chatQueuedPendingTitle,
     };
-    final message = switch (card.line) {
-      QueuedCardLine.none => null,
-      QueuedCardLine.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
-      QueuedCardLine.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
-      QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
-      QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
-      QueuedCardLine.settingsUnread => l10n.settingsUnread,
-      QueuedCardLine.httpsOnly => l10n.queuedNeedsHttps,
-      QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
-      QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
-      QueuedCardLine.pending => l10n.chatQueuedPendingMessage,
-    };
+    final message = queuedCardWords(card.line, l10n);
     final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle

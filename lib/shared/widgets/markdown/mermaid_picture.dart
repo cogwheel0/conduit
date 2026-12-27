@@ -66,20 +66,16 @@ TextPainter _laidOut(
 mermaid.SceneNode _broken(mermaid.SceneNode node) => switch (node) {
   mermaid.SceneGroup() => mermaid.SceneGroup(
     id: node.id,
+    role: node.role,
     semanticLabel: node.semanticLabel,
     link: node.link,
     tooltip: node.tooltip,
+    edge: node.edge,
     children: node.children.map(_broken).toList(),
   ),
-  mermaid.SceneText() => mermaid.SceneText(
-    text: _lines(node),
-    bounds: node.bounds,
-    style: node.style,
-    color: node.color,
-    align: node.align,
-    rotation: node.rotation,
-    underline: node.underline,
-  ),
+  // One run of a line of several stands where its line has it.
+  mermaid.SceneText(run: null) => node.copyWith(text: _lines(node)),
+  mermaid.SceneText() => node,
   mermaid.SceneShape() => node,
 };
 

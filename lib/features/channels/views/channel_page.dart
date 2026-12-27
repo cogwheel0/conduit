@@ -48,6 +48,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -749,21 +750,27 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final currentUserId = ref.read(currentUserProvider).value?.id;
     if (currentUserId == null) return;
 
-    final existing = message.reactions.any(
-      (r) =>
-          r.name == emoji &&
-          r.users.any(
-            (u) => u['user_id'] == currentUserId || u['id'] == currentUserId,
-          ),
+    final reactions = reactionsByEmoji(
+      message.reactions,
+      userId: currentUserId,
+    );
+    final existing = reactions.any(
+      (r) => r.emoji == reactionEmoji(emoji) && r.mine.isNotEmpty,
     );
 
     try {
       // The API returns bool; the socket handler will
       // re-fetch the message with updated reactions.
       if (existing) {
-        await api.removeMessageReaction(channelId, message.id, emoji);
+        await api.removeEmojiReaction(
+          channelId,
+          message.id,
+          emoji,
+          reactions: message.reactions,
+          userId: currentUserId,
+        );
       } else {
-        await api.addMessageReaction(channelId, message.id, emoji);
+        await api.addEmojiReaction(channelId, message.id, emoji);
       }
     } catch (e, s) {
       developer.log(

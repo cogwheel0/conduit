@@ -2,9 +2,11 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/citation_badge.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +28,37 @@ const _sources = [
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
+
+  testWidgets("a number that a definition has too is the source's chip, or a "
+      'link where no source has it', (tester) async {
+    final opened = <String>[];
+    Future<void> pump(List<ChatSourceReference> sources) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [appSettingsProvider.overrideWith(_Settings.new)],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.conduit),
+          home: Scaffold(
+            body: ConduitMarkdownWidget(
+              data: ConduitMarkdownPreprocessor.normalize(
+                'So [1].\n\n[1]: https://a.example/1',
+              ),
+              sources: sources,
+              onLinkTap: (url, _) => opened.add(url),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pump(_sources);
+    await tester.pumpAndSettle();
+    expect(find.byType(CitationBadge), findsOneWidget);
+
+    await pump(const []);
+    await tester.pumpAndSettle();
+    expect(find.byType(CitationBadge), findsNothing);
+    await tester.tapOnText(find.textRange.ofSubstring('[1]'));
+    expect(opened, ['https://a.example/1']);
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final dark in [false, true]) {

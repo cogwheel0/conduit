@@ -50,7 +50,7 @@ final _comment = RegExp(r'<!--(?:-?>|[\s\S]*?--!?>)');
 
 const _attributesRead = {
   'src', 'srcset', 'poster', 'data', 'href', 'xlink:href', //
-  'rel', 'style', 'type',
+  'rel', 'style', 'type', 'background',
 };
 const _longestAttributeRead = 10;
 

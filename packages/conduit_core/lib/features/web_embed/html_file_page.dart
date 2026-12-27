@@ -129,6 +129,8 @@ bool _tagLoads(
     'link' => const ['href'],
     'object' => const ['data'],
     'image' || 'use' => const ['href', 'xlink:href'],
+    'body' || 'table' || 'thead' || 'tbody' || 'tfoot' || 'tr' || 'td' ||
+    'th' => const ['background'],
     _ => const <String>[],
   };
   return loading.any((key) => asks(attributes[key] ?? '', 0));

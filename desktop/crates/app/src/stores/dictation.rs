@@ -1313,6 +1313,7 @@ mod tests {
             chat_id: Some(id.into()),
             folder_id: None,
             model_id: Some("m".into()),
+            account: None,
             keeps_recordings: true,
             note: None,
         }

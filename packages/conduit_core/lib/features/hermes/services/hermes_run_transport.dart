@@ -198,6 +198,9 @@ Future<bool> dispatchHermesTurn({
   /// the turn is stopped.
   void Function()? onTurnAccepted,
 
+  /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
+  void Function()? onMayHaveTurn,
+
   /// Hermes named the rows it stored the turn in.
   void Function(HermesPromptStored stored)? onPromptStored,
   required void Function(String content) appendContent,
@@ -245,6 +248,7 @@ Future<bool> dispatchHermesTurn({
   try {
     responseStream = await startTurn(responseCancelToken);
   } catch (error) {
+    if (hermesMayHaveTurn(error, startThrows)) onMayHaveTurn?.call();
     final owned = registry.complete(
       registryKey(),
       cancelToken: responseCancelToken,
@@ -274,6 +278,9 @@ Future<bool> dispatchHermesTurn({
   }
   // A turn that ends before its prompt reaches Hermes leaves it unsent.
   final taken = responseStream.promptAccepted?.call() ?? true;
+  if (taken || (responseStream.promptUnsure?.call() ?? false)) {
+    onMayHaveTurn?.call();
+  }
   if (taken) {
     try {
       onTurnAccepted?.call();
@@ -626,6 +633,9 @@ Future<void> dispatchHermesRun({
   updateMessage,
   void Function(ChatMessageError error)? reportStopError,
   void Function(String code)? onSessionRefused,
+
+  /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
+  void Function()? onMayHaveTurn,
   required void Function() finishStreaming,
   required void Function() completeStreamingUi,
 }) async {
@@ -688,6 +698,7 @@ Future<void> dispatchHermesRun({
         ) ??
         (throw const FormatException('Hermes returned an invalid run id'));
   } catch (e) {
+    if (hermesMayHaveTurn(e, HermesTurnStart.sent)) onMayHaveTurn?.call();
     final owned = registry.complete(registryKey(), cancelToken: runCancelToken);
     if (!owned) return;
     if (runCancelToken.isCancelled &&
@@ -710,6 +721,8 @@ Future<void> dispatchHermesRun({
     completeStreamingUi();
     return;
   }
+
+  onMayHaveTurn?.call();
 
   // A Stop/New Chat can race a server that commits the run just before Dio
   // observes cancellation. Stop the newly-known remote id before subscribing.

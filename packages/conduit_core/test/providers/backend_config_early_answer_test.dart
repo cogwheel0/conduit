@@ -166,6 +166,39 @@ void main() {
     check(storage.saved.last).equals('second');
   });
 
+  test('a read asked for by somebody, as the account becomes known under it, '
+      'is shown once it is told to be done', () async {
+    await firstAnswered();
+    final asked = container.read(backendConfigProvider.notifier).refresh();
+    await settle();
+    container.read(openWebUiDatabaseAccessProvider.notifier).open();
+    api.reads.last.complete(const BackendConfig(version: 'second'));
+    await asked;
+
+    final answer = await container.read(backendConfigProvider.future);
+    check(answer?.version).equals('second');
+    await settle();
+    check(shown()).equals('second');
+    check(storage.saved.last).equals('second');
+  });
+
+  test('a read asked for by one session is not shown to another, begun as the '
+      'account becomes known', () async {
+    await firstAnswered();
+    final asked = container.read(backendConfigProvider.notifier).refresh();
+    await settle();
+    container
+        .read(apiAuthTokenMirrorProvider.notifier)
+        .set('token', account: 'account');
+    container.read(openWebUiDatabaseAccessProvider.notifier).open();
+    api.reads[1].complete(const BackendConfig(version: 'second'));
+    await asked;
+    await settle();
+
+    check(shown()).not((it) => it.equals('second'));
+    check(storage.saved).not((it) => it.contains('second'));
+  });
+
   test('an answer as to nobody, come while a reader waits for the server in '
       'use, is not the one it wanted', () async {
     final settings = container.read(backendConfigProvider.notifier);
@@ -215,7 +248,9 @@ void main() {
       await settle();
       Future<void>? asked;
       if (signedIn) {
-        container.read(apiAuthTokenMirrorProvider.notifier).set('token', account: 'account');
+        container
+            .read(apiAuthTokenMirrorProvider.notifier)
+            .set('token', account: 'account');
         asked = settings.refresh(firstWillDo: true);
         await settle();
         check(api.reads).isNotEmpty();

@@ -7,8 +7,10 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
+import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -28,6 +30,12 @@ const _tides = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 class _QuietSyncEngine extends SyncEngine {
   @override
   Future<void> sendRestingNotes() async {}
+
+  @override
+  Future<void> drainNow() async {}
+
+  @override
+  Future<void> drainOutbox() async {}
 }
 
 class _Notes extends ApiService {
@@ -149,6 +157,84 @@ void main() {
     expect(find.text(l10n.noteSaveFailed), findsOneWidget);
     expect(find.textContaining('disk full'), findsNothing);
     expect(shown(tester), 'Low at noon. High at six');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final written in ['saved', 'being typed', 'typed after it']) {
+    testWidgets('a note deleted elsewhere while it is open goes on in the note '
+        'that is left of it, which is said, its words $written', (
+      tester,
+    ) async {
+      final l10n = await open(tester);
+      void type(String text) => tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, text);
+      Future<void> save() async {
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+      }
+
+      if (written != 'typed after it') {
+        type('Low at noon. ');
+        await save();
+      }
+      if (written == 'being typed') type('Wind. ');
+      await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+      if (written == 'typed after it') type('Low at noon. ');
+      await save();
+
+      expect(find.text(l10n.noteRecovered), findsOneWidget);
+      type('Fog. ');
+      await save();
+      final row = await db.select(db.notes).getSingle();
+      expect(row.id, startsWith('local:'));
+      expect(
+        shown(tester),
+        'Fog. ${written == 'being typed' ? 'Wind. ' : ''}'
+        'Low at noon. High at six',
+      );
+      expect(
+        Note.fromJson(noteRowToServer(row)).markdownContent.trim(),
+        shown(tester),
+      );
+      expect(find.text(row.title), findsWidgets);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
+  testWidgets('a new title alone brings no note back that was deleted '
+      'elsewhere, and goes with what is written in it after', (tester) async {
+    final l10n = await open(tester);
+    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+    await tester.enterText(find.byType(TextField).first, 'Tide table');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(await db.select(db.notes).get(), isEmpty);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(shown(tester), 'High at six');
+    // Nothing is left to save, which would hold the page open.
+    expect(
+      tester.widgetList<PopScope>(find.byType(PopScope)).map((it) => it.canPop),
+      isNot(contains(false)),
+    );
+
+    tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller
+        .replaceText(0, 0, 'Low at noon. ');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text(l10n.noteRecovered), findsOneWidget);
+    final row = await db.select(db.notes).getSingle();
+    expect(row.title, 'Tide table');
+    expect(
+      Note.fromJson(noteRowToServer(row)).markdownContent.trim(),
+      'Low at noon. High at six',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 10));
   });
