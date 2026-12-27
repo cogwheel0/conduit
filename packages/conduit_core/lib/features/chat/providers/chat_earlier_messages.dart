@@ -109,7 +109,7 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
     agreement:
         '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}'
         // One object for as long as the connection asks the same place.
-        '${binding == null ? '' : ' ${identityHashCode(binding)}'}',
+        '${binding == null ? '' : ' ${_connectionNumbers[binding] ??= ++_lastConnectionNumber}'}',
     server: name,
     serverHost: address,
     asked: asked,
@@ -178,6 +178,11 @@ typedef _TurnChoices = ({
   List<String> filterIds,
   String? reasoningEffort,
 });
+
+/// A number for each connection a yes named, never given twice, as an object's
+/// own hash can be once the object is gone.
+final _connectionNumbers = Expando<int>('connections-agreed-to');
+int _lastConnectionNumber = 0;
 
 /// What [readyToTakeEarlierMessages] waited for.
 typedef _HandoverReady = ({

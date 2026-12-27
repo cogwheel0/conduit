@@ -314,6 +314,7 @@ extension OpenChatSend on TurnsService {
         scope,
         chat: scope.read(activeConversationProvider),
         temporary: askedBy?.temporary,
+        model: turnModelNow(scope, agreed, askedBy?.model),
       );
       final takesContext = chatSendTakesContext(facts);
       final signalsTurnStart = chatSendSignalsTurnStart(facts);
