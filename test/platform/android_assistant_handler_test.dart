@@ -379,5 +379,8 @@ final class _RecordingDrawer implements SidebarDrawerController {
   void close({double velocity = 0.0}) => closeCalls++;
 
   @override
+  void closeThen(VoidCallback action) => action();
+
+  @override
   void toggle() {}
 }

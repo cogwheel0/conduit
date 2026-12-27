@@ -6102,5 +6102,7 @@
   "appleIntelligenceUnsupported": "Questo dispositivo non supporta Apple Intelligence.",
   "appleIntelligenceOff": "Attiva Apple Intelligence per usare Apple On-Device.",
   "appleOnDeviceNotReady": "Il modello sul dispositivo di Apple è ancora in download o non è ancora pronto.",
-  "serverTakesFilesHttpsOnly": "Questo server accetta file solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi."
+  "serverTakesFilesHttpsOnly": "Questo server accetta file solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.",
+  "shortcutFocusMessageBox": "Vai alla casella del messaggio",
+  "shortcutDictate": "Avvia o interrompi la dettatura"
 }

@@ -8248,5 +8248,7 @@
   "appleIntelligenceUnsupported": "Toto zariadenie nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Ak chcete používať Apple On-Device, zapnite Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zariadení sa ešte sťahuje alebo ešte nie je pripravený.",
-  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
+  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
+  "shortcutFocusMessageBox": "Prejsť do poľa správy",
+  "shortcutDictate": "Spustiť alebo zastaviť diktovanie"
 }

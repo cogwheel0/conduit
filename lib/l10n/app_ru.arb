@@ -6139,5 +6139,7 @@
   "appleIntelligenceUnsupported": "Это устройство не поддерживает Apple Intelligence.",
   "appleIntelligenceOff": "Включите Apple Intelligence, чтобы использовать Apple On-Device.",
   "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова.",
-  "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."
+  "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
+  "shortcutFocusMessageBox": "Перейти к полю сообщения",
+  "shortcutDictate": "Начать или остановить диктовку"
 }

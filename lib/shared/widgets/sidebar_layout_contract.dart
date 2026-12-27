@@ -16,6 +16,10 @@ abstract interface class SidebarDrawerController {
 
   void close({double velocity = 0.0});
 
+  /// Closes, then runs [action] once an overlay sidebar has gone: until then
+  /// the page behind it takes no focus. Opened again first, it never runs.
+  void closeThen(VoidCallback action);
+
   void toggle();
 }
 

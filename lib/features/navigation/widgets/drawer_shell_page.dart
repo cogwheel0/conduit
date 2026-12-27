@@ -6,7 +6,9 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/services.dart';
 
 import '../../settings/settings_opener.dart';
@@ -18,15 +20,20 @@ import '../../../shared/widgets/sidebar_layout_constants.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
+    show SidebarTabId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show TerminalAvailability;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     show hermesOpenRoomProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 
+import '../../../platform/android_keyboard_shortcuts.dart';
 import '../../../platform/native_drawer.dart';
 import '../../../platform/native_screen_launch.dart' show nativeDrawerHandOffs;
 import '../providers/sidebar_providers.dart';
+import '../../chat/widgets/composer_keys.dart';
+import '../utils/app_shortcuts.dart';
 import '../utils/chat_list_back.dart';
 import 'responsive_drawer_layout.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -409,12 +416,10 @@ void restFocusInAppShortcuts() {
   }
 }
 
-/// Hardware keyboard shortcuts: Command-N starts something new for the
-/// sidebar's backend or tab, Command-K searches, Command-1 to Command-5 pick
-/// a sidebar tab, Command-comma opens Settings, and Escape closes search,
-/// then an overlay sidebar, then leaves the focused field.
+/// Hardware keyboard shortcuts, as [AppShortcut] lists them. On iOS, Escape
+/// also closes search, then an overlay sidebar, then leaves the focused field.
 ///
-/// On every iOS device: an iPad or iPhone with a keyboard attached, and the
+/// On an iPad, iPhone or Android device with a keyboard attached, and the
 /// iPad app on a Mac. None of these keys edits text, so a focused field
 /// keeps its own editing shortcuts. Escape is left to whatever in front
 /// owns it: an input method still composing text cancels the composition,
@@ -446,20 +451,24 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
   void initState() {
     super.initState();
     _shown = this;
+    FocusManager.instance.addLateKeyEventHandler(_onKeyWithoutFocus);
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_onKeyWithoutFocus);
     if (identical(_shown, this)) _shown = null;
     _restingFocus.dispose();
     super.dispose();
   }
 
+  SidebarTabId _activeTab(T Function<T>(ProviderListenable<T>) read) =>
+      read(appSettingsProvider).slidingSidebarEnabled
+      ? read(sidebarSelectedHistoryTabProvider)
+      : read(sidebarNavigationSnapshotProvider).selectedTab;
+
   void _createForActiveTab() {
-    final destination = ref.read(appSettingsProvider).slidingSidebarEnabled
-        ? ref.read(sidebarSelectedHistoryTabProvider)
-        : ref.read(sidebarNavigationSnapshotProvider).selectedTab;
-    final action = sidebarTabDescriptor(destination).createAction;
+    final action = sidebarTabDescriptor(_activeTab(ref.read)).createAction;
     if (action != null) unawaited(action.run(context, ref));
   }
 
@@ -482,32 +491,97 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
     _restingFocus.requestFocus();
   }
 
+  /// [action] in the message box on screen, clear of an overlay sidebar. A
+  /// page without one does nothing.
+  void _inMessageBox(void Function(ComposerKeys box) action) {
+    final boxes = ref.read(composerKeysProvider);
+    if (boxes.shown == null) return;
+    void run() {
+      if (boxes.shown case final box?) action(box);
+    }
+
+    final drawer = SidebarDrawerControllerScope.maybeOf(context);
+    if (drawer == null || usesPersistentTabletSidebar(context)) {
+      run();
+    } else {
+      drawer.closeThen(run);
+    }
+  }
+
+  void _run(AppShortcut shortcut) => switch (shortcut) {
+    AppShortcut.create => _createForActiveTab(),
+    AppShortcut.search => _focusSidebarSearch(),
+    AppShortcut.settings => openAppSettings(ref),
+    AppShortcut.messageBox => _inMessageBox((box) => box.focus()),
+    AppShortcut.dictation => _inMessageBox((box) => box.dictate()),
+    AppShortcut.voiceCall => _inMessageBox((box) => box.call()),
+    _ => selectSidebarTab(context, ref, AppShortcut.tabs.indexOf(shortcut)),
+  };
+
+  /// What each shortcut is called now, for those that would do something.
+  Map<AppShortcut, String> _titles(AppLocalizations l10n) {
+    final create = sidebarTabDescriptor(_activeTab(ref.watch)).createAction;
+    final tabs = ref.watch(sidebarNavigationSnapshotProvider).tabs;
+    return {
+      AppShortcut.create: ?create?.label(l10n),
+      AppShortcut.search: MaterialLocalizations.of(context).searchFieldLabel,
+      for (final (index, tab) in tabs.indexed)
+        if (index < AppShortcut.tabs.length)
+          AppShortcut.tabs[index]: sidebarTabDescriptor(tab).label(l10n),
+      AppShortcut.settings: l10n.settingsTitle,
+      AppShortcut.messageBox: l10n.shortcutFocusMessageBox,
+      if (ref.watch(dictationAllowedProvider))
+        AppShortcut.dictation: l10n.shortcutDictate,
+      if (ref.watch(voiceCallAllowedProvider))
+        AppShortcut.voiceCall: l10n.voiceCallTitle,
+    };
+  }
+
+  Map<ShortcutActivator, VoidCallback> _bindings = const {};
+
+  /// A key while no control has focus. A tap can leave it with a scope above
+  /// the bindings (opening the sidebar does), where they hear nothing.
+  KeyEventResult _onKeyWithoutFocus(KeyEvent event) {
+    if (!_restingFocus.ancestors.contains(FocusManager.instance.primaryFocus) ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return KeyEventResult.ignored;
+    }
+    for (final MapEntry(key: keys, value: run) in _bindings.entries) {
+      if (!keys.accepts(event, HardwareKeyboard.instance)) continue;
+      run();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Map<AppShortcut, String> _listed = const {};
+
+  void _listForAndroid() {
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return;
+    final titles = _titles(l10n);
+    if (mapEquals(titles, _listed)) return;
+    _listed = titles;
+    unawaited(
+      showAndroidKeyboardShortcuts([
+        for (final MapEntry(key: shortcut, value: title) in titles.entries)
+          (title, shortcut.android),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!PlatformInfo.isIOS) return widget.child;
+    final android = PlatformInfo.isAndroid;
+    if (!android && !PlatformInfo.isIOS) return widget.child;
+    if (android) _listForAndroid();
 
     return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(
-          LogicalKeyboardKey.keyN,
-          meta: true,
-          includeRepeats: false,
-        ): _createForActiveTab,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-            _focusSidebarSearch,
-        const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
-            selectSidebarTab(context, ref, 0),
-        const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
-            selectSidebarTab(context, ref, 1),
-        const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
-            selectSidebarTab(context, ref, 2),
-        const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
-            selectSidebarTab(context, ref, 3),
-        const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
-            selectSidebarTab(context, ref, 4),
-        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
-            openAppSettings(ref),
-        const _ShellEscape(): _dismissTopLayer,
+      bindings: _bindings = <ShortcutActivator, VoidCallback>{
+        for (final shortcut in AppShortcut.values)
+          (android ? shortcut.android : shortcut.apple): () => _run(shortcut),
+        // Android turns an Escape nobody takes into Back, which does this.
+        if (!android) const _ShellEscape(): _dismissTopLayer,
       },
       child: Focus(focusNode: _restingFocus, child: widget.child),
     );
