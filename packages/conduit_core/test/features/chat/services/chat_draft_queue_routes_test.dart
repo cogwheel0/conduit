@@ -526,6 +526,48 @@ void main() {
       });
     }
 
+    // Each of them is in the chat, and out of the queue, at once.
+    for (final name in [
+      'LibreChat',
+      'a Direct connection, kept on the device',
+      "Hermes's API server",
+      'a temporary Open WebUI chat',
+    ]) {
+      test('$name: a batch on its way to its server as the account is left does '
+          'not go there', () async {
+        final route = routes[name]!;
+        final q = _Queue.start(
+          route.chat,
+          model: route.model,
+          overrides: route.overrides,
+        )..commitOn = Completer();
+        q.queue.enqueue('Mine');
+        q.finishAnswer();
+        await q.sendAsked;
+        q.queue.leaveAccount();
+        q.commitOn!.complete();
+        await q.settled();
+        check(q.sent).isEmpty();
+        check(q.active!.drafts.single.text).equals('Mine');
+        check(q.active!.admissionFailed).isTrue();
+      });
+    }
+
+    test('what a failed answer held says that it was not sent once its account '
+        'is left', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Mine');
+      q.finishAnswer(failed: true);
+      await q.settled();
+      check(q.active!.held).isTrue();
+      q.queue.leaveAccount();
+      await q.settled();
+      check(q.active!.admissionFailed).isTrue();
+      q.queue.retryAdmission();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Mine']);
+    });
+
     test('another Hermes connection neither sees nor sends the queue', () {
       final q = _Queue.start(
         routes["Hermes's API server"]!.chat,
@@ -813,6 +855,13 @@ final class _Queue {
             if (refusal != null) throw refusal;
             if (!q.commits) return;
             await q.commitOn?.future;
+            onAssistantPlaceholderCreated?.call(
+              chatSendPlaceholderHandleForTest(
+                ref: ref,
+                assistantMessageId: 'batch-answer',
+                owner: ref.read(activeConversationProvider),
+              ),
+            );
             q.sent.add(text);
             if (q.sendStartsAnswer) q.startAnswer();
             onCommitted?.call();

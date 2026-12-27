@@ -152,6 +152,39 @@ void main() {
     check(asked()).deepEquals(['Is the kettle on?']);
     check(turns.queueGet(chatId).drafts.single.text).equals('And the lid?');
   });
+
+  test("in a window's chat, one on its way as the account is left is taken "
+      'back', () async {
+    final answer = owui.chats.holdStream!;
+    await turns.send(
+      const SendTurn(
+        chatId: chatId,
+        model: 'kettle-model',
+        text: 'Is the kettle on?',
+      ),
+    );
+    final kept = Completer<void>();
+    events.attach('window', (event) {
+      if (event.event != ConduitEvents.queueChanged || kept.isCompleted) return;
+      final queue = QueueState.fromJson(event.payload);
+      if (queue.admissionFailed || queue.drafts.isEmpty) kept.complete();
+    });
+    turns.queueAdd(const QueueAdd(chatId: chatId, text: 'And the lid?'));
+    subscribeWindow(events, turns, 'window', [chatId]);
+    // Its answer ends, and the batch waits for the account's settings.
+    final settings = owui.holdSettings = Completer<void>();
+    owui.settingsAsked = Completer<void>();
+    answer.complete();
+    await owui.settingsAsked.future;
+
+    final stopped = turns.stopAnswersAnAccountChangeEnds();
+    owui.holdSettings = null;
+    settings.complete();
+    await kept.future;
+    await stopped;
+    check(asked()).deepEquals(['Is the kettle on?']);
+    check(turns.queueGet(chatId).drafts.single.text).equals('And the lid?');
+  });
 }
 
 /// Once [ok] holds for what [provider] says.

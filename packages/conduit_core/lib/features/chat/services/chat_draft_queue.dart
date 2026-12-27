@@ -263,6 +263,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// The queues whose account is left: they go only once the user asks for it.
   final Set<String> _left = <String>{};
+
+  /// By their queue, the batches on their way that nothing has stored yet.
+  final Map<String, ChatSendPlaceholderHandle> _onTheirWay = {};
   bool _lifetimeNoticeShown = false;
 
   /// True the first time it is asked in a session. Queued drafts do not survive
@@ -325,13 +328,22 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// The account is about to be left, and its answers stopped for that: what
   /// waits for them does not follow.
-  void leaveAccount() => _left.addAll([
-    ?_active?.id,
-    for (final queue in state)
-      if (queue.kind == ChatDraftQueueChat.openWebUi ||
-          queue.kind == ChatDraftQueueChat.libreChat)
-        queue.id,
-  ]);
+  void leaveAccount() {
+    final active = _active?.id;
+    for (final queue in state) {
+      if (queue.id == active ||
+          queue.kind == ChatDraftQueueChat.openWebUi ||
+          queue.kind == ChatDraftQueueChat.libreChat) {
+        _leave(queue.id);
+      }
+    }
+    _scheduleDrain();
+  }
+
+  void _leave(String queueId) {
+    _left.add(queueId);
+    _onTheirWay[queueId]?.withdraw();
+  }
 
   /// Another account has the chats now. One not known yet is no other.
   void _leaveLibreChat() {
@@ -342,7 +354,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     for (final queue in state) {
       if (queue.kind == ChatDraftQueueChat.libreChat &&
           (other || queue.account != account)) {
-        _left.add(queue.id);
+        _leave(queue.id);
       }
     }
   }
@@ -1052,7 +1064,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         !_canDrainRoute(ref.read)) {
       return;
     }
-    if (_holds(queue)) return;
     if (queue.admissionFailed) return;
     if (_left.contains(queue.id)) {
       _replace(
@@ -1061,6 +1072,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       );
       return;
     }
+    if (_holds(queue)) return;
     final alone = queue.draftById(_alone[queue.id] ?? '');
     final batch = alone == null ? queue.drafts : [alone];
     // One file that is still uploading, or failed, holds the whole batch.
@@ -1256,10 +1268,18 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         askedBy: answers?.question == null
             ? null
             : captureChatSendOwner(ref, question: answers!.question),
-        onAssistantPlaceholderCreated: (handle) => placeholder = handle,
+        onAssistantPlaceholderCreated: (handle) {
+          placeholder = handle;
+          if (_left.contains(queueId)) {
+            handle.withdraw();
+            throw ChatSendNotSent('Not sent: its account is left.');
+          }
+          _onTheirWay[queueId] = handle;
+        },
         onCommitted: () {
           if (committed) return;
           committed = true;
+          _onTheirWay.remove(queueId);
           _commit(queueId, frozenIds);
         },
       );
@@ -1298,7 +1318,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             phase: ChatDraftQueuePhase.idle,
             frozenDraftIds: const <String>[],
             admissionFailed: true,
-            refusal: () => chatErrorContentForException(error),
+            refusal: () => _left.contains(queueId)
+                ? null
+                : chatErrorContentForException(error),
             refusalReason: () => error is ChatContextNotTakenException
                 ? ChatDraftRefusalReason.contextNotTaken
                 : null,
@@ -1310,6 +1332,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         );
       }
       return ChatDraftSendNowOutcome.admissionFailed;
+    } finally {
+      _onTheirWay.remove(queueId);
     }
   }
 
