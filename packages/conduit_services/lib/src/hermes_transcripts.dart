@@ -33,10 +33,22 @@ final class HermesTranscript {
     pagingMoved = false;
   }
 
+  /// Its connection's name when it was last in use, for once that is gone.
+  String? connectionName;
+
   /// The chat's header, as its connection's list had it.
   String title = '';
   Map<String, Object> metadata = const <String, Object>{};
 }
+
+/// A chat of another connection than the one in use, as it was last here.
+typedef HermesChatElsewhere = ({
+  String connection,
+  String? connectionName,
+  List<ChatMessage> messages,
+  String title,
+  Map<String, Object> metadata,
+});
 
 /// The transcripts kept, each filed under the connection it is of: two
 /// gateways can number their sessions alike.
@@ -66,7 +78,8 @@ final class HermesTranscripts {
 
   /// [find], begun when there is none.
   HermesTranscript keep(String sessionId, {String? connection}) =>
-      _kept.putIfAbsent((_of(connection), sessionId), HermesTranscript.new);
+      _kept.putIfAbsent((_of(connection), sessionId), HermesTranscript.new)
+        ..connectionName ??= _connection.nameOf(connection);
 
   /// Drops the connection in use's [sessionId].
   void remove(String sessionId) => _kept.remove((_of(null), sessionId));

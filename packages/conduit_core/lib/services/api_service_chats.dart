@@ -427,8 +427,9 @@ mixin _ChatsApi on _ApiServiceBase {
             return false;
           }
         } on DioException catch (error) {
-          // Refused for Tailscale: no other endpoint would go either.
-          if (tailscaleRefusalIn(error) != null) rethrow;
+          // Refused for Tailscale, or the server away: no other endpoint would
+          // go either.
+          if (tailscaleRefusalIn(error) != null || gotNoAnswer(error)) rethrow;
           // Older servers may not expose the dedicated pinned-status endpoint;
           // fall through to the full chat payload below.
         }
@@ -449,9 +450,9 @@ mixin _ChatsApi on _ApiServiceBase {
       }
       return wrappedValue is bool ? wrappedValue : null;
     } catch (e, stackTrace) {
-      // A refusal for Tailscale says why the toggle can't happen; an unknown
-      // state would hide it (#1864).
-      if (tailscaleRefusalIn(e) != null) rethrow;
+      // A refusal for Tailscale, or a server that is away, says why the toggle
+      // can't happen; an unknown state would hide it (#1864).
+      if (tailscaleRefusalIn(e) != null || gotNoAnswer(e)) rethrow;
       DebugLogger.error(
         'toggle-state-fetch-failed',
         scope: 'api/conversation',

@@ -227,9 +227,18 @@ final class _Bench {
 final class _Store extends InMemorySecureKeyValueStore {
   Future<bool> Function(String what)? step;
   bool unreadable = false;
+  Completer<void>? _nextSession;
+
+  /// Holds the next read of a saved session until completed.
+  Completer<void> holdNextSession() => _nextSession = Completer<void>();
 
   @override
   Future<String?> read({required String key}) async {
+    if (key.startsWith('librechat_session')) {
+      final held = _nextSession;
+      _nextSession = null;
+      await held?.future;
+    }
     if (unreadable) throw StateError('the credential store is locked');
     return super.read(key: key);
   }
@@ -387,6 +396,38 @@ Future<_Bench> _ready(_Switch at) async {
 }
 
 void main() {
+  test('a LibreChat account signed in to again needs no sign-in while its '
+      'session is read', () async {
+    final bench = await _Bench.start();
+    final id = bench.libreChat.first;
+    await bench.pick(id);
+    final container = bench.container;
+    final live = container.read(libreChatSessionProvider).requireValue
+        as LibreChatSignedInState;
+    final session = live.handle.current!;
+    await live.handle.end();
+    check((await bench.settled()).libreChatSession)
+        .equals(LibreChatSessionPhase.needsSignIn);
+    final signedOut = await bench.settled();
+
+    final reading = bench._store.holdNextSession();
+    addTearDown(() => reading.isCompleted ? null : reading.complete());
+    await container
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(server: live.account.server, session: session);
+    final using = bench.accounts.useLibreChat(id);
+    await pumpEventQueue(times: 300);
+    final list = await bench.accounts.list();
+    check(list.libreChatSession).equals(LibreChatSessionPhase.loading);
+    check(list.inCharge).equals(signedOut.inCharge);
+
+    reading.complete();
+    check((await using).outcome).equals(AccountChangeOutcome.alreadyActive);
+    final after = await bench.settled();
+    check(after.libreChatSession).equals(LibreChatSessionPhase.signedIn);
+    check(after.inCharge).not((it) => it.equals(signedOut.inCharge));
+  });
+
   test('a credential store that can not be read ends no LibreChat sign-in, '
       'and leaves the same in charge', () async {
     final bench = await _Bench.start();

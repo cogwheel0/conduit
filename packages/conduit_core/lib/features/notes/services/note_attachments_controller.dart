@@ -418,7 +418,13 @@ class NoteAttachmentsController {
           final String resolvedId = await db.notesDao.noteOfRecording(
             item.noteId,
           );
-          if (currentIds.contains(resolvedId)) matchingById[item.id] = item;
+          // The note may have got the server's id since the ids were read.
+          if (currentIds.contains(resolvedId) ||
+              !_leftBehind.contains(resolvedId) &&
+                  resolvedId ==
+                      await db.notesDao.resolveNoteRemapTarget(note.id)) {
+            matchingById[item.id] = item;
+          }
         }
       }
       if (!_isCurrent(api: api, db: db, authEpoch: authEpoch)) return;
@@ -674,8 +680,16 @@ class NoteAttachmentsController {
             _isCurrent(api: api, db: db, authEpoch: authEpoch)) {
           _onNotice(NoteAudioNotice.recordingSaved);
         }
-      } else if (showFeedback) {
-        _onNotice(NoteAudioNotice.uploadFailed);
+      } else {
+        // Its note may have been deleted elsewhere since the attempt began.
+        final bool kept = await _staysInCopy(id);
+        if (_isCurrent(api: api, db: db, authEpoch: authEpoch)) {
+          if (kept && (showFeedback || _toRemove.contains(id))) {
+            _onNotice(NoteAudioNotice.recordingSaved);
+          } else if (showFeedback) {
+            _onNotice(NoteAudioNotice.uploadFailed);
+          }
+        }
       }
     } catch (error, stackTrace) {
       DebugLogger.error(
