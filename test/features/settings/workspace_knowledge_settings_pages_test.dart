@@ -234,7 +234,13 @@ final class _Files extends WorkspaceKnowledgeFiles {
   }
 
   @override
-  Future<void> loadMore() async => loadedMore++;
+  Object? moreFailure;
+
+  @override
+  Future<void> loadMore() async {
+    loadedMore++;
+    if (moreFailure case final failure?) throw failure;
+  }
 
   @override
   Future<void> openDirectory(String directoryId) async {
@@ -293,8 +299,10 @@ final class _Files extends WorkspaceKnowledgeFiles {
   }
 
   @override
-  Future<void> addTextFile(String filename, String content) async =>
-      texts.add((filename, content));
+  Future<void> addTextFile(String filename, String content) async {
+    _maybeFail();
+    texts.add((filename, content));
+  }
 
   @override
   Future<void> refresh() async {}
@@ -1150,6 +1158,12 @@ void main() {
       await rig.change(_row('files-more', _key, ''));
 
       check(browser.loadedMore).equals(1);
+
+      // It sent no file.
+      browser.moreFailure = _sentOnToHttps();
+      await rig.change(_row('files-more', _key, ''));
+      check(rig.row(_root, '$_root-notice')!.title)
+          .equals(_l10n.workspaceKnowledgeFilesLoadFailed);
     });
 
     testWidgets('Retry reads a folder that failed once', (tester) async {
@@ -1196,7 +1210,13 @@ void main() {
         _formRow('content', WorkspaceKnowledgeForms.text, ''),
         'Bring water.',
       );
-      await rig.change(_formRow('done', WorkspaceKnowledgeForms.text, ''));
+      final done = _formRow('done', WorkspaceKnowledgeForms.text, '');
+      browser.failure = _sentOnToHttps();
+      await rig.change(done);
+      check(rig.page(text).announcement)
+          .equals(_l10n.serverTakesFilesHttpsOnly);
+      browser.failure = null;
+      await rig.change(done);
       check(browser.texts).deepEquals([('notes.txt', 'Bring water.')]);
 
       final attach = _form(WorkspaceKnowledgeForms.attach, '');

@@ -1780,7 +1780,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         error: error,
         stackTrace: stackTrace,
       );
-      problem = fileNotSentText(l10n, error, failure);
+      problem = read ? failure : fileNotSentText(l10n, error, failure);
     }
     if (!_current(editor)) return false;
     if (problem != null) {
@@ -1988,7 +1988,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         error: error,
         stackTrace: stackTrace,
       );
-      problem = failure;
+      problem = fileNotSentText(l10n, error, failure);
     }
     // Left meanwhile, the form is no one's.
     if (!_current(editor) || !identical(editor.forms[pageId], draft)) return;

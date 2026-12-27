@@ -166,12 +166,16 @@ void main() {
     ),
   };
   for (final MapEntry(key: what, value: send) in ways.entries) {
-    test('$what does not leave once a read was sent on to https', () async {
-      await api.getUserPermissions();
-      final error = await _failureOf(send);
-      check(failedForHttps(error)).isTrue();
-      check(server.files).isEmpty();
-    });
+    for (final status in [301, 303]) {
+      test('$what does not leave once a read was sent on to https with '
+          '$status', () async {
+        server.status = status;
+        await api.getUserPermissions();
+        final error = await _failureOf(send);
+        check(failedForHttps(error)).isTrue();
+        check(server.files).isEmpty();
+      });
+    }
 
     test('$what leaves once when nothing was read before', () async {
       for (var time = 0; time < 2; time++) {
@@ -422,13 +426,6 @@ void main() {
       );
       check(because: address, failedForHttps(error)).isTrue();
     }
-    check(server.files).isEmpty();
-  });
-
-  test('a file stays after a read was sent on with 303, too', () async {
-    server.status = 303;
-    await api.getUserPermissions();
-    check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
     check(server.files).isEmpty();
   });
 

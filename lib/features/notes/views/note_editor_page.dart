@@ -17,6 +17,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 
@@ -2444,6 +2446,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final l10n = AppLocalizations.of(context)!;
     final inFlight = _attachments.isInFlight(item.id);
     final failed = item.status == NoteAudioUploadStatus.failed && !inFlight;
+    final needsHttps = failed && item.lastError == kHttpsOnlyError;
     final retryable = !inFlight;
     final localFile = <String, dynamic>{
       'type': 'audio',
@@ -2485,14 +2488,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                 const SizedBox(width: Spacing.xs),
                 Expanded(
                   child: Text(
-                    failed
+                    needsHttps
+                        ? l10n.serverTakesFilesHttpsOnly
+                        : failed
                         ? l10n.failedToUploadAudio
                         : l10n.processingRecording,
                     style: AppTypography.captionStyle.copyWith(
                       color: failed ? theme.error : theme.textSecondary,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: needsHttps ? null : 1,
+                    overflow: needsHttps ? null : TextOverflow.ellipsis,
                   ),
                 ),
                 ConduitIconButton(
