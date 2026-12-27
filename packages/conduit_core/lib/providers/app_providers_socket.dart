@@ -410,7 +410,13 @@ final attachmentUploadQueueProvider = Provider<AttachmentUploadQueue?>((ref) {
 final apiTokenUpdaterProvider = Provider<void>((ref) {
   void syncToken(ApiService? api, String? token) {
     if (api == null) return;
-    api.updateAuthToken(token != null && token.isNotEmpty ? token : null);
+    api.updateAuthToken(
+      token != null && token.isNotEmpty
+          ? ref
+                .read(apiAuthTokenMirrorProvider.notifier)
+                .tokenFor(api.serverConfig.id)
+          : null,
+    );
     final length = token?.length ?? 0;
     DebugLogger.auth(
       'token-updated',

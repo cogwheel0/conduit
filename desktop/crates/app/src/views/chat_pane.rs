@@ -710,6 +710,7 @@ impl ChatPane {
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
+                | ComposerEvent::ModelChosen
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     this.stores
@@ -2077,7 +2078,10 @@ impl ChatPane {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
+            ConnectionEvent::Reachable => {
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+            }
+            ConnectionEvent::LocalDataReset { .. } => {}
         }
     }
 
@@ -2162,7 +2166,8 @@ impl ChatPane {
         if (self.chat.is_none() && self.first_send_pending(cx))
             || !self.composer_store.read(cx).can_name_model()
         {
-            self.composer_store.update(cx, |c, cx| c.ask_list_again(cx));
+            self.composer_store
+                .update(cx, |c, cx| c.ask_list_again(true, cx));
             let unsent = self.composer_store.read(cx).text_only();
             self.composer.update(cx, |c, cx| {
                 // Not sent: its recordings stay with the draft too.

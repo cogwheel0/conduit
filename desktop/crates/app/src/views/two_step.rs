@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::theme::mono_font;
 use conduit_components::views::kit::{Button, ClickHandler, grouped_tones};
 use conduit_components::views::onboarding::{back_link, link, title_block};
@@ -661,7 +662,7 @@ impl Render for TwoStepView {
                     .p(px(16.))
                     .text_size(px(m.small))
                     .text_color(r.text_subtle)
-                    .child(l10n.two_step_setup_loading())
+                    .says(l10n.two_step_setup_loading())
                     .into_any_element(),
             };
             div().w_full().rounded(px(10.)).bg(card).child(body)

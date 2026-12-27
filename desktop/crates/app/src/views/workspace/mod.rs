@@ -29,7 +29,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, live_text};
+use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::with_alpha;
@@ -1723,7 +1723,7 @@ impl WorkspacePane {
                 .text_center()
                 .text_size(px(t.metrics.control))
                 .text_color(r.text_subtle)
-                .child(text.clone())
+                .says(text.clone())
                 // Loading, then what came: said as the phone's gate says it.
                 .child(live_text(
                     "live",
@@ -1813,12 +1813,9 @@ impl WorkspacePane {
                 .gap(px(8.))
                 .pb(px(conduit_components::window::TOOLBAR_HEIGHT))
                 .child(icon(section_icon(self.section), 28., r.text_faint))
-                .child(
-                    div()
-                        .text_size(px(t.metrics.control))
-                        .text_color(r.text_subtle)
-                        .child(l.desktop_workspace_select_item()),
-                )
+                .text_size(px(t.metrics.control))
+                .text_color(r.text_subtle)
+                .says(l.desktop_workspace_select_item())
                 .into_any_element(),
         }
     }

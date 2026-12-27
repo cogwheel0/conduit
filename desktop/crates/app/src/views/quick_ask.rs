@@ -255,6 +255,7 @@ impl QuickAskView {
                 // A file's notice goes with its chip.
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
+                | ComposerEvent::ModelChosen
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     // Another file's going leaves this one's notice as it is.
@@ -534,7 +535,10 @@ impl QuickAskView {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
+            ConnectionEvent::Reachable => {
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+            }
+            ConnectionEvent::LocalDataReset { .. } => {}
         }
     }
 
@@ -708,7 +712,8 @@ impl QuickAskView {
             || composer.uploading()
             || !composer.can_name_model()
         {
-            self.composer_store.update(cx, |c, cx| c.ask_list_again(cx));
+            self.composer_store
+                .update(cx, |c, cx| c.ask_list_again(true, cx));
             self.composer
                 .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
             return;

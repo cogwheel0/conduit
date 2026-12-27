@@ -44,6 +44,7 @@
 //! none, Sign In Again, or the pane forgets, and
 //! `key_sign_in_failed` with it or when Sign In Again is asked again.
 
+use conduit_components::announce::Says as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
@@ -1643,7 +1644,7 @@ impl AccountSecurityPane {
                 .w_full()
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
-                .child(l10n.two_step_setup_loading())
+                .says(l10n.two_step_setup_loading())
                 .into_any_element(),
         };
         div()

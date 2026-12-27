@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, IconButton};
 use conduit_protocol::{RpcError, WorkspaceDetail, WorkspaceItem};
@@ -389,7 +390,7 @@ pub fn frame<V: 'static>(
                         .text_size(px(t.metrics.small))
                         .text_color(r.text_subtle)
                         .child(icon(IconName::Pencil, 12., r.text_subtle))
-                        .child(l.desktop_workspace_edited()),
+                        .says(l.desktop_workspace_edited()),
                 )
             })
             .child(div().flex_1())

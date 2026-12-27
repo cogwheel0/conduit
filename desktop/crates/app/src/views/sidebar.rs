@@ -178,6 +178,7 @@ use crate::stores::session;
 use crate::views::accounts::account_row;
 use crate::views::forms::host_of;
 use crate::views::privacy;
+use crate::views::words;
 use conduit_components::views::focus::ControlExt as _;
 
 mod area_hint;
@@ -1145,7 +1146,7 @@ impl SidebarView {
             // A fixed sentence; the reason goes to the log.
             ChatListEvent::Failed { action, error, .. } => {
                 log::warn!("chat change {action:?} failed: {error}");
-                l.desktop_chat_change_failed()
+                words::failed_or_not_reached(error, l.desktop_chat_change_failed(), &l)
             }
             ChatListEvent::PartlyFailed { failed, .. } => {
                 l.desktop_bulk_partly_failed(failed.len() as i64)
@@ -3571,7 +3572,7 @@ impl SidebarView {
                         l.desktop_hermes_mark_all_read_partly(marked.not_marked)
                     }
                     Ok(_) => return,
-                    Err(_) => l.desktop_chat_change_failed(),
+                    Err(e) => words::failed_or_not_reached(&e, l.desktop_chat_change_failed(), &l),
                 };
                 toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
             });
@@ -5907,12 +5908,12 @@ impl SidebarView {
                 Err(e) => {
                     log::warn!("chats.clone: {e}");
                     let l = cx.l10n().clone();
-                    let words = match e.args.get("reason").map(String::as_str) {
+                    let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
-                        _ => l.libre_chat_copy_failed(),
+                        _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
                     };
-                    s.toast(NoticeLevel::Error, words, cx);
+                    s.toast(NoticeLevel::Error, text, cx);
                 }
             });
         })
@@ -6898,6 +6899,7 @@ mod selection_tests {
     mod hermes_footer;
     mod more_menu_cases;
     mod name_field;
+    mod not_reached;
     mod select_names;
     mod two_rows;
     mod unread_mark;

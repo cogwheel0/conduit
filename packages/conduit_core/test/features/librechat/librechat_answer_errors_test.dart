@@ -16,6 +16,7 @@ import 'package:conduit_core/features/librechat/services/librechat_message_mappe
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
@@ -384,6 +385,38 @@ void main() {
       ..contains('q7-refresh')
       ..contains('w3-refresh')
       ..not((it) => it.contains('librechat'));
+  });
+
+  test('a server that gave no answer is told from one that refused', () {
+    final request = RequestOptions();
+    bool notReached(DioException error) =>
+        libreChatNotReached(libreChatErrorOf(error));
+    DioException answered(int status) => DioException.badResponse(
+      statusCode: status,
+      requestOptions: request,
+      response: Response<Object?>(requestOptions: request, statusCode: status),
+    );
+    for (final type in [
+      DioExceptionType.connectionError,
+      DioExceptionType.connectionTimeout,
+      DioExceptionType.receiveTimeout,
+    ]) {
+      check(notReached(DioException(requestOptions: request, type: type)))
+          .isTrue();
+    }
+    // A proxy that can't reach the server behind it.
+    check([502, 503, 504].map(answered).every(notReached)).isTrue();
+    check([400, 403, 404, 500].map(answered).any(notReached)).isFalse();
+    check(
+      notReached(
+        DioException(
+          requestOptions: request,
+          error: const TailscaleRouteRefused(TailscaleRefusalReason.off),
+        ),
+      ),
+    ).isFalse();
+    check(libreChatNotReached(const LibreChatSessionExpiredException()))
+        .isFalse();
   });
 
   test('a request that failed is told by what answered it', () {

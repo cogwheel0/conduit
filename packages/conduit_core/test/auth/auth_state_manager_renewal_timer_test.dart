@@ -26,6 +26,8 @@ void main() {
         () {
       fakeAsync((async) {
         final storage = _Storage();
+        when(() => storage.getEffectiveActiveServerId())
+            .thenAnswer((_) async => 'timer-test');
         when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => token);
         when(() => storage.getLocalUserWithAvatar())
             .thenAnswer((_) async => null);

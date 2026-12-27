@@ -100,8 +100,8 @@ pub enum Route {
     /// charge needs one (its session ended).
     SignIn,
     /// The active Open WebUI account kept its session, but the server turns
-    /// it away (a sign-in proxy whose session expired, or a refused
-    /// request): the phone's Connection Issue, with Try Again, Sign In to
+    /// it away (a sign-in proxy whose sign-in the app does not keep, or a
+    /// refused request): the phone's Connection Issue, with Try Again, Sign In to
     /// Proxy Again and Sign Out, never a sign-out of its own.
     ConnectionIssue,
     /// Ready: signed in, or a Direct-only or Hermes-only setup.
@@ -376,6 +376,13 @@ impl SessionStore {
                 .server
                 .as_ref()
                 .is_some_and(|s| s.reachability == ServerReachability::Unreachable)
+    }
+
+    /// The sign-in proxy in front of the account's server asks for its sign-in.
+    /// The window still shows what the daemon stored.
+    pub fn proxy_asks(&self, cx: &gpui_kit::App) -> bool {
+        self.backend(cx) == Some(Backend::OpenWebUi)
+            && self.auth.as_ref().is_some_and(|a| a.proxy_asks)
     }
 
     /// What the active account can use: `system.capabilities`, else the
@@ -782,6 +789,7 @@ pub(crate) mod tests {
             is_reviewer_mode: false,
             two_step: None,
             can_renew_proxy: false,
+            proxy_asks: false,
             notice: None,
         }
     }

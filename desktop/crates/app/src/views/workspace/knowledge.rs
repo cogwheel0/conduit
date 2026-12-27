@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, grouped_section};
 use conduit_protocol::{
@@ -1261,7 +1262,7 @@ impl KnowledgeEditor {
                         .px(px(12.))
                         .text_size(px(t.metrics.small))
                         .text_color(r.text_subtle)
-                        .child(busy),
+                        .says(busy),
                 )
             })
             .child(table)

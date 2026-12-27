@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
@@ -12,7 +13,8 @@ use conduit_components::views::kit::ClickHandler;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Div, ElementId, Hsla, SharedString, Stateful, Toggled, Window, div, px, relative,
+    AnyElement, App, Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, Window, div, px,
+    relative,
 };
 
 use crate::actions::SettingsChoice;
@@ -213,14 +215,33 @@ pub fn value(text: impl Into<SharedString>, cx: &App) -> Div {
 }
 
 /// A paragraph above a pane's groups, in the footer's voice.
-pub fn lead(text: impl Into<SharedString>, cx: &App) -> Div {
+#[track_caller]
+pub fn lead(text: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let t = cx.conduit();
     div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(Role::Label)
         .px(px(4.))
         .text_size(px(t.metrics.small + 0.5))
         .line_height(relative(1.4))
         .text_color(t.roles.text_subtle)
-        .child(text.into())
+        .says(text)
+}
+
+/// A row of a group that says something in place of others: why there are none,
+/// that they are being read.
+#[track_caller]
+pub fn note_row(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let t = cx.conduit();
+    div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(Role::Label)
+        .px(px(12.))
+        .py(px(10.))
+        .text_size(px(t.metrics.control))
+        .text_color(t.roles.text_subtle)
+        .says(text)
+        .into_any_element()
 }
 
 /// A row of push buttons at a group's trailing edge.
