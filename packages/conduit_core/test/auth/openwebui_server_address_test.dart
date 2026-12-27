@@ -186,6 +186,19 @@ void main() {
           ),
         ),
       ).equals(problem(ServerAddressProblem.portOutOfRange));
+      check(
+        classify(
+          const ServerAddressInputException(
+            ServerAddressProblem.savedOnAnotherServer,
+            savedAs: 'Reef',
+          ),
+        ),
+      ).equals(
+        const ServerAddressProblemFailure(
+          ServerAddressProblem.savedOnAnotherServer,
+          savedAs: 'Reef',
+        ),
+      );
     });
 
     test('in the transport, as a problem of its kind', () {

@@ -4699,6 +4699,7 @@
   "accountsAddressName": "Nome (facoltativo)",
   "accountsAddressNameHint": "Rete di casa, Tailscale…",
   "accountsAddressDifferentServer": "Questo indirizzo porta a un altro server o a un altro account su di esso.",
+  "accountsAddressSavedAs": "Questo indirizzo è già salvato come {server}. Per usarlo, passa al tuo account su quel server in Impostazioni › Account.",
   "accountsAddressNeedsSignIn": "Accedi prima a un account su questo server, così l'indirizzo potrà essere verificato.",
   "accountsRemoveAddress": "Rimuovi indirizzo",
   "accountsRemoveAddressMessage": "Conduit smetterà di provare questo indirizzo. I tuoi account restano connessi.",

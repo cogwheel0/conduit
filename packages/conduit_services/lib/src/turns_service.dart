@@ -467,6 +467,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     (session) => !session.root && _answersThroughAddress(session),
   );
 
+  @override
+  Set<Object> get addressAnswers => {
+    for (final session in _sessions)
+      if (_answersThroughAddress(session))
+        switch (session.turn) {
+          final turn? when !turn.finished => turn.pending ?? turn,
+          _ => session.pending ?? session,
+        },
+  };
+
   /// Stops the answers [addressAnswering] counts, as they are when asked:
   /// the running ones, and at once each send of one not yet started, dropped
   /// as Stop drops one ([_dropSend]) rather than waited out (with no socket,

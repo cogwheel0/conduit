@@ -4,6 +4,7 @@ import '../features/tailscale/models/tailscale_models.dart'
     show ServerTailscaleRouting;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
+import '../models/server_names.dart';
 import '../network/network_address.dart';
 import '../network/same_origin_redirect_interceptor.dart'
     show HttpsOnlyOrigins;
@@ -266,11 +267,15 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
     );
     return used ? null : changed;
   }
-  if (_allReachedAs(registry.servers, atHttps).isNotEmpty) {
+  if (_allReachedAs(registry.servers, atHttps).firstOrNull case (
+    final other,
+    _,
+  )?) {
     return joining
         ? null
-        : const ServerAddressProblemFailure(
-            ServerAddressProblem.differentServer,
+        : ServerAddressProblemFailure(
+            ServerAddressProblem.savedOnAnotherServer,
+            savedAs: serverDisplayName(other, others: registry.servers),
           );
   }
   final draft = ServerAddressDraft.of(endpoint)..url = to;
@@ -320,9 +325,8 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
       return switch (outcome) {
         ServerAddressSaved() => null,
         ServerAddressNotSaved(problem: null) => throw const HttpsMoveDeclined(),
-        ServerAddressNotSaved(:final problem?) => ServerAddressProblemFailure(
-          problem,
-        ),
+        ServerAddressNotSaved(:final problem?, :final savedAs) =>
+          ServerAddressProblemFailure(problem, savedAs: savedAs),
       };
   }
 }

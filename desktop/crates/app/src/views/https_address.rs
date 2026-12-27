@@ -126,13 +126,8 @@ pub async fn use_https(
                 }
             }
             _ => {
-                return match (result.problem, result.error_text) {
-                    (Some(problem), _) => {
-                        Moved::Failed(words::server_address_problem(problem, None, l10n))
-                    }
-                    (None, Some(text)) => Moved::Failed(text),
-                    (None, None) => Moved::Declined,
-                };
+                return words::server_address_not_saved(&result, l10n)
+                    .map_or(Moved::Declined, Moved::Failed);
             }
         }
     }
