@@ -10,46 +10,7 @@ void main() {
   test('a page tells which parts of it have a use for a finger', () {
     // One frame in a page of the app's, 40 to the right and 10 down.
     final told = runNode('''
-const frame = (parent, name) => {
-  class EventTarget {
-    constructor() { this.hears = {}; }
-    addEventListener(type, run) { (this.hears[type] ??= []).push(run); }
-    say(type, event = {}) { for (const run of this.hears[type] ?? []) run(event); }
-  }
-  class Element extends EventTarget {
-    constructor(rect, style = {}, more = {}) {
-      super();
-      this.rect = rect;
-      this.style = {touchAction: 'auto', overflowY: 'visible', ...style};
-      Object.assign(this, {isConnected: true, scrollTop: 0, ...more});
-    }
-    getBoundingClientRect() {
-      const [x, y, width, height] = this.rect;
-      return {x, y, width, height};
-    }
-  }
-  const root = new Element([0, 0, 300, 500], {}, {scrollHeight: 500});
-  const document = {elements: [], scrollingElement: root,
-    querySelectorAll: (which) => document.elements.filter((element) =>
-      which !== 'iframe' || element.contentWindow)};
-  const window = new EventTarget();
-  Object.assign(window, {name, parent: parent ?? window,
-    postMessage: (data) => window.inbox.push(data), inbox: []});
-  let waits = [];
-  const go = () => {
-    for (let n = 0; waits.length && n < 9; n++) {
-      const now = waits; waits = [];
-      for (const run of now) run();
-    }
-  };
-  let changed;
-  const run = (script) => new Function('window', 'document', 'EventTarget',
-    'Element', 'MutationObserver', 'getComputedStyle', 'setTimeout',
-    'innerWidth', 'innerHeight', script)(window, document, EventTarget, Element,
-    class { constructor(run) { changed = run; } observe() {} },
-    (element) => element.style, (run) => waits.push(run), 300, 500);
-  return {window, document, root, Element, run, go, changed: () => changed()};
-};
+$_browser
 const script = ${_asJavaScript(webEmbedTouchesScript)};
 const outer = frame();
 const sent = [];
@@ -90,23 +51,78 @@ pass();
 table.scrollTop = 100; page.window.say('scroll'); pass();
 table.scrollTop = 320; page.window.say('scroll'); pass();
 page.window.say('scroll'); pass();
+// Moved by a transition alone: no event tells.
+drawing.rect = [150, 200, 100, 50];
+const watched = [page.watching()];
+page.pass(); outer.pass(); pass();
+page.document.hidden = true;
+drawing.rect = [0, 0, 100, 50];
+page.pass(); pass();
+page.document.hidden = false;
+drawing.rect = [150, 200, 100, 50];
 page.document.elements = []; page.root.scrollHeight = 900;
 page.changed(); pass();
-console.log(JSON.stringify(sent));
+watched.push(page.watching(), outer.watching());
+console.log(JSON.stringify({sent, watched}));
 ''');
     if (told == null) return;
     const map = [40, 10, 50, 60, 0], drawn = [40, 210, 100, 50, 0];
     List<num> table(int use) => [40, 110, 300, 80, use];
-    check(told as List<Object?>).deepEquals([
+    final {'sent': sent, 'watched': watched} = told as Map<String, dynamic>;
+    // While it has such a part, and no longer; the page around it has one still.
+    check(watched as List<Object?>).deepEquals([true, false, true]);
+    check(sent as List<Object?>).deepEquals([
       // More below, then both ways, then only above.
       [map, drawn, table(2)],
       [map, drawn, table(3)],
       [map, drawn, table(1)],
+      [
+        map,
+        [190, 210, 100, 50, 0],
+        table(1),
+      ],
       // Longer than its frame, the page scrolls by itself.
       [
         [40, 10, 300, 500, 2],
       ],
     ]);
+  });
+
+  test('a page scrolls by itself where its own rules let it', () {
+    final told = runNode('''
+$_browser
+const script = ${_asJavaScript(webEmbedTouchesScript)};
+const says = (html, body, {page = 500, inBody = 500} = {}) => {
+  const {window, document, root, run, go} = frame();
+  let parts = [];
+  window.flutter_inappwebview = {callHandler: (_, now) => { parts = now; }};
+  root.style.overflowY = html;
+  root.scrollHeight = page;
+  Object.assign(document.body, {clientHeight: 500, scrollHeight: inBody});
+  document.body.style.overflowY = body;
+  run(script);
+  go();
+  return parts;
+};
+console.log(JSON.stringify([
+  says('visible', 'visible', {page: 900}),
+  says('hidden', 'auto', {page: 500, inBody: 900}),
+  says('auto', 'scroll', {page: 500, inBody: 900}),
+  says('hidden', 'visible', {page: 900}),
+  says('clip', 'visible', {page: 900}),
+  // The body's own goes for the page where <html> says nothing.
+  says('visible', 'hidden', {page: 900}),
+  says('visible', 'clip', {page: 900}),
+  says('visible', 'auto', {page: 900, inBody: 900}),
+]));
+''');
+    if (told == null) return;
+    const down = [
+      [0, 0, 300, 500, 2],
+    ];
+    const none = <Object?>[];
+    check(told as List<Object?>)
+        .deepEquals([down, down, down, none, none, none, none, down]);
   });
 
   test('a report is read as far as it is one', () {
@@ -145,3 +161,51 @@ console.log(JSON.stringify(sent));
 }
 
 String _asJavaScript(String text) => jsonEncode(text);
+
+/// Just enough of a browser for a page and one in a frame of it.
+const _browser = r'''
+const frame = (parent, name) => {
+  class EventTarget {
+    constructor() { this.hears = {}; }
+    addEventListener(type, run) { (this.hears[type] ??= []).push(run); }
+    say(type, event = {}) { for (const run of this.hears[type] ?? []) run(event); }
+  }
+  class Element extends EventTarget {
+    constructor(rect, style = {}, more = {}) {
+      super();
+      this.rect = rect;
+      this.style = {touchAction: 'auto', overflowY: 'visible', ...style};
+      Object.assign(this, {isConnected: true, scrollTop: 0, ...more});
+    }
+    getBoundingClientRect() {
+      const [x, y, width, height] = this.rect;
+      return {x, y, width, height};
+    }
+  }
+  const root = new Element([0, 0, 300, 500], {}, {scrollHeight: 500});
+  const document = {elements: [], scrollingElement: root,
+    documentElement: root, body: new Element([0, 0, 300, 500]),
+    querySelectorAll: (which) => document.elements.filter((element) =>
+      which !== 'iframe' || element.contentWindow)};
+  const window = new EventTarget();
+  Object.assign(window, {name, parent: parent ?? window,
+    postMessage: (data) => window.inbox.push(data), inbox: []});
+  let waits = [];
+  const go = () => {
+    for (let n = 0; waits.length && n < 9; n++) {
+      const now = waits; waits = [];
+      for (const run of now) run();
+    }
+  };
+  let changed, tick = null;
+  const run = (script) => new Function('window', 'document', 'EventTarget',
+    'Element', 'MutationObserver', 'getComputedStyle', 'setTimeout',
+    'setInterval', 'clearInterval',
+    'innerWidth', 'innerHeight', script)(window, document, EventTarget, Element,
+    class { constructor(run) { changed = run; } observe() {} },
+    (element) => element.style, (run) => waits.push(run),
+    (run) => (tick = run, 1), () => { tick = null; }, 300, 500);
+  return {window, document, root, Element, run, go, changed: () => changed(),
+    watching: () => tick !== null, pass: () => tick?.()};
+};
+''';

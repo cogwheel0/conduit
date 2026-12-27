@@ -83,9 +83,16 @@ const String webEmbedTouchesScript =
     let holding = [];
     let scrolling = [];
     const inner = new Map();
+    const flowOf = (element) =>
+      element ? getComputedStyle(element).overflowY : 'visible';
     const find = () => {
       holding = [];
       scrolling = [];
+      // Only where <html> says how it flows is the body one that scrolls by
+      // itself. Else what it says goes for the page.
+      const { body } = document;
+      if (body !== document.scrollingElement && /auto|scroll/.test(flowOf(body)) &&
+          flowOf(document.documentElement) !== 'visible') scrolling.push(body);
       // What <html> or <body> says is about the whole page.
       const elements = document.querySelectorAll('body *');
       for (let n = 0; n < elements.length && n < 5000; n++) {
@@ -101,6 +108,19 @@ const String webEmbedTouchesScript =
       }
       for (const frame of inner.keys()) {
         if (!frame.isConnected) inner.delete(frame);
+      }
+      watch();
+    };
+    // A transition or a transform moves a part with nothing to hear of it, so
+    // they are measured again while there are any.
+    let watching = null;
+    const watch = () => {
+      const any = holding.length || scrolling.length || inner.size;
+      if (any && watching === null) {
+        watching = setInterval(() => { if (!document.hidden) tell(); }, 250);
+      } else if (!any && watching !== null) {
+        clearInterval(watching);
+        watching = null;
       }
     };
 
@@ -129,7 +149,9 @@ const String webEmbedTouchesScript =
         }
       }
       const root = document.scrollingElement;
-      const way = root && getComputedStyle(root).overflowY !== 'hidden'
+      const own = flowOf(document.documentElement);
+      const flow = own === 'visible' ? flowOf(document.body) : own;
+      const way = root && !/hidden|clip/.test(flow)
         ? use(root.scrollTop, innerHeight, root.scrollHeight) : 0;
       if (way) found.push([0, 0, innerWidth, innerHeight, way]);
       return found.slice(0, most);
@@ -175,6 +197,8 @@ const String webEmbedTouchesScript =
         inner.set(frame, data.parts.slice(0, most).filter((part) =>
           Array.isArray(part) && part.length === 5 &&
           part.every(Number.isFinite)));
+        if (!inner.get(frame).length) inner.delete(frame);
+        watch();
         tellSoon();
       }
     });

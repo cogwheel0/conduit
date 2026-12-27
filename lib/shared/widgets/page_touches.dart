@@ -34,13 +34,23 @@ final class PageTouches {
     Factory<OneSequenceGestureRecognizer>(() => _PageDragRecognizer(this)),
   };
 
-  /// Reads what [webEmbedTouchesScript] says in [controller]'s page.
-  void listen(InAppWebViewController controller) =>
-      controller.addJavaScriptHandler(
-        handlerName: kWebEmbedTouchesHandler,
-        callback: (List<dynamic> arguments) =>
-            parts = webEmbedTouchParts(arguments.firstOrNull),
-      );
+  /// Has the page say so. It goes with [listen].
+  static final script = UserScript(
+    source: webEmbedTouchesScript,
+    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+    forMainFrameOnly: false,
+    allowedOriginRules: const {'*'},
+  );
+
+  /// Reads what [script] says in [controller]'s new page.
+  void listen(InAppWebViewController controller) {
+    parts = const [];
+    controller.addJavaScriptHandler(
+      handlerName: kWebEmbedTouchesHandler,
+      callback: (List<dynamic> arguments) =>
+          parts = webEmbedTouchParts(arguments.firstOrNull),
+    );
+  }
 
   ScrollPosition? get _around => _state.mounted
       ? Scrollable.maybeOf(_state.context, axis: Axis.vertical)?.position

@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/page_touches.dart';
+import 'package:conduit_core/features/web_embed/web_embed_touches.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +34,16 @@ class _PageState extends State<_Page> {
     onPointerDown: drags.addPointer,
     child: const SizedBox(height: 1000),
   );
+}
+
+final class _View extends Fake implements InAppWebViewController {
+  final handlers = <String, dynamic Function(List<dynamic>)>{};
+
+  @override
+  void addJavaScriptHandler({
+    required String handlerName,
+    required Function callback,
+  }) => handlers[handlerName] = callback as dynamic Function(List<dynamic>);
 }
 
 void main() {
@@ -128,6 +140,25 @@ void main() {
     check(chat.offset).equals(300);
     await first.up();
     await second.up();
+  });
+
+  testWidgets('a page is given the script that tells its parts, in each of its '
+      'frames, and is heard', (tester) async {
+    final page = await show(tester);
+    check(PageTouches.script.source).equals(webEmbedTouchesScript);
+    check(PageTouches.script.forMainFrameOnly).isFalse();
+    final view = _View();
+    page.touches.parts = [_part(top: 0, height: 100, holds: true)];
+    page.touches.listen(view);
+    // Another page's.
+    check(page.touches.parts).isEmpty();
+    view.handlers[kWebEmbedTouchesHandler]!([
+      [
+        [0, 200, 800, 50, 0],
+      ],
+    ]);
+    check(await pages(tester, page, const Offset(100, 220), up)).isTrue();
+    check(await pages(tester, page, const Offset(100, 100), up)).isFalse();
   });
 
   testWidgets('a page with nothing to scroll around it has every touch', (

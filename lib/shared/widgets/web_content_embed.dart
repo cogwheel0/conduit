@@ -13,7 +13,6 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
 import 'package:conduit_core/features/web_embed/web_embed_policy.dart';
-import 'package:conduit_core/features/web_embed/web_embed_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../features/direct_connections/widgets/direct_mcp_app_view.dart'
@@ -1094,13 +1093,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           forMainFrameOnly: false,
           allowedOriginRules: const {'*'},
         ),
-        if (!widget.fillAvailableHeight)
-          UserScript(
-            source: webEmbedTouchesScript,
-            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-            forMainFrameOnly: false,
-            allowedOriginRules: const {'*'},
-          ),
+        if (!widget.fillAvailableHeight) PageTouches.script,
         // A page held to its own files is without WebRTC anyway.
         if (!widget.offline || widget.anySite)
           ...tailscalePageScripts(
@@ -1156,9 +1149,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           : null,
       onWebViewCreated: (controller) {
         if (!widget.fillAvailableHeight) {
-          _touches
-            ..parts = const []
-            ..listen(controller);
+          _touches.listen(controller);
           controller.addJavaScriptHandler(
             handlerName: kWebEmbedHeightHandler,
             callback: (_) => _heightChanged(controller, requestId),

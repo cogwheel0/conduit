@@ -39,7 +39,6 @@ import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
 import 'package:conduit/shared/services/raster_media_policy.dart';
 import 'package:conduit/shared/utils/platform_utils.dart';
-import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
@@ -260,8 +259,8 @@ class _DeferredEmbeddedPreviewState extends State<_DeferredEmbeddedPreview> {
   }
 
   void _activate() {
+    const PageOpenedNotification().dispatch(context);
     if (widget.requiresExplicitActivation) {
-      const PageOpenedNotification().dispatch(context);
       _explicitlyActivated = true;
       _embeddedPreviewBudget.update(_budgetToken, eligible: _eligible);
     }
@@ -2574,13 +2573,17 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
               excludePrioritizedGestures: true,
               child: InAppWebView(
                 gestureRecognizers: _touches.recognizers,
-                initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
+                initialUserScripts: UnmodifiableListView([
+                  heldNetworkScript(),
+                  PageTouches.script,
+                ]),
                 initialSettings: InAppWebViewSettings(
                   javaScriptEnabled: true,
                   transparentBackground: true,
                 ),
                 onWebViewCreated: (controller) {
                   _controller = controller;
+                  _touches.listen(controller);
                   unawaited(_loadHtml());
                 },
                 onLoadStop: (controller, _) async {
@@ -2681,6 +2684,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
       return;
     }
     final requestId = ++_loadRequestId;
+    _touches.parts = const [];
     if (mounted) {
       setState(() {
         _height = _chartPreviewMinHeight;
