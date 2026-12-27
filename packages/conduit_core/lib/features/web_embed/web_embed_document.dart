@@ -302,7 +302,8 @@ final String webEmbedLinksScriptForAndroid =
   const takes = (event, link) =>
     (navigator.userActivation?.isActive ?? event.isTrusted) &&
     page(link.href) !== page(location.href);
-  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes);
+  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes,
+    $_tellPart);
 })();
 ''';
 
@@ -466,6 +467,28 @@ const String webEmbedTextScript = '''
 /// call it: it says nothing, and the app measures.
 const String kWebEmbedHeightHandler = 'conduitEmbedHeight';
 
+/// The handler an embed's page calls with how far down in it the part stands
+/// that a link of its own led to, for the host to bring into view. Any frame can
+/// call it with any number: the host asks for a tap that it saw itself.
+const String kWebEmbedPartHandler = 'conduitEmbedPart';
+
+/// Tells the page around the frame where a part of it stands, once the frame has
+/// done its own scrolling, which may take a while.
+const String _tellPart = '''
+(part) => {
+      let last, looks = 0;
+      const look = () => {
+        const {top} = part.getBoundingClientRect();
+        if (top === last || looks++ > 20) {
+          parent.postMessage({type: 'conduit-embed-part', top}, '*');
+          return;
+        }
+        last = top;
+        setTimeout(look, 50);
+      };
+      look();
+    }''';
+
 /// The global function of an inline page's host that takes whether the app is
 /// dark, when that changes.
 const String kWebEmbedDarkFunction = 'conduitEmbedDark';
@@ -516,7 +539,8 @@ String _withFirstScript(String source, String script) {
 /// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
   final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  final script = '($pageLinksFunction)(null);'.replaceAll('</', r'<\/');
+  final script = '($pageLinksFunction)(null, undefined, undefined, $_tellPart);'
+      .replaceAll('</', r'<\/');
   return source.replaceRange(start, start, '<script>$script</script>');
 }
 
@@ -621,6 +645,10 @@ $policyMeta    <style>
           const frame = document.getElementById('embed-frame');
           if (!frame || event.source !== frame.contentWindow) return;
 
+          if (data.type === 'conduit-embed-part' && !fillAvailableHeight) {
+            window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
+              Number(data.top));
+          }
           if (data.type !== 'conduit-embed-height') return;
 
           const height = Number(data.height);

@@ -265,6 +265,9 @@ console.log(JSON.stringify([
     if (did == null) return;
     check(did).deepEquals({
       'part': 'hash #end, scroll end',
+      // A file's page fills its place: nothing around it scrolls.
+      'part, by a finger': 'hash #end, scroll end',
+      'no such part, by a finger': 'hash #nowhere',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
       'badly encoded': 'hash #%E0%A4%A',
@@ -339,6 +342,10 @@ console.log(JSON.stringify([
     check(did).deepEquals({
       for (final name in did.keys) name: 'left',
       'part': 'hash #end, scroll end',
+      // Told once it stands still, and only for a finger's tap.
+      'part, by a finger':
+          'hash #end, scroll end, conduit-embed-part 640',
+      'no such part, by a finger': 'hash #nowhere',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
       'badly encoded': 'hash #%E0%A4%A',
@@ -386,6 +393,7 @@ $own''');
         ('in a closed one', 'open https://harbour.example/tides _blank'),
         // Scrolled to once, though two scripts hear of it.
         ('part', 'hash #end, scroll end'),
+        ('part, by a finger', 'hash #end, scroll end, conduit-embed-part 640'),
         // The app's page has nothing beside it.
         ('beside', ''),
         ('no link', 'left'),

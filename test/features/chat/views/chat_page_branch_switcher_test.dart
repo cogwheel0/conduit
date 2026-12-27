@@ -437,4 +437,53 @@ void main() {
       expect(timeline.liveDistanceFromLatest, lessThan(1));
     });
   }
+
+  testWidgets('a part of a page that a tapped link leads to comes under the top '
+      'bar, and the chat stays there as the answer grows', (tester) async {
+    final messages = [
+      _user('u0'),
+      _assistant('a0', parent: 'u0')
+          .copyWith(content: 'A line of the page.\n\n' * 80),
+    ];
+    await mountPage(tester, messages: messages);
+    final last = find.byWidgetPredicate(
+      (widget) => widget is AssistantMessageWidget && widget.message.id == 'a0',
+    );
+    final viewport = find.byType(ChatTimelineViewport);
+    final timeline = tester.widget<ChatTimelineViewport>(viewport);
+    final bar = tester.getTopLeft(viewport).dy + timeline.topContentInset;
+    double top() => tester.getTopLeft(last).dy;
+    Future<void> settle() async {
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// Asks for what stands [down] in the answer.
+    Future<void> show(double down) async {
+      PagePartNotification(top() + down).dispatch(tester.element(last));
+      await settle();
+    }
+
+    timeline.controller.jumpToLatest();
+    await settle();
+    // Upwards, and downwards again.
+    for (final down in [300.0, 900.0]) {
+      await show(down);
+      expect(top() + down, moreOrLessEquals(bar, epsilon: 1));
+    }
+    final before = top();
+    ProviderScope.containerOf(tester.element(find.byType(ChatPage)))
+        .read(chatMessagesProvider.notifier)
+        .setMessages([
+          messages.first,
+          messages.last.copyWith(content: 'A line of the page.\n\n' * 100),
+        ]);
+    await settle();
+    expect(top(), moreOrLessEquals(before, epsilon: 1));
+
+    // The end of the page can't come up to the bar: as far as the chat goes.
+    await show(tester.getSize(last).height);
+    expect(timeline.controller.liveDistanceFromLatest, lessThan(1));
+  });
 }
