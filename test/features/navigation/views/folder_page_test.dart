@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiNotConnectedException;
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -368,6 +370,7 @@ void main() {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
       }
+      await _saveWhileAway(tester, api);
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -549,6 +552,7 @@ void main() {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
       }
+      await _saveWhileAway(tester, api);
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -3385,7 +3389,23 @@ class _QuietAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Save says that the server is away, and the sheet stays for another try.
+Future<void> _saveWhileAway(
+  WidgetTester tester,
+  _FakeFolderApiService api,
+) async {
+  api.away = true;
+  await tester.ensureVisible(find.text('Save'));
+  await tester.tap(find.text('Save'));
+  await tester.pumpAndSettle();
+  expect(find.textContaining('Unable to connect to server'), findsOneWidget);
+  api.away = false;
+  await tester.pump(const Duration(seconds: 10));
+  await tester.pumpAndSettle();
+}
+
 class _FakeFolderApiService extends Fake implements ApiService {
+  bool away = false;
   String? lastUpdatedName;
   Map<String, dynamic>? lastUpdatedMeta;
   Map<String, dynamic>? lastUpdatedData;
@@ -3426,6 +3446,7 @@ class _FakeFolderApiService extends Fake implements ApiService {
     Map<String, dynamic>? meta,
     String? parentId,
   }) async {
+    if (away) throw const OpenWebUiNotConnectedException();
     lastUpdatedName = name;
     lastUpdatedMeta = meta == null ? null : Map<String, dynamic>.from(meta);
     lastUpdatedData = data == null ? null : Map<String, dynamic>.from(data);

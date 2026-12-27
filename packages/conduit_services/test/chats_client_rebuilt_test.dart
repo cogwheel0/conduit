@@ -7,6 +7,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -120,6 +122,26 @@ void main() {
       container,
       events: events,
       now: () => DateTime(2026, 11, 9, 12),
+    );
+  });
+
+  test('a copy the server was not asked for or did not answer is no '
+      'connection, one it refused is not', () {
+    ({String code, String? reason}) told(ChatBranchException error) {
+      final refusal = ChatsService.branchError(error);
+      return (code: refusal.code, reason: refusal.args['reason']);
+    }
+
+    expect(
+      told(const ChatBranchException(
+        ChatBranchFailure.forkFailed,
+        notReached: true,
+      )),
+      (code: ConduitErrorCodes.connectionFailed, reason: 'forkFailed'),
+    );
+    expect(
+      told(const ChatBranchException(ChatBranchFailure.forkFailed)),
+      (code: ConduitErrorCodes.serverError, reason: 'forkFailed'),
     );
   });
 

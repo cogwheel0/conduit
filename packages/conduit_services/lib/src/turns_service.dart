@@ -3410,19 +3410,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     session.linger?.cancel();
     var released = false;
-    final hold = CallScopeHold._(
+    late final CallScopeHold hold;
+    hold = CallScopeHold._(
       session.scope,
       chatId: () => session.chatId,
       agreed: agreed,
       release: () {
         if (released) return;
         released = true;
-        session.callClosed = null;
-        session.callNewChat = null;
+        // Another call may have taken the chat since: the rest is its own.
+        if (identical(session.call, hold)) {
+          session.call = null;
+          session.callNewChat = null;
+        }
         _release(session);
       },
     );
-    session.callClosed = () => hold.onClosed?.call();
+    session.call = hold;
     return hold;
   }
 
@@ -5915,7 +5919,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         if (!identical(open, session)) open,
     ];
     // A call in the app's own open chat runs in the root, which goes on.
-    if (!session.root) session.callClosed?.call();
+    if (!session.root) session.call?.onClosed?.call();
   }
 
   /// Who owns [session]'s chat ([chatOwnerOf]).
@@ -6970,8 +6974,8 @@ final class _ChatSession {
   /// the turn that makes the chat.
   ({ChatOwner owner, bool temporary, String? folderId})? callNewChat;
 
-  /// Tells the call in the chat that its scope closed under it.
-  void Function()? callClosed;
+  /// The call in the chat, told when its scope closes under it.
+  CallScopeHold? call;
 
   /// The last send asked for, until its turn has started (or it failed): a
   /// send that comes meanwhile waits for it ([TurnsService._run]).

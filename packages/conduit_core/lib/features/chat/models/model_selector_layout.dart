@@ -1,4 +1,5 @@
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/utils/search_folding.dart';
 
 const int kModelSelectorFallbackCount = 4;
 
@@ -83,12 +84,25 @@ ModelSelectorLayout buildModelSelectorLayout({
   return _layoutPast(featured, all, sectionOf);
 }
 
-/// What a search of the picker looks through: all of [models], the featured
+/// What More Models looks through for [query]: the models past the featured
+/// ones as [layout] has them, and for a search all of [models], the featured
 /// ones too, each in its place in [ModelSelectorLayout.more] or its section.
+///
+/// The iPhone's native sheet has this rule and [modelSearchMatches] as well
+/// (`ModelSearch.swift`); `more_models_search.json` holds both to them.
 ModelSelectorLayout modelSelectorSearchLayout({
+  required ModelSelectorLayout layout,
   required Iterable<Model> models,
+  required String query,
   ModelSelectorSectionKey? Function(Model model)? sectionOf,
-}) => _layoutPast(const [], models, sectionOf);
+}) => query.trim().isEmpty ? layout : _layoutPast(const [], models, sectionOf);
+
+/// Whether one of a row's [texts] has [query] in it, whatever its case and
+/// accents. An empty query is in all.
+bool modelSearchMatches(String query, Iterable<String> texts) {
+  final wanted = foldForSearch(query.trim());
+  return texts.any((text) => foldForSearch(text).contains(wanted));
+}
 
 ModelSelectorLayout _layoutPast(
   List<Model> featured,
@@ -119,9 +133,7 @@ ModelSelectorLayout _layoutPast(
   final sorted = grouped.keys.toList()
     ..sort((a, b) {
       final byOrder = grouped[a]!.order.compareTo(grouped[b]!.order);
-      return byOrder != 0
-          ? byOrder
-          : firstSeen[a]!.compareTo(firstSeen[b]!);
+      return byOrder != 0 ? byOrder : firstSeen[a]!.compareTo(firstSeen[b]!);
     });
 
   return ModelSelectorLayout(

@@ -261,13 +261,13 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       // account list does not lift the agents out from under their heading.
       fillsFallback: (model) => !isTerminalAgentModel(model),
     );
-    final normalizedQuery = _searchQuery.trim().toLowerCase();
-    final searched = normalizedQuery.isEmpty
-        ? layout
-        : modelSelectorSearchLayout(
-            models: widget.models,
-            sectionOf: sectionOf,
-          );
+    final normalizedQuery = _searchQuery.trim();
+    final searched = modelSelectorSearchLayout(
+      layout: layout,
+      models: widget.models,
+      query: _searchQuery,
+      sectionOf: sectionOf,
+    );
     final moreModels = searched.more
         .where(
           (model) => modelSelectorQueryMatches(l10n, model, normalizedQuery),
@@ -495,16 +495,15 @@ bool modelSelectorQueryMatches(
   Model model,
   String query,
 ) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty) return true;
-  return [
+  if (query.trim().isEmpty) return true;
+  return modelSearchMatches(query, [
     model.name,
     model.id,
     displayNameForModel(model),
     ?modelPickerSubtitleText(l10n, model),
     ?directModelSourceLabel(model),
     ...model.modelTags,
-  ].any((text) => text.toLowerCase().contains(normalizedQuery));
+  ]);
 }
 
 /// [section] as a search for [query] shows it: whole when its label
@@ -515,13 +514,9 @@ ModelSelectorSection? modelSelectorSectionForQuery(
   ModelSelectorSection section,
   String query,
 ) {
-  final normalizedQuery = query.trim().toLowerCase();
-  if (normalizedQuery.isEmpty ||
-      section.label.toLowerCase().contains(normalizedQuery)) {
-    return section;
-  }
+  if (modelSearchMatches(query, [section.label])) return section;
   final models = section.models
-      .where((model) => modelSelectorQueryMatches(l10n, model, normalizedQuery))
+      .where((model) => modelSelectorQueryMatches(l10n, model, query))
       .toList(growable: false);
   return models.isEmpty
       ? null

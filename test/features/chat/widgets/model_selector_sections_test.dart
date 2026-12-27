@@ -58,10 +58,11 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<ProviderContainer> pumpSheet(
+  Future<void> pumpSheet(
     WidgetTester tester,
     List<Model> models, {
     Model? selected,
+    List<String> pinned = const [],
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -72,6 +73,7 @@ void main() {
         personalizationSettingsProvider.overrideWith(_FixedPersonalization.new),
         directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
         isAuthenticatedProvider2.overrideWithValue(false),
+        effectivePinnedModelIdsProvider.overrideWithValue(pinned),
       ],
     );
     addTearDown(container.dispose);
@@ -91,13 +93,17 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 400));
-    return container;
   }
 
-  Future<ProviderContainer> openMoreModels(WidgetTester tester) async {
+  Future<void> openMoreModels(
+    WidgetTester tester, {
+    List<Model>? models,
+    List<String> pinned = const [],
+    String shown = 'bravo-two',
+  }) async {
     // The first four models are featured; the rest of the second endpoint
     // lands in its own section under more models.
-    final models = libreChatCatalog(
+    models ??= libreChatCatalog(
       startupConfig: const <String, dynamic>{},
       endpoints: const <String, dynamic>{
         'Alpha': <String, dynamic>{'order': 0},
@@ -108,11 +114,10 @@ void main() {
         'Bravo': <String>['bravo-one', 'bravo-two', 'bravo-three'],
       },
     );
-    final container = await pumpSheet(tester, models);
+    await pumpSheet(tester, models, pinned: pinned);
     await tester.tap(find.text('More Models'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('bravo-two'), findsOneWidget);
-    return container;
+    expect(find.text(shown), findsOneWidget);
   }
 
   testWidgets('a screen reader hears a section title as one button it can '
@@ -186,38 +191,67 @@ void main() {
     semantics.dispose();
   });
 
+  Finder row(String name) => find.descendant(
+    of: find.byType(ModelListTile),
+    matching: find.text(name),
+  );
+
+  Future<void> search(WidgetTester tester, String query) async {
+    await tester.enterText(find.byType(EditableText), query);
+    await tester.pump();
+  }
+
+  testWidgets('without sections, its search finds a pinned model too', (
+    tester,
+  ) async {
+    await openMoreModels(
+      tester,
+      models: const [
+        Model(id: 'heron', name: 'Heron'),
+        Model(id: 'resume-writer', name: 'Résumé Writer'),
+        Model(id: 'tide-tables', name: 'Tide Tables'),
+      ],
+      pinned: const ['resume-writer'],
+      shown: 'Heron',
+    );
+    expect(row('Résumé Writer'), findsNothing);
+
+    await search(tester, 'resume w');
+    expect(row('Résumé Writer'), findsOneWidget);
+    expect(row('Heron'), findsNothing);
+    expect(find.text('No results'), findsNothing);
+
+    await search(tester, 'gull');
+    expect(find.text('No results'), findsOneWidget);
+
+    await search(tester, '');
+    expect(row('Résumé Writer'), findsNothing);
+    expect(row('Heron'), findsOneWidget);
+  });
+
   testWidgets('its search finds the models of the first list too', (
     tester,
   ) async {
     await openMoreModels(tester);
-    Finder row(String id) => find.descendant(
-      of: find.byType(ModelListTile),
-      matching: find.text(id),
-    );
     expect(row('alpha-two'), findsNothing);
 
-    Future<void> search(String query) async {
-      await tester.enterText(find.byType(EditableText), query);
-      await tester.pump();
-    }
-
     // One of the first list, whose whole section is there.
-    await search('alpha-two');
+    await search(tester, 'alpha-two');
     expect(row('alpha-two'), findsOneWidget);
     expect(find.text('No results'), findsNothing);
 
     // A section's name finds all of it, each model once.
-    await search('bravo');
+    await search(tester, 'bravo');
     for (final id in ['bravo-one', 'bravo-two', 'bravo-three']) {
       expect(row(id), findsOneWidget);
     }
     expect(row('alpha-one'), findsNothing);
 
-    await search('gamma');
+    await search(tester, 'gamma');
     expect(find.text('No results'), findsOneWidget);
 
     // Without a search the list is as it was.
-    await search('');
+    await search(tester, '');
     expect(row('alpha-two'), findsNothing);
     expect(row('bravo-one'), findsNothing);
     expect(row('bravo-two'), findsOneWidget);
