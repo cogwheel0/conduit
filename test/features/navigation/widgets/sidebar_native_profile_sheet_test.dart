@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart'
     show nativeAccountSwitchActionId, nativeAccountsDetailId;
 import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
@@ -204,16 +205,17 @@ Future<_Harness> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: Consumer(
-        builder: (context, ref, child) => MaterialApp(
-          navigatorKey: NavigationService.navigatorKey,
-          locale: ref.watch(appLocaleProvider),
-          theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: _AppRoot(
-            appOpener: appOpener,
-            child: AppKeyboardShortcuts(
+      // Above the app and its localizations, as `ConduitApp` is.
+      child: _AppRoot(
+        appOpener: appOpener,
+        child: Consumer(
+          builder: (context, ref, child) => MaterialApp(
+            navigatorKey: NavigationService.navigatorKey,
+            locale: ref.watch(appLocaleProvider),
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AppKeyboardShortcuts(
               child: Scaffold(
                 body: Column(
                   children: [
@@ -387,11 +389,19 @@ void main() {
   });
 
   for (final readFirst in [true, false]) {
-    testWidgets('a language chosen in the open sheet reaches its pages and the '
-        'profile editors, the profile read '
+    testWidgets('a language chosen in the open sheet reaches its pages, the '
+        'open one too, and the profile editors, the profile read '
         '${readFirst ? 'before' : 'after'} it', (tester) async {
-      final harness = await _pump(tester, cached: _profile(bio: 'Same'));
+      final harness = await _pump(
+        tester,
+        cached: _profile(bio: 'Same'),
+        appOpener: true,
+      );
       await _tapAvatar(tester);
+      // On an iPad it stands beside the first page.
+      await harness.container
+          .read(nativeSheetHydrationServiceProvider)
+          .openDetail(NativeSheetRoutes.profile);
       Future<void> read() async {
         harness.profiles.pending!.complete(_profile(bio: 'Same'));
         await tester.pump();
@@ -421,34 +431,58 @@ void main() {
           .equals(french.sidebarChatsTab);
       check(pages[NativeSheetRoutes.profile]?.title)
           .equals(french.profileTitle);
+      if (!readFirst) await read();
+      final open = harness.patches.lastWhere(
+        (patch) => patch.detailId == NativeSheetRoutes.profile,
+      );
+      check(open.title).equals(french.profileTitle);
       check(harness.profileUpdates.last['editProfileSheet'])
           .isA<Map<Object?, Object?>>()
           .has((copy) => copy['nameLabel'], 'nameLabel')
           .equals(french.name);
 
-      Iterable<PlatformNativeSheetItem> profileRows() => harness.patches
-          .expand(
-            (patch) => patch.detailId == NativeSheetRoutes.profile
-                ? [patch.sections]
-                : [
-                    for (final page
-                        in patch.detailSheets ??
-                            const <PlatformNativeSheetDetail>[])
-                      if (page.id == NativeSheetRoutes.profile) page.sections,
-                  ],
-          )
-          .last
-          .expand((section) => section.items);
-      if (!readFirst) {
-        // Its editors save every field, so the page still waits.
-        check(profileRows().map((row) => row.id))
-            .not((it) => it.contains('profile-name'));
-        await read();
-      }
-      check(profileRows().singleWhere((row) => row.id == 'profile-name').title)
-          .equals(french.name);
+      check(
+        open.sections
+            .expand((section) => section.items)
+            .singleWhere((row) => row.id == 'profile-name')
+            .title,
+      ).equals(french.name);
     });
   }
+
+  testWidgets('a profile that comes after the page stopped waiting is shown in '
+      'another language only with its editors', (tester) async {
+    final harness = await _pump(
+      tester,
+      cached: _profile(bio: 'Old'),
+      appOpener: true,
+    );
+    await _tapAvatar(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    harness.profiles.pending!.complete(_profile(bio: 'New'));
+    await tester.pump();
+    check(harness.profileUpdates).isEmpty();
+
+    await harness.container
+        .read(appLocaleProvider.notifier)
+        .setLocale(const Locale('fr'));
+    await tester.pump();
+    await tester.pump();
+
+    final page = harness.patches
+        .lastWhere((patch) => patch.detailId == NativeSheetRoutes.profileMenu)
+        .detailSheets!
+        .singleWhere((page) => page.id == NativeSheetRoutes.profile);
+    check(
+      page.sections
+          .expand((section) => section.items)
+          .singleWhere((row) => row.id == 'profile-about')
+          .subtitle,
+    ).equals('New');
+    check([for (final update in harness.profileUpdates) ?update['bio']])
+        .deepEquals(['New']);
+  });
 
   testWidgets('the Profile page offers no editor until the refresh lands, '
       'so none can save the cached copy', (tester) async {

@@ -87,6 +87,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_librechat_server_pages.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
+import 'native_profile_root.dart';
 import 'native_sheet_bridge.dart';
 import 'native_sheet_effort_row.dart';
 import '../../features/release_notes/data/release_links.dart';
@@ -340,30 +341,6 @@ Future<void> settleNativeAccountsDetail(NativeSheetProviderReader read) async {
   }
 }
 
-/// What the Settings sheet took as it opened besides its first page, in the
-/// language of the [AppLocalizations] given.
-typedef NativeProfileSheetPages =
-    ({
-      List<NativeSheetDetailConfig> details,
-      NativeEditProfileSheetConfig editors,
-    })
-    Function(AppLocalizations l10n);
-
-/// The native Settings root on screen and the account it was built for.
-final class _NativeProfileRoot {
-  const _NativeProfileRoot({
-    required this.account,
-    required this.pages,
-    required this.api,
-    required this.userId,
-  });
-
-  final NativeProfileRootAccount? account;
-  final NativeProfileSheetPages? pages;
-  final Object? api;
-  final String? userId;
-}
-
 @visibleForTesting
 ReasoningEffortPolicy nativeModelSelectorReasoningEffortPolicy(
   bool hydrated,
@@ -375,12 +352,15 @@ class NativeSheetHydrationService {
     final sheetEvents = NativeSheetBridge.instance.events.listen((event) {
       if (event is NativeSheetDismissed) {
         _appearanceDetailPresented = false;
+        _openPage = null;
+        _newLanguagePages = const {};
         // A Notifications load still on its way has no page left to fill,
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
+        if (_openPage == event.detailId) _openPage = null;
         stopFollowing(event.detailId);
       }
       _voiceSamples.handle(event);
@@ -415,7 +395,14 @@ class NativeSheetHydrationService {
   ProviderSubscription<bool>? _previewAllowed;
   var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
-  _NativeProfileRoot? _profileRoot;
+  NativeProfileRoot? _profileRoot;
+
+  /// The page open in the native sheet. An iPad shows it beside the first one.
+  String? _openPage;
+
+  /// The pages as a language chosen in the sheet has them, each until it was
+  /// open since.
+  Map<String, NativeSheetDetailConfig> _newLanguagePages = const {};
   final NativeSheetHydrationGeneration _notificationsHydration =
       NativeSheetHydrationGeneration();
   final NativeSheetHydrationGeneration _modelSelectorHydration =
@@ -435,7 +422,7 @@ class NativeSheetHydrationService {
     NativeProfileRootAccount? account, {
     NativeProfileSheetPages? pages,
   }) {
-    _profileRoot = _NativeProfileRoot(
+    _profileRoot = NativeProfileRoot(
       account: account,
       pages: pages,
       api: _ref.read(apiServiceProvider),
@@ -461,6 +448,10 @@ class NativeSheetHydrationService {
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return false;
     final pages = newLanguage ? root.pages?.call(l10n) : null;
+    if (pages?.profile case final profile?
+        when !await NativeSheetBridge.instance.updateProfile(profile)) {
+      return false;
+    }
     final applied = await _surface.applyDetailPatch(
       detailId: NativeSheetRoutes.profileMenu,
       title: nativeSettingsTitle(l10n),
@@ -486,6 +477,8 @@ class NativeSheetHydrationService {
     );
     if (applied && pages != null) {
       await NativeSheetBridge.instance.updateProfileEditors(pages.editors);
+      _newLanguagePages = {for (final page in pages.details) page.id: page};
+      if (_openPage case final open?) await _showInNewLanguage(open);
     }
     // The sheet is gone (or never took a root patch); stop rebuilding it.
     if (!applied && identical(_profileRoot, root)) _profileRoot = null;
@@ -929,12 +922,32 @@ class NativeSheetHydrationService {
   /// follow what a page shows: [hydrateDetail] alone can finish a change after
   /// the page has closed.
   Future<void> openDetail(String detailId) {
+    _openPage = detailId;
     if (detailId == NativeSheetRoutes.voice) {
       _voiceOnScreen = true;
     } else {
       _stopFollowingAutoSend();
     }
-    return hydrateDetail(detailId);
+    return _newLanguagePages.containsKey(detailId)
+        ? _showInNewLanguage(detailId)
+        : hydrateDetail(detailId);
+  }
+
+  /// Draws page [detailId] again after the language changed: as it was handed
+  /// over, unless that only says that it loads, and then as it fills in. What
+  /// is typed on it stays.
+  Future<void> _showInNewLanguage(String detailId) async {
+    final page = _newLanguagePages[detailId];
+    _newLanguagePages = {..._newLanguagePages}..remove(detailId);
+    if (page != null && !isNativeLoadingDetail(page)) {
+      await _surface.applyDetailPatch(
+        detailId: detailId,
+        title: page.title,
+        items: page.items,
+        sections: page.sections,
+      );
+    }
+    await hydrateDetail(detailId);
   }
 
   Future<void> hydrateDetail(String detailId) async {

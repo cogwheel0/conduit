@@ -5428,7 +5428,7 @@
   },
   "assistantSummarizePage": "Summarize page",
   "@assistantSummarizePage": {
-    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to the open chat, or to a new one when none is open, to summarize."
   },
   "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
   "@assistantScreenNotSent": {

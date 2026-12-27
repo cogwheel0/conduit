@@ -790,11 +790,26 @@ final class NativeSettingsSheet {
             .rememberProfileRoot(
               rootAccount,
               pages: (l10n) {
-                final profile =
-                    container.read(accountProfileProvider).value ??
-                    accountProfile;
+                final latest = container.read(accountProfileProvider).value;
+                final profile = latest?.id == accountProfile?.id
+                    ? latest ?? accountProfile
+                    : accountProfile;
                 final name = profile?.name.trim() ?? '';
                 return (
+                  // The sheet's editors save every field of the profile it
+                  // holds, so it takes the one its page shows.
+                  profile:
+                      profile == null || profilePending || !ref.context.mounted
+                      ? null
+                      : _nativeAccountProfileUser(
+                          ref,
+                          l10n: l10n,
+                          user: user,
+                          api: api,
+                          displayName: name.isEmpty ? displayName : name,
+                          initials: initial,
+                          accountProfile: profile,
+                        ),
                   details: buildSettingsRootDetails(
                     l10n,
                     container.read,
@@ -819,6 +834,7 @@ final class NativeSettingsSheet {
                 initials: initial,
                 user: user,
                 api: api,
+                openedIn: l10n,
                 onRead: () => profilePending = false,
               ),
             );
@@ -922,6 +938,7 @@ final class NativeSettingsSheet {
     required String initials,
     required dynamic user,
     required dynamic api,
+    required AppLocalizations openedIn,
     required VoidCallback onRead,
   }) async {
     if (!ref.context.mounted) return;
@@ -954,8 +971,10 @@ final class NativeSettingsSheet {
     if (fresh != null && fresh.id != shown.id) return;
     final bridge = NativeSheetBridge.instance;
     final profile = fresh ?? shown;
-    // The language may have changed in the sheet meanwhile.
-    final l10n = AppLocalizations.of(ref.context)!;
+    // The language may have changed in the sheet meanwhile. The opener's own
+    // context can lie above the app's localizations.
+    final app = NavigationService.context;
+    final l10n = (app == null ? null : AppLocalizations.of(app)) ?? openedIn;
     if (fresh != null && nativeProfileSheetFieldsDiffer(shown, fresh)) {
       final updated = await bridge.updateProfile(
         _nativeAccountProfileUser(
@@ -975,6 +994,7 @@ final class NativeSettingsSheet {
     onRead();
     await bridge.applyDetailPatch(
       detailId: NativeSheetRoutes.profile,
+      title: nativeProfileTitle(l10n),
       items: const [],
       clearSubtitle: true,
       sections: buildNativeProfileDetailSections(
