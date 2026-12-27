@@ -1141,8 +1141,9 @@ impl SidebarView {
         let text = match e {
             ChatListEvent::Failed {
                 action: ChatAction::Share,
+                error,
                 ..
-            } => l.desktop_share_failed(),
+            } => words::failed_or_not_reached(error, l.desktop_share_failed(), &l),
             // A fixed sentence; the reason goes to the log.
             ChatListEvent::Failed { action, error, .. } => {
                 log::warn!("chat change {action:?} failed: {error}");
