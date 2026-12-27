@@ -1812,7 +1812,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
                   title: conversation.title.isEmpty
-                      ? 'Chat'
+                      ? l10n.untitled
                       : conversation.title,
                   pinned: conversation.pinned,
                   selected: false,
