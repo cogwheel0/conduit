@@ -7,13 +7,16 @@ mermaid.RenderScene layOutMermaid(
   required mermaid.TextMeasurer measurer,
   required bool dark,
 }) {
+  final type = mermaid.detectDiagramType(code);
   final scene = mermaid.Mermaid(
-    measurer: measurer,
+    measurer: type == mermaid.DiagramType.kanban
+        ? _CardMeasurer(measurer)
+        : measurer,
     theme: dark
         ? mermaid.MermaidTheme.darkTheme
         : mermaid.MermaidTheme.defaultTheme,
   ).render(code);
-  if (mermaid.detectDiagramType(code) != mermaid.DiagramType.er) return scene;
+  if (type != mermaid.DiagramType.er) return scene;
   return mermaid.RenderScene(
     size: scene.size,
     background: scene.background,
@@ -21,6 +24,27 @@ mermaid.RenderScene layOutMermaid(
       for (final node in scene.nodes)
         node is mermaid.SceneGroup ? _table(node) : node,
     ],
+  );
+}
+
+/// The engine measures a Kanban card's words in the card's whole width, and
+/// gives them that less its margins.
+final class _CardMeasurer implements mermaid.TextMeasurer {
+  const _CardMeasurer(this._measurer);
+
+  static const double _card = 185, _margins = 20;
+
+  final mermaid.TextMeasurer _measurer;
+
+  @override
+  mermaid.Size measure(
+    String text,
+    mermaid.TextStyleSpec style, {
+    double? maxWidth,
+  }) => _measurer.measure(
+    text,
+    style,
+    maxWidth: maxWidth == _card ? _card - _margins : maxWidth,
   );
 }
 
@@ -33,19 +57,15 @@ const double _nameRoom = 6;
 /// its first row, or at the top where it has none, and a cell's text against the
 /// next column. Its release 0.5.0 has this right.
 mermaid.SceneGroup _table(mermaid.SceneGroup group) {
-  if (group.children case [
-    mermaid.SceneShape(geometry: mermaid.RectGeometry(:final rect)),
-    final mermaid.SceneText name,
-    ...final rows,
-  ]) {
-    final (bottom, height) = switch (rows.firstOrNull) {
-      mermaid.SceneShape(geometry: mermaid.RectGeometry(rect: final row)) => (
-        row.top,
-        name.bounds.height - _nameRoom,
-      ),
-      // No rows, or the words on a line, which stay where they are.
-      _ => (rect.bottom, name.bounds.height),
-    };
+  if (group.children
+      case [final box, final mermaid.SceneText name, ...final rows]
+      when box is! mermaid.SceneText) {
+    // By their bounds: drawn by hand, a shape is a group of strokes.
+    final rect = mermaid.sceneBounds([box])!;
+    final row = rows.isEmpty ? null : mermaid.sceneBounds([rows.first]);
+    // No rows, or the words on a line, which stay where they are.
+    final bottom = row?.top ?? rect.bottom;
+    final height = name.bounds.height - (row == null ? 0 : _nameRoom);
     return mermaid.SceneGroup(
       id: group.id,
       semanticLabel: group.semanticLabel,
