@@ -156,6 +156,23 @@ _DetailsOpener? _parseDetailsOpener(String content, int start) {
   );
 }
 
+/// The section that a `<details` tag at [start] of [content] opens: its type, in
+/// lower case, its attributes, and where the tag ends, which is the end of
+/// [content] for one that was cut off. Null for a tag of another kind.
+({String type, Map<String, String> attributes, int end})? semanticDetailsAt(
+  String content,
+  int start,
+) {
+  final opener = _parseDetailsOpener(content, start);
+  return opener == null || !opener.isSemantic
+      ? null
+      : (
+          type: opener.attributes['type']!.toLowerCase(),
+          attributes: opener.attributes,
+          end: opener.end,
+        );
+}
+
 /// The next `<details` opener at or after [from], semantic or not.
 _DetailsOpener? _nextDetailsOpener(String content, int from) {
   // Lazily walk the case-insensitive hint so each call costs only the distance
