@@ -114,6 +114,49 @@ void main() {
     expect(status.serverSource, isNull);
   });
 
+  test('whisper with an English-only model listens in English, whatever '
+      'language is chosen', () async {
+    final whisper = _Whisper();
+    final voice = VoiceService(runtime.container, local: whisper);
+    final dictation = DictationService(runtime.container, voice: voice);
+    addTearDown(() async {
+      await voice.save(const VoiceSettingsEdit(sttEngine: 'server'));
+      await settings().setSttLanguageCode('de');
+      await settings().setSttPreference(SttPreference.serverOnly);
+    });
+    await settings().setSttPreference(SttPreference.serverOnly);
+    for (final (engine, model, chosen, language) in [
+      ('local', 'base.en', null, 'en'),
+      ('local', 'base.en', 'de', 'en'),
+      ('local', 'base', null, null),
+      ('local', 'base', 'de', 'de'),
+      // Not whisper's to say, though its model is there.
+      ('server', 'base.en', null, null),
+      ('server', 'base.en', 'de', 'de'),
+    ]) {
+      final what = '$engine, $model, chosen: $chosen';
+      await voice.save(VoiceSettingsEdit(sttEngine: engine, localModel: model));
+      await settings().setSttLanguageCode(chosen);
+      final status = await dictation.status(DictationTarget(modelId: modelId));
+      expect(status.language, language, reason: what);
+      if (engine != 'local') continue;
+      await dictation.transcribe(
+        pcm16Wav(pcm(0.5)),
+        contentType: 'audio/wav',
+        engine: engine,
+      );
+      expect(whisper.told.removeLast(), language, reason: what);
+    }
+
+    // This computer's own recognizer has the language chosen, too.
+    await voice.save(
+      const VoiceSettingsEdit(sttEngine: 'local', localModel: 'base.en'),
+    );
+    await settings().setSttPreference(SttPreference.deviceOnly);
+    final status = await dictation.status(DictationTarget(modelId: modelId));
+    expect((status.engine, status.language), ('device', 'de'));
+  });
+
   test('a Direct chat transcribes through its Voice Provider', () async {
     await settings().setDirectVoiceProvider(
       DirectVoiceProviderSettings(
@@ -841,5 +884,52 @@ final class _DeviceTranscriber extends LocalTranscriber {
     }
     heard.add(wav);
     return 'Words said here.';
+  }
+}
+
+/// Whisper with its models downloaded, which keeps what language it is told.
+final class _Whisper extends LocalTranscriber {
+  final List<String?> told = [];
+
+  @override
+  bool get available => true;
+
+  @override
+  List<LocalSpeechModel> get models => const [
+    LocalSpeechModel(id: 'base', name: 'Base', sizeBytes: 1),
+    LocalSpeechModel(
+      id: 'base.en',
+      name: 'Base (English)',
+      sizeBytes: 1,
+      englishOnly: true,
+    ),
+  ];
+
+  @override
+  bool isDownloaded(String modelId) => true;
+
+  @override
+  int? receivedBytes(String modelId) => null;
+
+  @override
+  Future<void> download(
+    String modelId, {
+    required void Function() onProgress,
+  }) => throw UnimplementedError();
+
+  @override
+  void delete(String modelId) => throw UnimplementedError();
+
+  @override
+  void unload() {}
+
+  @override
+  Future<String> transcribe(
+    String modelId,
+    Uint8List wav, {
+    String? language,
+  }) async {
+    told.add(language);
+    return 'Herons.';
   }
 }
