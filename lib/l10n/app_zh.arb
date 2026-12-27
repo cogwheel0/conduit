@@ -4703,7 +4703,7 @@
   "accountsRemoveAddress": "移除地址",
   "accountsRemoveAddressMessage": "Conduit 将不再尝试此地址。你的账户将保持登录状态。",
   "accountsAddressConfirmTitle": "要检查此地址吗？",
-  "accountsAddressConfirmMessage": "为确认 {host} 就是这台服务器，Conduit 会向它发送此设备上为该服务器保存的内容：账户的会话，以及该地址的自定义标头和客户端证书（如果有）。仅在你信任此地址时继续。",
+  "accountsAddressConfirmMessage": "为确认 {host} 就是这台服务器，Conduit 会向它发送以下各项中此设备上为该服务器保存的内容：账户的会话，以及该地址的自定义标头和客户端证书。仅在你信任此地址时继续。",
   "accountsAddressConfirmAction": "检查地址",
   "serverHttpsOfferTitle": "使用 https？",
   "serverHttpsOfferMessage": "此服务器通过 {address} 响应。只有使用该地址才能发送消息和显示图片，并且你的登录信息会加密传输。",

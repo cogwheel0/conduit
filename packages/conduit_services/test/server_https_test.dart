@@ -139,6 +139,19 @@ void main() {
     check(signedIn.isAuthenticated).isTrue();
   });
 
+  test('at a port of its own, too', () async {
+    final account = await add('$http:8080');
+    final asked = await servers.signInHttps(
+      SignInHttpsRequest(accountId: account.id, ldap: false),
+    );
+    check(asked.address).equals('$https:8080');
+    final moved = await servers.useHttps(
+      ServerUseHttpsRequest(accountId: account.id, address: asked.address),
+    );
+    check(moved.outcome).equals(ServerAddressChangeOutcome.done);
+    check(await urls()).deepEquals(['$https:8080']);
+  });
+
   test(
     'a server added at https joins the one saved with http, which moves',
     () async {

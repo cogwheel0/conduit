@@ -4703,7 +4703,7 @@
   "accountsRemoveAddress": "Eliminar dirección",
   "accountsRemoveAddressMessage": "Conduit dejará de probar esta dirección. Tus cuentas seguirán con la sesión iniciada.",
   "accountsAddressConfirmTitle": "¿Comprobar esta dirección?",
-  "accountsAddressConfirmMessage": "Para comprobar que {host} es este servidor, Conduit le envía lo que hay guardado aquí para el servidor: la sesión de una cuenta y, si los hay, los encabezados personalizados y el certificado de cliente de su dirección. Continúa solo si confías en esta dirección.",
+  "accountsAddressConfirmMessage": "Para comprobar que {host} es este servidor, Conduit le envía lo que haya de esto guardado aquí para el servidor: la sesión de una cuenta y los encabezados personalizados y el certificado de cliente de su dirección. Continúa solo si confías en esta dirección.",
   "accountsAddressConfirmAction": "Comprobar dirección",
   "serverHttpsOfferTitle": "¿Usar https?",
   "serverHttpsOfferMessage": "Este servidor responde en {address}. Solo ahí se pueden enviar mensajes y mostrar imágenes, y tu inicio de sesión viaja cifrado.",
