@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::IconButton;
 use conduit_components::window::{TOOLBAR_HEIGHT, drag_region};
@@ -637,13 +638,13 @@ impl SidePane {
                 Some(web) => inline_web_fill(web),
                 None => div()
                     .id("side-pane-refused")
-                    .role(Role::Status)
                     .size_full()
                     .p(px(20.))
                     .text_size(px(m.body))
                     .text_color(r.text_subtle)
                     .when(self.refused.is_some(), |d| {
-                        d.child(SharedString::from(l10n.desktop_embed_load_failed()))
+                        d.role(Role::Status)
+                            .says(SharedString::from(l10n.desktop_embed_load_failed()))
                     })
                     .into_any_element(),
             },
@@ -685,7 +686,7 @@ impl SidePane {
                 .pb(px(6.))
                 .text_size(px(m.small))
                 .text_color(r.danger)
-                .child(SharedString::from(l10n.desktop_preview_save_failed()))
+                .says(SharedString::from(l10n.desktop_preview_save_failed()))
         });
 
         // The leading edge: drag to resize, double-click for the default

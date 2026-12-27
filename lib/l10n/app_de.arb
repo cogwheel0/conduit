@@ -183,7 +183,6 @@
   "apiUnavailable": "API-Dienst nicht verfügbar",
   "unableToLoadImage": "Bild kann nicht geladen werden",
   "notAnImageFile": "Keine Bilddatei: {fileName}",
-  "failedToLoadImage": "Bild konnte nicht geladen werden: {error}",
   "invalidDataUrl": "Ungültiges Data-URL-Format",
   "failedToDecodeImage": "Bild konnte nicht decodiert werden",
   "invalidImageFormat": "Ungültiges Bildformat",
@@ -867,15 +866,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -958,6 +948,8 @@
   "voiceInputUnavailable": "Spracheingabe nicht verfügbar",
   "failedToStartDictation": "Diktat konnte nicht gestartet werden",
   "noteNotFound": "Notiz nicht gefunden",
+  "noteNotOnDevice": "Diese Notiz ist noch nicht auf diesem Gerät. Stelle eine Verbindung her, um sie zu öffnen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Unbenannt",
   "today": "Heute",
   "yesterday": "Gestern",
@@ -1183,6 +1175,9 @@
   "recordingFailed": "Aufnahme fehlgeschlagen",
   "removeFileConfirm": "Diese Datei aus der Notiz entfernen?",
   "fileRemoved": "Datei entfernt",
+  "noteSaveFailed": "Diese Notiz konnte nicht gespeichert werden. Dein Text ist noch hier. Lass die Notiz geöffnet und versuche es erneut.",
+  "noteRefreshFailed": "Die Notiz konnte nicht aktualisiert werden.",
+  "noteFileRemoveFailed": "Die Datei konnte nicht entfernt werden.",
   "playAudio": "Audio abspielen",
   "removeFile": "Datei entfernen",
   "audioFileType": "Audio",

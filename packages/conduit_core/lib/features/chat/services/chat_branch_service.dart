@@ -483,8 +483,11 @@ final class ChatBranchService {
         );
         throw ChatBranchException(
           ChatBranchFailure.offline,
-          // One the server refused waits for nothing.
-          notReached: waiting.isNotEmpty,
+          // One the server refused waits for nothing, whatever else of the
+          // chat does.
+          notReached: waiting.any(
+            (op) => op.kind == OutboxKind.updateChat.name,
+          ),
         );
       }
       _requireOwner();

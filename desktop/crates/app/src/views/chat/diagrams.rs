@@ -41,6 +41,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
 use conduit_components::views::focus::{ControlExt as _, Ring};
@@ -1292,7 +1293,7 @@ pub fn diagram_block(
             .text_size(px(small))
             .text_color(r.text_subtle)
             .child(icon(IconName::TriangleAlert, 13., r.text_subtle))
-            .child(SharedString::from(match kind {
+            .says(SharedString::from(match kind {
                 DiagramKind::Mermaid => l10n.desktop_diagram_failed(),
                 DiagramKind::Chart => l10n.desktop_chart_failed(),
             }))

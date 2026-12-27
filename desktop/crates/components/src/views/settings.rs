@@ -1,6 +1,7 @@
 //! The Settings window: a sidebar of tabs beside a grouped form, the System
 //! Settings layout. Plus the pieces of the Appearance and Accounts tabs.
 
+use crate::announce::Says as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, Hsla, MouseButton, Role, SharedString, Stateful,
@@ -381,7 +382,7 @@ impl RenderOnce for SettingsWindow {
                         .py(px(6.))
                         .text_size(px(13.))
                         .text_color(r.text_faint)
-                        .child(text),
+                        .says(text),
                 )
             })
             .children(self.tabs.iter().enumerate().map(|(i, tab)| {

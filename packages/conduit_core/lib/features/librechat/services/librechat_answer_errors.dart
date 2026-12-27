@@ -5,7 +5,9 @@ import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show tailscaleAlwaysRefusalMessage;
 
@@ -49,6 +51,16 @@ ChatMessageError libreChatAnswerError(
     type: error.code,
   );
 }
+
+/// Whether [error] says that the LibreChat server was not reached, as
+/// [gotNoAnswer] says it of a request to Open WebUI: a request held back for
+/// Tailscale is not that either.
+bool libreChatNotReached(Object error) =>
+    error is LibreChatApiException &&
+    tailscaleRefusalIn(error) == null &&
+    (error.reason == AnswerErrorCode.unreachable ||
+        error.reason == AnswerErrorCode.timedOut ||
+        const {502, 503, 504}.contains(error.statusCode));
 
 /// What a refusal of LibreChat's says as text alone, without what its request
 /// carried: [LibreChatApiException.message] can quote any of it.

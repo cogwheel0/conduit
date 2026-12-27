@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::theme::{mono_font, with_alpha};
 use conduit_components::views::kit::{Button, heading};
 use conduit_protocol::{
@@ -434,7 +435,7 @@ fn note(id: &'static str, text: String, cx: &App) -> AnyElement {
         .py(px(6.))
         .text_size(px(t.metrics.control))
         .text_color(t.roles.text_subtle)
-        .child(SharedString::from(text))
+        .says(SharedString::from(text))
         .into_any_element()
 }
 

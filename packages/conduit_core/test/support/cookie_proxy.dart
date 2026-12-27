@@ -36,6 +36,14 @@ final class CookieProxy {
   /// The tokens of all requests, as they arrived.
   final tokens = <String>{};
 
+  /// Every request as it arrived: its path, the token and the cookie it
+  /// carried, and the account whose client was asked ([askedBy]).
+  final received =
+      <({String path, String? token, String? cookie, String? account})>[];
+
+  /// The header in which a test names the account whose client it asks.
+  static const askedBy = 'x-asked-by';
+
   int get port => _http.port;
 
   String get url => 'http://127.0.0.1:${_http.port}';
@@ -61,6 +69,14 @@ final class CookieProxy {
     (cookiesFor[request.uri.path] ??= []).add(
       request.headers.value(HttpHeaders.cookieHeader),
     );
+    received.add((
+      path: request.uri.path,
+      token: request.headers
+          .value(HttpHeaders.authorizationHeader)
+          ?.replaceFirst('Bearer ', ''),
+      cookie: request.headers.value(HttpHeaders.cookieHeader),
+      account: request.headers.value(askedBy),
+    ));
     await hooks.remove('${request.method} ${request.uri.path}')?.call();
     if (request.uri.path == unanswered) {
       request.response.statusCode = HttpStatus.badGateway;

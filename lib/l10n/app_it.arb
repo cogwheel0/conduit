@@ -183,7 +183,6 @@
   "apiUnavailable": "Servizio API non disponibile",
   "unableToLoadImage": "Impossibile caricare l'immagine",
   "notAnImageFile": "Non è un file immagine: {fileName}",
-  "failedToLoadImage": "Impossibile caricare l'immagine: {error}",
   "invalidDataUrl": "Formato data URL non valido",
   "failedToDecodeImage": "Impossibile decodificare l'immagine",
   "invalidImageFormat": "Formato immagine non valido",
@@ -865,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -956,6 +946,8 @@
   "voiceInputUnavailable": "Input vocale non disponibile",
   "failedToStartDictation": "Impossibile avviare la dettatura",
   "noteNotFound": "Nota non trovata",
+  "noteNotOnDevice": "Questa nota non è ancora su questo dispositivo. Connettiti per aprirla.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Senza titolo",
   "today": "Oggi",
   "yesterday": "Ieri",
@@ -1181,6 +1173,9 @@
   "recordingFailed": "Registrazione fallita",
   "removeFileConfirm": "Rimuovere questo file dalla nota?",
   "fileRemoved": "File rimosso",
+  "noteSaveFailed": "Impossibile salvare questa nota. Il tuo testo è ancora qui. Tieni aperta la nota e riprova.",
+  "noteRefreshFailed": "Impossibile aggiornare la nota.",
+  "noteFileRemoveFailed": "Impossibile rimuovere il file.",
   "playAudio": "Riproduci audio",
   "removeFile": "Rimuovi file",
   "audioFileType": "Audio",

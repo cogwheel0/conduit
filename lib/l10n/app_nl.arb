@@ -183,7 +183,6 @@
   "apiUnavailable": "API-service niet beschikbaar",
   "unableToLoadImage": "Kan afbeelding niet laden",
   "notAnImageFile": "Geen afbeeldingsbestand: {fileName}",
-  "failedToLoadImage": "Kan afbeelding niet laden: {error}",
   "invalidDataUrl": "Ongeldig data-URL-formaat",
   "failedToDecodeImage": "Kan afbeelding niet decoderen",
   "invalidImageFormat": "Ongeldig afbeeldingsformaat",
@@ -865,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -956,6 +946,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",
@@ -1180,6 +1172,9 @@
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
+  "noteSaveFailed": "Kan deze notitie niet opslaan. Je tekst staat hier nog. Houd de notitie open en probeer het opnieuw.",
+  "noteRefreshFailed": "Kan de notitie niet vernieuwen.",
+  "noteFileRemoveFailed": "Kan het bestand niet verwijderen.",
   "playAudio": "Audio afspelen",
   "removeFile": "Bestand verwijderen",
   "audioFileType": "Audio",
