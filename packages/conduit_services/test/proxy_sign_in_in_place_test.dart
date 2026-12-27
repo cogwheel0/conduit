@@ -17,21 +17,30 @@ import 'support/fake_owui_auth_server.dart';
 
 final class _Engine extends SyncEngine {
   final asked = <String>[];
-  final drained = Completer<void>();
+  final _waits = <String, Completer<void>>{};
+
+  /// Completes once [what] is among [asked].
+  Future<void> isAsked(String what) => asked.contains(what)
+      ? Future.value()
+      : (_waits[what] ??= Completer<void>()).future;
+
+  void _record(String what) {
+    asked.add(what);
+    _waits.remove(what)?.complete();
+  }
 
   @override
   SyncStatus build() => const SyncStatus();
 
   @override
   Future<PullResult?> requestPull({required String reason}) async {
-    asked.add('pull:$reason');
+    _record('pull:$reason');
     return null;
   }
 
   @override
   Future<void> drainNow() async {
-    asked.add('drain-now');
-    if (!drained.isCompleted) drained.complete();
+    _record('drain-now');
   }
 }
 
@@ -86,6 +95,8 @@ void main() {
         ),
       );
       expect((await renew('first')).proxyAsks, isFalse);
+      // The sign-in's own pull comes when the account's store is open.
+      await engine.isAsked('pull:account-certified');
 
       owui
         ..proxyRefuses = true
@@ -126,7 +137,8 @@ void main() {
       final renewed = await renew('renewed');
       expect(renewed.proxyAsks, isFalse);
       expect(renewed.isAuthenticated, isTrue);
-      await engine.drained.future;
+      await engine.isAsked('drain-now');
+      await engine.isAsked('pull:proxy-let-through');
       expect(
         engine.asked,
         unorderedEquals(['drain-now', 'pull:proxy-let-through']),

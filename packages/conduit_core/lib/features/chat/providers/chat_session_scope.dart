@@ -230,7 +230,9 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   selectedToolIdsProvider.overrideWith(SelectedToolIds.new),
   selectedFilterIdsProvider.overrideWith(SelectedFilterIds.new),
   selectedTerminalIdProvider.overrideWith(SelectedTerminalId.new),
-  contextAttachmentsProvider.overrideWith(ContextAttachmentsNotifier.new),
+  contextAttachmentsProvider.overrideWith(
+    () => ContextAttachmentsNotifier(followsChats: false),
+  ),
   attachedFilesProvider.overrideWith(
     () => AttachedFilesNotifier(followsChats: false),
   ),

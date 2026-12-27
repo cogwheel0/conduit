@@ -1210,9 +1210,15 @@ void main() {
       test('a $what agreed to takes the chat along and goes out', () async {
         final server = _Server();
         final container = await opened(server);
+        final notes = container.read(contextAttachmentsProvider.notifier)
+          ..addNote(noteId: 'pier', displayName: 'Pier notes');
         final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
         await start(container, yes);
         await server.completed.future;
+        // What the box holds goes with a new question, once.
+        final asks = what != 'regenerated answer';
+        check('${server.completions.single}'.contains('pier')).equals(asks);
+        check(notes.everywhere.isEmpty).equals(asks);
         check([
           for (final message in server.completions.single['messages'] as List)
             (message as Map)['content'],

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';

@@ -121,7 +121,7 @@ final class AccountsService {
             previous.kind == backend.PrimaryAccountKind.libreChat &&
             previous.id != null &&
             previous != next) {
-          _container.read(contextAttachmentsProvider.notifier).clear();
+          _container.read(contextAttachmentsProvider.notifier).clearEverywhere();
         }
         _announceSoon();
       }),
