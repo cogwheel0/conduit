@@ -118,7 +118,6 @@ const formulaMacros = {
   plim: '\\operatorname*{plim}',
   plusmn: '\\pm',
   pounds: '£',
-  providecommand: '\\newcommand',
   R: '\\mathbb{R}',
   rang: '\\rangle',
   Rarr: '\\Rightarrow',
@@ -224,6 +223,30 @@ document.addEventListener('DOMContentLoaded', () => {
     return font.delimiters[code];
   };
 
+  // \providecommand is a \newcommand that leaves a name that is taken alone.
+  const { MapHandler, Token, newcommand } = window.MathJax._.input.tex;
+  const { NewCommand } = newcommand.NewcommandMethods.default;
+  const { NewcommandUtil } = newcommand.NewcommandUtil;
+  const provide = (parser, name) => {
+    const start = parser.i;
+    const command = NewcommandUtil.GetCsNameArgument(parser, name);
+    const { handlers } = parser.configuration;
+    if (
+      !handlers.get('macro').lookup(command) &&
+      !handlers.get('delimiter').lookup(`\\${command}`)
+    ) {
+      parser.i = start;
+      NewCommand(parser, name);
+      return;
+    }
+    NewcommandUtil.GetArgCount(parser, name);
+    parser.GetBrackets(name);
+    parser.GetArgument(name);
+    parser.Push(parser.itemFactory.create('null'));
+  };
+  MapHandler.MapHandler.getMap('Newcommand-macros')
+    .add('providecommand', new Token.Macro('providecommand', provide));
+
   // What a formula defines (a command, a colour, a label) holds for it alone,
   // as in KaTeX. A renderer of its own is slow, so only such a formula gets one.
   const defines =
@@ -242,7 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const svg = defining
       ? own().math2SVG(math, type, options)
       : draw(math, type, options);
-    return pointsNowhere(svg) ? svg : '';
+    return svg && pointsNowhere(svg) ? inOnePicture(svg) : '';
   };
 });
 
@@ -257,4 +280,64 @@ function pointsNowhere(svg) {
     !/ style="[^"]*(?:\(|\\|@|&)/i.test(drawn) &&
     colors.every(([, color]) => /^(?:#[\da-f]{3,8}|[a-z]+)$/i.test(color))
   );
+}
+
+// The app's painter knows no picture within a picture, and MathJax makes one of
+// the middle of a tall bracket or a long arrow, and two of a formula with a
+// number beside it. Nor does it have MathJax's style sheet, which says how a
+// table's lines are drawn. Both become part of the picture itself.
+function inOnePicture(svg) {
+  const [, root, rest] = svg.match(/^<svg ([^>]*)>(.*)$/s);
+  const read = (attributes, name) =>
+    (attributes.match(new RegExp(`(?:^| )${name}="([^"]*)"`)) || [])[1];
+  // A formula with a number is as wide as its page, but at least this (in ex).
+  const [, least] = root.match(/min-width: ([\d.]+)ex/) || [];
+  let sized = root;
+  let cuts = 0;
+  const inner = /<svg ([^>]*)>((?:(?!<\/?svg\b).)*)<\/svg>/gs;
+  const part = (_, attributes, content) => {
+    const [left, top, width, height] = read(attributes, 'viewBox')
+      .split(' ')
+      .map(Number);
+    const numbers = attributes.includes('data-labels');
+    if (numbers || attributes.includes('data-table')) {
+      const page = (least * height) / parseFloat(read(root, 'height'));
+      sized = root.replace(
+        'width="100%"',
+        `width="${least}ex" viewBox="0 ${top} ${page} ${height}"`,
+      );
+      // The numbers stand at the right, the formula in the middle.
+      const x = numbers ? page - left - width : (page - width) / 2 - left;
+      return `<g transform="translate(${x},0)">${content}</g>`;
+    }
+    const x = read(attributes, 'x') - left;
+    const y = read(attributes, 'y') - top;
+    const id = `cut-${++cuts}`;
+    return (
+      `<clipPath id="${id}"><rect x="${left}" y="${top}" ` +
+      `width="${width}" height="${height}"></rect></clipPath>` +
+      `<g transform="translate(${x},${y})">` +
+      `<g clip-path="url(#${id})">${content}</g></g>`
+    );
+  };
+  // An attribute can hold the formula's source, and with it a "<svg".
+  let parts = rest.replace(
+    /<\w+(?: [\w:-]+="[^"]*")*/g,
+    (tag) => `<${tag.slice(1).replace(/</g, '&lt;')}`,
+  );
+  // From the inside out: a bracket can stand in a formula with a number.
+  for (let before; before !== parts; ) {
+    before = parts;
+    parts = parts.replace(inner, part);
+  }
+  const lined = parts.replace(
+    /<(?:line data-line|rect data-frame)="\w+" class="mjx-(\w+)"/g,
+    (line, look) =>
+      `${line} fill="none" stroke-width="70"` +
+      ({
+        dashed: ' stroke-dasharray="140"',
+        dotted: ' stroke-linecap="round" stroke-dasharray="0,140"',
+      }[look] || ''),
+  );
+  return `<svg ${sized}>${lined}`;
 }

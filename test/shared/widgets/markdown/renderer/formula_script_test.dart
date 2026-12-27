@@ -187,6 +187,33 @@ void main() {
     expect(shapes(15), contains('merror'));
   });
 
+  test('providecommand defines a name that is free, and leaves one that is '
+      'not', () {
+    const same = {
+      // The app's own, MathJax's, a delimiter, and the formula's.
+      r'\providecommand{\R}{r}\R': r'\R',
+      r'\providecommand\alpha{r}\alpha': r'\alpha',
+      r'\providecommand{\frac}[2][z]{#1#2}\frac{a}{b}': r'\frac{a}{b}',
+      r'\providecommand{\langle}{r}\langle': r'\langle',
+      r'\newcommand{\foo}{y}\providecommand{\foo}{r}\foo': 'y',
+      r'\providecommand{\foo}{y}\providecommand{\foo}{r}\foo': 'y',
+      // Free, also after a formula that defined it.
+      r'\providecommand{\foo}{r}\foo': 'r',
+      r'\providecommand{\foo}[2][z]{#1#2}\foo{b}\foo[a]{b}': 'zbab',
+    };
+    final drawn = _draw([...same.keys, ...same.values]);
+    if (drawn == null) return;
+    Iterable<String?> letters(int index) =>
+        RegExp('data-c="([^"]*)"')
+            .allMatches(drawn[index].svg)
+            .map((letter) => letter[1]);
+    for (final (index, tex) in same.keys.indexed) {
+      expect(drawn[index].svg, isNot(contains('merror')), reason: tex);
+      expect(letters(index), isNotEmpty, reason: tex);
+      expect(letters(index), letters(same.length + index), reason: tex);
+    }
+  });
+
   test('no picture holds a link, an address or a style of the formula', () {
     const formulas = [
       r'\href{https://a.test}{x}',
@@ -233,6 +260,37 @@ void main() {
     }
     expect(drawn.last.svg, startsWith('<svg'));
     expect(drawn.last.svg, isNot(contains('merror')));
+  });
+
+  test('a formula is one picture of a size of its own, a table\'s lines with '
+      'their look', () {
+    const formulas = {
+      // The middle of a tall bracket, a brace and a long arrow.
+      r'\left(\begin{matrix}1\\2\\3\\4\\5\\6\end{matrix}\right)': 'clip-path="',
+      r'\overbrace{x+y+z+w}^{n}': 'clip-path="',
+      r'A \xrightarrow{abcdef} B': 'clip-path="',
+      r'x = y \tag{7}': 'ex" viewBox="0 ',
+      // Its source goes into the picture's attributes as it is.
+      r'x \tag{<svg a}': 'ex" viewBox="0 ',
+      r'\begin{align}x &= y \tag{1}\\ z &= w \tag{2}\end{align}':
+          'ex" viewBox="0 ',
+      r'\left(\begin{matrix}1\\2\\3\\4\\5\end{matrix}\right) \tag{1}':
+          'clip-path="',
+      r'\begin{array}{|c|c|}\hline a & b\\ \hline c & d\\ \hline\end{array}':
+          '<rect data-frame="true" class="mjx-solid" fill="none" '
+          'stroke-width="70"',
+      r'\begin{array}{c:c}a & b\end{array}': 'stroke-dasharray="140"',
+    };
+    final drawn = _draw([...formulas.keys]);
+    if (drawn == null) return;
+    for (final (index, MapEntry(key: tex, value: part))
+        in formulas.entries.indexed) {
+      final svg = drawn[index].svg;
+      expect(svg, contains(part), reason: tex);
+      expect('<svg'.allMatches(svg), hasLength(1), reason: tex);
+      expect('</svg>'.allMatches(svg), hasLength(1), reason: tex);
+      expect(svg, isNot(contains('width="100%"')), reason: tex);
+    }
   });
 
   test('the font parts are the pinned ones, and all of them ship', () {
