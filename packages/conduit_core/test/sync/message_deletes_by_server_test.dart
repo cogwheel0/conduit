@@ -2,12 +2,18 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -31,6 +37,21 @@ abstract class _Server implements HttpClientAdapter {
   /// Runs ahead of the first delete of a message.
   void Function()? beforeDelete;
 
+  /// Runs once the first delete of a message is done.
+  void Function()? afterDelete;
+
+  /// Whether the chat can't be read any more once it was saved.
+  bool readFails = false;
+
+  /// Runs whenever it is asked for its version.
+  void Function()? asked;
+
+  /// The messages it was asked to delete, in order.
+  final deletes = <String>[];
+
+  /// How many deletes of a message it takes before it fails.
+  int? failsAfter;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -41,7 +62,10 @@ abstract class _Server implements HttpClientAdapter {
     Object? body;
     switch ((options.method, options.path.split('/'))) {
       case (_, ['', 'api', 'config']):
+        asked?.call();
         body = {'version': ?version};
+      case ('GET', [..., 'chats', _]) when readFails && saves.isNotEmpty:
+        status = 500;
       case ('GET', [..., 'chats', _]):
         body = {'id': 'chat', 'user_id': 'heron', 'chat': chat};
       case ('POST', [..., 'chats', _]):
@@ -50,12 +74,22 @@ abstract class _Server implements HttpClientAdapter {
         save(_copy(sent));
         body = {'id': 'chat', 'user_id': 'heron', 'chat': chat};
       case ('DELETE', [..., 'messages', final id]):
+        deletes.add(id);
         beforeDelete?.call();
         beforeDelete = null;
+        if (failsAfter case final left?) {
+          failsAfter = left - 1;
+          if (left <= 0) {
+            status = 500;
+            break;
+          }
+        }
         if (!delete(id)) {
           status = 405;
           body = {'detail': 'Method Not Allowed'};
         }
+        afterDelete?.call();
+        afterDelete = null;
       default:
         throw StateError('${options.method} ${options.path}');
     }
@@ -143,6 +177,27 @@ _Json _chat(Map<String, String?> parents, String end) => {
   },
 };
 
+class _Shown extends ChatMessagesNotifier {
+  _Shown(this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  List<ChatMessage> build() => messages;
+
+  @override
+  void setMessages(List<ChatMessage> messages) => state = messages;
+}
+
+class _Open extends ActiveConversationNotifier {
+  _Open(this.conversation);
+
+  final Conversation conversation;
+
+  @override
+  Conversation? build() => conversation;
+}
+
 /// Deleting an answer takes nothing else along on any server Conduit talks to,
 /// and leaves one whole tree there.
 void main() {
@@ -157,7 +212,7 @@ void main() {
     'replaces it and does not say its version': (chat) => _Replaces(null, chat),
   };
 
-  Future<void> delete(_Server server, List<String> ids) async {
+  ApiService apiOf(_Server server) {
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'heron',
@@ -168,11 +223,13 @@ void main() {
       authToken: 'synthetic-token',
     )..dio.httpClientAdapter = server;
     addTearDown(api.dispose);
-    await ApiSyncApiClient(
-      api,
-      ownsDatabase: (_) => true,
-    ).deleteChatMessages('chat', ids);
+    return api;
   }
+
+  Future<void> delete(_Server server, List<String> ids) => ApiSyncApiClient(
+    apiOf(server),
+    ownsDatabase: (_) => true,
+  ).deleteChatMessages('chat', ids);
 
   Map<String, _Json> messagesOf(_Server server) => {
     for (final MapEntry(:key, :value)
@@ -314,4 +371,218 @@ void main() {
     check(sent.keys).deepEquals(['messages']);
     check((sent['messages'] as Map).keys).deepEquals(['u2']);
   });
+
+  const tools = {
+    'u1': null,
+    'a1': 'u1',
+    'u2': 'a1',
+    'a2': 'u2',
+    't2': 'a2',
+    't3': 't2',
+    't4': 't3',
+    'u3': 't4',
+  };
+  // How many deletes it takes, or null for a chat that can't be read again.
+  const halfway = [
+    ('a question, for want of a read after the move,', tools, ['u2'], null),
+    ('a question, though it has moved what follows,', tools, ['u2'], 0),
+    ('a question after one tool row', tools, ['u2'], 1),
+    ('a question after two', tools, ['u2'], 2),
+    ('the answer before a question with tool rows', tools, ['a1', 'u2'], 1),
+    ('that answer, later', tools, ['a1', 'u2'], 2),
+  ];
+
+  void checkOnlyWhatStays(_Server server, List<String> ids) {
+    check(messagesOf(server).keys)
+        .unorderedEquals(['u1', if (!ids.contains('a1')) 'a1', 'u3']);
+    check((server.chat['history'] as Map)['currentId']).equals('u3');
+  }
+
+  /// All that goes with [ids], in the order of the chat: what the outbox names.
+  List<String> named(Map<String, String?> parents, List<String> ids) => [
+    for (final id in parents.keys)
+      if (ids.contains(id) || ids.contains('u2') && 'a2t2t3t4'.contains(id)) id,
+  ];
+
+  for (final MapEntry(key: kind, value: serverOf) in servers.entries) {
+    test('a server that $kind: a question goes after its tool rows, with no '
+        'request more than it takes', () async {
+      final once = kind.contains('0.9.6');
+      for (final (chat, end) in [
+        (tools, 'u3'),
+        ({...tools}..remove('u3'), 't4'),
+      ]) {
+        for (final ids in [
+          ['u2'],
+          named(chat, ['u2']),
+        ]) {
+          final server = serverOf(_chat(chat, end));
+          await delete(server, ids);
+          check(messagesOf(server).keys)
+              .unorderedEquals(['u1', 'a1', if (end == 'u3') end]);
+          check(server.deletes).deepEquals(once ? ['u2'] : ['t4', 't2', 'u2']);
+          if (once) check(server.saves).length.equals(1);
+        }
+      }
+    });
+
+    for (final (what, parents, asked, fails) in halfway) {
+      test('a server that $kind, and fails to delete $what: the rest stays '
+          'where it was, and the next try finishes it', () async {
+        for (final ids in [asked.reversed.toList(), named(parents, asked)]) {
+          final server = serverOf(_chat(parents, 'u3'))
+            ..failsAfter = fails
+            ..readFails = fails == null;
+          final failed = await delete(
+            server,
+            ids,
+          ).then((_) => false, onError: (_) => true);
+          final left = messagesOf(server);
+          if (failed) check(left.keys).contains(asked.first);
+          for (final id in left.keys) {
+            if (id != 'u3') check(left[id]!['parentId']).equals(parents[id]);
+          }
+          server
+            ..failsAfter = null
+            ..readFails = false;
+          await delete(server, ids);
+          checkOnlyWhatStays(server, asked);
+        }
+      });
+    }
+  }
+
+  // A chat that isn't stored here is put back after a refusal, as far as the
+  // server still has it.
+  for (final MapEntry(key: kind, value: serverOf) in servers.entries.take(4)) {
+    for (final (what, parents, ids, fails) in halfway) {
+      test('a server that $kind, and refuses to delete $what: the chat shows '
+          'what the server still has', () async {
+        final server = serverOf(_chat(parents, 'u3'))
+          ..failsAfter = fails
+          ..readFails = fails == null;
+        final messages = [
+          for (final (id, message) in [
+            for (final id in parents.keys) (id, messagesOf(server)[id]!),
+          ])
+            ChatMessage(
+              id: id,
+              role: message['role'] as String,
+              content: message['content'] as String,
+              timestamp: DateTime.utc(2027),
+              metadata: {
+                'parentId': message['parentId'],
+                'childrenIds': message['childrenIds'],
+              },
+            ),
+        ];
+        final ref = ProviderContainer(
+          overrides: [
+            chatMessagesProvider.overrideWith(() => _Shown(messages)),
+            activeConversationProvider.overrideWith(
+              () => _Open(
+                Conversation(
+                  id: 'chat',
+                  title: 'Harbour birds',
+                  createdAt: DateTime.utc(2027),
+                  updatedAt: DateTime.utc(2027),
+                  messages: messages,
+                ),
+              ),
+            ),
+            apiServiceProvider.overrideWithValue(apiOf(server)),
+          ],
+        );
+        addTearDown(ref.dispose);
+
+        final outcome = await deleteChatMessageGroup(ref, ids);
+
+        final all = messagesOf(server).keys.toSet();
+        if (fails != null && fails > 0) {
+          check(all.length).isLessThan(parents.length);
+        }
+        // One write takes the tool rows along before 0.10.0.
+        final done =
+            kind.contains('0.9.6') && ids.length <= (fails ?? ids.length);
+        check(outcome).equals(
+          done
+              ? ChatMessageDeleteOutcome.deleted
+              : ChatMessageDeleteOutcome.persistFailed,
+        );
+        // The next read opens the chat where it was.
+        check((server.chat['history'] as Map)['currentId']).equals('u3');
+        final shown = ref.read(chatMessagesProvider);
+        check([for (final message in shown) message.id])
+            .deepEquals(parents.keys.where(all.contains));
+        for (final message in shown) {
+          final there = messagesOf(server)[message.id]!;
+          check(
+            because: message.id,
+            message.metadata?['parentId'],
+          ).equals(there['parentId']);
+          check(
+            because: message.id,
+            message.metadata?['childrenIds'] as List,
+          ).unorderedEquals(there['childrenIds'] as List);
+        }
+        check(ref.read(activeConversationProvider)?.messages)
+            .isNotNull()
+            .deepEquals(shown);
+
+        // What is left is found from the messages asked about.
+        server
+          ..failsAfter = null
+          ..readFails = false;
+        if (!done) {
+          final again = [
+            for (final id in ids)
+              if (all.contains(id)) id,
+          ];
+          check(again).isNotEmpty();
+          check(await deleteChatMessageGroup(ref, again))
+              .equals(ChatMessageDeleteOutcome.deleted);
+        }
+        checkOnlyWhatStays(server, ids);
+      });
+    }
+  }
+
+  for (final moment in [
+    'before the delete',
+    'after the delete',
+    'as the server is asked for its version',
+  ]) {
+    test('a branch another device begins $moment stays the open one', () async {
+      final server = _Merges(
+        '0.14.3',
+        _chat({'u1': null, 'a1': 'u1', 'c1': 'u1', 'b1': 'u1'}, 'c1'),
+        messagesInChat: false,
+      );
+      void elsewhere() => server.save({
+        'history': {
+          'currentId': 'u9',
+          'messages': {
+            'u9': {
+              'id': 'u9',
+              'role': 'user',
+              'content': 'And the terns?',
+              'parentId': 'b1',
+              'childrenIds': <String>[],
+            },
+          },
+        },
+      });
+      switch (moment) {
+        case 'before the delete':
+          server.beforeDelete = elsewhere;
+        case 'after the delete':
+          server.afterDelete = elsewhere;
+        default:
+          server.afterDelete = () => server.asked = elsewhere;
+      }
+      await delete(server, ['a1']);
+      check((server.chat['history'] as Map)['currentId']).equals('u9');
+      check(messagesOf(server).keys).unorderedEquals(['u1', 'c1', 'b1', 'u9']);
+    });
+  }
 }

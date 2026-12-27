@@ -10,6 +10,7 @@ final class CoreServices {
     this.settings,
     this.chats,
     this.turns,
+    this.files,
     this.libreChatFiles,
     this.models,
     this.uiRequests,
@@ -67,6 +68,9 @@ final class CoreServices {
   final SettingsService? settings;
   final ChatsService? chats;
   final TurnsService? turns;
+
+  /// The account's files on its Open WebUI server (`files.resolveLink`).
+  final FilesService? files;
 
   /// The LibreChat copies of files a message did not send, let go with
   /// the files held on this computer (`files.releaseHeld`).

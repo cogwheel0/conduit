@@ -73,6 +73,72 @@ final class _HermesRunProjection {
   bool approvalCompacted = false;
   void Function()? approvalPersistenceScheduler;
 
+  /// What finds the turn in a transcript ([HermesKeptTurn]).
+  Set<int> turnRowIds = const <int>{};
+  ChatMessage? question;
+  int lastRowBefore = 0;
+  int askedSinceRow = 0;
+
+  /// What is kept of the turn, for a transcript that has its answer [at] some
+  /// place. One [takenOff] the chat is not to be found again by its question; a
+  /// running one can't be.
+  HermesKeptTurn keptTurn({required int? at, required bool takenOff}) =>
+      HermesKeptTurn(
+        answer: message,
+        finished: finalized,
+        rows: turnRowIds,
+        question: finalized && takenOff ? null : question,
+        after: lastRowBefore,
+        askedSince: askedSinceRow,
+        at: at,
+      );
+
+  /// Notes the turn's [rows], which find it without its question: that may hold
+  /// pictures, and is let go.
+  void turnStoredIn(Set<int> rows) {
+    if (rows.isEmpty) return;
+    turnRowIds = rows;
+    question = null;
+  }
+
+  /// What of [question] tells it from another ([hermesSameQuestion]): its words
+  /// and its files' names, not the pictures themselves.
+  static ChatMessage _asAsked(ChatMessage question) => ChatMessage(
+    id: question.id,
+    role: question.role,
+    content: question.content,
+    timestamp: question.timestamp,
+    attachmentIds: question.attachmentIds,
+    files: [
+      for (final file in question.files ?? const <Map<String, dynamic>>[])
+        {
+          for (final MapEntry(:key, :value) in file.entries)
+            if (value is String && value.length <= 1024) key: value,
+        },
+    ],
+  );
+
+  /// Notes what this answers, of its chat's messages [shown] as it was sent.
+  void rememberQuestion(List<ChatMessage> shown) {
+    final reply = shown.indexWhere((next) => next.id == message.id);
+    if (reply < 1) return;
+    final asked = shown.lastIndexWhere((next) => next.role == 'user', reply);
+    if (asked < 0) return;
+    final question = this.question = _asAsked(shown[asked]);
+    for (final (index, earlier) in shown.take(asked).indexed) {
+      final row = hermesChatMessageRowId(earlier) ?? 0;
+      if (row > lastRowBefore) {
+        lastRowBefore = row;
+        askedSinceRow = 0;
+      } else if (row == 0 &&
+          earlier.role == 'user' &&
+          !hermesUserTurnNeverSent(shown, index) &&
+          hermesSameQuestion(earlier, question)) {
+        askedSinceRow++;
+      }
+    }
+  }
+
   /// What tells the waiting alerts about this answer's prompts.
   HermesPromptWatch? prompts;
   int persistenceRevision = 0;
@@ -231,7 +297,7 @@ final class _HermesRunProjectionStore {
           projection.approvalPersistencePending ||
           (projection.finalized && projection.requiresDurablePersistence)
       ..retainedBytes = projection.finalized
-          ? _estimateHermesProjectionBytes(projection.message)
+          ? _estimateHermesProjectionBytes(projection)
           : 0;
     if (projection.finalized &&
         projection.primaryPersistenceSettled &&
@@ -293,7 +359,7 @@ final class _HermesRunProjectionStore {
       ..message = message
       ..persistenceRevision += 1
       ..durablePersistenceComplete = !projection.requiresDurablePersistence
-      ..retainedBytes = _estimateHermesProjectionBytes(projection.message);
+      ..retainedBytes = _estimateHermesProjectionBytes(projection);
     if (retainedForRecovery) _retainedBytes += projection.retainedBytes;
     if (projection.retainedBytes > maxRetainedBytes) {
       // Reject the oversized newcomer itself. Letting it evict older bounded
@@ -314,7 +380,7 @@ final class _HermesRunProjectionStore {
       ..message = current.copyWith(isStreaming: false)
       ..finalized = true
       ..persistenceRevision += 1
-      ..retainedBytes = _estimateHermesProjectionBytes(projection.message);
+      ..retainedBytes = _estimateHermesProjectionBytes(projection);
     // The finalized message now owns the immutable content. Keeping the
     // accumulator would retain a second, unaccounted copy for every recovery
     // projection in the bounded cache.
@@ -455,7 +521,7 @@ final class _HermesRunProjectionStore {
           kHermesApprovalMeta: compactApproval,
         },
       )
-      ..retainedBytes = _estimateHermesProjectionBytes(projection.message);
+      ..retainedBytes = _estimateHermesProjectionBytes(projection);
   }
 
   bool rebind(_HermesRunProjection projection, HermesRunKey nextKey) {
@@ -604,11 +670,12 @@ bool _hermesApprovalResolutionInFlight(ChatMessage message) {
   return approval is Map && approval['state'] == 'resolving';
 }
 
-int _estimateHermesProjectionBytes(ChatMessage message) {
+int _estimateHermesProjectionBytes(_HermesRunProjection projection) {
   final estimator = _HermesProjectionSizeEstimator(
     saturationLimit: _maxRetainedHermesProjectionBytes + 1,
   );
-  estimator.addMessage(message);
+  estimator.addMessage(projection.message);
+  if (projection.question case final question?) estimator.addMessage(question);
   return estimator.bytes;
 }
 

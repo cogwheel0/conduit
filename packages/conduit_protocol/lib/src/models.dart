@@ -61,6 +61,10 @@ abstract class ModelSummary with _$ModelSummary {
     /// comes from, as Open WebUI names it (`<device> · <connection>`); null
     /// for every other model.
     String? device,
+
+    /// Compare Models offers it (the core's `comparisonOffers`): one of the
+    /// account's own that the pickers show, which a comparison can hold.
+    @Default(false) bool comparable,
   }) = _ModelSummary;
 
   factory ModelSummary.fromJson(Map<String, dynamic> json) =>

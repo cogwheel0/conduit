@@ -62,6 +62,34 @@ void main() {
     });
   });
 
+  test('the check of an address sends nothing on to https at another '
+      'port', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response
+        ..statusCode = HttpStatus.movedPermanently
+        ..headers.set(
+          HttpHeaders.locationHeader,
+          'https://127.0.0.1:8443${request.uri.path}',
+        );
+      await request.response.close();
+    });
+    final api = ApiService(
+      serverConfig: ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'http://127.0.0.1:${server.port}',
+        customHeaders: const {'x-harbour': 'synthetic'},
+      ),
+      workerManager: WorkerManager(worker: const InlineWorkerPort()),
+    );
+    addTearDown(api.dispose);
+    // A redirect it does not follow; sent on, it would find nothing there.
+    check(await api.checkHealthWithProxyDetection())
+        .equals(HealthCheckResult.proxyAuthRequired);
+  });
+
   group('same-origin redirect recovery', () {
     late HttpServer server;
     late WorkerManager workerManager;

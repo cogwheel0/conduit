@@ -26,4 +26,15 @@ const Map<String, Object> chatFileFixtures = <String, Object>{
     serverId: 'box',
     path: '/home/demo/tides.html',
   ),
+  'fileLinkRef': FileLinkRef(
+    url: '/api/v1/files/file-2/content',
+    accountId: 'garden',
+  ),
+  'fileLinkTarget': FileLinkTarget(
+    file: ChatFileDto(
+      id: 'file-2',
+      name: 'Tide table.pdf',
+      contentType: 'application/pdf',
+    ),
+  ),
 };

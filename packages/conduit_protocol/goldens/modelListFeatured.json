@@ -5,7 +5,8 @@
       "name": "Kestrel 8B",
       "pinned": true,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,

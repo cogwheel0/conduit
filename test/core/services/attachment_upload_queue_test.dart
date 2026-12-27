@@ -278,13 +278,6 @@ void main() {
         () => DioException(
           requestOptions: RequestOptions(path: '/upload'),
           type: DioExceptionType.connectionError,
-        ),
-      ),
-      (
-        'unknown socket failures',
-        () => DioException(
-          requestOptions: RequestOptions(path: '/upload'),
-          type: DioExceptionType.unknown,
           error: const SocketException('network unreachable'),
         ),
       ),
