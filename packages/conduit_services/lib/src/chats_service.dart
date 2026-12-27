@@ -70,6 +70,8 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
         transcriptRowIsSkipped,
         chatModelLookup,
         assistantContentLooksLikeError;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -882,6 +884,7 @@ final class ChatsService {
           messages,
           chatId: id,
           hermes: state,
+          answeredBy: other?.connectionName,
           abilities: abilities,
         );
         // A restore, undo, or gateway reconnect while title or parsing ran:
@@ -3237,6 +3240,8 @@ final class ChatsService {
     required String chatId,
     ChatAbilities abilities = const ChatAbilities(),
     HermesChatDto? hermes,
+    // The connection of a Hermes chat that is not on the one in use.
+    String? answeredBy,
     bool readOnly = false,
     bool temporary = false,
     bool answering = false,
@@ -3348,6 +3353,7 @@ final class ChatsService {
           answers: answers,
           parent: byId[messages[i].metadata?['parentId']?.toString()],
           conversation: conversation,
+          answeredBy: answeredBy,
           models: models,
           queued: queued[messages[i].id],
           states: states,
