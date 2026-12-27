@@ -39,6 +39,15 @@ final class _DirectRunStoppedDuringPreflight implements Exception {
   const _DirectRunStoppedDuringPreflight();
 }
 
+/// Why a preflight that was called off ends: somebody stopped it, or its
+/// connection was changed, which the answer says.
+Exception _preflightEnd(
+  DirectRunRegistry registry,
+  DirectRunReservation reservation,
+) => registry.connectionChanged(reservation)
+    ? _directRouteChanged
+    : const _DirectRunStoppedDuringPreflight();
+
 /// Runs provider-owned direct preflight without letting a stalled attachment
 /// lookup hold the optimistic turn or its database lease after Stop.
 ///
@@ -54,7 +63,7 @@ Future<T> _awaitDirectPreflightOrCancellation<T>({
     if (!cancelToken.isCancelled) {
       cancelToken.cancel('Direct attachment preflight stopped');
     }
-    throw const _DirectRunStoppedDuringPreflight();
+    throw _preflightEnd(registry, reservation);
   }
   final operationFuture = operation();
   final result = await Future.any<T>(<Future<T>>[
@@ -63,14 +72,14 @@ Future<T> _awaitDirectPreflightOrCancellation<T>({
       if (!cancelToken.isCancelled) {
         cancelToken.cancel('Direct attachment preflight stopped');
       }
-      throw const _DirectRunStoppedDuringPreflight();
+      throw _preflightEnd(registry, reservation);
     }),
   ]);
   // A cancelled Dio request and the registry signal settle in the same
   // microtask turn. Preserve Stop semantics even if the operation's contained
   // cancellation result happens to win the race.
   if (registry.isCancelled(reservation)) {
-    throw const _DirectRunStoppedDuringPreflight();
+    throw _preflightEnd(registry, reservation);
   }
   return result;
 }
