@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -319,6 +320,34 @@ void main() {
       );
       addTearDown(client.close);
       api = LibreChatApiService(client);
+    });
+
+    test('a read of the startup config is shared while it is under way, and '
+        'so is its failure', () async {
+      var reads = 0;
+      var status = 200;
+      fake.on('GET', '/api/config', (request, match) {
+        reads++;
+        return FakeLibreChatResponse.json({
+          'appTitle': 'Read $reads',
+        }, statusCode: status);
+      });
+      final together = await Future.wait([
+        api.startupConfig(),
+        api.startupConfig(),
+      ]);
+      check([for (final config in together) config['appTitle']])
+          .deepEquals(['Read 1', 'Read 1']);
+
+      status = 503;
+      await Future.wait([
+        for (var asked = 0; asked < 2; asked++)
+          check(api.startupConfig()).throws<LibreChatApiException>(),
+      ]);
+      check(reads).equals(2);
+
+      status = 200;
+      check((await api.startupConfig())['appTitle']).equals('Read 3');
     });
 
     test('uploads an image with its id, endpoint and size', () async {

@@ -4,7 +4,7 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException;
+    show OpenWebUiAccountChangedException, openWebUiNotReached;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -59,7 +59,11 @@ class CreateFolderDialog {
         error: e,
         stackTrace: stackTrace,
       );
-      await onError(l10n.failedToCreateFolder);
+      await onError(
+        openWebUiNotReached(e)
+            ? l10n.unableToConnectServer
+            : l10n.failedToCreateFolder,
+      );
       return null;
     }
   }

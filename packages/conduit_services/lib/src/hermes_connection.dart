@@ -117,6 +117,20 @@ final class HermesConnectionKey {
         owner.id == _container.read(hermesConfigProvider).connectionId;
   }
 
+  /// The name of the saved connection with [identity], null for the one in
+  /// use; null when it is not saved any more.
+  String? nameOf(String? identity) {
+    final config = _container.read(hermesConfigProvider.notifier);
+    if (identity != null) {
+      return config.sessionOwners.ownerOf(identity, config.connections)?.name;
+    }
+    final id = _container.read(hermesConfigProvider).connectionId;
+    for (final saved in config.connections) {
+      if (saved.id == id) return saved.name;
+    }
+    return null;
+  }
+
   /// What is kept here of the sessions' transcripts, by connection.
   late final transcripts = HermesTranscripts(this);
 
