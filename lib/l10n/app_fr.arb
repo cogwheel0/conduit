@@ -6004,6 +6004,7 @@
   "commandLost": "Commande perdue",
   "commandNoOutput": "Aucune sortie",
   "tailscaleAlwaysNotConnected": "Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté.",
+  "queuedNeedsHttps": "Ce serveur n'accepte les messages qu'à son adresse https.",
   "serverTakesHttpsOnly": "Ce serveur n'accepte les messages qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.",
   "tailscaleAlwaysNotInBuild": "Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version.",
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",

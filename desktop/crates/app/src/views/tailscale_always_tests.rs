@@ -212,7 +212,7 @@ fn the_core_shared_queued_card_cases() {
                 "tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
                 "savedServersUnread" => l10n.saved_servers_unread(),
                 "settingsUnread" => l10n.settings_unread(),
-                "httpsOnly" => l10n.server_takes_https_only(),
+                "httpsOnly" => l10n.queued_needs_https(),
                 "failed" => l10n.desktop_queued_failed_message(),
                 "offline" => l10n.chat_queued_offline_message(),
                 "pending" => l10n.chat_queued_pending_message(),
