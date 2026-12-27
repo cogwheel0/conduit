@@ -18,7 +18,7 @@ Future<void> deleteKeepingRepliesWith(
   read: () => api.getChatRaw(chatId, authSnapshot: authSnapshot),
   write: (chat) => api.updateChatRaw(chatId, chat, authSnapshot: authSnapshot),
   delete: delete,
-  keepsLeftOut: () => api.keepsAnswersLeftOut(authSnapshot: authSnapshot),
+  keepsMessages: () => api.keepsMessagesLeftOut(authSnapshot: authSnapshot),
   mergesFields: () => api.mergesMessageFields(authSnapshot: authSnapshot),
 );
 
@@ -33,18 +33,23 @@ Future<void> deleteKeepingRepliesWith(
 /// left to move, and throws while something is: nothing is deleted then. A
 /// message that another device hangs there between the last read and the delete
 /// still goes; Open WebUI has no way to rule that out.
+///
+/// Where [keepsMessages] says no, the server replaces a history and has no
+/// delete of one message: [delete] writes the chat without it then, and keeps
+/// its replies itself. A move before that would only be one more write that
+/// another device's change can be lost in.
 Future<void> deleteKeepingReplies(
   List<String> ids, {
   required Future<Map<String, dynamic>?> Function() read,
   required Future<Object?> Function(Map<String, dynamic> chat) write,
   required Future<void> Function(String id) delete,
-  required Future<bool> Function() keepsLeftOut,
+  required Future<bool?> Function() keepsMessages,
   required Future<bool> Function() mergesFields,
 }) async {
   var sent = const <String, Map<String, dynamic>>{};
   var alone = false;
   for (var attempt = 0; ; attempt++) {
-    final (:messages, :end) = _historyOf(await read());
+    final (:history, :messages, :end) = _historyOf(await read());
     if (alone) {
       for (final MapEntry(key: id, value: before) in sent.entries) {
         if (_madeAnew(messages, id, before)) {
@@ -59,7 +64,7 @@ Future<void> deleteKeepingReplies(
         await delete(id);
       }
       if (end != null) {
-        await _reopen(end, messages, ids, read, write, keepsLeftOut);
+        await _reopen(end, messages, ids, read, write, keepsMessages);
       }
       return;
     }
@@ -74,10 +79,18 @@ Future<void> deleteKeepingReplies(
     }
     sent = {for (final id in moved.keys) id: messages[id]!};
     alone = await mergesFields();
-    // A server that would lose what is left out is sent all of it.
-    final all = !alone && !await keepsLeftOut();
+    final keeps = alone ? true : await keepsMessages();
+    if (keeps == false) {
+      for (final id in ids) {
+        await delete(id);
+      }
+      return;
+    }
+    // One that doesn't tell may replace the history: it is sent all of it.
+    final all = keeps == null;
     await write({
       'history': {
+        if (all) ...history,
         'messages': {
           for (final MapEntry(key: id, value: message) in messages.entries)
             if (all || moved.containsKey(id))
@@ -85,12 +98,26 @@ Future<void> deleteKeepingReplies(
                 for (final MapEntry(:key, :value) in message.entries)
                   if (!alone || !_keptByServer.contains(key)) key: value,
                 if (moved.containsKey(id)) 'parentId': moved[id],
+                if (all) 'childrenIds': _repliesOnceMoved(id, message, moved),
               },
         },
       },
     });
   }
 }
+
+/// What replies to [message], with [id], once the messages [moved] have their
+/// new parents. Open WebUI makes these lists anew from 0.10.0 on.
+List<String> _repliesOnceMoved(
+  String id,
+  Map<String, dynamic> message,
+  Map<String, String?> moved,
+) => {
+  for (final reply in rawMessageChildrenIds(message))
+    if (!moved.containsKey(reply)) reply,
+  for (final MapEntry(key: reply, value: parent) in moved.entries)
+    if (parent == id) reply,
+}.toList();
 
 /// What a server that merges fields keeps of a message when it isn't sent: all
 /// that has a column of its own, by either of its names (`ChatMessage` in Open
@@ -159,7 +186,7 @@ Future<void> _reopen(
   List<String> ids,
   Future<Map<String, dynamic>?> Function() read,
   Future<Object?> Function(Map<String, dynamic> chat) write,
-  Future<bool> Function() keepsLeftOut,
+  Future<bool?> Function() keepsMessages,
 ) async {
   final gone = _goneWith(messages, ids);
   if (gone.isEmpty || gone.contains(end)) return;
@@ -168,8 +195,10 @@ Future<void> _reopen(
     if (after.end == end ||
         !after.messages.containsKey(end) ||
         // Someone went on from there: the server knows its end better.
-        after.messages.values.any((other) => rawMessageParentId(other) == end) ||
-        !await keepsLeftOut()) {
+        after.messages.values.any(
+          (other) => rawMessageParentId(other) == end,
+        ) ||
+        await keepsMessages() != true) {
       return;
     }
     await write({
@@ -185,14 +214,19 @@ Future<void> _reopen(
   }
 }
 
-({Map<String, Map<String, dynamic>> messages, String? end}) _historyOf(
-  Map<String, dynamic>? raw,
-) {
+({
+  Map<String, dynamic> history,
+  Map<String, Map<String, dynamic>> messages,
+  String? end,
+})
+_historyOf(Map<String, dynamic>? raw) {
   final history = switch (raw) {
-    {'chat': {'history': final Map<dynamic, dynamic> history}} => history,
-    _ => const <dynamic, dynamic>{},
+    {'chat': {'history': final Map<dynamic, dynamic> history}} =>
+      Map<String, dynamic>.from(history),
+    _ => const <String, dynamic>{},
   };
   return (
+    history: history,
     messages: {
       if (history['messages'] case final Map<dynamic, dynamic> messages)
         for (final MapEntry(:key, :value) in messages.entries)

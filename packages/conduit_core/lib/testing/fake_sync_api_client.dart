@@ -358,7 +358,9 @@ class FakeSyncApiClient implements SyncApiClient {
     read: () => getChatRaw(chatId),
     write: (chat) => updateChat(chatId, chat),
     delete: (id) => deleteEach(chatId, [id]),
-    keepsLeftOut: keepsAnswersLeftOut,
+    // One that doesn't keep them doesn't say its version either.
+    keepsMessages: () async =>
+        await keepsAnswersLeftOut(again: true) ? true : null,
     mergesFields: mergesMessageFields,
   );
 
