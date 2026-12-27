@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -1306,7 +1307,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // turns.*
   // ---------------------------------------------------------------------------
 
-  Future<SendTurnAccepted> send(SendTurn request) async {
+  /// Runs [turn] as a message on its way until it is told as sent, so that the
+  /// session does not end under it ([MessagesOnTheirWay]).
+  Future<SendTurnAccepted> _onItsWay(
+    Future<SendTurnAccepted> Function() turn,
+  ) => _container.read(messagesOnTheirWayProvider).during(turn);
+
+  Future<SendTurnAccepted> send(SendTurn request) =>
+      _onItsWay(() => _send(request));
+
+  Future<SendTurnAccepted> _send(SendTurn request) async {
     // The account the words are for: every wait below (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
@@ -2095,6 +2105,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The new question is a sibling of the old one, so the old question keeps
   /// its answer and everything after it. [selectedNow] is as [regenerate]'s.
   Future<SendTurnAccepted> edit(
+    EditTurn request, {
+    Future<String?> Function()? selectedNow,
+  }) => _onItsWay(() => _edit(request, selectedNow: selectedNow));
+
+  Future<SendTurnAccepted> _edit(
     EditTurn request, {
     Future<String?> Function()? selectedNow,
   }) async {
