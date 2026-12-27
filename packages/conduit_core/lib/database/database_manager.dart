@@ -63,6 +63,11 @@ class DatabaseManager {
        _databaseFilePattern = databaseFilePattern ?? _serverDatabaseFile,
        _pendingWipeKey = pendingWipeKey;
 
+  static final _deletions = StreamController<void>.broadcast();
+
+  /// A database was deleted, by any manager.
+  static Stream<void> get deletions => _deletions.stream;
+
   static Never _missingOpener(String seam) => throw StateError(
     'DatabaseManager needs a DatabaseOpenerPort (or an explicit $seam). '
     'The Flutter app wires one in main.dart; the daemon wires its own.',
@@ -458,6 +463,7 @@ class DatabaseManager {
     try {
       await _deleteFor(serverId, fileName);
       completer.complete();
+      _deletions.add(null);
     } catch (error, stackTrace) {
       completer.completeError(error, stackTrace);
     } finally {

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:path/path.dart' as path;
 
 /// One of the things an unsent message holds beside its words, as its draft
 /// stores it (`ComposerItems`).
@@ -27,6 +29,15 @@ sealed class StoredComposerItem {
     }
   }
 
+  /// The names of the files that uploads of [payload] go by.
+  static Iterable<String> fileNames(String payload) => switch (decode(payload)) {
+    StoredComposerFile(:final kept, :final source) => [
+      ?kept,
+      if (source != null) path.basename(source),
+    ],
+    _ => const [],
+  };
+
   /// The name of the file that [payload] keeps in the app's own folder.
   static String? keptName(String payload) => switch (jsonDecode(payload)) {
     {'kept': final String name} => name,
@@ -39,6 +50,8 @@ final class StoredComposerFile extends StoredComposerItem {
     required this.name,
     required this.size,
     this.failed = false,
+    this.error,
+    this.refusal,
     this.kept,
     this.source,
     this.fileId,
@@ -53,7 +66,11 @@ final class StoredComposerFile extends StoredComposerItem {
   /// Whether it is only tried again when the person asks for that.
   final bool failed;
 
-  /// Its name in the app's own folder (`keptFile`), while it is needed.
+  /// Why, as `FileUploadState` has it: a server's refusal is in [error].
+  final String? error;
+  final FileRefusal? refusal;
+
+  /// Its name in the app's own folder (`keptFile`), if it lies there.
   final String? kept;
 
   /// Where it was attached from, when that is another file than [kept].
@@ -74,6 +91,13 @@ final class StoredComposerFile extends StoredComposerItem {
     'name': name,
     'size': size,
     if (failed) 'failed': true,
+    'error': ?error,
+    if (refusal case final refusal?)
+      'refusal': {
+        'reason': refusal.reason.name,
+        'name': ?refusal.name,
+        'limit': ?refusal.limit,
+      },
     'kept': ?kept,
     'source': ?source,
     'fileId': ?fileId,
@@ -87,6 +111,16 @@ final class StoredComposerFile extends StoredComposerItem {
         name: json['name'] as String,
         size: json['size'] as int,
         failed: json['failed'] == true,
+        error: json['error'] as String?,
+        refusal: switch (json['refusal']) {
+          {'reason': final String reason} && final Map<String, dynamic> refusal =>
+            FileRefusal(
+              FileRefusalReason.values.byName(reason),
+              name: refusal['name'] as String?,
+              limit: refusal['limit'] as int?,
+            ),
+          _ => null,
+        },
         kept: json['kept'] as String?,
         source: json['source'] as String?,
         fileId: json['fileId'] as String?,

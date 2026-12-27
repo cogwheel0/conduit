@@ -134,6 +134,20 @@ class ComposerDraftStore {
     );
   }
 
+  /// What the draft holds beside its words, each as `StoredComposerItem.encode`
+  /// gave it.
+  Future<List<String>> readItems(String scope, String chatId) async {
+    await _pending;
+    return _database.composerItemsDao.read(scope, chatId);
+  }
+
+  Future<void> saveItems(String scope, String chatId, List<String> items) =>
+      _queue(() => _database.composerItemsDao.replace(scope, chatId, items));
+
+  /// The stored uploads of this account.
+  Future<List<AttachmentQueueData>> uploads() =>
+      _database.attachmentQueueDao.getAll();
+
   Future<void> save(String scope, String chatId, String content) {
     final updatedAt = _stamp();
     return _queue(

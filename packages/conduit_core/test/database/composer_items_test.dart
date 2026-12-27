@@ -77,6 +77,19 @@ void main() {
     check(await held('server')).isEmpty();
   });
 
+  test('a chat that is gone takes none any more', () async {
+    await chat('local:pier');
+    await db.composerItemsDao.replace('chat', 'local:pier', ['"tides"']);
+    await db.chatsDao.hardDelete('local:pier');
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+
+    await check(
+      db.composerItemsDao.replace('chat', 'local:pier', ['"tides"']),
+    ).throws<StateError>();
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+    await db.composerItemsDao.replace('chat', 'local:pier', const []);
+  });
+
   test('those of new chats move with their drafts', () async {
     await db.composerItemsDao.replace('new:hermes:one:', '', ['"agent"']);
     await db.composerItemsDao.replace('new:', '', ['"there"']);

@@ -20,7 +20,22 @@ import 'package:riverpod/riverpod.dart';
 
 /// Whose items a box holds: an open chat's, by its scoped id, or a new chat's,
 /// by what tells the drafts of new chats apart.
-typedef _Draft = ({String? chat, String newChat, bool temporary});
+typedef BoxDraft = ({String? chat, String newChat, bool temporary});
+
+/// Hears what becomes of the boxes' items, to store them with their drafts.
+abstract interface class DraftBoxesWatcher {
+  /// A box holds other items than before, or shows another draft.
+  void changed();
+  void moved(String from, String to);
+  void forgotten(String scopedId);
+
+  /// The boxes are about to be emptied, though nobody took anything out.
+  void leaving();
+
+  /// Whether the file at [filePath] is stored with its draft, and so is there
+  /// again with it.
+  bool keeps(String filePath);
+}
 
 final draftBoxesProvider = Provider(DraftBoxes.new);
 
@@ -34,6 +49,7 @@ class DraftBoxes {
   final _whenEmpty = <void Function()>{};
 
   bool _apart = false;
+  DraftBoxesWatcher? watcher;
 
   /// Whether a new chat's boxes hold something. Asked by the temporary switch
   /// (`TemporaryChatEnabled`): they watch that, and so cannot be watched by it.
@@ -45,6 +61,26 @@ class DraftBoxes {
     for (final box in _boxes.whereType<DraftBox<T>>())
       for (final items in [box._items, ...box._aside.values]) ...items,
   ];
+
+  /// What the box of [T] holds, by draft.
+  Map<BoxDraft, List<T>> drafts<T extends Object>() => {
+    for (final box in _boxes.whereType<DraftBox<T>>()) ...{
+      ...box._aside,
+      ?box._shown: box._items,
+    },
+  };
+
+  /// The draft that the box of [T] shows.
+  BoxDraft? shownBy<T extends Object>() =>
+      _boxes.whereType<DraftBox<T>>().firstOrNull?._shown;
+
+  /// Gives the box of [T] what [draft] held when it was stored, before what is
+  /// there by now.
+  void restore<T extends Object>(BoxDraft draft, List<T> items) {
+    for (final box in _boxes.whereType<DraftBox<T>>()) {
+      box._restore(draft, items);
+    }
+  }
 
   /// Runs [empty] when the boxes are emptied; the answer ends that.
   void Function() whenEmpty(void Function() empty) {
@@ -95,9 +131,18 @@ class DraftBoxes {
     }
   }
 
+  /// Empties every box, though nobody took anything out.
+  void leave() {
+    watcher?.leaving();
+    for (final box in [..._boxes]) {
+      box.clearEverywhere();
+    }
+  }
+
   /// The account goes, and with it what the boxes of type [B] hold for any
   /// chat. A box outlives the invalidation of its provider, with all it holds.
   void discard<B extends DraftBox<Object>>() {
+    watcher?.leaving();
     for (final box in _boxes.whereType<B>()) {
       box._discard();
     }
@@ -107,13 +152,14 @@ class DraftBoxes {
   /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
   /// shown.
   void moved(String from, String to) {
+    watcher?.moved(from, to);
     for (final box in _boxes) {
       box._moved(from, to);
     }
   }
 
   /// The chats that could not be stored, each with its new chat's draft.
-  final _notStored = <String, _Draft>{};
+  final _notStored = <String, BoxDraft>{};
 
   /// [chat], which a new chat's first message began, could not be stored: once
   /// it is left nothing can open it. What is in its boxes by then is New Chat's
@@ -128,6 +174,7 @@ class DraftBoxes {
     }
     // Still open, it goes by its bare id: it has lost the mark of its store.
     _notStored[chat.id] = draft;
+    watcher?.changed();
   }
 
   /// Whether something waits in the boxes of the chat [scopedId], shown or
@@ -139,6 +186,7 @@ class DraftBoxes {
     for (final box in _boxes) {
       box._forget(scopedId);
     }
+    watcher?.forgotten(scopedId);
   }
 
   /// [forget] for a chat asked for by [id], scoped or not: one without a
@@ -164,8 +212,8 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   /// settles a new chat on one.
   bool get goWithHermes => true;
 
-  final _aside = <_Draft, List<T>>{};
-  _Draft? _shown;
+  final _aside = <BoxDraft, List<T>>{};
+  BoxDraft? _shown;
   String? _chatId;
 
   /// The chat about to be opened, until the box shows a chat.
@@ -200,11 +248,15 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       temporary: scopedId == null && ref.watch(temporaryChatEnabledProvider),
     );
     if (left == next) return _items;
+    final told = ref.read(draftBoxesProvider);
     final opened = scopedId != null && _opening == scopedId;
     if (scopedId != null) _opening = null;
     _shown = next;
     final items = _items;
-    if (left == null) return items;
+    if (left == null) {
+      told.watcher?.changed();
+      return items;
+    }
 
     final bool Function(T) goesAlong;
     if (scopedId == null &&
@@ -232,7 +284,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       // The new chat a send just made, or the same chat under another id.
       final same =
           !opened &&
-          (left.chat == null && !ref.read(draftBoxesProvider)._apart ||
+          (left.chat == null && !told._apart ||
               leftId == _chatId ||
               (ref
                       .read(activeConversationInPlaceRemapProvider)
@@ -246,13 +298,14 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
         if (!goes.any((other) => identical(other, item))) item,
     ];
     if (stays.isNotEmpty) {
-      final newChat = ref.read(draftBoxesProvider)._notStored[left.chat];
+      final newChat = told._notStored[left.chat];
       _aside[newChat ?? left] = newChat == null
           ? [...?_aside[left], ...stays]
           : _joined(stays, _aside[newChat]);
     }
     final back = _aside.remove(next) ?? <T>[];
     _cameBack = Set.identity()..addAll(scopedId == null ? back : const []);
+    told.watcher?.changed();
     return [...back, ...goes];
   }
 
@@ -274,7 +327,9 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   set state(List<T> items) {
     final had = state.isNotEmpty;
     super.state = _items = items;
-    if (had && items.isEmpty) ref.read(draftBoxesProvider)._emptied();
+    final told = ref.read(draftBoxesProvider);
+    if (had && items.isEmpty) told._emptied();
+    told.watcher?.changed();
   }
 
   /// Works the box out for the chat open now.
@@ -292,7 +347,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     if (items != null) _aside[_draftOf(to)] = items;
   }
 
-  void _backToNewChat(String scopedId, _Draft draft) {
+  void _backToNewChat(String scopedId, BoxDraft draft) {
     final items = _aside.remove(_draftOf(scopedId));
     if (items == null) return;
     if (_shown == draft) {
@@ -313,6 +368,16 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   @protected
   bool sameThing(T one, T other) => false;
 
+  void _restore(BoxDraft draft, List<T> items) {
+    if (items.isEmpty) return;
+    if (_shown != draft) {
+      _aside[draft] = [...items, ...?_aside[draft]];
+      return;
+    }
+    if (draft.chat == null) _cameBack.addAll(items);
+    state = [...items, ...state];
+  }
+
   void _forget(String scopedId) {
     final items = [...?_aside.remove(_draftOf(scopedId))];
     if (_shown?.chat == scopedId) {
@@ -330,7 +395,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       _shown?.chat == scopedId && _items.isNotEmpty ||
       (_aside[_draftOf(scopedId)]?.isNotEmpty ?? false);
 
-  static _Draft _draftOf(String scopedId) =>
+  static BoxDraft _draftOf(String scopedId) =>
       (chat: scopedId, newChat: '', temporary: false);
 
   /// The items of every chat, the shown one's first.
@@ -349,6 +414,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
 
   /// Empties every chat's box, as when the account goes.
   void clearEverywhere() {
+    ref.read(draftBoxesProvider).watcher?.leaving();
     _aside.clear();
     state = const [];
   }
@@ -377,6 +443,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     _aside
       ..updateAll((_, items) => change(items))
       ..removeWhere((_, items) => items.isEmpty);
+    ref.read(draftBoxesProvider).watcher?.changed();
     final items = change(state);
     if (items.length != state.length ||
         items.indexed.any((entry) => !identical(entry.$2, state[entry.$1]))) {

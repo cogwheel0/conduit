@@ -25,6 +25,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 const model1 = Model(id: 'model-1', name: 'Model 1');
@@ -73,6 +74,11 @@ class ChatModels extends Models {
 /// every question at once.
 class ChatWeb implements HttpClientAdapter {
   final asked = <String>[];
+
+  /// With [holdsFiles], a file that goes out gets no answer. [filesSent] are
+  /// their names.
+  bool holdsFiles = false;
+  final filesSent = <String?>[];
   FakeOpenWebUiServer? server;
   bool settings = false;
 
@@ -97,6 +103,10 @@ class ChatWeb implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options.path);
+    if (options.data case final FormData form when holdsFiles) {
+      filesSent.add(form.files.single.value.filename);
+      await cancelFuture;
+    }
     if (holdSettings case final hold?
         when options.path == '/api/v1/users/user/settings') {
       if (!settingsAsked.isCompleted) settingsAsked.complete();
@@ -307,6 +317,7 @@ class ChatApp {
     this.db,
     AppDatabase device,
     ChatSyncClient client, {
+    List<Override> also = const [],
     required this.online,
     FakeOpenWebUiServer? answering,
   }) {
@@ -324,6 +335,7 @@ class ChatApp {
     final session = Object();
     container = ProviderContainer(
       overrides: [
+        ...also,
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(device),
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),

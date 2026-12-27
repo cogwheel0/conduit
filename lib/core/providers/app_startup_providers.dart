@@ -58,7 +58,7 @@ import '../utils/system_ui_style.dart';
 import 'package:conduit_core/models/server_config.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/composer/draft_items.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
@@ -89,21 +89,23 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   ref.read(openWebUiAccountStorageIsolationProvider);
   var tokenlessCleanupScheduled = false;
 
+  final media = ref.read(mediaUploadControllerProvider);
+  ref.read(draftItemsProvider)
+    ..resume = media.resumeAttachment
+    ..inUse = media.uses;
+
   void scheduleCleanup() {
     if (tokenlessCleanupScheduled) return;
     tokenlessCleanupScheduled = true;
-    // These stores contain no filesystem ownership and must cross the auth
-    // boundary synchronously. The broader cleanup below may need to await
-    // attachment retirement and must not leave the departing account's
-    // composer context or knowledge results visible in that interval.
-    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
+    // The boxes and these results cross the auth boundary synchronously: the
+    // broader cleanup below may need to await attachment retirement, and must
+    // not leave them visible in that interval. What a draft keeps is there
+    // again with it. Authentication can complete again before the cleanup
+    // settles: that new session must remain untouched.
     clearKnowledgeCaches();
-    // Capture the departing composer's exact state objects and upload
-    // generations synchronously. Authentication can complete again before the
-    // delayed cleanup fence settles; that new session must remain untouched.
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
-        .captureAttachmentOwnership();
+        .leaveDrafts();
     unawaited(
       _cleanupUserScopedProvidersAfterSignOut(ref, attachmentOwnership),
     );
@@ -144,10 +146,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
       return;
     }
     ref.read(conversationSelectionProvider.notifier).cancel();
-    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
-        .captureAttachmentOwnership();
+        .leaveDrafts();
     unawaited(
       ref
           .read(mediaUploadControllerProvider)
@@ -169,11 +170,10 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   // boundary: everything the departing account owned goes now.
   ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
     if (previous == null || previous == next) return;
-    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     clearKnowledgeCaches();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
-        .captureAttachmentOwnership();
+        .leaveDrafts();
     unawaited(
       ref
           .read(mediaUploadControllerProvider)

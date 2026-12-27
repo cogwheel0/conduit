@@ -1,0 +1,412 @@
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart';
+import 'package:conduit_core/services/stored_file_names.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import '../../../support/chat_app.dart';
+
+final class _Storage extends NoNativeShareStaging {
+  const _Storage(this.kept);
+
+  final Directory kept;
+
+  @override
+  Future<Directory?> keptRoot() async => kept;
+}
+
+final _uploads = Provider(
+  (ref) => MediaUploadCoordinator(
+    ref,
+    convertImage: (_) async => null,
+    encodeImage: (_) async => null,
+    imageSize: (_) async => null,
+    cacheImage: (_, _, _, _) {},
+  ),
+);
+
+/// What a message box holds beside its words, over a restart of the app.
+void main() {
+  late AppDatabase db;
+  late AppDatabase device;
+  late Directory storage;
+  late ChatApp app;
+  final resumed = <String>[];
+
+  setUp(() async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    db = AppDatabase(NativeDatabase.memory());
+    device = AppDatabase(NativeDatabase.memory());
+    storage = await Directory.systemTemp.createTemp('conduit_support_');
+    final before = ShareStagingPort.hostDefault;
+    ShareStagingPort.hostDefault = _Storage(storage);
+    addTearDown(() async {
+      ShareStagingPort.hostDefault = before;
+      PreferencesStore.debugReset();
+      await db.close();
+      await device.close();
+      await storage.delete(recursive: true);
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = false;
+    });
+  });
+
+  DraftItems items() => app.container.read(draftItemsProvider);
+  AttachedFilesNotifier box() =>
+      app.container.read(attachedFilesProvider.notifier);
+  List<FileUploadState> files() => app.container.read(attachedFilesProvider);
+  List<String> shown() => [for (final file in files()) file.fileName];
+  List<String> notes() => [
+    for (final note in app.container.read(contextAttachmentsProvider)) note.id,
+  ];
+
+  Future<void> start() async {
+    resumed.clear();
+    app = ChatApp(
+      db,
+      device,
+      ChatSyncClient(FakeOpenWebUiServer(nowEpochSeconds: () => 7000)),
+      online: false,
+      also: [
+        // The stores are in memory: no manager knows a file of theirs.
+        storedFileNamesProvider.overrideWithValue(
+          () async => {
+            for (final payload in await db.composerItemsDao.everyPayload())
+              ...StoredComposerItem.fileNames(payload),
+          },
+        ),
+      ],
+    );
+    addTearDown(app.container.dispose);
+    await app.container.read(modelsProvider.future);
+    items().resume = (file) => resumed.add(file.fileName);
+    await items().settled;
+  }
+
+  Future<void> restart() async {
+    await items().settled;
+    app.container.dispose();
+    await start();
+  }
+
+  Future<File> attach(String name) async {
+    final source = File('${storage.path}/$name')..writeAsStringSync(name);
+    final file = await takePickedFile(source.path);
+    box().addFiles([LocalAttachment(file: file, displayName: name)]);
+    await items().settled;
+    return file;
+  }
+
+  void note(String id) => app.container
+      .read(contextAttachmentsProvider.notifier)
+      .addNote(noteId: id, displayName: id);
+
+  Future<void> open(String id) async {
+    final chat = withChatStorageProvenance(
+      Conversation(
+        id: id,
+        title: id,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      ChatStorageKind.openWebUi,
+    );
+    app.container.read(draftBoxesProvider).opening(chat);
+    app.container.read(activeConversationProvider.notifier).set(chat);
+    await items().settled;
+  }
+
+  Future<void> stored(String id) => db
+      .into(db.chats)
+      .insert(
+        ChatsCompanion.insert(id: id, title: id, createdAt: 1, updatedAt: 1),
+      );
+
+  Future<void> row(File file, String status) =>
+      db.attachmentQueueDao.upsert(
+        AttachmentQueueCompanion.insert(
+          id: file.path,
+          filePath: file.path,
+          fileName: 'tides.txt',
+          fileSize: 1,
+          status: status,
+          enqueuedAt: 0,
+        ),
+      );
+
+  test('files and notes are back with each draft, with no words too', () async {
+    await stored('pier');
+    await start();
+    await attach('new.txt');
+    await open('pier');
+    await attach('pier.txt');
+    note('pier');
+
+    await restart();
+    check(shown()).deepEquals(['new.txt']);
+    check(resumed).deepEquals(['new.txt']);
+    await open('pier');
+    check(shown()).deepEquals(['pier.txt']);
+    check(notes()).deepEquals(['pier']);
+  });
+
+  test('one taken out is gone, and so is one of a temporary chat', () async {
+    await start();
+    final file = await attach('out.txt');
+    box().removeFile(file.path);
+    app.container.read(temporaryChatEnabledProvider.notifier).set(true);
+    await attach('quiet.txt');
+    await restart();
+    check(shown()).isEmpty();
+    app.container.read(temporaryChatEnabledProvider.notifier).set(true);
+    await items().settled;
+    check(shown()).isEmpty();
+  });
+
+  for (final (status, goesOn) in [
+    (QueuedAttachmentStatus.pending, true),
+    (QueuedAttachmentStatus.uploading, false),
+    (QueuedAttachmentStatus.failed, false),
+  ]) {
+    test('a file whose upload was ${status.name} as the app ended '
+        '${goesOn ? 'goes on' : 'is tried again only when asked'}', () async {
+      await start();
+      await row(await attach('tides.txt'), status.name);
+      await restart();
+      check(files().single.status).equals(
+        goesOn ? FileUploadStatus.pending : FileUploadStatus.failed,
+      );
+      check(resumed).deepEquals([if (goesOn) 'tides.txt']);
+      check(uploadOutcomeUnknown(files().single.error))
+          .equals(status == QueuedAttachmentStatus.uploading);
+      // The upload that is started from now on has a row of its own.
+      check(await db.attachmentQueueDao.getAll()).isEmpty();
+
+      await restart();
+      check(resumed).deepEquals([if (goesOn) 'tides.txt']);
+    });
+  }
+
+  test('a picture is there again after its upload, and a refused file says why',
+      () async {
+    await start();
+    final shore = await attach('shore.png');
+    box().updateFileState(
+      shore.path,
+      FileUploadState(
+        file: shore,
+        fileName: 'shore.png',
+        fileSize: 9,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: 'server-shore',
+        isImage: true,
+      ),
+    );
+    final tides = await attach('tides.txt');
+    box().updateFileState(
+      tides.path,
+      FileUploadState(
+        file: tides,
+        fileName: 'tides.txt',
+        fileSize: 9,
+        progress: 0,
+        status: FileUploadStatus.failed,
+        error: uploadRefusedError('No text files'),
+      ),
+    );
+    final herons = await attach('herons.pdf');
+    const refusal = FileRefusal(FileRefusalReason.imagesNotTaken, limit: 2);
+    box().updateFileState(
+      herons.path,
+      FileUploadState(
+        file: herons,
+        fileName: 'herons.pdf',
+        fileSize: 10,
+        progress: 0,
+        status: FileUploadStatus.failed,
+        refusal: refusal,
+      ),
+    );
+    await restart();
+    final [picture, text, pdf] = files();
+    check(picture.fileId).equals('server-shore');
+    check(picture.status).equals(FileUploadStatus.completed);
+    check(picture.file.existsSync()).isTrue();
+    check(text.refusedForGood).isTrue();
+    check(text.serverReason).equals('No text files');
+    check(pdf.refusal).equals(refusal);
+    check(resumed).isEmpty();
+  });
+
+  test('a file that is gone shows as failed, with its name', () async {
+    await start();
+    final file = await attach('tides.txt');
+    await items().settled;
+    file.deleteSync();
+    await restart();
+    check(shown()).deepEquals(['tides.txt']);
+    check(files().single.status).equals(FileUploadStatus.failed);
+    check(resumed).isEmpty();
+  });
+
+  test('the boxes left with their account are stored as they were', () async {
+    await start();
+    final file = await attach('tides.txt');
+    note('tides');
+    await items().settled;
+    check(items().keeps(file.path)).isTrue();
+    app.container.read(draftBoxesProvider).leave();
+    check(files()).isEmpty();
+    check(notes()).isEmpty();
+    await items().settled;
+    check(shown()).deepEquals(['tides.txt']);
+    check(notes()).deepEquals(['tides']);
+    check(file.existsSync()).isTrue();
+  });
+
+  test('of a chat deleted after a restart, nothing is left', () async {
+    await stored('pier');
+    await start();
+    await open('pier');
+    final file = await attach('pier.txt');
+    await restart();
+    check(file.existsSync()).isTrue();
+    app.container.read(draftBoxesProvider).forgetSelection('pier');
+    await items().settled;
+    check(file.existsSync()).isFalse();
+    check(await db.composerItemsDao.read('chat', 'pier')).isEmpty();
+  });
+
+  test('once the drafts of an account are deleted, so are its files', () async {
+    await start();
+    final file = await attach('tides.txt');
+    await restart();
+    await db.delete(db.composerItems).go();
+    app.container.read(draftBoxesProvider).leave();
+    await items().sweep();
+    check(file.existsSync()).isFalse();
+  });
+
+  test('a draft that cannot be read is left as it is, and read again when it is '
+      'shown anew', () async {
+    await stored('pier');
+    await start();
+    await attach('tides.txt');
+    await items().settled;
+    app.container.dispose();
+    await db.customStatement('ALTER TABLE composer_items RENAME TO away');
+    await start();
+    note('new');
+    await items().settled;
+    check(shown()).isEmpty();
+    check(notes()).deepEquals(['new']);
+
+    await db.customStatement('ALTER TABLE away RENAME TO composer_items');
+    await open('pier');
+    app.container.read(activeConversationProvider.notifier).clear();
+    await items().settled;
+    check(shown()).deepEquals(['tides.txt']);
+    check(notes()).deepEquals(['new']);
+  });
+
+  group('with the uploads of the app', () {
+    late MediaUploadCoordinator media;
+
+    Future<void> run() async {
+      await start();
+      media = app.container.read(_uploads);
+      items()
+        ..resume = media.resumeAttachment
+        ..inUse = media.uses;
+      app.web.holdsFiles = true;
+      await app.container.read(attachmentUploadQueueProvider)!.ready;
+      await pumpEventQueue();
+    }
+
+    /// A file on its way to the server, which hasn't answered.
+    Future<File> sending() async {
+      await run();
+      final file = await attach('tides.txt');
+      media
+          .upload(filePath: file.path, fileName: 'tides.txt', fileSize: 9)
+          .ignore();
+      while (app.web.filesSent.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await items().settled;
+      return file;
+    }
+
+    test('an account left during an upload has its file again, and nothing '
+        'more is sent unasked', () async {
+      final file = await sending();
+      await media.retireAttachmentOwnership(media.leaveDrafts());
+      check(files()).isEmpty();
+      check(file.existsSync()).isTrue();
+
+      await items().settled;
+      await pumpEventQueue();
+      check(files().single.status).equals(FileUploadStatus.failed);
+      check(uploadOutcomeUnknown(files().single.error)).isTrue();
+      check(app.web.filesSent).deepEquals(['tides.txt']);
+
+      media.retryTrayAttachment(files().single).ignore();
+      while (app.web.filesSent.length < 2) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      check(files().single.status).equals(FileUploadStatus.uploading);
+    });
+
+    test('the app ended during an upload: nothing is sent unasked', () async {
+      await sending();
+      app.container.dispose();
+      await run();
+      await items().settled;
+      check(files().single.status).equals(FileUploadStatus.failed);
+      check(uploadOutcomeUnknown(files().single.error)).isTrue();
+      check(app.web.filesSent).isEmpty();
+    });
+
+    test('signed out after a restart, nothing of the files is left', () async {
+      await stored('pier');
+      await run();
+      await open('pier');
+      final elsewhere = await attach('pier.txt');
+      app.container.dispose();
+      await run();
+      final shown = await attach('new.txt');
+      app.container.read(temporaryChatEnabledProvider.notifier).set(true);
+      final quiet = await attach('quiet.txt');
+
+      await media.retireAttachmentOwnership(media.leaveDrafts());
+      check(quiet.existsSync()).isFalse();
+      // Signing out deletes the account's database.
+      await db.delete(db.composerItems).go();
+      await items().sweep();
+      for (final file in [elsewhere, shown]) {
+        check(file.existsSync()).isFalse();
+      }
+    });
+  });
+}
