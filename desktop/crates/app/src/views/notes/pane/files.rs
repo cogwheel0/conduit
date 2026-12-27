@@ -5,6 +5,7 @@ use conduit_daemon::http::TranscribeFor;
 use super::*;
 use crate::stores::accounts::AccountsStore;
 use crate::stores::files::save_marked;
+use crate::stores::rpc::file_needs_https;
 
 /// Whether `opened`, the account a file was uploaded for, is the one in use. A
 /// change of accounts under way is waited for: it can be about another one.
@@ -129,22 +130,19 @@ impl NotePane {
         self.ai = None;
         let account = self.account_of_note(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result: Result<String, String> = async {
-                let path = staged.await?;
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                let http = http.ok_or("the daemon is not running")?;
+            let result: Result<String, RpcError> = async {
+                let path = staged.await.map_err(failed)?;
+                let bytes = std::fs::read(&path).map_err(failed)?;
+                let http = http.ok_or_else(|| failed("the daemon is not running"))?;
                 let (tx, rx) = futures::channel::oneshot::channel();
                 conduit_daemon::runtime::shared().spawn(async move {
                     let whose = TranscribeFor::Note {
                         account: account.as_deref(),
                     };
-                    let result = http
-                        .transcribe(bytes.into(), Some("server"), whose)
-                        .await
-                        .map_err(|e| e.to_string());
+                    let result = http.transcribe(bytes.into(), Some("server"), whose).await;
                     let _ = tx.send(result);
                 });
-                let value = rx.await.map_err(|e| e.to_string())??;
+                let value = rx.await.map_err(failed)??;
                 Ok(value
                     .get("text")
                     .and_then(Value::as_str)
@@ -161,7 +159,7 @@ impl NotePane {
     pub(super) fn transcribed(
         &mut self,
         asked: Transcription,
-        result: Result<String, String>,
+        result: Result<String, RpcError>,
         cx: &mut Context<Self>,
     ) {
         let l = self.l(cx);
@@ -176,7 +174,11 @@ impl NotePane {
             Ok(_) => self.toast(NoticeLevel::Info, l.desktop_nothing_heard(), cx),
             Err(e) => {
                 log::warn!("transcribing a note's recording: {e}");
-                self.toast(NoticeLevel::Error, l.desktop_transcription_failed(), cx);
+                let text = match file_needs_https(&e) {
+                    true => l.server_takes_files_https_only(),
+                    false => l.desktop_transcription_failed(),
+                };
+                self.toast(NoticeLevel::Error, text, cx);
             }
         }
     }
@@ -295,6 +297,8 @@ impl NotePane {
             flushed.await;
             let mut last: Option<NoteDetail> = None;
             let mut failed = vec![];
+            // Said once, however many files it was for.
+            let mut https_only = false;
             for path in paths {
                 let name = path
                     .file_name()
@@ -305,7 +309,10 @@ impl NotePane {
                     Ok(file) => file,
                     Err(e) => {
                         log::warn!("uploading {name} for a note: {e}");
-                        failed.push(name);
+                        match file_needs_https(&e) {
+                            true => https_only = true,
+                            false => failed.push(name),
+                        }
                         continue;
                     }
                 };
@@ -345,6 +352,10 @@ impl NotePane {
                     }
                     this.editor.update(cx, |e, cx| e.append_cards(&links, cx));
                     this.playable_changed(cx);
+                }
+                if https_only {
+                    let text = this.l(cx).server_takes_files_https_only();
+                    this.toast(NoticeLevel::Error, text, cx);
                 }
                 for name in failed {
                     let text = this.l(cx).desktop_attachment_failed(&name);

@@ -172,6 +172,10 @@ abstract class NoteRecordingDto with _$NoteRecordingDto {
 
     /// The page it was made on, which it is attached to.
     String? pageId,
+
+    /// It failed for the server's address: it takes files at its https one
+    /// only.
+    @Default(false) bool needsHttps,
   }) = _NoteRecordingDto;
 
   factory NoteRecordingDto.fromJson(Map<String, dynamic> json) =>

@@ -6,7 +6,8 @@
       "name": "recording_2.wav",
       "state": "waiting",
       "size": 0,
-      "createdAtMs": 0
+      "createdAtMs": 0,
+      "needsHttps": false
     }
   ]
 }

@@ -242,7 +242,12 @@ final class ProtocolByteRoutes {
         ConduitErrorCodes.unauthenticated => 401,
         _ => 502,
       };
-      return _problem(status, error.code, error.debugMessage);
+      return _problem(
+        status,
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         502,
@@ -713,7 +718,7 @@ final class ProtocolByteRoutes {
         502,
         ConduitErrorCodes.serverError,
         'could not send the file to LibreChat',
-        args: uploadRetryArgs(error, attempt),
+        args: uploadRetryArgs(error, attempt, openWebUi: false),
         failure: ByteFailure('librechat file failed', error, stack),
       );
     }

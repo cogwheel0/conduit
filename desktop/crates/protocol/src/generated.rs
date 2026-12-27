@@ -15354,6 +15354,10 @@ pub struct NoteRecordingDto {
     /// The page it was made on, which it is attached to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    /// It failed for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub needs_https: bool,
 }
 
 fn default_note_recording_dto_state() -> NoteRecordingState {
@@ -16546,6 +16550,10 @@ pub struct RecordingDto {
     /// recordings, the one with the largest is the failure to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_noted: Option<i64>,
+    /// `failure` is for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub failure_needs_https: bool,
 }
 
 /// Reply to `recordings.list`, `recordings.discard` and
@@ -34995,7 +35003,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery
     0xd1571339a730, // dto NoteRecordingAdd
-    0x0b2fe114b316, // dto NoteRecordingDto
+    0xab5feb33137d, // dto NoteRecordingDto
     0xedcd14d1a8c2, // dto NoteRecordingRef
     0x2f4b4a29dbae, // dto NoteRecordings
     0xf1df1ce7f5b0, // dto NoteRef
@@ -35051,7 +35059,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa839fcf58e35, // dto RatingDetailsDto
     0x8bffa8fe804a, // dto ReasoningOptions
     0x975d1bff6d8c, // dto RecordingChunk
-    0xa4c5bada9a38, // dto RecordingDto
+    0x3280ef462137, // dto RecordingDto
     0xb3f5aad2aa32, // dto RecordingFailureRef
     0x12a02a15c0b1, // dto RecordingList
     0x70d2289f92b8, // dto RecordingRef

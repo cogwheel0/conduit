@@ -36519,6 +36519,9 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
   public var createdAtMs: Int
   /// The page it was made on, which it is attached to.
   public var pageId: String?
+  /// It failed for the server's address: it takes files at its https one
+  /// only.
+  public var needsHttps: Bool
 
   public init(
     id: String,
@@ -36526,7 +36529,8 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     state: NoteRecordingState = .waiting,
     size: Int = 0,
     createdAtMs: Int = 0,
-    pageId: String? = nil
+    pageId: String? = nil,
+    needsHttps: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -36534,6 +36538,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = size
     self.createdAtMs = createdAtMs
     self.pageId = pageId
+    self.needsHttps = needsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36543,6 +36548,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     case size
     case createdAtMs
     case pageId
+    case needsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -36553,6 +36559,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
     self.createdAtMs = try container.decodeIfPresent(Int.self, forKey: .createdAtMs) ?? 0
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.needsHttps = try container.decodeIfPresent(Bool.self, forKey: .needsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36563,6 +36570,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.size, forKey: .size)
     try container.encode(self.createdAtMs, forKey: .createdAtMs)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.needsHttps, forKey: .needsHttps)
   }
 }
 
@@ -39323,6 +39331,9 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   /// When [failure] was noted, as a count that only grows: of a draft's
   /// recordings, the one with the largest is the failure to show.
   public var failureNoted: Int?
+  /// [failure] is for the server's address: it takes files at its https one
+  /// only.
+  public var failureNeedsHttps: Bool
 
   public init(
     id: String,
@@ -39330,7 +39341,8 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     byteCount: Int = 0,
     durationMs: Int = 0,
     failure: RecordingFailure? = nil,
-    failureNoted: Int? = nil
+    failureNoted: Int? = nil,
+    failureNeedsHttps: Bool = false
   ) {
     self.id = id
     self.createdAt = createdAt
@@ -39338,6 +39350,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = durationMs
     self.failure = failure
     self.failureNoted = failureNoted
+    self.failureNeedsHttps = failureNeedsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39347,6 +39360,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     case durationMs
     case failure
     case failureNoted
+    case failureNeedsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -39357,6 +39371,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
     self.failure = try container.decodeIfPresent(RecordingFailure.self, forKey: .failure)
     self.failureNoted = try container.decodeIfPresent(Int.self, forKey: .failureNoted)
+    self.failureNeedsHttps = try container.decodeIfPresent(Bool.self, forKey: .failureNeedsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39367,6 +39382,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.durationMs, forKey: .durationMs)
     try container.encodeIfPresent(self.failure, forKey: .failure)
     try container.encodeIfPresent(self.failureNoted, forKey: .failureNoted)
+    try container.encode(self.failureNeedsHttps, forKey: .failureNeedsHttps)
   }
 }
 
@@ -60826,7 +60842,7 @@ let wireEntries: [UInt64] = [
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
   0xd1571339a730, // dto NoteRecordingAdd
-  0x0b2fe114b316, // dto NoteRecordingDto
+  0xab5feb33137d, // dto NoteRecordingDto
   0xedcd14d1a8c2, // dto NoteRecordingRef
   0x2f4b4a29dbae, // dto NoteRecordings
   0xf1df1ce7f5b0, // dto NoteRef
@@ -60882,7 +60898,7 @@ let wireEntries: [UInt64] = [
   0xa839fcf58e35, // dto RatingDetailsDto
   0x8bffa8fe804a, // dto ReasoningOptions
   0x975d1bff6d8c, // dto RecordingChunk
-  0xa4c5bada9a38, // dto RecordingDto
+  0x3280ef462137, // dto RecordingDto
   0xb3f5aad2aa32, // dto RecordingFailureRef
   0x12a02a15c0b1, // dto RecordingList
   0x70d2289f92b8, // dto RecordingRef
