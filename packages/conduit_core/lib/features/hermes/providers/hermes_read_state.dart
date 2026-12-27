@@ -4,6 +4,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openChatIsOnAnotherHermesConnection;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show
@@ -12,7 +13,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
         notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeConversationProvider, shownHermesSessionsProvider;
+    show activeConversationProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -179,7 +180,7 @@ final hermesShownSessionsReadProvider = Provider<void>((ref) {
       if (!ref.mounted ||
           row == null ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
-          !ref.read(shownHermesSessionsProvider).containsValue(id)) {
+          !hermesSessionsOnScreen(ref.read).contains(id)) {
         return;
       }
       final session = HermesSessionSummary.fromJson(row);
@@ -203,7 +204,7 @@ final hermesShownSessionsReadProvider = Provider<void>((ref) {
     final archived = ref.read(hermesArchivedSessionsProvider.exists)
         ? ref.read(hermesArchivedSessionsProvider)
         : null;
-    for (final id in {...ref.read(shownHermesSessionsProvider).values}) {
+    for (final id in hermesSessionsOnScreen(ref.read)) {
       final session = hermesListedSession(
         id,
         service,
@@ -233,16 +234,15 @@ final hermesShownSessionsReadProvider = Provider<void>((ref) {
     }
   }
 
+  listenToHermesSessionsOnScreen(ref, (came) {
+    ref.read(hermesReadMarksProvider).shownAgain(came);
+    bool cameBack((HermesBackendService, String) read) =>
+        came.contains(read.$2);
+    asked.removeWhere(cameBack);
+    lookedUp.removeWhere(cameBack);
+    readShown();
+  });
   ref
-    ..listen(shownHermesSessionsProvider, (before, now) {
-      final came = {...now.values}.difference({...?before?.values});
-      ref.read(hermesReadMarksProvider).shownAgain(came);
-      bool cameBack((HermesBackendService, String) read) =>
-          came.contains(read.$2);
-      asked.removeWhere(cameBack);
-      lookedUp.removeWhere(cameBack);
-      readShown();
-    })
     ..listen(hermesSessionsProvider, weak: true, (_, _) => readShown())
     ..listen(hermesArchivedSessionsProvider, weak: true, (_, _) => readShown());
 });

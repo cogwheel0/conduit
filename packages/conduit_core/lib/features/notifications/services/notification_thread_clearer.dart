@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show isHermesScheduledSessionSource;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
@@ -376,7 +377,7 @@ void _atStartAndReturn<T>(
 
 /// Removes the delivered notifications of what is read here: a chat, a
 /// Hermes session or a channel as it comes to show ([ShownChats],
-/// `shownHermesSessionsProvider`, `shownChannelsProvider`: on screen, the
+/// `hermesSessionsOnScreen`, `shownChannelsProvider`: on screen, the
 /// app in front, nothing over it). A selected channel that comes to show
 /// again is read too, as its page's load reads it. The user's own Mark as Read and Mark All
 /// as Read clear once they are stored ([clearReadChatThreads],
@@ -404,14 +405,11 @@ final notificationThreadClearerProvider = Provider<void>((ref) {
     );
   }, fireImmediately: true);
 
-  ref.listen<Map<String, String>>(shownHermesSessionsProvider, (
-    previous,
-    next,
-  ) {
+  listenToHermesSessionsOnScreen(ref, (came) {
     final connectionId = ref.read(hermesActiveConnectionIdProvider);
     if (connectionId == null) return;
     _clear(ref, {
-      for (final session in cameToShow(previous, next))
+      for (final session in came)
         notificationThreadOfHermesSession(connectionId, session),
     });
   }, fireImmediately: true);

@@ -2022,8 +2022,13 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
   if ((sessionId == null || sessionId.isEmpty) && !responseStartsNewChain) {
     try {
-      // Title the session from the first user message when this is turn one.
-      final title = existingMessages.isEmpty
+      // Title the session from the user message it begins with: a new chat's
+      // first, or the one a temporary chat goes on to Hermes with.
+      final title =
+          existingMessages.isEmpty ||
+              isUnstoredChat(owner._conversationSnapshot) &&
+                  !isNativeHermesConversation(owner._conversationSnapshot) &&
+                  capturedSessionId == null
           ? _deriveHermesSessionTitle(input, ownerMessages)
           : null;
       // A chat that leaves another connection's session goes on with what was

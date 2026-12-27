@@ -9,6 +9,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/calendar/calendar_reminders.dart'
     show calendarAlertOf;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show
         LibreChatNeedsSignIn,
@@ -191,6 +192,7 @@ abstract interface class NotificationTapNavigator {
   void openHermesJobs();
 
   /// Opens the on-device conversation [conversationId], or says it is gone.
+  /// A temporary chat that is open is shown.
   Future<void> openDirectConversation(
     String conversationId, {
     required String title,
@@ -346,6 +348,15 @@ class NotificationTapRouter {
           }
           _navigator.openHermesJobs();
         case NotificationDestination.session:
+          // Asked in the open temporary chat, it is read there.
+          final asking = _ref.read(openTemporaryChatHermesSessionProvider);
+          if (asking?.sessionId == sourceId) {
+            await _navigator.openDirectConversation(
+              asking!.chatId,
+              title: title,
+            );
+            return;
+          }
           await _navigator.openHermesSession(
             sourceId,
             connectionId:
