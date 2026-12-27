@@ -36,17 +36,18 @@ pub fn picker_row_line(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String
 
 /// Models whose name, id, or a line the picker or the `@` menu shows with them
 /// matches `query` (a server's own description of one doesn't count): those
-/// that start with it first, and last those only a line names.
+/// that start with it first, and last those only a line names. Case and accents
+/// make no difference.
 pub fn match_models<'a>(
     query: &str,
     models: &'a [ModelSummary],
     limit: usize,
     l10n: &crate::l10n::L10n,
 ) -> Vec<&'a ModelSummary> {
-    let query = query.to_lowercase();
+    let query = search::fold(query);
     let (mut starts, mut contains, mut beside) = (vec![], vec![], vec![]);
     for m in models {
-        let (name, id) = (m.name.to_lowercase(), m.id.to_lowercase());
+        let (name, id) = (search::fold(&m.name), search::fold(&m.id));
         if name.starts_with(&query) || id.starts_with(&query) {
             starts.push(m);
         } else if name.contains(&query) || id.contains(&query) {
@@ -57,7 +58,7 @@ pub fn match_models<'a>(
             .cloned()
             .chain([picker_row_line(m, l10n)])
             .chain(core_description(m, l10n))
-            .any(|at| at.to_lowercase().contains(&query))
+            .any(|at| search::fold(&at).contains(&query))
         {
             beside.push(m);
         }
