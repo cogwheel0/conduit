@@ -34,6 +34,10 @@ enum LibreChatSignInIssue {
   notLibreChat,
   isOpenWebUi,
   rejected,
+
+  /// Not sent: the server's http address leads to its https one
+  /// ([LibreChatSignInController.httpsAddress]).
+  needsHttps,
   invalidCode,
   expired,
 
@@ -102,6 +106,9 @@ class LibreChatSignInController extends ChangeNotifier {
   /// The issue to show, with the server's own words when it gave some.
   LibreChatSignInIssue? issue;
   String? serverMessage;
+
+  /// Where [LibreChatSignInIssue.needsHttps] says to sign in.
+  String? httpsAddress;
 
   bool busy = false;
 
@@ -328,6 +335,9 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
     try {
       await action();
+    } on LibreChatSignInNeedsHttps catch (error) {
+      httpsAddress = error.address;
+      issue = LibreChatSignInIssue.needsHttps;
     } on LibreChatApiException catch (error) {
       if (_refused(error) case final refused?) {
         issue = refused;

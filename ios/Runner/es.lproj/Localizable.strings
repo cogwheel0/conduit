@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "¿Qué enlace debería analizar Conduit?";
 "Choose an image for Conduit." = "Elige una imagen para Conduit.";
 "appIntent.appNotReady" = "La app no está lista";
+"appIntent.failed" = "Conduit no ha podido hacerlo. Inténtalo de nuevo.";
 "appIntent.onlyImagesSupported" = "Solo se admiten archivos de imagen.";
 "appIntent.imageTooLarge" = "La imagen es demasiado grande (máximo 20 MB).";
 "appIntent.openingChat" = "Abriendo chat";

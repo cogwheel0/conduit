@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Conduit 应该分析哪个链接？";
 "Choose an image for Conduit." = "为 Conduit 选择一张图片。";
 "appIntent.appNotReady" = "应用尚未就绪";
+"appIntent.failed" = "Conduit 无法完成此操作。请重试。";
 "appIntent.onlyImagesSupported" = "仅支持图片文件。";
 "appIntent.imageTooLarge" = "图片过大（最大 20 MB）。";
 "appIntent.openingChat" = "正在打开聊天";

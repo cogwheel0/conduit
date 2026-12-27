@@ -614,6 +614,11 @@
       "result": "ChatOlderResult"
     },
     {
+      "name": "chats.answerNames",
+      "params": "AnswerNamesQuery",
+      "result": "AnswerNames"
+    },
+    {
       "name": "chats.search",
       "params": "ChatSearchQuery",
       "result": "ChatSearchResults"
@@ -2867,6 +2872,11 @@
     },
     {
       "name": "models.changed",
+      "payload": null,
+      "scoped": false
+    },
+    {
+      "name": "models.renamed",
       "payload": null,
       "scoped": false
     },

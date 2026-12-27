@@ -8,12 +8,11 @@ import 'package:test/test.dart';
 /// Runs `test/fixtures/web_embed/host_rules.json`, and tries the rules as
 /// WebKit does: the last one that takes an address decides.
 void main() {
-  final fixture =
-      jsonDecode(
-            File('test/fixtures/web_embed/host_rules.json').readAsStringSync(),
-          )
-          as Map<String, dynamic>;
-  for (final testCase in (fixture['cases'] as List).cast<Map<String, dynamic>>()) {
+  final fixture = jsonDecode(
+    File('test/fixtures/web_embed/host_rules.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final testCase
+      in (fixture['cases'] as List).cast<Map<String, dynamic>>()) {
     test(testCase['name'], () {
       final rules = webViewHostRules(
         hosts: (testCase['hosts'] as List).cast(),
@@ -23,6 +22,17 @@ void main() {
           .deepEquals(testCase['rules'] as List);
     });
   }
+
+  test('a frame shows its own documents, and no empty page in their place', () {
+    for (final item in (fixture['ownDocuments'] as List)) {
+      final {'address': String address, 'own': bool own} =
+          item as Map<String, dynamic>;
+      check(
+        because: address,
+        isOwnFrameDocument(Uri.parse(address)),
+      ).equals(own);
+    }
+  });
 
   test('a neighbour of a declared host is not let through', () {
     final rules = webViewHostRules(
@@ -60,9 +70,9 @@ void main() {
     final rule = webViewHostRules(
       frameHosts: ['https://map.example', 'https://*.chart.example'],
     ).last;
-    check(rule['action']).isNotNull().deepEquals({
-      'type': 'ignore-previous-rules',
-    });
+    check(rule['action'])
+        .isNotNull()
+        .deepEquals({'type': 'ignore-previous-rules'});
     final sites = (rule['trigger']!['if-frame-url']! as List<String>).map(
       (site) => RegExp(site, caseSensitive: false),
     );

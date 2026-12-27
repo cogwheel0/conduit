@@ -40,6 +40,10 @@ final class _Turn {
   String text = '';
   bool dirty = false;
 
+  /// What the core had written of it as last read, and that as [text] shows
+  /// it.
+  String? written, live;
+
   /// [messageBlockInputsHash] of the answer as last seen.
   int? blockInputs;
 

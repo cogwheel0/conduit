@@ -19,6 +19,7 @@
 "Which link should Conduit analyze?" = "Ktorý odkaz má Conduit analyzovať?";
 "Choose an image for Conduit." = "Vyberte obrázok pre Conduit.";
 "appIntent.appNotReady" = "Aplikácia nie je pripravená";
+"appIntent.failed" = "Conduit to nedokázal vykonať. Skúste to znova.";
 "appIntent.onlyImagesSupported" = "Podporované sú iba obrázky.";
 "appIntent.imageTooLarge" = "Obrázok je príliš veľký (maximum je 20 MB).";
 "appIntent.openingChat" = "Otvára sa chat";

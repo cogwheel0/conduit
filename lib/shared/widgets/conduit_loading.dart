@@ -190,7 +190,7 @@ class _LoadingOverlay extends StatelessWidget {
           ),
           child: ConduitLoading.primary(
             size: IconSize.xl,
-            color: context.conduitTheme.buttonPrimary,
+            color: context.conduitTheme.accentText,
             message: message,
           ),
         ),
@@ -464,7 +464,7 @@ class ConduitRefreshIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     return RefreshIndicator.adaptive(
       onRefresh: onRefresh,
-      color: context.conduitTheme.buttonPrimary,
+      color: context.conduitTheme.accentGraphic,
       backgroundColor: context.conduitTheme.surfaceBackground,
       edgeOffset: edgeOffset,
       child: child,
@@ -588,7 +588,7 @@ class _ImprovedLoadingStateState extends State<ImprovedLoadingState>
       height: widget.isCompact ? IconSize.large : IconSize.xxl,
       child: AdaptiveProgressIndicator(
         strokeWidth: widget.isCompact ? 2 : 3,
-        color: context.conduitTheme.buttonPrimary,
+        color: context.conduitTheme.accentGraphic,
       ),
     );
   }
@@ -603,7 +603,7 @@ class _ImprovedLoadingStateState extends State<ImprovedLoadingState>
             minHeight: widget.isCompact ? 3 : 4,
             backgroundColor: context.conduitTheme.dividerColor,
             valueColor: AlwaysStoppedAnimation<Color>(
-              context.conduitTheme.buttonPrimary,
+              context.conduitTheme.accentGraphic,
             ),
           ),
         ),

@@ -133,6 +133,7 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
@@ -149,7 +150,6 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
-import '../widgets/file_attachment_widget.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -202,6 +202,8 @@ import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.d
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show withShownText;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
@@ -461,7 +463,7 @@ class _HermesBotActivityDotState extends State<_HermesBotActivityDot>
       child: DecoratedBox(
         key: const ValueKey('hermes-bot-activity-dot'),
         decoration: BoxDecoration(
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
           shape: BoxShape.circle,
         ),
         child: const SizedBox.square(dimension: 6),
@@ -4335,7 +4337,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         final currentMessage = rowRef.read(chatMessageByIdProvider(messageId));
         if (currentMessage != null) {
-          _copyMessage(currentMessage.content);
+          _copyMessage(_shown(currentMessage).content);
         }
       },
       // The whole turn: from this row itself, its earlier ones would be left
@@ -4399,8 +4401,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
       joinGroupedResponseText([
         for (final id in groupIds)
-          rowRef.read(chatMessageByIdProvider(id))?.content,
+          if (rowRef.read(chatMessageByIdProvider(id)) case final message?)
+            _shown(message).content,
       ]);
+
+  ChatMessage _shown(ChatMessage message) =>
+      withShownText(message, ref.read(activeConversationProvider)?.id);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
@@ -4418,7 +4424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     for (final index in candidateIndices) {
       final message = messages[index];
-      final content = message.content.trim();
+      final content = _shown(message).content.trim();
       rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
@@ -4846,8 +4852,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
-              const FileAttachmentWidget(),
-              const ContextAttachmentWidget(),
+              const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
                 builder: (context, composerRef, _) {
@@ -5346,7 +5351,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       );
     }
 
-    return page;
+    return ChatReadingDirection(child: page);
   }
 
   /// What the native chat page shows, as this page's top bar works it out.
@@ -5503,7 +5508,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           // by the id it reads by: its response's last row.
           final messages = ref.read(chatMessagesProvider);
           final text = readAloudTextOfMessages(
-            messages,
+            [for (final message in messages) _shown(message)],
             messageIds,
             version: version,
           );

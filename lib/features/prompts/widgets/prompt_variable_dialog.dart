@@ -156,7 +156,7 @@ class _PromptVariableDialogState extends State<PromptVariableDialog> {
         AdaptiveButton(
           onPressed: _isSubmitting ? null : _submit,
           label: l10n.continueAction,
-          textColor: _isSubmitting ? theme.textSecondary : theme.buttonPrimary,
+          textColor: _isSubmitting ? theme.textSecondary : theme.accentText,
           style: AdaptiveButtonStyle.plain,
         ),
       ],

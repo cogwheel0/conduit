@@ -289,7 +289,7 @@ void main() {
         .equals('srv-1');
   });
 
-  test('one refused for the http address of the server says so, and does not '
+  test('one refused for the http address of the server does not '
       'leave while that is so', () async {
     HttpsOnlyOrigins.debugReset();
     addTearDown(HttpsOnlyOrigins.debugReset);
@@ -301,7 +301,8 @@ void main() {
     bench.adapter.sendsOn = true;
     await check(bench.attach()).throws<LibreChatApiException>();
     for (var press = 0; press < 2; press++) {
-      check(file().error).equals(kHttpsOnlyError);
+      // Its words name a page of addresses, which LibreChat's servers lack.
+      check(file().error).isNotNull().not((it) => it.equals(kHttpsOnlyError));
       check(file().retriesUpload).isTrue();
       check(bench.adapter.files).equals(0);
       await bench.media

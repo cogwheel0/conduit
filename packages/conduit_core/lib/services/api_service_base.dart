@@ -474,7 +474,7 @@ abstract class _ApiServiceBase {
         if (!hopCancelToken.isCancelled) {
           hopCancelToken.cancel('Health redirect response complete');
         }
-        await _cancelPublicHealthResponse(response);
+        await dropUnread(response);
         redirectDio.close(force: true);
       }
     }
@@ -2349,6 +2349,7 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    bool unconnected = false,
   }) {
     // A multi-model request returns one task per answer, in request order.
     // Open WebUI 0.14.0 names them runs, and an answer that does is from
@@ -2386,6 +2387,7 @@ abstract class _ApiServiceBase {
         taskId: taskId,
         taskIds: taskIds,
         abort: abort,
+        unconnected: unconnected,
       );
     }
 

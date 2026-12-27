@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
@@ -127,6 +128,18 @@ final class LibreChatSessionExpiredException extends LibreChatApiException {
     super.message = 'The LibreChat session has ended. Sign in again.',
     super.statusCode,
   });
+}
+
+/// What signs in was not sent: the server's http address leads to [address],
+/// its https one (`passwordNeedsHttps`).
+final class LibreChatSignInNeedsHttps extends LibreChatApiException {
+  LibreChatSignInNeedsHttps(this.address)
+    : super(
+        message: CoreStrings.of('en').signInHttpsNeeded(address),
+        needsHttps: true,
+      );
+
+  final String address;
 }
 
 /// The server banned this user or address for repeated violations.

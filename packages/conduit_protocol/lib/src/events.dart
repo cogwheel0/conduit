@@ -115,6 +115,12 @@ abstract final class ConduitEvents {
   /// payload; `models.list` says what they are.
   static const String modelsChanged = 'models.changed';
 
+  /// The models on offer give other names than before: the first list with a
+  /// model in it was read, a model was renamed, came or went. No payload; a
+  /// window asks `chats.answerNames` for the answers it shows. A pick says
+  /// nothing here.
+  static const String modelsRenamed = 'models.renamed';
+
   /// The daemon needs a page opened in the system browser: an MCP
   /// server's OAuth sign-in. Payload [OpenUrl]. The first window to hear it
   /// opens it.
@@ -258,6 +264,7 @@ abstract final class ConduitEvents {
     uiSettled,
     capabilitiesChanged,
     modelsChanged,
+    modelsRenamed,
     openUrl,
     workspaceChanged,
     hermesChanged,
