@@ -474,7 +474,7 @@ abstract class _ApiServiceBase {
         if (!hopCancelToken.isCancelled) {
           hopCancelToken.cancel('Health redirect response complete');
         }
-        await _cancelPublicHealthResponse(response);
+        await dropUnread(response);
         redirectDio.close(force: true);
       }
     }

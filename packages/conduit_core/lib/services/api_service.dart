@@ -69,9 +69,12 @@ import 'package:conduit_core/features/notifications/models/notification_target.d
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/network/password_before_https.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/network/upload_timeout.dart';
+export 'package:conduit_core/network/password_before_https.dart'
+    show PasswordNeedsHttps, PasswordNotSent;
 export 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show isCredentialSafeRedirectTarget, nextSameOriginRedirectRequest;
 
@@ -166,20 +169,6 @@ part 'api_service_workspace_knowledge.dart';
 const bool _traceApiLogs = false;
 const int _conversationWorkerByteThreshold = 50 * 1024;
 const int _conversationSummaryWorkerItemThreshold = 24;
-
-Future<void> _cancelPublicHealthResponse(Response<dynamic>? response) async {
-  final body = response?.data;
-  if (body is! ResponseBody) return;
-  try {
-    final subscription = body.stream.listen(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    await subscription.cancel();
-  } catch (_) {
-    // The request client may already have closed the native response stream.
-  }
-}
 
 CancelToken _linkedPublicHealthCancelToken(CancelToken parent) {
   final child = CancelToken();

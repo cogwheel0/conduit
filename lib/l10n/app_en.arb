@@ -10555,7 +10555,7 @@
   },
   "signInHttpsNeeded": "This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.",
   "@signInHttpsNeeded": {
-    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password. A button Use https is below. {address} is the full https address.",
+    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.",
     "placeholders": {
       "address": {
         "type": "String",
