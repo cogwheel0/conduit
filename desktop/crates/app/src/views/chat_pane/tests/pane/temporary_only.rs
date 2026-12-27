@@ -889,8 +889,8 @@ fn each_message_on_its_way_decides_over_its_own_draft(cx: &mut TestAppContext) {
     }
 }
 
-/// What else is sent, or kept in the box, while the first message (or note) is
-/// on its way decides nothing over that one's draft.
+/// What else is sent while the first message (or note) is on its way decides
+/// nothing over that one's draft, but for joining it when neither went.
 #[gpui_kit::test]
 fn a_second_message_decides_nothing_over_the_firsts_draft(cx: &mut TestAppContext) {
     for (accepted, as_note) in [(true, false), (false, false), (true, true), (false, true)] {
@@ -900,6 +900,7 @@ fn a_second_message_decides_nothing_over_the_firsts_draft(cx: &mut TestAppContex
         rule(true, &stores, vcx);
         new_chat(&stores, vcx);
         answers(accepted, &daemon);
+        daemon.returns::<methods::QueueAdd>(crate::stores::chat::empty_queue("c1".into()));
         daemon.on::<methods::NotesSave>(move |_| match accepted {
             true => Ok(serde_json::json!({
                 "summary": {"id": "n1", "title": "Beans", "updatedAtMs": 1}
@@ -921,8 +922,7 @@ fn a_second_message_decides_nothing_over_the_firsts_draft(cx: &mut TestAppContex
         }
         type_in("And carrots", &pane, vcx);
         submit(&pane, vcx);
-        let kept_back = if as_note { "" } else { "And carrots" };
-        assert_eq!(text_of(&pane, vcx), kept_back);
+        assert_eq!(text_of(&pane, vcx), "");
         new_chat(&stores, vcx);
         assert_eq!(text_of(&pane, vcx), "");
         stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
@@ -930,7 +930,12 @@ fn a_second_message_decides_nothing_over_the_firsts_draft(cx: &mut TestAppContex
         wait_past_saves(vcx);
         notes.release();
         wait_past_saves(vcx);
-        assert_eq!(at(&kept, ""), if accepted { "" } else { BEANS });
+        let left = match (accepted, as_note) {
+            (true, _) => String::new(),
+            (false, true) => BEANS.to_string(),
+            (false, false) => format!("{BEANS}\n\nAnd carrots"),
+        };
+        assert_eq!(at(&kept, ""), left);
     }
 }
 

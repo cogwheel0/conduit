@@ -207,6 +207,33 @@ impl ComposerStore {
         .detach();
     }
 
+    /// What a message `used`, taken from a new chat, is given back to once
+    /// that chat is the one shown: the chat's own composition.
+    pub fn retaken(&self, mut used: OneShot) -> OneShot {
+        if used.scope == self.scope {
+            used.draft = self.draft_round;
+        }
+        used
+    }
+
+    /// `text`, meant for `chat_id`, was not sent, and no composition shown
+    /// takes it back: it goes into that chat's draft.
+    pub fn keep_in_chat(
+        &mut self,
+        chat_id: String,
+        text: &str,
+        used: &OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        if used.scope == self.scope && !self.holds(self.goes_back_to(used)) {
+            let key = DraftKey {
+                chat_id: Some(chat_id),
+                folder_id: None,
+            };
+            self.save_below(key, text, cx);
+        }
+    }
+
     /// `key`'s draft: what is owed for it, else the stored one.
     pub(super) fn get_draft(
         &mut self,
