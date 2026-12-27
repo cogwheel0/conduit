@@ -301,6 +301,9 @@ final class RecordingsService {
   Future<VoiceTranscript> transcribe(RecordingTranscribe request) async {
     // The account it was asked under: its audio goes to no other's backend.
     final session = _dictation.session();
+    // And its chat's model, before the app can have another chat open.
+    final model =
+        request.modelId ?? (request.openChat ? _dictation.openChatModel : null);
     final context = await _contextOf(
       request.chatId,
       request.folderId,
@@ -312,11 +315,7 @@ final class RecordingsService {
         wav,
         contentType: 'audio/wav',
         engine: request.engine,
-        modelId:
-            request.modelId ??
-            (request.openChat
-                ? await _dictation.openChatModel(request.chatId)
-                : null),
+        modelId: model,
         chatId: request.chatId,
         session: session,
       );

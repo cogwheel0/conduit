@@ -12,7 +12,6 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'chat_speech.dart';
-import 'models_service.dart';
 import 'voice_service.dart';
 
 /// `dictation.status` and `POST /transcribe`: what dictation can use, and
@@ -191,12 +190,9 @@ final class DictationService {
     return chatId == null ? null : speechOfStoredChat(_container, chatId);
   }
 
-  /// The model of the chat open in the app itself, as its message box shows
-  /// it; for a new one with none shown, the default it would be sent to.
-  Future<String?> openChatModel(String? chatId) async =>
-      (_container.read(selectedModelProvider) ??
-              (chatId == null ? await currentModel(_container) : null))
-          ?.id;
+  /// The model the app's own message box shows now, for the chat open there:
+  /// asked before any wait, after which another chat may be.
+  String? get openChatModel => _container.read(selectedModelProvider)?.id;
 
   static String _extensionFor(String type) => switch (type) {
     'audio/ogg' => 'ogg',

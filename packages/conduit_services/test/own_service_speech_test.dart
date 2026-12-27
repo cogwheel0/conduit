@@ -298,6 +298,31 @@ void main() {
     await calls.end();
   });
 
+  test('what is read aloud during a call, and its answers from then on, are '
+      'said by this Mac', () async {
+    select('openWebUi');
+    await calls.start(CallStart(model: selectable['direct']!.id));
+    await window.reaches(() => window.listens.isNotEmpty);
+    expect(TtsManager.instance.serverAvailable, isTrue);
+    asked();
+    window.spoken.clear();
+    await speech.preview(const SpeechPreview(text: 'This is how I sound.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    expect(asked(), isEmpty);
+    // The call's own service again, as when its model changes.
+    speech.sayCallBy(
+      serverSpeechProviderFor(runtime.container.read, selectable['openWebUi']),
+    );
+    expect(TtsManager.instance.serverAvailable, isFalse);
+
+    await calls.end();
+    await speech.stop();
+    await calls.start(CallStart(model: selectable['direct']!.id));
+    await window.reaches(() => window.listens.length == 2);
+    expect(TtsManager.instance.serverAvailable, isTrue);
+    await calls.end();
+  });
+
   // An answer that names no model is its chat's own service's.
   for (final (service, chatId, kept, spokenBy) in [
     ('an Open WebUI chat', 'local:a', ChatStorageKind.openWebUi, 'openWebUi'),

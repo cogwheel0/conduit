@@ -393,8 +393,16 @@ void main() {
       appDraft: () => open,
     );
     final byApp = provider.transcriptions.length;
-    await inApp.transcribe(gone.copyWith(openChat: true, engine: 'server'));
+    final asked = inApp.transcribe(
+      gone.copyWith(openChat: true, engine: 'server'),
+    );
+    // Another chat is opened while the sound is still read: it is not its.
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'elsewhere', name: 'Elsewhere'));
+    await asked;
     expect(provider.transcriptions.length, byApp + 1);
+    await models.select(modelId);
 
     // A note is its Open WebUI server's, and none is signed in to.
     final heard = provider.transcriptions.length;

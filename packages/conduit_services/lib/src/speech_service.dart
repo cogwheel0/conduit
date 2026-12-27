@@ -118,7 +118,7 @@ final class SpeechService {
         await (_speechForModel?.call(answer.model) ??
             speechOfAnswer(_container, request.chatId, answer));
     if (toggle != _toggles) return get();
-    TtsManager.instance.setServerSpeech(speechFor);
+    _readBy(speechFor);
     unawaited(
       _controller.readAloud(
         messageId: request.messageId,
@@ -181,7 +181,7 @@ final class SpeechService {
       return get();
     }
     // The app's own sentence, to hear the voice chosen: no chat's words.
-    TtsManager.instance.setServerSpeech(
+    _readBy(
       serverSpeechProviderFor(
         _container.read,
         _container.read(selectedModelProvider),
@@ -196,6 +196,31 @@ final class SpeechService {
     await Future<void>.delayed(Duration.zero);
     return get();
   }
+
+  // One manager speaks for readings and for the call, by the server it was
+  // told last. A reading begun during a call could otherwise be given to the
+  // call's server, or the call's next answer to the reading's: from then on
+  // this Mac says both, until the call is over.
+  bool _inCall = false;
+  bool _mixed = false;
+
+  void _readBy(ServerSpeechProvider? speech) {
+    _mixed = _inCall;
+    TtsManager.instance.setServerSpeech(_inCall ? null : speech);
+  }
+
+  /// A call says its answers by [speech], as long as nothing was read aloud
+  /// during it; null, by this Mac.
+  void sayCallBy(ServerSpeechProvider? speech) {
+    if (!_inCall) {
+      _inCall = true;
+      _mixed = false;
+    }
+    TtsManager.instance.setServerSpeech(_mixed ? null : speech);
+  }
+
+  /// The call is over.
+  void callEnded() => _inCall = false;
 
   /// The window's engine answered a command, or says what it did.
   void report(SpeechReport report) => bridge.report(report);
