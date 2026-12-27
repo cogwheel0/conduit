@@ -128,6 +128,10 @@ class ContextAttachmentsNotifier extends DraftBox<ChatContextAttachment> {
     );
   }
 
+  @override
+  bool sameThing(ChatContextAttachment one, ChatContextAttachment other) =>
+      one.type == other.type && one.id == other.id;
+
   void remove(String id) {
     state = state.where((item) => item.id != id).toList();
   }

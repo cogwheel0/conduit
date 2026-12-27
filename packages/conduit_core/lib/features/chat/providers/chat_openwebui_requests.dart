@@ -136,8 +136,7 @@ Conversation _newStoredConversation({
 
 /// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
 /// not write is kept nowhere, so the open chat loses the mark again: its next
-/// message would look for a chat that is not there. Left meanwhile, it can't be
-/// opened again.
+/// message would look for a chat that is not there.
 Future<void> _whileStored(
   dynamic ref,
   Conversation chat,
@@ -155,9 +154,8 @@ Future<void> _whileStored(
               metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
             ),
           );
-    } else {
-      (ref.read(draftBoxesProvider) as DraftBoxes).backToNewChat(chat);
     }
+    (ref.read(draftBoxesProvider) as DraftBoxes).notStored(chat);
     rethrow;
   }
 }

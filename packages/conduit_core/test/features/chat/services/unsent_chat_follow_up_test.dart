@@ -311,22 +311,36 @@ void main() {
             ? durableCompareSend(c, 'Herons?', null, models: [model1, model2])
             : durableSend(c, 'Herons?', null),
       ).throws();
-      await send();
-      check(isUnstoredChat(c.read(activeConversationProvider))).isTrue();
-
-      startNewChat(c);
       final box = c.read(contextAttachmentsProvider.notifier);
       List<String> shown() => [
         for (final note in c.read(contextAttachmentsProvider)) note.id,
       ];
-      box.addNote(noteId: 'sent', displayName: 'Sent');
+      box.addNote(noteId: 'seen', displayName: 'Seen');
+      await send();
+      final failed = c.read(activeConversationProvider)!;
+      check(isUnstoredChat(failed)).isTrue();
+      check(shown()).deepEquals(['seen']);
+      if (compares) {
+        final other = failed.copyWith(id: 'other');
+        c.read(draftBoxesProvider).opening(other);
+        c.read(activeConversationProvider.notifier).set(other);
+        check(shown()).isEmpty();
+      }
+      startNewChat(c);
+      check(shown()).deepEquals(['seen']);
+
+      box
+        ..clear()
+        ..addNote(noteId: 'sent', displayName: 'Sent');
       final leaving = c.listen(activeConversationProvider, (_, chat) {
         if (chat == null || chat.id == 'other') return;
         scheduleMicrotask(() {
           check(shown()).deepEquals(['sent']);
           startNewChat(c);
           check(shown()).isEmpty();
-          box.addNote(noteId: 'typed', displayName: 'Typed');
+          box
+            ..addNote(noteId: 'typed', displayName: 'Typed')
+            ..addNote(noteId: 'sent', displayName: 'Sent');
           if (!compares) return;
           final other = chat.copyWith(id: 'other');
           c.read(draftBoxesProvider).opening(other);
