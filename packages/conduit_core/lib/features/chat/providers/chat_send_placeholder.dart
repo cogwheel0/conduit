@@ -184,6 +184,19 @@ final class TemporaryChatNotAllowedException implements TemporaryChatRefused {
       'chats; turn off temporary chat to send';
 }
 
+/// A new chat meant to be temporary, with a Hermes model: Hermes keeps every
+/// chat as a session. Thrown before anything is written or sent. Not where the
+/// account's server makes every chat temporary: that is about its own chats, and
+/// there is no switch to turn off.
+final class HermesTemporaryChatException implements TemporaryChatRefused {
+  const HermesTemporaryChatException();
+
+  @override
+  String toString() =>
+      'HermesTemporaryChatException: Hermes keeps every chat; turn off '
+      'temporary chat to send';
+}
+
 /// What decides how a message sent now in [chat] goes out ([chatSendRoute]),
 /// read from [ref] as [durableSend] reads it: a caller that must act at the
 /// moment its send is admitted reads the route the send will take. [model]
@@ -544,6 +557,13 @@ Future<void> durableSend(
       selectedModel != null &&
       !mayStartTemporaryChat(ref.read, selectedModel)) {
     throw const TemporaryChatNotAllowedException();
+  }
+  if (activeAtSendStart == null &&
+      asked.temporary &&
+      selectedModel != null &&
+      isHermesModel(selectedModel) &&
+      !_chatsAreKeptTemporary(ref, session: asked.authSessionEpoch)) {
+    throw const HermesTemporaryChatException();
   }
 
   bool becomesTemporary() =>

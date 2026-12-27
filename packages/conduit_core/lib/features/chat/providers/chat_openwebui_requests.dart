@@ -155,6 +155,7 @@ Future<void> _whileStored(
             ),
           );
     }
+    (ref.read(draftBoxesProvider) as DraftBoxes).notStored(chat);
     rethrow;
   }
 }

@@ -373,6 +373,8 @@ result
       'A [link](https://example.com)  \n\nNext paragraph.',
       'Stable.\n\n[label]: https://example.com (a title\n\ncontinued)\n\nEnd.',
       'Stable.\n\n[label]: https://example.com "a title"\n\nEnd.',
+      'See [the table][t].\n\nMore on [t] here.\n\n'
+          '[t]: https://example.com/table\n\nEnd.',
       'Log:\n[10:30]: started\n[10:31]: failed\n\nEnd **here**.',
       'Stable.\r\n\r\n[label]: <https://example.com>\r\n\r\nEnd.',
       'Stable.\n\n```text\n[label]: https://example.com\n```\n\nEnd.',

@@ -465,6 +465,23 @@ void main() {
       );
     });
 
+    test('a number that a definition has too is the source\'s, where there is '
+        'one', () {
+      String shown(String text, List<int> numbers) =>
+          normalizeTextForPlainMarkdown(
+            ConduitMarkdownPreprocessor.normalize(text),
+            hasSources: numbers.isNotEmpty,
+            sourceNumbers: numbers,
+          );
+      const text = 'So [1][2].\n\n[1]: https://a.example/1\n[2]: /2';
+      expect(shown(text, [1, 2]), 'So [1,2](conduit-cite:1,2).');
+      expect(
+        shown(text, [2]),
+        'So [[1]](https://a.example/1)[2](conduit-cite:1).',
+      );
+      expect(shown(text, []), 'So [[1]](https://a.example/1)[[2]](/2).');
+    });
+
     test('an escaped bracket still cites, as on mobile', () {
       expect(
         plain(r'Fact \[1].', hasSources: true),

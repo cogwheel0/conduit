@@ -408,12 +408,29 @@ void main() {
     });
   });
 
+  test('a line that only looks like an address is read aloud, an address is '
+      'not', () {
+    for (final (written, said) in [
+      ('Log:\n[10:30]: started\n[Al]: Hello', 'Log:\n[10:30]: started\n[Al]: Hello'),
+      ('Bye.\n\n[t]: https://a.example "Is it? Yes"', 'Bye.'),
+      ('Bye.\n- [1]: https://a.example\n> [t]: /t', 'Bye.'),
+    ]) {
+      check(because: written, readAloudTextOf(written)).equals(said);
+    }
+  });
+
   test('read-aloud text leaves out folded sections and markup', () {
     const raw =
         '<details type="reasoning"><summary>Thought</summary>Hidden.</details>\n'
         'The **lake** is [cold](https://example.com) today.';
     check(readAloudTextOf(raw)).equals('The lake is cold today.');
     check(readAloudTextOf('   ')).equals('');
+    check(
+      readAloudTextOf(
+        'See [the table][t] and [1].\n\n'
+        '[t]: https://a.example/table\n[1]: https://a.example/1',
+      ),
+    ).equals('See the table and [1].');
   });
 
   test('read-aloud text of a message, a grouped response or a version', () {

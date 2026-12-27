@@ -143,6 +143,34 @@ fn a_closed_editor_gives_the_caret_to_quick_asks_message_box(cx: &mut TestAppCon
     assert_eq!(typed, "And the tides");
 }
 
+/// A click on a card's button takes no focus itself, and leaves the keyboard
+/// with the message box.
+#[gpui_kit::test]
+fn typing_goes_on_after_a_click_on_a_card(cx: &mut TestAppContext) {
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    daemon.returns::<methods::UiRespond>(AcceptedResult { accepted: true });
+    // A window in the back has no focus to tell of.
+    vcx.update(|window, _| window.activate_window());
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+        v.focus_composer(window, cx);
+    });
+    let request = asked("mine", UiRequestKind::Confirm, Some("chat-q"));
+    (stores.ui_requests).update(vcx, |u, cx| u.on_request(request, cx));
+    draw(vcx);
+    view.update_in(vcx, |v, window, cx| window.focus(&v.focus, cx));
+    draw(vcx);
+    vcx.simulate_input("And the tides");
+    let typed = view.read_with(vcx, |v, cx| v.composer.read(cx).text(cx));
+    assert_eq!(typed, "And the tides");
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
 /// In a panel of the smallest size, the longest cards leave their buttons and
 /// the message box inside it, also with a long draft, and what they ask
 /// scrolls.

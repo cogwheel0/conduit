@@ -1369,6 +1369,11 @@
       "result": "EmbedDocument"
     },
     {
+      "name": "embeds.htmlFile",
+      "params": "HtmlFileQuery",
+      "result": "HtmlFileDocument"
+    },
+    {
       "name": "embeds.artifact",
       "params": "ArtifactDocumentQuery",
       "result": "ArtifactDocument"

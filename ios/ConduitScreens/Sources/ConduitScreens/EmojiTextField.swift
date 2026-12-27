@@ -1,3 +1,5 @@
+import Foundation
+
 /// What a field for one emoji holds, as the core's `lastEmojiIn` has it: the
 /// shared cases are in `folder_emoji.json`.
 enum OneEmoji {
@@ -7,14 +9,15 @@ enum OneEmoji {
   }
 
   private static func isEmoji(_ character: Character) -> Bool {
-    let scalars = Array(character.unicodeScalars)
-    guard let first = scalars.first, first.properties.isEmoji else { return false }
-    // A digit, # or * is one only as a keycap.
-    if first.isASCII { return scalars.last?.value == 0x20E3 }
-    // Half a flag, or a skin tone alone, is none.
-    if (0x1F1E6...0x1F1FF).contains(first.value) { return scalars.count == 2 }
-    return !first.properties.isEmojiModifier
+    String(character).range(of: sequence, options: .regularExpression) != nil
   }
+
+  /// The core's `_emojiSequence`, for one glyph.
+  private static let sequence =
+    #"^(?:\p{Regional_Indicator}{2}"#
+    + #"|[#*0-9]\x{FE0F}?\x{20E3}"#
+    + #"|\p{Extended_Pictographic}[\x{FE0F}\p{Emoji_Modifier}]?[\x{E0020}-\x{E007F}]*"#
+    + #"(?:\x{200D}\p{Extended_Pictographic}[\x{FE0F}\p{Emoji_Modifier}]?)*)$"#
 }
 
 #if os(iOS)

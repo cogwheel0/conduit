@@ -982,7 +982,7 @@ void main() {
             .read(activeConversationProvider)!
             .copyWith(id: 'local:mixed', metadata: const {'backend': 'direct'}),
       );
-      await prepared();
+      await check(prepared()).throws<EarlierMessagesNotSent>();
       check(bound.asked).isEmpty();
       pick.set(const Model(id: 'harbor', name: 'Harbor'));
       late final EarlierMessages earlier;

@@ -11,6 +11,7 @@ void showTemporaryChatRefused(BuildContext context, TemporaryChatRefused why) {
     context,
     message: switch (why) {
       LibreChatTemporaryChatException() => l10n.libreChatTemporaryChatOff,
+      HermesTemporaryChatException() => l10n.hermesTemporaryChatOff,
       TemporaryChatCannotGoOnException() => l10n.temporaryChatCannotGoOn,
       _ => l10n.temporaryChatNotAllowed,
     },

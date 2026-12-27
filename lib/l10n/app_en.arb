@@ -11044,6 +11044,10 @@
   "@temporaryChatFileNotUploaded": {
     "description": "On a file in the message box that was not uploaded, as its message is a new temporary chat the account may not have. Stays on the file after Temporary Chat is turned off, so it must be true then too; the file has no Retry."
   },
+  "hermesTemporaryChatOff": "Hermes saves every chat. Turn off Temporary Chat to send.",
+  "@hermesTemporaryChatOff": {
+    "description": "Said when a new chat with a Hermes model is sent while the Temporary Chat switch is on: Hermes keeps every chat as a session. Temporary Chat is the switch's name."
+  },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
     "description": "Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat."
@@ -14886,6 +14890,19 @@
   "earlierMessagesDocumentsSent": "The text of your documents is sent too.",
   "@earlierMessagesDocumentsSent": {
     "description": "The last sentence of the question in place of earlierMessagesDocuments, where the messages go to a Direct connection: what this device read from the chat's documents goes there with them."
+  },
+  "hermesKeepsTitle": "Send to {server}?",
+  "@hermesKeepsTitle": {
+    "description": "Title of the question before the first message of a temporary chat goes to Hermes Desktop, which is sent that message alone. hermesKeepsMessage is under it. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesKeepsMessage": "Hermes keeps the question and the answer in a session of its own until somebody deletes it there.",
+  "@hermesKeepsMessage": {
+    "description": "What becomes of a question in a temporary chat that Hermes answers. Alone under hermesKeepsTitle, or the last sentence after earlierMessagesMessage. A session is Hermes's word for a chat."
   },
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {

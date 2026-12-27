@@ -2,9 +2,11 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/diagrams_service.dart';
+import 'package:conduit_services/src/mermaid_scene.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:mermaid_core/mermaid_core.dart' as mermaid;
 import 'package:test/test.dart';
@@ -134,6 +136,258 @@ erDiagram
       colour('To do', dark: true, look: forest),
       colour('To do', dark: false, look: forest),
     );
+  });
+
+  test('a label on the middle line of a left-to-right diagram is on its '
+      'arrow', () {
+    DiagramOpDto text(DiagramSceneDto scene, String said) =>
+        scene.ops.singleWhere((op) => op.text == said);
+    double middle(DiagramOpDto op) => op.y! + op.height! / 2;
+    for (final code in [
+      'flowchart LR\n  Dock -->|calm sea| Ferry',
+      'flowchart RL\n  Dock -->|calm sea| Ferry',
+      'flowchart LR\n  Dock -->|calm sea| Fog\n  Fog --> Ferry\n  Fog --> Isle',
+    ]) {
+      final scene = DiagramsService.layOut(code, dark: false);
+      final label = text(scene, 'calm sea');
+      expect(middle(label), closeTo(middle(text(scene, 'Dock')), 1));
+      final ends = [text(scene, 'Dock').x!, text(scene, 'Ferry').x!];
+      expect(label.x, inExclusiveRange(ends.reduce(min), ends.reduce(max)));
+    }
+  });
+
+  test(r'a \n in a label of a flowchart is a line break', () {
+    List<String?> said(String line) => [
+      for (final op in DiagramsService.layOut(
+        'flowchart TD\n  $line',
+        dark: false,
+      ).ops)
+        if (op.kind == DiagramOpKind.text) op.text,
+    ];
+    for (final label in [
+      r'A[one\ntwo] --> B',
+      r'A["one\ntwo"] --> B',
+      r'A(["one\ntwo"]) --> B',
+      r'A{one\ntwo} --> B',
+      r'A((one\ntwo)) --> B',
+      r'A -->|one\ntwo| B',
+      r'A@{ shape: rect, label: "one\ntwo" } --> B',
+    ]) {
+      expect(said(label), contains('one\ntwo'), reason: label);
+    }
+    expect(said(r'A["one ] \n two"] --> B'), contains('one ] \n two'));
+
+    // Not where the backslash belongs to the shape or to what is written.
+    expect(said(r'A[\north\] --> B'), contains('north'));
+    expect(said(r'A -- one\ntwo --> B'), contains(r'one\ntwo'));
+    expect(said('A[one] --> B\n  %% [C\\new]'), contains('one'));
+
+    // Nor in a formula: one sign each, as with a command of another letter.
+    int drawn(String formula) => DiagramsService.layOut(
+      'flowchart TD\n  A["\$\$$formula\$\$"]',
+      dark: false,
+    ).ops.length;
+    expect(drawn(r'\nabla'), drawn(r'\alpha'));
+    expect(drawn(r'\nu'), drawn(r'\alpha'));
+    expect(
+      said(r'A["one\ntwo $$\nabla$$"]'),
+      isNot(contains(contains('abla'))),
+    );
+
+    // Another kind of diagram is as it was.
+    final sequence = DiagramsService.layOut(
+      'sequenceDiagram\n  A->>B: one\\ntwo',
+      dark: false,
+    );
+    expect(sequence.ops.map((op) => op.text), contains(r'one\ntwo'));
+  });
+
+  // Flutter's page lays out on the UI thread. Read to the end of the line from
+  // each open bracket, one of these lines takes minutes.
+  test('a long line of open brackets is refused in no time', () {
+    for (final open in ['[', '(', '{', '["', '("[']) {
+      final line = 'C${open * (200000 ~/ open.length)}';
+      expect(
+        () => DiagramsService.layOut(
+          'flowchart TD\n  A[one\\ntwo]\n  $line',
+          dark: false,
+        ),
+        throwsA(anything),
+        reason: open,
+      );
+    }
+  });
+
+  test(r'a \n is a line break in each label of a long line', () {
+    final boxes = [for (var i = 0; i < 40; i++) 'A$i[one\\ntwo]'];
+    final scene = DiagramsService.layOut(
+      'flowchart TD\n  ${boxes.join(' & ')}',
+      dark: false,
+    );
+    expect(scene.ops.where((op) => op.text == 'one\ntwo'), hasLength(40));
+  });
+
+  test('the numbers of a sequence can be read in the dark', () {
+    final scene = DiagramsService.layOut(
+      'sequenceDiagram\n  autonumber\n  Dock->>Ferry: Cast off',
+      dark: true,
+    );
+    final number = scene.ops.singleWhere((op) => op.text == '1');
+    final badge = scene.ops.singleWhere(
+      (op) => op.kind == DiagramOpKind.ellipse,
+    );
+    expect(number.fill! >>> 24, 0xff);
+    expect(number.fill, isNot(badge.fill));
+    // The diagram itself still has the window's background.
+    expect((scene.background ?? 0) >>> 24, 0);
+  });
+
+  test('a band of a Sankey diagram goes over from one colour to the other', () {
+    final scene = DiagramsService.layOut(
+      'sankey-beta\n\nCoal,Homes,40\nGas,Homes,25\n',
+      dark: false,
+    );
+    final ends = scene.ops.where((op) => op.kind == DiagramOpKind.rect);
+    final bands = scene.ops.where((op) => op.kind == DiagramOpKind.path);
+    expect(bands, hasLength(2));
+    for (final band in bands) {
+      // What a host fills, as it draws no such line.
+      expect(band.gradient!.colors.toSet(), hasLength(2));
+      expect(band.stroke, isNull);
+      expect(band.path, endsWith('Z'));
+    }
+    // As wide together as the end they share: from the first point to the last.
+    double width(DiagramOpDto band) {
+      final words = band.path!.split(' ');
+      return double.parse(words[words.length - 2]) - double.parse(words[2]);
+    }
+
+    expect(
+      bands.map(width).reduce((a, b) => a + b),
+      closeTo(ends.map((op) => op.height!).reduce(max), 0.1),
+    );
+  });
+
+  test('the words of a Gantt chart are as large as it says, else readable, and '
+      'its dates stay apart', () {
+    List<DiagramOpDto> words(String settings) => [
+      ...DiagramsService.layOut(
+        '''
+${settings}gantt
+  dateFormat YYYY-MM-DD
+  section Survey
+  Divers :a, 2027-03-01, 4d
+  section Work
+  New piles :after a, 12d''',
+        dark: false,
+      ).ops.where((op) => op.kind == DiagramOpKind.text),
+    ];
+    double sizeOf(List<DiagramOpDto> all, String word) =>
+        all.singleWhere((op) => op.text == word).fontSize!;
+
+    final plain = words('');
+    expect(sizeOf(plain, 'Divers'), 13.6);
+    expect(sizeOf(plain, 'Survey'), 13.6);
+    final dates = plain.where((op) => op.text!.startsWith('2027-')).toList();
+    expect(dates.length, greaterThan(3));
+    for (var i = 1; i < dates.length; i++) {
+      final before = dates[i - 1];
+      expect(dates[i].x, greaterThan(before.x! + before.width!));
+    }
+
+    for (final own in [
+      '%%{init: {"gantt": {"fontSize": 20}}}%%\n',
+      '---\nconfig:\n  gantt:\n    fontSize: 20\n---\n',
+    ]) {
+      final set = words(own);
+      expect(sizeOf(set, 'Divers'), 20, reason: own);
+      expect(sizeOf(set, 'Survey'), 13.6, reason: own);
+    }
+  });
+
+  test('a mistake in a Gantt chart is told at its line', () {
+    expect(
+      () => DiagramsService.layOut(
+        'gantt\n  dateFormat YYYY-MM-DD\n  Divers, someday',
+        dark: false,
+      ),
+      throwsA(
+        isA<mermaid.MermaidParseException>().having((e) => e.line, 'line', 3),
+      ),
+    );
+  });
+
+  test('the bands of a Sankey diagram are painted over a dark page', () {
+    // Multiplied with it, as the engine means them for a light one, they are
+    // black.
+    for (final colour in ['gradient', 'source']) {
+      final scene = layOutMermaid(
+        '%%{init: {"sankey": {"linkColor": "$colour"}}}%%\n'
+        'sankey-beta\n\nCoal,Homes,40\nGas,Homes,25\n',
+        measurer: const mermaid.ApproximateTextMeasurer(),
+        dark: true,
+      );
+      final shapes = scene.nodes.whereType<mermaid.SceneShape>();
+      expect(shapes, hasLength(greaterThan(4)), reason: colour);
+      expect(
+        shapes.map((shape) => shape.blendMode),
+        everyElement(mermaid.SceneBlendMode.normal),
+        reason: colour,
+      );
+    }
+  });
+
+  test('the words on a line between entities can be read on their ground', () {
+    double light(int argb) {
+      double part(int shift) {
+        final c = (argb >> shift & 0xff) / 255;
+        return c <= 0.03928
+            ? c / 12.92
+            : pow((c + 0.055) / 1.055, 2.4).toDouble();
+      }
+
+      return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0);
+    }
+
+    for (final look in ['classic', 'handDrawn']) {
+      final ops = DiagramsService.layOut('''
+%%{init: {"look": "$look"}}%%
+erDiagram
+  FERRY ||--o{ CROSSING : makes''', dark: true).ops;
+      final said = ops.indexWhere((op) => op.text == 'makes');
+      final ground = ops[said - 1].fill ?? ops[said - 1].stroke!;
+      expect(ground >>> 24, 0xff, reason: look);
+      final [low, high] = [light(ground), light(ops[said].fill!)]..sort();
+      expect((high + 0.05) / (low + 0.05), greaterThan(4), reason: look);
+    }
+  });
+
+  test('what stands at the ends of a class line is beside its label', () {
+    for (final direction in ['TB', 'LR']) {
+      final ops = DiagramsService.layOut('''
+classDiagram
+  direction $direction
+  Harbour "1" o-- "0..n" Vessel : berths
+''', dark: false).ops;
+      final said = ops.indexWhere((op) => op.text == 'berths');
+      // The label's own ground, drawn right before its words.
+      final label = ops[said - 1];
+      expect(label.kind, DiagramOpKind.rect);
+      for (final end in ops.where((op) => {'1', '0..n'}.contains(op.text))) {
+        final apart =
+            end.x! + end.width! <= label.x! ||
+            end.x! >= label.x! + label.width! ||
+            end.y! + end.height! <= label.y! ||
+            end.y! >= label.y! + label.height!;
+        expect(apart, isTrue, reason: '$direction ${end.text}');
+      }
+    }
+    final dark = DiagramsService.layOut(
+      'classDiagram\n  Harbour "1" --> "9" Vessel',
+      dark: true,
+    ).ops.where((op) => op.kind == DiagramOpKind.text);
+    // As any other word of the diagram, not black on the dark page.
+    expect(dark.map((op) => op.fill).toSet(), hasLength(1));
   });
 
   test('a scene larger than any host draws is refused as too large', () async {

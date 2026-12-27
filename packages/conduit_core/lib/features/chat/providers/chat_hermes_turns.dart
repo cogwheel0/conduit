@@ -2204,6 +2204,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     // Past its preflight, the turn goes to its run.
     sendHandle?._beginStoring();
     noteRunStart(sessionId);
+    final told = _hermesToldNow(ref);
     onRunStarting?.call();
     // A Desktop gateway keeps the session's history itself.
     if (responseStartsNewChain && !isDesktop) noteLeftOut(responseHistory);
@@ -2420,6 +2421,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
+      onMayHaveTurn: () => _markToldToHermes(
+        ref,
+        owner._conversationSnapshot,
+        assistantMessageId,
+        told,
+      ),
       onPromptStored: (stored) {
         final rowId = stored.rowId;
         projection.turnStoredIn(stored.turnRowIds);
@@ -2542,6 +2549,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // Past its preflight, the turn goes to its run.
   sendHandle?._beginStoring();
   noteRunStart(sessionId);
+  final told = _hermesToldNow(ref);
   onRunStarting?.call();
   noteLeftOut(conversationHistory);
   await dispatchHermesRun(
@@ -2560,6 +2568,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     appendStatus: appendProjectedStatus,
     updateMessage: updateProjectedMessage,
     reportStopError: reportTerminalCleanupError,
+    onMayHaveTurn: () => _markToldToHermes(
+      ref,
+      owner._conversationSnapshot,
+      assistantMessageId,
+      told,
+    ),
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,

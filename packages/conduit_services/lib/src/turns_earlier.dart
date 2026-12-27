@@ -73,6 +73,8 @@ extension EarlierMessagesTurns on TurnsService {
       'model': earlier.model,
       if (earlier.hasDocuments) 'documents': 'true',
       if (earlier.sendsDocuments) 'documentsSent': 'true',
+      if (earlier.hermesKeeps) 'hermesKeeps': 'true',
+      if (!earlier.goAlong) 'staysHere': 'true',
       if (_container.read(temporaryChatEnforcedProvider))
         'onlyTemporary': 'true',
     },

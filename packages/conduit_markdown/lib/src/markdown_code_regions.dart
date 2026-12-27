@@ -135,11 +135,13 @@ List<SourceRange> findVerbatimMarkdownRanges(
 /// Each is marked where it stands and looked for in what the parser made of the
 /// text, so no rule about code is written again here. The markup itself is not
 /// parsed. One that [beginsBlock] ends the paragraph before its line, whose
-/// backticks then pair with none after it.
+/// backticks then pair with none after it. With [blocksOnly] no code span is
+/// looked for, which is far cheaper.
 Set<int> offsetsInCode(
   String markdown,
   List<int> offsets, {
   bool Function(int offset)? beginsBlock,
+  bool blocksOnly = false,
 }) {
   // With neither a backtick, a tilde nor an indented line there is no code.
   if (offsets.isEmpty || !_mayHoldCode.hasMatch(markdown)) return const <int>{};
@@ -181,11 +183,17 @@ Set<int> offsetsInCode(
 
   final List<md.Node> nodes;
   try {
-    nodes = md.Document(
+    final document = md.Document(
       extensionSet: conduitGitHubWebExtensionSet,
       inlineSyntaxes: <md.InlineSyntax>[LongAlphanumericRunSyntax()],
       encodeHtml: false,
-    ).parse(marked.toString());
+    );
+    nodes = blocksOnly
+        ? md.BlockParser(
+            marked.toString().split('\n').map(md.Line.new).toList(),
+            document,
+          ).parseLines()
+        : document.parse(marked.toString());
   } catch (_) {
     // The parser fails on some broken links.
     final ranges = findVerbatimMarkdownRanges(markdown, parse: false);

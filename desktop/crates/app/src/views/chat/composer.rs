@@ -1303,8 +1303,24 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) -> bool {
         self.give_back(text, used.unresolved(error), window, cx);
-        self.composer
-            .update(cx, |c, cx| c.refused_at_send(error, cx))
+        self.refused_at_send(error, cx)
+    }
+
+    /// [`ComposerStore::refused_at_send`], also for a message given back that
+    /// waits for its draft to be read.
+    pub fn refused_at_send(
+        &mut self,
+        error: &conduit_daemon::RpcError,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut waits = false;
+        for (_, given) in &mut self.waiting {
+            if let Given::Refused(_, used) = given {
+                waits |= used.refused_at_send(error);
+            }
+        }
+        let shown = (self.composer).update(cx, |c, cx| c.refused_at_send(error, cx));
+        waits || shown
     }
 
     /// What the last message took along from the draft, held until its send

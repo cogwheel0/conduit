@@ -26,6 +26,10 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -130,9 +134,18 @@ class _Conversations extends Conversations {
 }
 
 class _Models extends Models {
+  _Models([this.more]);
+  final Model? more;
+
   @override
-  Future<List<Model>> build() async => const [_model];
+  Future<List<Model>> build() async => [_model, ?more];
 }
+
+final _heronLarge = hermesDesktopModel(
+  modelId: 'heron',
+  name: 'Heron Large',
+  provider: 'marsh',
+);
 
 class _Folders extends Folders {
   @override
@@ -185,6 +198,22 @@ class _Calls implements VoiceCallLauncher {
   }
 }
 
+HermesConfig _heron(HermesBackendMode mode) => HermesConfig(
+  enabled: true,
+  mode: mode,
+  baseUrl: 'https://heron.example.test',
+  apiKey: 'key',
+  name: 'Heron',
+);
+
+class _Heron extends HermesConfigController {
+  _Heron(this.mode);
+  final HermesBackendMode mode;
+
+  @override
+  HermesConfig build() => _heron(mode);
+}
+
 void main() {
   late _Server server;
   late ProviderContainer container;
@@ -203,6 +232,7 @@ void main() {
     bool file = false,
     bool mayHaveOne = true,
     List<String>? sentByQueue,
+    HermesBackendMode? hermes,
   }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -238,11 +268,19 @@ void main() {
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         syncEngineProvider.overrideWith(_Sync.new),
         conversationsProvider.overrideWith(_Conversations.new),
-        modelsProvider.overrideWith(_Models.new),
+        modelsProvider.overrideWith(
+          () => _Models(hermes == null ? null : _heronLarge),
+        ),
         foldersProvider.overrideWith(_Folders.new),
         toolsListProvider.overrideWith(_Tools.new),
         voiceCallLauncherProvider.overrideWith(_Calls.new),
         if (file) attachedFilesProvider.overrideWith(_Tray.new),
+        if (hermes != null) ...[
+          hermesConfigProvider.overrideWith(() => _Heron(hermes)),
+          hermesApiServiceProvider.overrideWithValue(
+            HermesApiService(config: _heron(hermes), dio: Dio()),
+          ),
+        ],
         if (sentByQueue != null)
           chatDraftQueueSendProvider.overrideWithValue((
             ref,
@@ -401,6 +439,42 @@ void main() {
     expect(question, findsNothing);
     expect(server.asked, hasLength(2));
   });
+
+  for (final mode in HermesBackendMode.values) {
+    testWidgets('the question before a message goes to Hermes says what it '
+        'keeps, and what goes along (${mode.name})', (tester) async {
+      await mount(tester, hermes: mode);
+      container.read(selectedModelProvider.notifier).set(_heronLarge);
+      await tester.enterText(field, 'Low tide?');
+      await settle(tester);
+      await send(tester);
+
+      final alone = mode == HermesBackendMode.desktopGateway;
+      expect(
+        find.text(
+          alone
+              ? en.hermesKeepsTitle('Heron')
+              : en.earlierMessagesTitle('Heron'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          [
+            if (!alone) ...[
+              en.earlierMessagesMessage('Heron Large', 'Heron'),
+              en.earlierMessagesStaysTemporary,
+            ],
+            en.hermesKeepsMessage,
+          ].join(' '),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(en.cancel).last);
+      await settle(tester);
+      expect(typed(tester), 'Low tide?');
+    });
+  }
 
   testWidgets('what is in the message box stays there when something else '
       'takes the chat along', (tester) async {

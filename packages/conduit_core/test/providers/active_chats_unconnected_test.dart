@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show newTemporaryChatId;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
@@ -9,6 +11,7 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -52,6 +55,9 @@ class _Api extends ApiService {
   Set<String>? running = {};
   final asked = <String>[];
 
+  /// The status the server refuses a chat's question with.
+  final refused = <String, int>{};
+
   /// Runs while an answer is on its way.
   void Function()? meanwhile;
 
@@ -61,6 +67,14 @@ class _Api extends ApiService {
     final now = running;
     meanwhile?.call();
     if (now == null) throw StateError('unreachable');
+    if (refused[chatId] case final status?) {
+      final request = RequestOptions(path: '/runs');
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status),
+      );
+    }
     return [if (now.contains(chatId)) 'task-$chatId'];
   }
 }
@@ -160,6 +174,61 @@ void main() {
       api.running = {};
       await pass(31);
       check(app.marked()).isEmpty();
+    });
+  });
+
+  // 404 is a proxy's, or that of a server without the route.
+  for (final status in [404, 500]) {
+    test('a chat refused with $status keeps its mark, and no other from being '
+        'asked for', () {
+      onFakeTime(() async {
+        final app = await answering();
+        app.chats.setActive('c2');
+        api
+          ..refused['c1'] = status
+          ..running = {'c2'};
+        await pass(4);
+        check(app.marked()).deepEquals({'c1', 'c2'});
+        // It is asked for as soon as before.
+        api.running = {};
+        await pass(4);
+        check(app.marked()).deepEquals({'c1'});
+        // Alone, it is asked for ever less often.
+        final asked = api.asked.length;
+        await pass(60);
+        check(api.asked.length - asked).isLessThan(8);
+      });
+    });
+  }
+
+  test('a server behind a proxy that can\'t reach it is asked about one chat '
+      'at a time', () {
+    onFakeTime(() async {
+      final app = await answering();
+      app.chats.setActive('c2');
+      api.refused.addAll({'c1': 502, 'c2': 502});
+      await pass(4);
+      check(api.asked).deepEquals(['c1']);
+      check(app.marked()).deepEquals({'c1', 'c2'});
+    });
+  });
+
+  test('a temporary chat is asked for by its session\'s id, one that is not on '
+      'the server yet is not', () {
+    onFakeTime(() async {
+      final app = await answering();
+      final temporary = newTemporaryChatId('session-1');
+      app.chats
+        ..setActive('local:0b7e3a52-55c1-4c1e-8f0a-2f6f1f6f9d11')
+        ..setActive(temporary);
+      api.running = {temporary};
+      await pass(4);
+      check(app.marked()).contains(temporary);
+      api.running = {};
+      await pass(20);
+      check(api.asked.toSet()).deepEquals({'c1', temporary});
+      check(app.marked())
+          .deepEquals({'local:0b7e3a52-55c1-4c1e-8f0a-2f6f1f6f9d11'});
     });
   });
 

@@ -8,6 +8,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_time.dart';
+
 void main() {
   group('UserFiles', () {
     test('propagates the initial page failure', () async {
@@ -20,7 +22,7 @@ void main() {
       check(api.requestedPages).deepEquals([1]);
     });
 
-    test(
+    fakeTimeTest(
       'returns the first page immediately and backfills remaining pages',
       () async {
         final api = _FakeUserFilesApiService(
@@ -39,7 +41,7 @@ void main() {
               isPaginated: true,
             ),
           },
-          pageDelays: {2: const Duration(milliseconds: 10)},
+          pageDelays: {2: const Duration(seconds: 10)},
         );
         final container = _container(api);
         addTearDown(container.dispose);
@@ -52,7 +54,7 @@ void main() {
           container.read(userFilesProvider).requireValue.map((file) => file.id),
         ).deepEquals(['file-1']);
 
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await Future<void>.delayed(const Duration(seconds: 11));
 
         final allFiles = container.read(userFilesProvider).requireValue;
         check(allFiles.map((file) => file.id).toList())

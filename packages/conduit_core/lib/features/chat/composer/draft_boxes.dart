@@ -106,6 +106,24 @@ class DraftBoxes {
     }
   }
 
+  /// The chats that could not be stored, each with its new chat's draft.
+  final _notStored = <String, _Draft>{};
+
+  /// [chat], which a new chat's first message began, could not be stored: once
+  /// it is left nothing can open it. What is in its boxes by then is New Chat's
+  /// again, before what was put in there since.
+  void notStored(Conversation chat) {
+    // Only a server's model stores one so.
+    final newChat = '\n${chat.folderId ?? ''}';
+    final draft = (chat: null, newChat: newChat, temporary: false);
+    for (final box in _boxes) {
+      box._takeNote();
+      box._backToNewChat(conversationScopedId(chat), draft);
+    }
+    // Still open, it goes by its bare id: it has lost the mark of its store.
+    _notStored[chat.id] = draft;
+  }
+
   /// Whether something waits in the boxes of the chat [scopedId], shown or
   /// aside.
   bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
@@ -222,7 +240,10 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
         if (!goes.any((other) => identical(other, item))) item,
     ];
     if (stays.isNotEmpty) {
-      _aside[left] = [...?_aside[left], ...stays];
+      final newChat = ref.read(draftBoxesProvider)._notStored[left.chat];
+      _aside[newChat ?? left] = newChat == null
+          ? [...?_aside[left], ...stays]
+          : _joined(stays, _aside[newChat]);
     }
     final back = _aside.remove(next) ?? <T>[];
     _cameBack = Set.identity()..addAll(scopedId == null ? back : const []);
@@ -264,6 +285,27 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     final items = _aside.remove(_draftOf(from));
     if (items != null) _aside[_draftOf(to)] = items;
   }
+
+  void _backToNewChat(String scopedId, _Draft draft) {
+    final items = _aside.remove(_draftOf(scopedId));
+    if (items == null) return;
+    if (_shown == draft) {
+      _cameBack.addAll(items);
+      state = _joined(items, state);
+    } else {
+      _aside[draft] = _joined(items, _aside[draft]);
+    }
+  }
+
+  List<T> _joined(List<T> items, List<T>? since) => [
+    ...items,
+    for (final item in since ?? <T>[])
+      if (!items.any((other) => sameThing(item, other))) item,
+  ];
+
+  /// Whether a box takes only one of the two.
+  @protected
+  bool sameThing(T one, T other) => false;
 
   void _forget(String scopedId) {
     final items = [...?_aside.remove(_draftOf(scopedId))];

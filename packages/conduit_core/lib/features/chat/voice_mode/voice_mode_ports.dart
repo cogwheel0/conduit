@@ -135,7 +135,7 @@ abstract interface class VoiceModeSpeech {
 
   /// How [feedStreamingText] splits text into spoken chunks, so the caller
   /// can show the chunk being spoken.
-  List<String> splitTextForSpeech(String text);
+  List<String> splitReplyForSpeech(String text);
 }
 
 /// Something the system call UI did to a call.
@@ -359,7 +359,7 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
   @override
   Future<void> stop() async {}
   @override
-  List<String> splitTextForSpeech(String text) =>
+  List<String> splitReplyForSpeech(String text) =>
       text.trim().isEmpty ? const <String>[] : <String>[text.trim()];
 }
 
