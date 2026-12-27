@@ -212,6 +212,26 @@ void main() {
       );
     }
 
+    test('with no socket connected, slow reads leave three times as long '
+        'between them, 15 s at most', () {
+      for (final (took, pause) in [(500, 2000), (2000, 6000), (8000, 15000)]) {
+        fakeAsync((async) {
+          final server = FakeChatServer([
+            stillStreaming('Two'),
+          ], latency: Duration(milliseconds: took));
+          attachTaskSocketStream(
+            api: fakeApi(server),
+            socket: null,
+            unconnected: true,
+          );
+          async.elapse(Duration(milliseconds: 2000 + took + pause - 1));
+          check(because: '$took ms', server.chatFetches).equals(1);
+          async.elapse(const Duration(milliseconds: 1));
+          check(because: '$took ms', server.chatFetches).equals(2);
+        });
+      }
+    });
+
     test('after a terminal finish_reason with no done, polls come 2 s apart '
         'and the reply finishes after three stable ones', () {
       fakeAsync((async) {

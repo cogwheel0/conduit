@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
@@ -69,8 +70,12 @@ const Duration _quietRecoveryMaxDelay = Duration(seconds: 60);
 const Duration _endedRecoveryDelay = Duration(seconds: 2);
 
 /// How far apart a reply is read that the server writes with no socket
-/// connected ([ChatCompletionSession.unconnected]).
+/// connected ([ChatCompletionSession.unconnected]). Each read fetches the
+/// whole chat, so the pause grows with what the last one took
+/// ([_unconnectedReadShare] times that), up to [_unconnectedReadMaxDelay].
 const Duration _unconnectedReadDelay = _endedRecoveryDelay;
+const int _unconnectedReadShare = 3;
+const Duration _unconnectedReadMaxDelay = Duration(seconds: 15);
 
 /// How many polls in a row must find the same unfinished reply before an
 /// ended reply is finished from what it already shows.

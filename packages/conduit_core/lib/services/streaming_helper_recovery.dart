@@ -69,8 +69,11 @@ class _MissedDoneRecovery {
   final SocketService? _socketService;
 
   /// No socket has brought this reply anything yet, nor can one: it is read
-  /// every [_unconnectedReadDelay] until one connects.
+  /// every [_unconnectedDelay] until one connects.
   bool _unconnected;
+
+  /// How long the last read took.
+  Duration _readTook = Duration.zero;
   final bool Function() _mayRecover;
   final void Function() _reconcileSession;
   final Future<_RecoveryPollResult> Function(
@@ -235,7 +238,13 @@ class _MissedDoneRecovery {
     if (_chatInactivePollDue) return Duration.zero;
     if (_catchUpDue) return _reconnectCatchUpDelay;
     if (_policy == _RecoveryPolicy.ended) return _endedRecoveryDelay;
-    return _unconnected ? _unconnectedReadDelay : _quietDelay;
+    return _unconnected ? _unconnectedDelay : _quietDelay;
+  }
+
+  Duration get _unconnectedDelay {
+    final pause = _readTook * _unconnectedReadShare;
+    if (pause < _unconnectedReadDelay) return _unconnectedReadDelay;
+    return pause > _unconnectedReadMaxDelay ? _unconnectedReadMaxDelay : pause;
   }
 
   void _stopWaiting() {
@@ -285,6 +294,7 @@ class _MissedDoneRecovery {
   }) async {
     bool isCurrent() => !_disposed && generation == _generation;
     _RecoveryPollResult result;
+    final read = clock.stopwatch()..start();
     try {
       result = await _poll(
         poll,
@@ -298,6 +308,7 @@ class _MissedDoneRecovery {
       );
       result = _RecoveryPollResult.stillStreaming;
     }
+    _readTook = read.elapsed;
     _requestGeneration = null;
     final due = _pollDue;
     _pollDue = false;
