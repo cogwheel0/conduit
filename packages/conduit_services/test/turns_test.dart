@@ -446,6 +446,14 @@ void main() {
     final answer = stored!.messages.last;
     expect(answer.id, again.assistantMessageId);
     expect(answer.content, 'Answer to: regen me');
+    // The name it had from its start, and its earlier version has.
+    final name = answer.answer!.displayName;
+    expect(name, isNotEmpty);
+    expect(
+      of('regen', ConduitEvents.turnStarted).last.payload['displayNames'],
+      {answer.id: name},
+    );
+    expect(answer.versions.map((v) => v.displayName), everyElement(name));
     // The first answer is still reachable, as another version: a direct
     // chat keeps it on the answer's versions, as mobile does.
     expect(answer.versions, isNotEmpty);

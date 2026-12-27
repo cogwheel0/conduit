@@ -12,6 +12,42 @@ import 'package:conduit_services/src/answer_presentations.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test("an earlier version is named by the core's rule, as the answer is", () {
+    const models = [
+      Model(id: 'juniper-7b', name: 'Juniper'),
+      Model(id: 'lab/cedar', name: 'lab/cedar'),
+    ];
+    String? named(String? model, {String? stored, String? bot}) =>
+        AnswerPresentations(
+          messages: const [],
+          models: models,
+          lookup: chatModelLookup(models),
+          abilities: const ChatAbilities(),
+          readOnly: false,
+          temporary: false,
+          botTitle: bot,
+          mergeTarget: null,
+          chatModel: null,
+          answering: false,
+          includesLatest: true,
+        ).versionNameOf(
+          ChatMessageVersion(
+            id: 'v',
+            content: 'Cedar.',
+            timestamp: DateTime.utc(2026),
+            model: model,
+            modelName: stored,
+          ),
+        );
+    expect(named(' juniper-7b ', stored: 'Older Name'), 'Juniper');
+    expect(named('lab/cedar'), 'cedar');
+    expect(named('lab/retired'), 'retired');
+    expect(named('lab/retired', stored: 'Old Helper'), 'Old Helper');
+    expect(named('agent:term1:codex:gpt-5-1-e7ee8b01'), 'Codex · gpt-5-1');
+    expect(named('juniper-7b', bot: 'Night Owl'), 'Night Owl');
+    expect(named(null), isNull);
+  });
+
   for (final row in _cases('protocol_questions')) {
     test('question actions - ${row['name']}', () {
       final question = ChatMessage(

@@ -258,6 +258,10 @@ abstract final class ConduitMethods {
   /// Fetches the next older page of messages for a remotely paged chat.
   static const String chatsLoadOlder = 'chats.loadOlder';
 
+  /// The names answers go by now ([AnswerNamesQuery]), for a chat a window
+  /// has open: asked on `models.renamed`, in place of the whole chat.
+  static const String chatsAnswerNames = 'chats.answerNames';
+
   /// Full-text search over titles and message bodies.
   static const String chatsSearch = 'chats.search';
 

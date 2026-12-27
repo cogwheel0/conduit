@@ -131,6 +131,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'answer_presentations.dart' show writtenAnswerNames;
 import 'apple_models_service.dart' show appleErrorType;
 import 'chat_prompts_service.dart';
 import 'chats_service.dart' show ChatTurns;
@@ -707,6 +708,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     return List<ChatMessage>.of(session.scope.messages);
   }
+
+  @override
+  Map<String, String> writtenNames(String chatId) =>
+      _writtenNames(_sessionOf(chatId));
 
   @override
   Conversation? appConversation(String chatId) {
@@ -4287,6 +4292,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         model: turn.model,
         companionIds: turn.companions.keys.toList(growable: false),
+        displayNames: _answerNames(session, turn),
       ),
       scope: chatId,
     );
@@ -6799,6 +6805,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       timestamp: version.timestamp,
       isStreaming: writing,
       model: version.model,
+      metadata: _keptName(version.modelName),
       files: version.files,
       output: version.output,
       embeds: version.embeds,
