@@ -10,6 +10,7 @@ void main() {
     '<details>',
     '<details ',
     '<details type="tool_calls" ',
+    '<details type="tool_calls">',
     '<think>',
     '<think ',
   ];
@@ -27,6 +28,7 @@ void main() {
             : text,
       );
       expect(answerArtifacts(text), isEmpty);
+      expect(stripRenderedSemanticDetails(text), text);
     }
   });
 
@@ -101,6 +103,31 @@ void main() {
       text,
     );
     expect(closing.placesTried, lessThanOrEqualTo(text.length + 1));
+  });
+
+  test('so is what an opening must hold, before any `>`', () {
+    final holding = _CountingPattern('type="a"');
+    final kinds = [
+      MarkupBlock(
+        '<details',
+        hasAttributes: false,
+        holding: holding,
+        closing: '</details>',
+      ),
+    ];
+    for (final (text, left) in [
+      ('<details type="a">1</details>2', '2'),
+      ('<details open type="a" </details>2', '2'),
+      ('<details>type="a"</details>', '<details>type="a"</details>'),
+      ('<details <details type="a">1</details>2', '2'),
+      ('<details type="b">1</details>', '<details type="b">1</details>'),
+    ]) {
+      expect(withoutBlocks(text, kinds), left, reason: text);
+    }
+    holding.placesTried = 0;
+    final text = '<details ' * 2000;
+    expect(withoutBlocks(text, kinds), text);
+    expect(holding.placesTried, lessThanOrEqualTo(text.length + 1));
   });
 }
 
