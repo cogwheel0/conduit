@@ -16,6 +16,9 @@ enum QueuedCardLine {
 
   /// The server takes messages at its https address only.
   httpsOnly,
+
+  /// The account may not do this on its server.
+  notAllowed,
   failed,
   offline,
   pending,
@@ -43,6 +46,7 @@ queuedCard({
   required bool offline,
   required bool settingsUnread,
   required bool httpsOnly,
+  required bool notAllowed,
   required TailscaleRefusalReason? alwaysRefused,
 }) {
   if (parentGone) {
@@ -57,6 +61,8 @@ queuedCard({
       title: QueuedCardTitle.failed,
       line: settingsUnread
           ? QueuedCardLine.settingsUnread
+          : notAllowed
+          ? QueuedCardLine.notAllowed
           : QueuedCardLine.failed,
       button: QueuedCardButton.retry,
     );

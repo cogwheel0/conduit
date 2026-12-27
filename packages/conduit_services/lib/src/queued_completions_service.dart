@@ -3,11 +3,6 @@ import 'dart:async';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, OutboxStatus;
-import 'package:conduit_core/database/daos/outbox_https_only.dart';
-import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
-    show isTailscaleHeld;
-import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
-    show kTimedDeferral, kUntimedDeferral;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -17,8 +12,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         modelByIdOrSelected,
         reasoningEffortOptedIn;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/services/chat_completion_transport.dart'
-    show isSettingsUnreadError;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -277,14 +270,8 @@ final class QueuedCompletionsService {
   }
 }
 
-/// The type and status the outbox keeps before a refusal's words
-/// (`SyncTerminalException(400): Chat completion failed (400): …`).
-final RegExp _refusalPrefix = RegExp(
-  r'^(?:SyncTerminalException\(\w*\): )?(?:Chat completion failed \(\d+\): )?',
-);
-
-/// [display] as the wire carries it: a refusal's error is the server's
-/// words alone, without the type and status the outbox keeps before them.
+/// [display] as the wire carries it: its error is the server's words, or
+/// none ([QueuedCompletionReason.serverWords]).
 /// [alwaysRefused] is said only for an answer still waiting, not one that
 /// failed.
 QueuedCompletionDto queuedCompletionDto(
@@ -292,28 +279,16 @@ QueuedCompletionDto queuedCompletionDto(
   bool reasoningEffortRejected = false,
   String? alwaysRefused,
 }) {
-  // `offline` alone, a Tailscale hold or another wait is the outbox's own
-  // mark, not a server's words.
-  final raw = display.lastError?.trim();
-  // Stripped before trimming: a refusal with no words ends in a prefix's
-  // own space.
-  final error =
-      isSettingsUnreadError(raw) ||
-          raw == 'offline' ||
-          raw == kTimedDeferral ||
-          (raw?.startsWith(kUntimedDeferral) ?? false) ||
-          isTailscaleHeld(raw) ||
-          raw == kHttpsOnlyError
-      ? null
-      : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
-    error: error == null || error.isEmpty ? null : error,
+    error: display.serverWords,
     errorType: display.settingsUnread
         ? 'settingsUnread'
         : display.httpsOnly
         ? 'httpsOnly'
+        : display.showsFailed && display.notAllowed
+        ? 'notAllowed'
         : null,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,

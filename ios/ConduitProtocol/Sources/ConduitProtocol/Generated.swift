@@ -15298,13 +15298,13 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// It waits for the connection to come back, and goes out on its own
   /// then.
   public var offline: Bool
-  /// The last failure, in the server's or the core's words. Absent when
-  /// [errorType] names it.
+  /// The last failure, in the server's words. Absent when it said none.
   public var error: String?
   /// Why it stopped retrying, or why its last try failed while it waits for
   /// the next, when the apps have their own words for that, as
-  /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-  /// the server takes messages at its https address only. A type a screen
+  /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+  /// the server takes messages at its https address only, or `notAllowed`
+  /// when it stopped as the account may not do this there. A type a screen
   /// does not know reads as none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
