@@ -750,8 +750,9 @@ void main() {
           GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox()),
         ],
       );
-      NavigationService.attachRouter(router);
       addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      addTearDown(NavigationService.detachRouter);
       final container = ProviderContainer(
         overrides: [
           chatEntryReadyProvider.overrideWithValue(true),

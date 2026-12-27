@@ -4,6 +4,7 @@ import 'package:conduit/features/chat/voice_call/presentation/voice_call_launche
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -12,8 +13,10 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _model = Model(id: 'finch', name: 'Finch');
@@ -33,6 +36,15 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
     NativeSheetBridge.instance.debugIsIOSOverride = true;
+    final router = GoRouter(
+      initialLocation: Routes.chat,
+      routes: [
+        GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox()),
+      ],
+    );
+    addTearDown(router.dispose);
+    NavigationService.attachRouter(router);
+    addTearDown(NavigationService.detachRouter);
   });
   tearDown(() {
     PreferencesStore.debugReset();
