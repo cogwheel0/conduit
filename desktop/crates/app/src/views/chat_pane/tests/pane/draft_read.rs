@@ -1,0 +1,372 @@
+//! The message box while its chat's draft is read, and when it can't be.
+
+use super::*;
+
+/// While its draft is read the composer takes no input: typing
+/// changes nothing and Send is unavailable (a file already added
+/// included). Once the read lands, the stored draft shows and the
+/// field takes typing after it.
+#[gpui_kit::test]
+fn a_composer_takes_no_input_while_its_draft_is_read(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({"text": "Pea trellis plan", "stored": true}))
+    });
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.focus_composer(window, cx);
+        p.composer_store.update(cx, |s, cx| {
+            s.adopt_attachments(vec![uploaded("notes.md")], cx)
+        });
+    });
+    vcx.simulate_input("the beds");
+    vcx.run_until_parked();
+    assert_eq!(text_of(&pane, vcx), "", "typed into a draft not read yet");
+    // Online (the bench has no connection): only the read holds Send.
+    let sends = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, _, cx| {
+            p.composer.update(cx, |c, _| c.offline = false);
+            p.composer.read(cx).can_send(cx)
+        })
+    };
+    assert!(!sends(&pane, vcx), "Send offered while the draft is read");
+    read.release();
+    vcx.run_until_parked();
+    assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(", north side");
+    vcx.run_until_parked();
+    assert_eq!(text_of(&pane, vcx), "Pea trellis plan, north side");
+    assert!(sends(&pane, vcx), "Send still held once the draft was read");
+}
+
+/// A prefill that arrives while the chat's saved draft is read waits
+/// for it, then goes in at the caret, after the draft: the saved
+/// draft is never written over, nor saved without it.
+#[gpui_kit::test]
+fn a_prefill_given_during_the_draft_read_goes_in_after_the_draft(cx: &mut TestAppContext) {
+    for saved in ["Pea trellis plan ", ""] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        daemon.on::<methods::DraftsGet>(move |_| {
+            Ok(serde_json::json!({"text": saved, "stored": true}))
+        });
+        daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+        let read = daemon.hold::<methods::DraftsGet>();
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            assert!(p.composer_store.read(cx).draft_reading());
+            let ticket = p.composer_store.read(cx).ticket();
+            p.take_given_text(ticket, "/plan ", window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            text_of(&pane, vcx),
+            "",
+            "the prefill went in before the draft"
+        );
+        read.release();
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), format!("{saved}/plan "));
+        assert!(
+            saves(&daemon).iter().all(|t| t.starts_with(saved)),
+            "the prefill was saved over the draft: {:?}",
+            saves(&daemon)
+        );
+    }
+}
+
+/// The chat's id moves while its draft is read: the read is this
+/// composer's, so it lands on the chat under its new id, and nothing
+/// is ever written under the old one.
+#[gpui_kit::test]
+fn a_draft_read_lands_on_its_chat_after_the_id_moved(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({"text": "Pea trellis plan", "stored": true}))
+    });
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, _, cx| {
+        p.composer_store
+            .update(cx, |s, cx| s.rekey_chat("c1", "c9", cx))
+    });
+    read.release();
+    vcx.run_until_parked();
+    assert_eq!(text_of(&pane, vcx), "Pea trellis plan");
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(", north side");
+    wait_past_saves(vcx);
+    let calls = daemon.calls::<methods::DraftsSave>();
+    assert!(
+        calls.iter().all(|c| c["chatId"] == "c9"),
+        "a draft was written under the old id: {calls:?}"
+    );
+    assert_eq!(
+        saves(&daemon),
+        vec!["Pea trellis plan, north side".to_string()]
+    );
+}
+
+/// Left before the draft read landed (typing then is not taken):
+/// nothing is written, and the stored draft stays as it was.
+#[gpui_kit::test]
+fn leaving_before_the_draft_read_lands_writes_nothing(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::DraftsGet>(|p| {
+        let text = if p["chatId"] == "c1" {
+            "Pea trellis plan "
+        } else {
+            ""
+        };
+        Ok(serde_json::json!({"text": text, "stored": true}))
+    });
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("the beds");
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    read.release();
+    for _ in 0..2 {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        vcx.run_until_parked();
+    }
+    assert!(
+        daemon.calls::<methods::DraftsSave>().is_empty(),
+        "a draft was written: {:?}",
+        daemon.calls::<methods::DraftsSave>()
+    );
+}
+
+/// A draft read that fails ends the wait as a read does: the
+/// prefill lands.
+#[gpui_kit::test]
+fn a_prefill_lands_when_the_draft_read_fails(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.once::<methods::DraftsGet>(Err(conduit_daemon::protocol::error(
+        "rpc.timeout",
+        "no draft",
+    )));
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        let ticket = p.composer_store.read(cx).ticket();
+        p.take_given_text(ticket, "/plan ", window, cx);
+    });
+    vcx.run_until_parked();
+    read.release();
+    vcx.run_until_parked();
+    let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+    assert_eq!(text, "/plan ");
+}
+
+/// Two prefills given while the draft is read both land, in order.
+#[gpui_kit::test]
+fn every_prefill_given_while_the_draft_is_read_lands(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        let ticket = p.composer_store.read(cx).ticket();
+        p.take_given_text(ticket, "/plan ", window, cx);
+        p.take_given_text(ticket, "the beds", window, cx);
+    });
+    vcx.run_until_parked();
+    read.release();
+    vcx.run_until_parked();
+    let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+    assert_eq!(text, "/plan the beds");
+}
+
+fn no_draft() -> conduit_protocol::RpcError {
+    conduit_daemon::protocol::error("rpc.timeout", "no draft")
+}
+
+/// A daemon whose first read of chat c1's draft fails, and that
+/// answers every later read with what each chat keeps.
+fn first_read_fails(daemon: &FakeDaemon) {
+    daemon.once::<methods::DraftsGet>(Err(no_draft()));
+    daemon.on::<methods::DraftsGet>(|p| {
+        let text = if p["chatId"] == "c1" {
+            "Pea trellis plan"
+        } else {
+            ""
+        };
+        Ok(serde_json::json!({"text": text, "stored": true}))
+    });
+    daemon.on::<methods::DraftsSave>(|_| Ok(serde_json::json!({"text": "", "stored": true})));
+}
+
+/// A draft read that fails is no draft: the prefill still shows,
+/// and nothing is ever saved over the stored draft by this
+/// composer.
+#[gpui_kit::test]
+fn a_failed_draft_read_never_lets_a_prefill_replace_the_stored_draft(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    first_read_fails(&daemon);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        let ticket = p.composer_store.read(cx).ticket();
+        p.take_given_text(ticket, "/plan ", window, cx);
+    });
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "/plan ");
+    assert!(
+        saves(&daemon).is_empty(),
+        "a draft nobody read was written over"
+    );
+}
+
+fn typed_after_a_failed_read(
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    first_read_fails(&daemon);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("the beds");
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "the beds");
+    assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+    (daemon, stores, pane, vcx)
+}
+
+/// After a failed draft read the field takes typing, and nothing is
+/// written over the stored draft. Once that can be read, it is shown
+/// above what was typed, the caret where it was, and both are stored.
+#[gpui_kit::test]
+fn what_is_typed_after_a_failed_draft_read_goes_below_the_draft(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = typed_after_a_failed_read(cx);
+    daemon.once::<methods::DraftsGet>(Err(no_draft()));
+    vcx.simulate_keystrokes("left left left left");
+    for _ in 0..8 {
+        wait_past_saves(vcx);
+    }
+    assert_eq!(text_of(&pane, vcx), "Pea trellis plan\n\nthe beds");
+    vcx.simulate_input("new ");
+    wait_past_saves(vcx);
+    assert_eq!(
+        saves(&daemon),
+        vec![
+            "Pea trellis plan\n\nthe beds".to_string(),
+            "Pea trellis plan\n\nthe new beds".to_string(),
+        ]
+    );
+}
+
+/// Spaces alone give way to the draft, wherever the caret is in them.
+#[gpui_kit::test]
+fn a_draft_read_late_takes_the_place_of_spaces(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    first_read_fails(&daemon);
+    daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "A"})));
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("    ");
+    vcx.simulate_keystrokes("left left left left");
+    for _ in 0..3 {
+        wait_past_saves(vcx);
+    }
+    assert_eq!(text_of(&pane, vcx), "A");
+}
+
+/// Left before the draft could be read, what was typed is stored below
+/// it once it can be, though the chat is not opened again.
+#[gpui_kit::test]
+fn what_was_typed_after_a_failed_draft_read_is_kept_on_leaving(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = typed_after_a_failed_read(cx);
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    assert!(saves(&daemon).is_empty(), "the stored draft is not known");
+    for _ in 0..3 {
+        wait_past_saves(vcx);
+    }
+    assert_eq!(text_of(&pane, vcx), "");
+    let saved = daemon.calls::<methods::DraftsSave>();
+    assert_eq!(
+        saved,
+        vec![serde_json::json!({
+            "chatId": "c1", "text": "Pea trellis plan\n\nthe beds"
+        })]
+    );
+}
+
+/// Back in the chat after a failed read, typed and left: the draft is
+/// read afresh, above what was typed, and nothing from the visit before
+/// lands later.
+#[gpui_kit::test]
+fn a_chat_opened_again_after_a_failed_read_has_both(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    first_read_fails(&daemon);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("the beds", window, cx));
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let both = "Pea trellis plan\n\nthe beds";
+    assert_eq!(text_of(&pane, vcx), both);
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.set_text("Pea trellis plan, north side", window, cx)
+        });
+    });
+    for _ in 0..3 {
+        wait_past_saves(vcx);
+    }
+    assert_eq!(
+        saves(&daemon),
+        vec![both.to_string(), "Pea trellis plan, north side".to_string()]
+    );
+}
+
+/// Back in the chat after a failed read, typed and left, then sent:
+/// the send clears the draft and nothing from before restores it.
+#[gpui_kit::test]
+fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    first_read_fails(&daemon);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("the beds", window, cx));
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    // What a send does with the draft it sent.
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
+    });
+    for _ in 0..3 {
+        wait_past_saves(vcx);
+    }
+    assert_eq!(
+        saves(&daemon),
+        vec!["Pea trellis plan\n\nthe beds".to_string(), String::new()],
+        "a sent draft came back"
+    );
+}
