@@ -115,6 +115,42 @@ fn a_question_edited_stands_there_once(cx: &mut TestAppContext) {
     assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
 }
 
+/// The only question of a chat, edited: nothing that was there stays, so
+/// nothing stored tells what is new.
+#[gpui_kit::test]
+fn the_only_question_edited_stands_there_once(cx: &mut TestAppContext) {
+    for stored_first in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsEdit>(accepted(2));
+        let (store, _) = open(&daemon, "c1", cx);
+        let answer = daemon.hold::<methods::TurnsEdit>();
+        store.update(cx, |s, cx| s.edit("u1", "Low water?".into(), cx));
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), ["pending", "waiting"]);
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u2", "user", "Low water?"),
+                message("a2", "assistant", ""),
+            ],
+        ));
+        if stored_first {
+            store.update(cx, |s, cx| s.fetch(cx));
+            cx.run_until_parked();
+            assert_eq!(keys(&store, cx), ["pending", "waiting"]);
+        }
+        answer.release();
+        cx.run_until_parked();
+        if !stored_first {
+            assert_eq!(keys(&store, cx), ["pending", "a2"]);
+            store.update(cx, |s, cx| s.fetch(cx));
+            cx.run_until_parked();
+        }
+        assert_eq!(keys(&store, cx), ["u2", "a2"], "{stored_first}");
+    }
+}
+
 /// Older messages read meanwhile are no news of the send, and what a chat has
 /// is all shown while nothing says which of it was there.
 #[gpui_kit::test]
