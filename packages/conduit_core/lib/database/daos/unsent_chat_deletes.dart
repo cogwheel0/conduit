@@ -52,7 +52,6 @@ extension UnsentChatDeletes on ChatsDao {
     await (delete(
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.isIn(removed))).go();
-    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
     for (final row in kept.messages) {
       await (update(
         messages,
