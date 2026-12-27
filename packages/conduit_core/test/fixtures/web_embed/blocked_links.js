@@ -22,6 +22,9 @@ let told = [];
 let tops = [];
 // The page around the frame. What waits a while runs at once.
 globalThis.setTimeout = (run) => run();
+let clock = 0;
+performance.now = () => clock;
+globalThis.requestAnimationFrame = (run) => { clock += 16; run(); };
 globalThis.parent = { postMessage: ({ type, top }) => told.push(`${type} ${top}`) };
 const part = (id, localName = 'p') => ({
   localName, id, scrollIntoView: () => told.push(`scroll ${id}`),

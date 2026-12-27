@@ -12,7 +12,7 @@ import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show kWebEmbedPartHandler, webEmbedLinksScriptForAndroid;
+    show kWebEmbedPartHandler, webEmbedLinksScript;
 import 'package:conduit_core/features/web_embed/web_embed_touches.dart'
     show kWebEmbedTouchesHandler;
 import 'package:conduit_core/models/server_config.dart';
@@ -456,8 +456,8 @@ void main() {
     });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS])
-    testWidgets('a page is told what a tapped link does where its web view does '
-        'not ask the app (${platform.name})', (tester) async {
+    testWidgets('every frame of a page is told what a tapped link does '
+        '(${platform.name})', (tester) async {
       installPages();
       debugDefaultTargetPlatformOverride = platform;
       try {
@@ -469,10 +469,16 @@ void main() {
             .platform
             .params
             .initialUserScripts!
-            .where((script) => script.source == webEmbedLinksScriptForAndroid);
-        check(scripts.map((script) => script.forMainFrameOnly)).deepEquals([
-          if (platform == TargetPlatform.android) false,
-        ]);
+            .where(
+              (script) =>
+                  script.source ==
+                  webEmbedLinksScript(
+                    held: false,
+                    android: platform == TargetPlatform.android,
+                  ),
+            );
+        check(scripts.map((script) => script.forMainFrameOnly))
+            .deepEquals([false]);
         await tester.pumpWidget(const SizedBox());
       } finally {
         debugDefaultTargetPlatformOverride = null;

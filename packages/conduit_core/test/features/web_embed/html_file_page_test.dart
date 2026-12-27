@@ -429,6 +429,106 @@ $own''');
     });
   });
 
+  test('on an iPhone, a link to a part of a site is told of, and any other is '
+      'left to the web view', () {
+    Map<String, dynamic>? tapped(String beside) => _tapped('''
+const at = new URL('https://tides.example/boards/today.html');
+location.href = at.href;
+location.protocol = at.protocol;
+document.baseURI = new URL('$beside', at).href;
+${webEmbedLinksScript(held: false, android: false)}''');
+    final did = tapped('');
+    if (did == null) return;
+    for (final name in did.keys) {
+      check(because: name, '${did[name]}').not((it) => it.contains('open'));
+    }
+    for (final (name, wanted) in [
+      ('part', 'hash #end, scroll end'),
+      ('part, by a finger', 'hash #end, scroll end, conduit-embed-part 640'),
+      ('outside', 'left'),
+      ('beside', 'left'),
+      ('mail', 'left'),
+      ('script', 'left'),
+      ('download', 'left'),
+      ('in a closed one', 'left'),
+      ('a part, in full', 'left'),
+    ]) {
+      check(because: name, did[name]).equals(wanted);
+    }
+    // Its base makes an address of another page of it.
+    check(tapped('/')!['part, by a finger']).equals('left');
+  });
+
+  test('a page tells where a part stands only once nothing moves', () {
+    final told = runNode('''
+const script = ${jsonEncode(webEmbedLinksScript(held: false, android: false))};
+// Where the part stands at each frame, what is heard then, and how far on a
+// second tap comes.
+const tap = (top, {ends = false, heard = {}, again} = {}) => {
+  const told = [], hears = {};
+  let frame = 0, next = [];
+  const window = {addEventListener: (type, run) => (hears[type] ??= new Set()).add(run),
+    removeEventListener: (type, run) => hears[type]?.delete(run)};
+  if (ends) window.onscrollend = null;
+  const say = (type, event) => { for (const run of hears[type] ?? []) run(event); };
+  const part = (id) => ({localName: 'p', id, scrollIntoView() {},
+    getBoundingClientRect: () => ({top: top(frame, id)})});
+  const document = {getElementById: part, getElementsByName: () => []};
+  new Function('window', 'document', 'location', 'parent', 'Element', 'Event',
+    'requestAnimationFrame', 'performance', script)(window, document, {},
+    {postMessage: ({top}) => told.push([frame, top])},
+    class { attachShadow() {} }, class {}, (run) => next.push(run),
+    {now: () => frame * 16});
+  const click = (href) => {
+    const link = {localName: 'a', getAttribute: () => href};
+    say('click', {type: 'click', bubbles: true, isTrusted: true, eventPhase: 1,
+      composedPath: () => [link], preventDefault() {}});
+  };
+  click('#pier');
+  for (; frame < 300; frame++) {
+    if (frame === again) click('#quay');
+    for (const type of heard[frame] ?? []) say(type, {target: document});
+    for (const run of next.splice(0)) run();
+  }
+  return told.map(([at, top]) => [at < 95, top]);
+};
+console.log(JSON.stringify([
+  tap(() => 40),
+  // It pauses on its way, as a slow start does.
+  tap((n) => n < 6 ? 900 : n < 30 ? 900 - n * 20 : 300),
+  // The browser says itself when it ends: a long pause is none.
+  tap((n) => n < 3 ? 900 : n < 60 ? 600 : 300,
+    {ends: true, heard: {3: ['scroll'], 60: ['scroll'], 61: ['scrollend']}}),
+  // It never comes to rest, or never says so.
+  tap((n) => n),
+  tap(() => 600, {ends: true, heard: {1: ['scroll']}}),
+  // The later tap counts.
+  tap((n, id) => id === 'pier' ? 900 - n : 200, {again: 20}),
+  tap((n, id) => id === 'pier' ? 500 : 200, {again: 3}),
+]));
+''');
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      [
+        [true, 40],
+      ],
+      [
+        [true, 300],
+      ],
+      [
+        [true, 300],
+      ],
+      <Object?>[],
+      <Object?>[],
+      [
+        [true, 200],
+      ],
+      [
+        [true, 200],
+      ],
+    ]);
+  });
+
   test('a page that starts with many comments takes no longer to read', () {
     check(leadingDoctype.hasMatch('${'<!-- a -->' * 5000}<p>')).isFalse();
     check(leadingDoctype.hasMatch('<!--${'-a' * 500000}--><!doctype a>'))

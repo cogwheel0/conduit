@@ -127,10 +127,14 @@ final String pageLinksFunction =
       if (/^(about|blob|data):$/.test(url.protocol)) return;
       open(url.href);
     };
+    // With a `<base>` of its own, a site's `#part` is one of another page.
+    const page = (address) => address.split('#')[0];
+    const based = () => /^https?:$/.test(location.protocol) &&
+      page(document.baseURI) !== page(location.href);
     const follow = (event, link) => {
       if (event.defaultPrevented) return;
       const href = hrefOf(link).trim();
-      const toPart = href.startsWith('#');
+      const toPart = href.startsWith('#') && !based();
       if (!toPart && !(open && takes(event, href))) return;
       event.preventDefault();
       if (toPart) {
