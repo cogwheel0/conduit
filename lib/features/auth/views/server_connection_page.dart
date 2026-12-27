@@ -311,7 +311,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'route-edit-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -434,7 +434,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.error(
         'add-account-prefill-failed',
         scope: 'auth/accounts',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;

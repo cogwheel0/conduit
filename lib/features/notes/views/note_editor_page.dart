@@ -2500,9 +2500,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       DebugLogger.error(
         'note-audio-share-failed',
         scope: 'notes/audio',
-        error: error,
         stackTrace: stackTrace,
-        data: {'id': item.id},
+        data: {'id': item.id, ...errorKind(error)},
       );
       if (mounted) _showError(l10n.errorMessage);
     }

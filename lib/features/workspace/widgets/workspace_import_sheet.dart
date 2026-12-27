@@ -188,7 +188,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
       DebugLogger.error(
         'workspace import file pick failed',
         scope: 'workspace/import',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
@@ -229,7 +229,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
       DebugLogger.error(
         'workspace import batch failed',
         scope: 'workspace/import',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       if (!mounted) return;
