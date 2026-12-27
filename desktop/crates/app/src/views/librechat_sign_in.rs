@@ -142,6 +142,8 @@ impl LibreChatSignInView {
                 if this.in_charge.changed(accounts.read(cx)) {
                     this.attempt.form_gone(cx);
                 }
+                // The saved routing shown is the list's.
+                cx.notify();
             }),
         ];
         let in_charge = InCharge::new(stores.accounts.read(cx));
@@ -392,10 +394,8 @@ impl LibreChatSignInView {
         self.error = None;
         cx.notify();
         let rpc = self.rpc(cx);
-        // Named for a server not saved yet, to conduitd and, unless it is
-        // saved by then, to the window's rule: a saved one goes by what is
-        // saved at each request.
         let routing = self.picked_routing(cx);
+        let saved = self.saved_routing(cx);
         let plan = rpc.call::<methods::LibrechatSsoStart>(&LibreChatSsoStart {
             url: server.base_url.clone(),
             provider,
@@ -427,10 +427,7 @@ impl LibreChatSignInView {
                         return;
                     }
                 };
-                let routing = match routing {
-                    Some(_) if is_saved(&rpc, &server.base_url).await => None,
-                    routing => routing,
-                };
+                let routing = window_routing(&rpc, &server.base_url, routing, saved).await;
                 // The form started over meanwhile: no browser for the old one.
                 if this.read_with(cx, |s, _| s.round != round).unwrap_or(true) {
                     return;
@@ -706,12 +703,36 @@ impl LibreChatSignInView {
     }
 }
 
-/// Whether an account on the server at `base_url` is saved now.
-async fn is_saved(rpc: &crate::stores::rpc::Rpc, base_url: &str) -> bool {
+/// The routing the sign-in window's rule for the server at `base_url` names:
+/// none for one saved at that address by now, which goes by what is saved at
+/// each request. The rule knows servers by their address alone, so for one at
+/// http it names the routing of the one saved at https ([`goes_by`]). Else the
+/// one `picked` for a server not saved yet. `saved` is what the form showed,
+/// for when the accounts can't be read.
+async fn window_routing(
+    rpc: &crate::stores::rpc::Rpc,
+    base_url: &str,
+    picked: Option<String>,
+    saved: Option<String>,
+) -> Option<String> {
+    let at_http = base_url.starts_with("http://");
+    if picked.is_none() && !at_http {
+        return None;
+    }
     let list = rpc
         .call::<methods::AccountsList>(&conduit_protocol::NoParams)
         .await;
-    list.is_ok_and(|l| (l.libre_chat_accounts.iter()).any(|a| a.base_url == base_url))
+    let Ok(list) = list else {
+        return picked.or(saved.filter(|_| at_http));
+    };
+    let accounts = &list.libre_chat_accounts;
+    match goes_by(base_url, accounts.iter().map(|a| a.base_url.as_str())) {
+        None => picked,
+        Some(at) if at == base_url => None,
+        Some(at) => {
+            (accounts.iter().find(|a| a.base_url == at)).map(|a| a.tailscale_routing.clone())
+        }
+    }
 }
 
 /// Why an address was not taken.
