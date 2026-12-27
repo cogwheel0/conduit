@@ -27,6 +27,9 @@ enum QueuedAttachmentStatus { pending, uploading, completed, failed, cancelled }
 class QueuedAttachment {
   final String id; // local queue id
   final String filePath;
+
+  /// The attached file that [filePath] was made from, where it was converted.
+  final String? sourcePath;
   final String fileName;
   final int fileSize;
   final String? mimeType;
@@ -45,6 +48,7 @@ class QueuedAttachment {
   QueuedAttachment({
     required this.id,
     required this.filePath,
+    this.sourcePath,
     required this.fileName,
     required this.fileSize,
     this.mimeType,
@@ -109,6 +113,7 @@ class QueuedAttachment {
   }) => QueuedAttachment(
     id: id,
     filePath: filePath,
+    sourcePath: sourcePath,
     fileName: fileName,
     fileSize: fileSize,
     mimeType: mimeType,
@@ -442,6 +447,7 @@ class AttachmentUploadQueue {
   /// The database UNIQUE constraint is the final cross-process guard.
   Future<DurableAttachmentEnqueueResult> enqueueOrJoin({
     required String filePath,
+    String? sourcePath,
     required String fileName,
     required int fileSize,
     String? mimeType,
@@ -493,6 +499,7 @@ class AttachmentUploadQueue {
     final item = QueuedAttachment(
       id: id,
       filePath: filePath,
+      sourcePath: sourcePath,
       fileName: fileName,
       fileSize: fileSize,
       mimeType: mimeType,
@@ -1138,7 +1145,7 @@ class AttachmentUploadQueue {
   ) async {
     final unclaimed = <QueuedAttachment>[];
     for (final item in _queue) {
-      if (isHeld(item.filePath)) {
+      if (isHeld(item.sourcePath ?? item.filePath)) {
         _heldIds.add(item.id);
       } else if (item.status != QueuedAttachmentStatus.cancelled) {
         unclaimed.add(item);
@@ -1354,6 +1361,7 @@ class AttachmentUploadQueue {
     return QueuedAttachment(
       id: row.id,
       filePath: row.filePath,
+      sourcePath: row.sourcePath,
       fileName: row.fileName,
       fileSize: row.fileSize,
       mimeType: row.mimeType,
@@ -1384,6 +1392,7 @@ class AttachmentUploadQueue {
     return AttachmentQueueCompanion.insert(
       id: item.id,
       filePath: item.filePath,
+      sourcePath: Value(item.sourcePath),
       fileName: item.fileName,
       fileSize: item.fileSize,
       mimeType: Value(item.mimeType),

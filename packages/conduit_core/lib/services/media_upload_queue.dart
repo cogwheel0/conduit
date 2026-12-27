@@ -548,6 +548,7 @@ extension _UploadExecution on MediaUploadCoordinator {
       inflight.expectCancelHandler();
       final enqueueResult = await uploader.enqueueOrJoin(
         filePath: uploadPath,
+        sourcePath: uploadPath == filePath ? null : filePath,
         fileName: uploadFileName,
         fileSize: queuedFileSize,
         mimeType: uploadMimeType,

@@ -14,7 +14,12 @@ const nativePickStagingDirectoryName = 'conduit-native-picks';
 
 /// Where [takePickedFile] puts what the system's pickers picked.
 const _pickedFilesDirectoryName = 'conduit-picked-files';
+
+/// Where files lie that a draft may name, in the app's own storage
+/// ([ShareStagingPort.keptRoot]).
+const _keptFilesDirectoryName = 'conduit-unsent-files';
 const _ownedTemporaryStagingDirectories = {
+  _keptFilesDirectoryName,
   shareStagingDirectoryName,
   _pickedFilesDirectoryName,
   'conduit-native-paste',
@@ -207,20 +212,90 @@ const _stagedFileAge = Duration(days: 7);
 /// known by its path. The picker's copy in one of the app's own temporary
 /// directories is moved, which costs nothing for a large video; any other file
 /// is copied by the system, and stays.
+///
+/// It lies in the app's own storage, where a draft can name it; where there is
+/// none, or no room, in a temporary folder.
 Future<File> takePickedFile(String filePath) async {
-  final directory = await _ensureOwnedTemporaryStagingDirectory(
-    _pickedFilesDirectoryName,
+  if (await _keptFilesDirectory() case final kept?) {
+    try {
+      return await _takeInto(kept, filePath);
+    } on FileSystemException {
+      // The temporary folder may be on another volume.
+    }
+  }
+  return _takeInto(
+    await _ensureOwnedTemporaryStagingDirectory(_pickedFilesDirectoryName),
+    filePath,
   );
+}
+
+Future<Directory?> _keptFilesDirectory() async {
+  try {
+    final root = await ShareStagingPort.hostDefault.keptRoot();
+    return root == null
+        ? null
+        : await _ensureOwnedTemporaryStagingDirectory(
+            _keptFilesDirectoryName,
+            under: root,
+          );
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// The name of [filePath] in the app's own storage, if it lies there.
+Future<String?> keptFileName(String filePath) async {
+  final kept = await _keptFilesDirectory();
+  return kept != null &&
+          await _resolveRegularFileDirectlyUnderRoot(filePath, kept) != null
+      ? path.basename(filePath)
+      : null;
+}
+
+/// The file [name] in the app's own storage, whether or not it is there still.
+Future<File?> keptFile(String name) async {
+  final kept = await _keptFilesDirectory();
+  return kept == null ? null : File(path.join(kept.path, path.basename(name)));
+}
+
+/// Copies [filePath] into the app's own storage. Null where that can't be done:
+/// nothing of it is kept then.
+Future<String?> keepCopyOf(String filePath) async {
+  final kept = await _keptFilesDirectory();
+  if (kept == null) return null;
+  final target = _ownPathIn(kept, filePath);
+  try {
+    await _copyWhole(File(filePath), target);
+    return path.basename(target);
+  } on FileSystemException {
+    return null;
+  }
+}
+
+String _ownPathIn(Directory directory, String filePath) => path.join(
+  directory.path,
+  '${_uuid.v4()}-${_safeStagingFileName(path.basename(filePath))}',
+);
+
+Future<File> _copyWhole(File source, String target) async {
+  try {
+    return await source.copy(target);
+  } on FileSystemException {
+    final partial = File(target);
+    if (await partial.exists()) await partial.delete();
+    rethrow;
+  }
+}
+
+Future<File> _takeInto(Directory directory, String filePath) async {
   final source = File(path.normalize(path.absolute(filePath)));
-  final target = path.join(
-    directory.path,
-    '${_uuid.v4()}-${_safeStagingFileName(path.basename(source.path))}',
-  );
+  final target = _ownPathIn(directory, source.path);
   final hostCache = await ShareStagingPort.hostDefault.cacheRoot();
   final cache = await hostCache?.resolveSymbolicLinks();
   final resolved = await source.resolveSymbolicLinks();
   final inCache = cache != null && path.isWithin(cache, resolved);
-  if (inCache || path.isWithin(path.dirname(directory.path), resolved)) {
+  final temp = await Directory.systemTemp.resolveSymbolicLinks();
+  if (inCache || path.isWithin(temp, resolved)) {
     try {
       final moved = await source.rename(target);
       if (inCache) await _deletePickersFolder(resolved, cache);
@@ -229,13 +304,7 @@ Future<File> takePickedFile(String filePath) async {
       // Copied below.
     }
   }
-  try {
-    return await source.copy(target);
-  } on FileSystemException {
-    final partial = File(target);
-    if (await partial.exists()) await partial.delete();
-    rethrow;
-  }
+  return _copyWhole(source, target);
 }
 
 /// Deletes the folder in [cache] that a picker made for the one file at
@@ -254,12 +323,13 @@ Future<void> _deletePickersFolder(String picked, String cache) async {
 /// run left behind, or an earlier version of the app, which deleted none that
 /// Android had shared and left the pickers' own copies.
 ///
-/// Those that a stored upload still names stay, however old: [queuedNames]
-/// gives their names, asked only when there is something to delete, and where
-/// it fails nothing goes. For the start of the app: a message box holds files
-/// that nothing stored names.
+/// In the app's own storage every file from before [runBegan] goes, elsewhere
+/// one after a week. Those that a stored upload or draft still names stay,
+/// however old: [storedNames] gives their names, asked only when there is
+/// something to delete, and where it fails nothing goes.
 Future<void> sweepStagedFiles({
-  required Future<Set<String>> Function() queuedNames,
+  required Future<Set<String>> Function() storedNames,
+  required DateTime runBegan,
   DateTime? now,
 }) async {
   final before = (now ?? DateTime.now()).subtract(_stagedFileAge);
@@ -268,8 +338,10 @@ Future<void> sweepStagedFiles({
     final cache = (await ShareStagingPort.hostDefault.cacheRoot())?.path;
     // As the plugin names it: a folder in it for each pick.
     final picker = cache == null ? null : path.join(cache, 'file_picker');
+    final kept = (await _keptFilesDirectory())?.path;
     final old = [
       for (final folder in [
+        ?kept,
         path.join(temp, _pickedFilesDirectoryName),
         path.join(temp, shareStagingDirectoryName),
         if (cache != null) path.join(cache, shareStagingDirectoryName),
@@ -279,13 +351,16 @@ Future<void> sweepStagedFiles({
             FileSystemEntityType.directory)
           await for (final entry in Directory(folder)
               .list(recursive: true, followLinks: false))
-            if (entry is File && (await entry.stat()).changed.isBefore(before))
+            if (entry is File &&
+                (await entry.stat()).changed.isBefore(
+                  folder == kept ? runBegan : before,
+                ))
               entry,
     ];
     if (old.isEmpty) return;
-    final queued = await queuedNames();
+    final stored = await storedNames();
     for (final file in old) {
-      if (queued.contains(path.basename(file.path))) continue;
+      if (stored.contains(path.basename(file.path))) continue;
       await file.delete();
       if (picker != null && path.isWithin(picker, file.path)) {
         await _deletePickersFolder(file.path, picker);
@@ -753,6 +828,9 @@ Future<_ShareStagingPathResolution> _resolveOwnedStagingFileWithStatus(
     if (await ShareStagingPort.hostDefault.cacheRoot() case final cache?) {
       temporaryRoots.add(cache);
     }
+    if (await ShareStagingPort.hostDefault.keptRoot() case final kept?) {
+      temporaryRoots.add(kept);
+    }
   } catch (_) {
     nativeResolutionFailed = true;
   }
@@ -881,11 +959,11 @@ _resolveRegularFileDirectlyUnderRootWithStatus(
 }
 
 Future<Directory> _ensureOwnedTemporaryStagingDirectory(
-  String directoryName,
-) async {
-  final directory = Directory(
-    path.join(Directory.systemTemp.path, directoryName),
-  );
+  String directoryName, {
+  Directory? under,
+}) async {
+  final root = under ?? Directory.systemTemp;
+  final directory = Directory(path.join(root.path, directoryName));
   final initialType = await FileSystemEntity.type(
     directory.path,
     followLinks: false,
@@ -910,10 +988,8 @@ Future<Directory> _ensureOwnedTemporaryStagingDirectory(
   final resolvedDirectory = path.normalize(
     await directory.resolveSymbolicLinks(),
   );
-  final resolvedSystemTemp = path.normalize(
-    await Directory.systemTemp.resolveSymbolicLinks(),
-  );
-  if (!path.equals(path.dirname(resolvedDirectory), resolvedSystemTemp) ||
+  final resolvedRoot = path.normalize(await root.resolveSymbolicLinks());
+  if (!path.equals(path.dirname(resolvedDirectory), resolvedRoot) ||
       path.basename(resolvedDirectory) != directoryName) {
     throw const FileSystemException('Unsafe share staging directory');
   }
