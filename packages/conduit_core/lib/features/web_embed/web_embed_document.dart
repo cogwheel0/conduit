@@ -368,14 +368,16 @@ const String webEmbedTextScript = '''
     requestAnimationFrame(() => { asked = false; look(); });
   };
   // An element that was not here before, or text where there was none: not one
-  // that moves, nor a clock that writes another time.
-  const known = new WeakSet();
+  // that moves, unless it was given more meanwhile, nor a clock that writes
+  // another time.
+  const known = new WeakMap();
   const isText = (node) => node.nodeType === 3 && node.data.trim();
   const arriving = new MutationObserver((records) => {
     for (const {addedNodes, removedNodes} of records) {
       for (const node of addedNodes) {
-        if (known.has(node)) continue;
-        known.add(node);
+        const size = node.getElementsByTagName?.('*').length ?? 0;
+        if (known.get(node) >= size) continue;
+        known.set(node, size);
         if (node.nodeType === 1 ||
           isText(node) && ![...removedNodes].some(isText)) lookSoon();
       }

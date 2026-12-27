@@ -300,10 +300,12 @@ new Function('document', 'parent', 'addEventListener', 'matchMedia',
 const change = (addedNodes, removedNodes = []) =>
   records.push({addedNodes, removedNodes});
 const text = (data = 'Tide') => ({nodeType: 3, data});
+const one = (inside = 0) => ({nodeType: 1, inside,
+  getElementsByTagName() { return {length: this.inside}; }});
 const put = (color, removed) => {
   texts.push({data: 'Tide', parentElement: element(color)});
   change([text()], removed); };
-const write = (color) => { change([{nodeType: 1}]); put(color); };
+const write = (color) => { change([one()]); put(color); };
 const steps = {}, step = (name, act) => {
   told.length = 0;
   act();
@@ -316,11 +318,11 @@ const steps = {}, step = (name, act) => {
 step('nothing yet', () => {});
 step('a canvas', () => {
   drawn = [{...element('black'), named: 'canvas'}];
-  change([{nodeType: 1}]);
+  change([one()]);
 });
 step('text', () => write('white'));
 step('it moves', () => {
-  const moving = {nodeType: 1};
+  const moving = one();
   change([moving]);
   changed(records);
   for (const run of next.splice(0)) run();
@@ -329,12 +331,23 @@ step('it moves', () => {
   change([], [moving]);
   change([moving]);
 });
+step('it comes back with more in it', () => {
+  const list = one(2);
+  change([list]);
+  changed(records);
+  for (const run of next.splice(0)) run();
+  told.length = 0;
+  records = [];
+  change([], [list]);
+  list.inside = 5;
+  change([list]);
+});
 step('a clock ticks', () => change([text('12:01')], [text('12:00')]));
 step('blank text', () => change([text(' ')]));
 step('text in an element that is there', () => put('white'));
 step('text in place of blanks', () => put('white', [text(' ')]));
 step('an element in place of another', () =>
-  change([{nodeType: 1}], [{nodeType: 1}]));
+  change([one()], [one()]));
 step('more text', () => { write('black'); changed(records); });
 step('a sheet', () => {
   for (const text of texts) text.parentElement = element('black');
@@ -359,6 +372,7 @@ console.log(JSON.stringify(steps));
         'a canvas': [0],
         'text': [0, [255, 255]],
         'it moves': [0],
+        'it comes back with more in it': [0, [255, 255]],
         'a clock ticks': [0],
         'blank text': [0],
         'text in an element that is there': [0, [255, 255]],
