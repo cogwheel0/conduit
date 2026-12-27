@@ -80,7 +80,7 @@
   },
   "settingsDataAndConnection": "Connection",
   "@settingsDataAndConnection": {
-    "description": "Settings destination for transport, connectivity, and related server data options."
+    "description": "Settings page about the connection to the server: how live updates arrive, and whether they do. Nothing about data."
   },
   "slidingSidebar": "Combine Sidebar Tabs",
   "@slidingSidebar": {

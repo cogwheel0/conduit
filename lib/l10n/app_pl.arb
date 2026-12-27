@@ -75,9 +75,9 @@
   "@settingsCategorySupport": {
     "description": "Settings category for project support and app information."
   },
-  "settingsDataAndConnection": "Dane i połączenie",
+  "settingsDataAndConnection": "Połączenie",
   "@settingsDataAndConnection": {
-    "description": "Settings destination for transport, connectivity, and related server data options."
+    "description": "Settings page about the connection to the server: how live updates arrive, and whether they do. Nothing about data."
   },
   "slidingSidebar": "Połącz karty panelu bocznego",
   "slidingSidebarDescription": "Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.",
