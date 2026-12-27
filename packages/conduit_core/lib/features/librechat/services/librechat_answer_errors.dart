@@ -118,6 +118,16 @@ ChatMessageError libreChatReplyError(
   );
 }
 
+/// Whether [text], a LibreChat reply's, is what [error] was made of
+/// ([libreChatReplyError]), and so no part of an answer: read again, it says
+/// the same.
+bool isLibreChatReplyError(String text, ChatMessageError error) {
+  final kept = error.failure;
+  if (kept == null) return text.startsWith('{') && _detailsIn(text) is Map;
+  final read = libreChatReplyError(text, const AnswerSource('LibreChat'));
+  return read.failure!.code == kept.code && read.failure!.words == kept.words;
+}
+
 Object? _detailsIn(String? text) {
   final start = text?.indexOf('{') ?? -1;
   if (start < 0) return null;

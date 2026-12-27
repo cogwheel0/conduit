@@ -7,7 +7,13 @@ import 'package:test/test.dart';
 void main() {
   group('ContextAttachmentsNotifier', () {
     test('addNote stores a single note attachment per note id', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          contextAttachmentsProvider.overrideWith(
+            () => ContextAttachmentsNotifier(followsChats: false),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
 
       final notifier = container.read(contextAttachmentsProvider.notifier);
@@ -22,7 +28,13 @@ void main() {
     });
 
     test('addKnowledgeBase attaches a whole base once', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          contextAttachmentsProvider.overrideWith(
+            () => ContextAttachmentsNotifier(followsChats: false),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
 
       final notifier = container.read(contextAttachmentsProvider.notifier);

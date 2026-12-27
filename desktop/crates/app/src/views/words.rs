@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    ErrorCode, NoticeLevel, ServerAddressCheckResult, ServerAddressProblemCode, ServerReachability,
-    ServerStatus,
+    AccessPrincipals, ErrorCode, NoticeLevel, ServerAddressCheckResult, ServerAddressProblemCode,
+    ServerReachability, ServerStatus,
 };
 
 use crate::l10n::L10n;
@@ -41,6 +41,20 @@ pub fn apple_error_text(kind: &str, l10n: &L10n) -> Option<String> {
         "appleFailure.failed" => l10n.desktop_apple_error_failed(),
         _ => return None,
     })
+}
+
+/// What a search for people and groups says where it didn't reach the server:
+/// for one of the kinds (`user`, `group`) this window `offers`, or at all.
+pub fn search_not_reached(
+    found: &Result<AccessPrincipals, RpcError>,
+    offers: impl Fn(&str) -> bool,
+    l10n: &L10n,
+) -> Option<String> {
+    let away = match found {
+        Ok(found) => found.not_reached.iter().any(|kind| offers(kind)),
+        Err(e) => e.code == ErrorCode::ConnectionFailed,
+    };
+    away.then(|| l10n.desktop_couldnt_reach_server())
 }
 
 /// A reply refused because its server is set to Always and Tailscale

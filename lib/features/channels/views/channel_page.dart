@@ -760,7 +760,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: channelFailureText(ref, l10n, e, l10n.channelSendError),
+        message: channelFileFailureText(ref, l10n, e),
         type: AdaptiveSnackBarType.error,
       );
     } finally {

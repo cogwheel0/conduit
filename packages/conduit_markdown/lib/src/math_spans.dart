@@ -1,5 +1,7 @@
 import 'dart:collection';
 
+import 'next_in_text.dart';
+
 /// How a LaTeX span was delimited in the source.
 enum MathDelimiter {
   /// `$…$`, inline.
@@ -343,7 +345,8 @@ final class MathTokenizer {
 /// A whole `<details ...>` opening tag on one line. The display preparation
 /// (`prepareAssistantMarkdown`) has already joined multi-line tags and
 /// escaped `<`/`>` inside quoted values.
-final _detailsOpeningTag = RegExp(r'<details\b[^>\n]*>', caseSensitive: false);
+final _detailsOpening = RegExp(r'<details\b', caseSensitive: false);
+final _tagOrLineEnd = RegExp(r'[>\n]');
 
 /// [MathTokenizer.tokenize] over [text] except inside `<details>` opening
 /// tags, as the mobile renderer extracts math.
@@ -352,10 +355,23 @@ final _detailsOpeningTag = RegExp(r'<details\b[^>\n]*>', caseSensitive: false);
 /// escaped text often looks like LaTeX delimiters (`\[`…`\]`, `$$`). Math
 /// tokenizing them would split the tag (issue #677), so they are skipped.
 String tokenizeMathOutsideDetailsTags(MathTokenizer tokenizer, String text) {
-  if (!_detailsOpeningTag.hasMatch(text)) return tokenizer.tokenize(text);
-  return text.splitMapJoin(
-    _detailsOpeningTag,
-    onMatch: (match) => match[0]!,
-    onNonMatch: tokenizer.tokenize,
-  );
+  final opening = NextInText(text, _detailsOpening);
+  final end = NextInText(text, _tagOrLineEnd);
+  final buffer = StringBuffer();
+  var copied = 0;
+  var start = opening.from(0);
+  while (start < text.length) {
+    final close = end.from(start);
+    if (close == text.length) break;
+    if (text[close] == '>') {
+      buffer
+        ..write(tokenizer.tokenize(text.substring(copied, start)))
+        ..write(text.substring(start, close + 1));
+      copied = close + 1;
+    }
+    start = opening.from(close);
+  }
+  if (copied == 0) return tokenizer.tokenize(text);
+  buffer.write(tokenizer.tokenize(text.substring(copied)));
+  return buffer.toString();
 }

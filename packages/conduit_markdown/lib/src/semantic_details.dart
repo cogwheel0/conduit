@@ -16,6 +16,8 @@
 /// `<details>` into a semantic wrapper that these helpers would strip.
 library;
 
+import 'next_in_text.dart';
+
 const Set<String> _semanticDetailsTypes = {
   'reasoning',
   'tool_calls',
@@ -154,6 +156,23 @@ _DetailsOpener? _parseDetailsOpener(String content, int start) {
   );
 }
 
+/// The section that a `<details` tag at [start] of [content] opens: its type, in
+/// lower case, its attributes, and where the tag ends, which is the end of
+/// [content] for one that was cut off. Null for a tag of another kind.
+({String type, Map<String, String> attributes, int end})? semanticDetailsAt(
+  String content,
+  int start,
+) {
+  final opener = _parseDetailsOpener(content, start);
+  return opener == null || !opener.isSemantic
+      ? null
+      : (
+          type: opener.attributes['type']!.toLowerCase(),
+          attributes: opener.attributes,
+          end: opener.end,
+        );
+}
+
 /// The next `<details` opener at or after [from], semantic or not.
 _DetailsOpener? _nextDetailsOpener(String content, int from) {
   // Lazily walk the case-insensitive hint so each call costs only the distance
@@ -190,22 +209,21 @@ String stripRenderedSemanticDetails(String content) {
   if (!_detailsTagHint.hasMatch(content)) {
     return content;
   }
+  final closes = NextInText(content, _detailsClosePattern);
   final kept = StringBuffer();
   var cursor = 0;
   while (cursor < content.length) {
     final opener = _nextSemanticDetailsOpener(content, cursor);
     if (opener == null) break;
-    final close = _detailsClosePattern.firstMatch(
-      content.substring(opener.end),
-    );
-    if (close == null) {
+    final close = closes.from(opener.end);
+    if (close == content.length) {
       // Still open; not a complete block, leave it in place.
       kept.write(content.substring(cursor, opener.end));
       cursor = opener.end;
       continue;
     }
     kept.write(content.substring(cursor, opener.start));
-    cursor = opener.end + close.end;
+    cursor = _detailsClosePattern.matchAsPrefix(content, close)!.end;
     while (cursor < content.length &&
         _isWhitespace(content.codeUnitAt(cursor))) {
       cursor++;
@@ -430,6 +448,7 @@ String stripDetailsForSpeech(String content) {
     return content;
   }
 
+  final closes = NextInText(content, _detailsClosePattern);
   final kept = StringBuffer();
   var cursor = 0;
   while (cursor < content.length) {
@@ -440,7 +459,7 @@ String stripDetailsForSpeech(String content) {
     }
 
     kept.write(content.substring(cursor, open.start));
-    final blockEnd = _findDetailsBlockEnd(content, open.end);
+    final blockEnd = _findDetailsBlockEnd(content, open.end, closes);
     if (blockEnd == null) {
       if (open.isSemantic) {
         // Still streaming, and everything after the opener belongs to the
@@ -462,23 +481,22 @@ String stripDetailsForSpeech(String content) {
 
 /// The index just past the `</details>` that closes the block opened before
 /// [searchFrom], or null when the block is still open.
-int? _findDetailsBlockEnd(String content, int searchFrom) {
+int? _findDetailsBlockEnd(String content, int searchFrom, NextInText closes) {
   var depth = 1;
   var cursor = searchFrom;
   while (cursor < content.length) {
-    final open = _nextDetailsOpener(content, cursor);
-    final close = _detailsClosePattern.firstMatch(content.substring(cursor));
-    if (close == null) {
+    final closeStart = closes.from(cursor);
+    if (closeStart == content.length) {
       return null;
     }
-    final closeStart = cursor + close.start;
+    final open = _nextDetailsOpener(content, cursor);
     if (open != null && open.start < closeStart) {
       depth++;
       cursor = open.end;
       continue;
     }
     depth--;
-    cursor = cursor + close.end;
+    cursor = _detailsClosePattern.matchAsPrefix(content, closeStart)!.end;
     if (depth == 0) {
       return cursor;
     }

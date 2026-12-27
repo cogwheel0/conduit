@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../platform/tailscale_webview_proxy.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -158,13 +159,11 @@ final class _HermesWindowState extends State<_HermesWindow>
             ),
           ),
     body: !_policy.supported
-        ? const Center(
+        ? Center(
             child: Padding(
-              padding: EdgeInsets.all(24),
+              padding: const EdgeInsets.all(24),
               child: Text(
-                'Dashboard sign-in with custom gateway headers is not '
-                'supported on this device. Use native PKCE or remove the '
-                'headers.',
+                AppLocalizations.of(context)!.hermesDashboardHeadersUnsupported,
                 textAlign: TextAlign.center,
               ),
             ),
@@ -239,10 +238,7 @@ final class _HermesWindowState extends State<_HermesWindow>
                   stop(_gate!.why(_loadFailed, at: request.url));
                 },
                 shouldOverrideUrlLoading: (controller, action) async {
-                  final stopped = await _gate?.stops(
-                    action,
-                    stop,
-                  );
+                  final stopped = await _gate?.stops(action, stop);
                   if (stopped != false || !mounted) {
                     return NavigationActionPolicy.CANCEL;
                   }

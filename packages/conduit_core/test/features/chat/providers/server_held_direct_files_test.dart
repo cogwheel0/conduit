@@ -52,6 +52,7 @@ final class _Api extends ApiService {
     required String title,
     required List<ChatMessage> messages,
     String? model,
+    bool onDirectConnection = false,
     String? systemPrompt,
     String? folderId,
     Map<String, dynamic>? chatParams,

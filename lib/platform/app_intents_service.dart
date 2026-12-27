@@ -1073,7 +1073,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
     if (chatReady && resetChat) {
-      startNewChat(ref, fromOutside: true);
+      startNewChat(ref);
     }
 
     _fillComposer(prompt, focus: focusComposer);

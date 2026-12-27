@@ -110,6 +110,23 @@ void main() {
       ),
     );
     check(queued.drafts.single.context.single.id).equals('note-1');
+    // So is a skill, which only Open WebUI reads.
+    final named = await turns.queueAddToShown(
+      const QueueAdd(
+        chatId: chatId,
+        text: r'And $Tidy it',
+        mentions: [
+          ComposerMentionDto(
+            start: 4,
+            end: 9,
+            id: 'sk1',
+            label: 'Tidy',
+            kind: MentionKind.skill,
+          ),
+        ],
+      ),
+    );
+    check(named.drafts.last.text).equals(r'And <$sk1|Tidy> it');
 
     owui.chats.taskStarted = Completer<void>();
     provider.release('kiln');

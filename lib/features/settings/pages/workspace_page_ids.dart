@@ -205,3 +205,13 @@ Uint8List? workspaceDataUrlBytes(String? url) {
     return null;
   }
 }
+
+/// The part of a form's row id after its key: the form's kind and target.
+String workspaceFormExtra(String kind, String target) => '$kind|$target';
+
+({String kind, String target})? parseWorkspaceFormExtra(String? extra) {
+  if (extra == null) return null;
+  final bar = extra.indexOf('|');
+  if (bar < 0) return null;
+  return (kind: extra.substring(0, bar), target: extra.substring(bar + 1));
+}

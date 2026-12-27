@@ -863,7 +863,7 @@ void main() {
         label: 'Plain English',
         kind: MentionKind.skill,
       ),
-    ]);
+    ], model: null);
     expect(
       wire,
       'Ask <@U:u-1|Riley> in #garden with <\$plain-english|Plain English>',
@@ -872,7 +872,7 @@ void main() {
     expect(
       composerWireText('hi', const <ComposerMentionDto>[
         ComposerMentionDto(start: 1, end: 9, id: 'x', label: 'x'),
-      ]),
+      ], model: null),
       'hi',
     );
   });

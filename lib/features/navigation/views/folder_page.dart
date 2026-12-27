@@ -164,7 +164,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     ref.read(pendingFolderIdProvider.notifier).set(widget.folderId);
     ref.read(chat.chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
-    ref.read(contextAttachmentsProvider.notifier).clear();
     try {
       ref.read(chat.prefilledInputTextProvider.notifier).clear();
     } catch (_) {}

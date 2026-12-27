@@ -15,9 +15,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// A host whose text question stands until it is taken away, or is [skipped].
+/// A host whose text question stands until it is taken away, is [skipped], or
+/// has stood for its [limit].
 final class _Dialogs extends NullUiRequestPort {
   bool skipped = false;
+  Duration? limit;
 
   @override
   Future<String?> promptForText({
@@ -32,7 +34,11 @@ final class _Dialogs extends NullUiRequestPort {
     String? chatId,
     Future<void>? until,
   }) async {
-    if (!skipped) await until;
+    if (skipped) return null;
+    await Future.any([
+      ?until,
+      if (limit case final limit?) Future<void>.delayed(limit),
+    ]);
     return null;
   }
 }
@@ -127,6 +133,7 @@ void main() {
       overrides: [
         socketServiceProvider.overrideWithValue(socket),
         uiRequestPortProvider.overrideWithValue(dialogs),
+        openWebUiTextQuestionLimitProvider.overrideWith((ref) => dialogs.limit),
       ],
     )..listen(openWebUiWaitingFormsProvider, (_, _) {});
     opens('chat-1');
@@ -198,6 +205,19 @@ void main() {
       );
     }
   }
+
+  test(
+    'a text question shown runs out as the host ends it by itself',
+    () => run((time) {
+      dialogs.limit = const Duration(minutes: 5);
+      asksHere('input');
+      time.elapse(const Duration(seconds: 299));
+      check(ranOut()).isEmpty();
+      time.elapse(const Duration(seconds: 1));
+      check(ranOut()).deepEquals(here);
+      check(answers).length.equals(1);
+    }),
+  );
 
   // As a function asks that gives up by itself a little later.
   for (final left in [false, true]) {
