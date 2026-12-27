@@ -6,5 +6,6 @@
   "errorCode": "net.connectionFailed",
   "errorArgs": {},
   "isReviewerMode": false,
-  "canRenewProxy": true
+  "canRenewProxy": true,
+  "proxyAsks": false
 }
