@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart'
     show nativeAccountSwitchActionId, nativeAccountsDetailId;
 import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
@@ -14,6 +15,7 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
     show PlatformUiCapabilities;
@@ -110,9 +112,7 @@ class _SignedInUser extends Notifier<User?> {
   void signIn(User? user) => state = user;
 }
 
-final _signedInUser = NotifierProvider<_SignedInUser, User?>(
-  _SignedInUser.new,
-);
+final _signedInUser = NotifierProvider<_SignedInUser, User?>(_SignedInUser.new);
 
 final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.conduit.NativeSheetHostApi.applyDetailPatch',
@@ -131,6 +131,9 @@ final class _Harness {
   final presented = <NativeProfileSheetConfig>[];
   final profileUpdates = <Map<Object?, Object?>>[];
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+
+  /// Whether the sheet takes a profile or its editors, once it answers.
+  Future<bool> Function(Map<Object?, Object?> update) takes = (_) async => true;
 }
 
 Future<_Harness> _pump(
@@ -152,6 +155,7 @@ Future<_Harness> _pump(
   when(storage.getThemePaletteId).thenReturn(null);
   when(storage.getLocaleCode).thenReturn(null);
   when(storage.getReviewerMode).thenAnswer((_) async => false);
+  when(() => storage.setLocaleCode(any())).thenAnswer((_) async {});
   final profiles = _Profiles(cached);
   late final _Harness harness;
   final container = ProviderContainer(
@@ -187,8 +191,9 @@ Future<_Harness> _pump(
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger
     ..setMockMethodCallHandler(_nativeSheetChannel, (call) async {
-      harness.profileUpdates.add(call.arguments as Map<Object?, Object?>);
-      return true;
+      final update = call.arguments as Map<Object?, Object?>;
+      harness.profileUpdates.add(update);
+      return harness.takes(update);
     })
     ..setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
       message,
@@ -204,20 +209,24 @@ Future<_Harness> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(
-        navigatorKey: NavigationService.navigatorKey,
-        theme: AppTheme.light(TweakcnThemes.t3Chat),
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: _AppRoot(
-          appOpener: appOpener,
-          child: AppKeyboardShortcuts(
-            child: Scaffold(
-              body: Column(
-                children: [
-                  if (inputFocus != null) TextField(focusNode: inputFocus),
-                  header ?? const SidebarProfileAppBarLeading(),
-                ],
+      // Above the app and its localizations, as `ConduitApp` is.
+      child: _AppRoot(
+        appOpener: appOpener,
+        child: Consumer(
+          builder: (context, ref, child) => MaterialApp(
+            navigatorKey: NavigationService.navigatorKey,
+            locale: ref.watch(appLocaleProvider),
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AppKeyboardShortcuts(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    if (inputFocus != null) TextField(focusNode: inputFocus),
+                    header ?? const SidebarProfileAppBarLeading(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -360,9 +369,8 @@ void main() {
     final profilePage = harness.patches.lastWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
-    final about = [
-      for (final section in profilePage.sections) ...section.items,
-    ].singleWhere((item) => item.id == 'profile-about');
+    final about = [for (final section in profilePage.sections) ...section.items]
+        .singleWhere((item) => item.id == 'profile-about');
     check(about.subtitle).equals('New');
   });
 
@@ -382,6 +390,164 @@ void main() {
     );
     check(_itemIds(profilePage.sections)).contains('profile-details');
     check(profilePage.clearSubtitle).isTrue();
+  });
+
+  for (final readFirst in [true, false]) {
+    testWidgets('a language chosen in the open sheet reaches its pages, the '
+        'open one too, and the profile editors, the profile read '
+        '${readFirst ? 'before' : 'after'} it', (tester) async {
+      final harness = await _pump(
+        tester,
+        cached: _profile(bio: 'Same'),
+        appOpener: true,
+      );
+      await _tapAvatar(tester);
+      // On an iPad it stands beside the first page.
+      await harness.container
+          .read(nativeSheetHydrationServiceProvider)
+          .openDetail(NativeSheetRoutes.profile);
+      Future<void> read() async {
+        harness.profiles.pending!.complete(_profile(bio: 'Same'));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      if (readFirst) await read();
+      await harness.container
+          .read(appLocaleProvider.notifier)
+          .setLocale(const Locale('fr'));
+      await tester.pump();
+      await tester.pump();
+
+      final french = lookupAppLocalizations(const Locale('fr'));
+      final root = harness.patches.lastWhere(
+        (patch) => patch.detailId == NativeSheetRoutes.profileMenu,
+      );
+      final pages = {
+        for (final page
+            in root.detailSheets ?? const <PlatformNativeSheetDetail>[])
+          page.id: page,
+      };
+      check(pages.keys).unorderedEquals([
+        for (final page in harness.presented.single.detailSheets) page.id,
+      ]);
+      check(pages[NativeSheetRoutes.chats]?.title)
+          .equals(french.sidebarChatsTab);
+      check(pages[NativeSheetRoutes.profile]?.title)
+          .equals(french.profileTitle);
+      if (!readFirst) await read();
+      final open = harness.patches.lastWhere(
+        (patch) => patch.detailId == NativeSheetRoutes.profile,
+      );
+      check(open.title).equals(french.profileTitle);
+      check(harness.profileUpdates.last['editProfileSheet'])
+          .isA<Map<Object?, Object?>>()
+          .has((copy) => copy['nameLabel'], 'nameLabel')
+          .equals(french.name);
+
+      check(
+        open.sections
+            .expand((section) => section.items)
+            .singleWhere((row) => row.id == 'profile-name')
+            .title,
+      ).equals(french.name);
+    });
+  }
+
+  testWidgets('a profile that comes after the page stopped waiting is shown in '
+      'another language only with its editors', (tester) async {
+    final harness = await _pump(
+      tester,
+      cached: _profile(bio: 'Old'),
+      appOpener: true,
+    );
+    await _tapAvatar(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    harness.profiles.pending!.complete(_profile(bio: 'New'));
+    await tester.pump();
+    check(harness.profileUpdates).isEmpty();
+
+    await harness.container
+        .read(appLocaleProvider.notifier)
+        .setLocale(const Locale('fr'));
+    await tester.pump();
+    await tester.pump();
+
+    final page = harness.patches
+        .lastWhere((patch) => patch.detailId == NativeSheetRoutes.profileMenu)
+        .detailSheets!
+        .singleWhere((page) => page.id == NativeSheetRoutes.profile);
+    check(
+      page.sections
+          .expand((section) => section.items)
+          .singleWhere((row) => row.id == 'profile-about')
+          .subtitle,
+    ).equals('New');
+    check([for (final update in harness.profileUpdates) ?update['bio']])
+        .deepEquals(['New']);
+  });
+
+  group('a language refresh ends with the sheet it was for:', () {
+    Future<_Harness> open(WidgetTester tester) async {
+      final harness = await _pump(tester, cached: _profile(), appOpener: true);
+      await _tapAvatar(tester);
+      harness.profiles.pending!.complete(_profile());
+      await tester.pump();
+      await tester.pump();
+      harness.profileUpdates.clear();
+      return harness;
+    }
+
+    Future<void> choose(
+      WidgetTester tester,
+      _Harness harness,
+      String language,
+    ) async {
+      await harness.container
+          .read(appLocaleProvider.notifier)
+          .setLocale(Locale(language));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('one that takes no profile is not asked again', (tester) async {
+      final harness = await open(tester);
+      harness.takes = (_) async => false;
+
+      await choose(tester, harness, 'fr');
+      check(harness.profileUpdates).length.equals(1);
+      await choose(tester, harness, 'es');
+
+      check(harness.profileUpdates).length.equals(1);
+    });
+
+    testWidgets('closed before its editors arrive, it hands the next one no '
+        'page', (tester) async {
+      final harness = await open(tester);
+      final answer = Completer<bool>();
+      harness.takes = (update) async =>
+          !update.containsKey('editProfileSheet') || await answer.future;
+      await choose(tester, harness, 'fr');
+      check(harness.profileUpdates.last.keys).contains('editProfileSheet');
+
+      NativeSheetBridge.instance.onDismissed();
+      await tester.pump();
+      answer.complete(false);
+      await tester.pump();
+      await tester.pump();
+
+      await _tapAvatar(tester);
+      harness.patches.clear();
+      await harness.container
+          .read(nativeSheetHydrationServiceProvider)
+          .openDetail(NativeSheetRoutes.profile);
+      check(harness.patches).isEmpty();
+
+      harness.profiles.pending!.complete(_profile());
+      await tester.pump();
+      await tester.pump();
+    });
   });
 
   testWidgets('the Profile page offers no editor until the refresh lands, '
@@ -406,9 +572,8 @@ void main() {
     ]) {
       check(ids).not((it) => it.contains(editor));
     }
-    check(
-      harness.patches.where((p) => p.detailId == NativeSheetRoutes.profile),
-    ).isEmpty();
+    check(harness.patches.where((p) => p.detailId == NativeSheetRoutes.profile))
+        .isEmpty();
 
     harness.profiles.pending!.complete(_profile(bio: 'New'));
     await tester.pump();
@@ -433,9 +598,8 @@ void main() {
     final profilePage = harness.patches.singleWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
-    final about = [
-      for (final section in profilePage.sections) ...section.items,
-    ].singleWhere((item) => item.id == 'profile-about');
+    final about = [for (final section in profilePage.sections) ...section.items]
+        .singleWhere((item) => item.id == 'profile-about');
     check(about.subtitle).equals('Old');
   });
 
@@ -453,9 +617,8 @@ void main() {
     final profilePage = harness.patches.singleWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
-    final about = [
-      for (final section in profilePage.sections) ...section.items,
-    ].singleWhere((item) => item.id == 'profile-about');
+    final about = [for (final section in profilePage.sections) ...section.items]
+        .singleWhere((item) => item.id == 'profile-about');
     check(about.subtitle).equals('Old');
   });
 
@@ -467,16 +630,13 @@ void main() {
     harness.container
         .read(_signedInUser.notifier)
         .signIn(_ada.copyWith(id: 'user-2', email: 'grace@example.com'));
-    harness.profiles.pending!.complete(
-      _profile(id: 'user-2', bio: 'Grace'),
-    );
+    harness.profiles.pending!.complete(_profile(id: 'user-2', bio: 'Grace'));
     await tester.pump();
     await tester.pump();
 
     check(harness.profileUpdates).isEmpty();
-    check(
-      harness.patches.where((p) => p.detailId == NativeSheetRoutes.profile),
-    ).isEmpty();
+    check(harness.patches.where((p) => p.detailId == NativeSheetRoutes.profile))
+        .isEmpty();
   });
 
   testWidgets('with no cached profile the sheet waits for the profile to '
@@ -588,9 +748,8 @@ void main() {
 
     check(harness.presented).length.equals(1);
     check(
-      _rootItemIds(
-        harness.presented.single,
-      ).where((id) => id.startsWith(nativeAccountSwitchActionId)),
+      _rootItemIds(harness.presented.single)
+          .where((id) => id.startsWith(nativeAccountSwitchActionId)),
     ).isEmpty();
 
     harness.profiles.pending!.complete(_profile());

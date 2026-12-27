@@ -3,6 +3,7 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart'
     show WorkspaceAccessOwner;
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 export 'package:conduit_core/features/notes/utils/note_access.dart'
@@ -135,24 +136,25 @@ List<ConduitContextMenuAction> buildNoteContextMenuActions({
   ];
 }
 
-/// Copies a note's Markdown content and shows the shared success feedback.
+/// Copies a note's Markdown content and says so, or that it couldn't: the list
+/// has only the start of a longer text.
 Future<void> copyNoteMarkdown(
   BuildContext context,
   WidgetRef ref,
   Note note,
 ) async {
   final l10n = AppLocalizations.of(context)!;
-  var markdown = note.markdownContent;
-  if (note.hasListPreviewOnly) {
-    try {
-      final provider = noteByIdProvider(note.id);
-      // A read that failed is kept, and is not tried again by itself.
-      if (ref.read(provider).hasError) ref.invalidate(provider);
-      final fullNote = await ref.read(provider.future);
-      markdown = fullNote?.markdownContent ?? markdown;
-    } catch (_) {
-      // Keep the previous copy behavior for transient detail-load failures.
-    }
+  final markdown = note.hasListPreviewOnly
+      ? await _wholeMarkdown(ref, note.id)
+      : note.markdownContent;
+  if (markdown == null) {
+    if (!context.mounted) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: l10n.errorMessage,
+      type: AdaptiveSnackBarType.error,
+    );
+    return;
   }
 
   await Clipboard.setData(ClipboardData(text: markdown));
@@ -164,6 +166,26 @@ Future<void> copyNoteMarkdown(
     type: AdaptiveSnackBarType.success,
     duration: const Duration(seconds: 2),
   );
+}
+
+/// The newest text of note [id] there is to read, or else this device's; null
+/// for neither.
+Future<String?> _wholeMarkdown(WidgetRef ref, String id) async {
+  final db = ref.read(appDatabaseProvider);
+  final userId = ref.read(currentUserProvider2)?.id;
+  Note? note;
+  // The server doesn't know one that only this device has.
+  if (!id.startsWith('local:')) {
+    final provider = noteByIdProvider(id);
+    try {
+      // The kept answer may be a failure, or from before a change made
+      // elsewhere.
+      ref.invalidate(provider);
+      note = await ref.read(provider.future);
+    } catch (_) {}
+  }
+  note ??= await noteStoredHere(db, id, userId: userId);
+  return note?.markdownContent;
 }
 
 /// Confirms and deletes a note through the shared notes provider.

@@ -1227,8 +1227,10 @@ class AttachmentUploadQueue {
     final terminal = _queue
         .where(
           (item) =>
-              item.status == QueuedAttachmentStatus.completed ||
-              item.status == QueuedAttachmentStatus.cancelled,
+              // One that the share sheet's side still names comes again.
+              !item.receiptHeld &&
+              (item.status == QueuedAttachmentStatus.completed ||
+                  item.status == QueuedAttachmentStatus.cancelled),
         )
         .toList(growable: false);
     if (terminal.isEmpty) return;

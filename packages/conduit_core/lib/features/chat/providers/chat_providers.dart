@@ -132,7 +132,16 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, asItsOwners, asTheAccounts;
+    show
+        ChatOwner,
+        asAskedNext,
+        asItsOwners,
+        asTheAccounts,
+        asToldBefore,
+        asToldTo,
+        connectionTold,
+        isAskedNext,
+        toldConnectionOf;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';

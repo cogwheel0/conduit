@@ -429,3 +429,77 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
         vcx.run_until_parked();
     }
 }
+
+/// The sidebar's pencil starts a chat with Hermes beside Hermes's list, out
+/// of the folder a new chat was waiting in, and names no keys there: New
+/// Chat's own start another chat. Beside the account's list it is New Chat.
+#[gpui_kit::test]
+fn the_pencil_starts_a_chat_with_the_list_shown(cx: &mut TestAppContext) {
+    use crate::views::sidebar_model::History;
+    use conduit_components::views::focus::ShortcutHints;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesSessions>(
+        serde_json::from_value(json!({"sessions": []})).unwrap(),
+    );
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(860.)));
+    vcx.update(|_, cx| {
+        cx.set_global(ShortcutHints {
+            new_chat: Some("⌘N".into()),
+            ..Default::default()
+        })
+    });
+    stores.session.update(vcx, |s, cx| {
+        s.system_capabilities = Some(Capabilities {
+            hermes: true,
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+    let press = |history: History, vcx: &mut gpui_kit::VisualTestContext| {
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat_in_folder("tides".into(), cx));
+        sidebar.update(vcx, |s, cx| s.show_history(history, cx));
+        let keys = new_chat_keys(vcx);
+        let at = vcx.debug_bounds("sidebar-compose").expect("the pencil");
+        vcx.simulate_click(at.center(), Default::default());
+        vcx.run_until_parked();
+        stores.navigation.read_with(vcx, |n, _| {
+            assert_eq!(n.selection(), &Selection::New { temporary: false });
+            assert_eq!(n.new_chat_folder(), None);
+        });
+        keys
+    };
+
+    // The header's button, and the pencil.
+    let named = Some("⌘N".to_string());
+    assert_eq!(press(History::Chats, vcx), [named.clone(), named.clone()]);
+    assert_eq!(daemon.calls::<methods::ModelsSelect>().len(), 0);
+
+    assert_eq!(press(History::Hermes, vcx), [None, named]);
+    let picks = daemon.calls::<methods::ModelsSelect>();
+    assert_eq!(picks.len(), 1);
+    assert_eq!(picks[0]["id"], "hermes:agent:default");
+    assert!(picks[0].get("chatId").is_none_or(|c| c.is_null()));
+}
+
+/// The keys each New Chat button names, those without any first.
+fn new_chat_keys(vcx: &mut gpui_kit::VisualTestContext) -> Vec<Option<String>> {
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    for _ in 0..2 {
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+    }
+    let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value = serde_json::from_str(&tree.expect("a tree")).unwrap();
+    let nodes = tree["nodes"].as_object().unwrap().values();
+    let mut keys: Vec<_> = nodes
+        .map(|n| &n["aria"])
+        .filter(|aria| aria["role"] == "Button" && aria["label"] == "New Chat")
+        .map(|aria| aria["keyboard_shortcut"].as_str().map(str::to_string))
+        .collect();
+    keys.sort();
+    keys
+}

@@ -91,9 +91,10 @@ final String pageScriptNoncesScript =
 /// the part of the page that a person's tap led to. It gives back one that leads
 /// out to an address as a link does.
 ///
-/// A link to a part of the page scrolls there, and a `javascript:` one runs as
-/// a script of the page. Any other that makes no full address (a file beside
-/// the page) or is a download or a `data:` page does nothing.
+/// A link to a part of the page scrolls there, unless a site's names another
+/// window or frame for it, and a `javascript:` one runs as a script of the
+/// page. Any other that makes no full address (a file beside the page) or is a
+/// download or a `data:` page does nothing.
 ///
 /// The page's own handlers come first, and one that cancels the tap has
 /// handled it. So the decision is made last, on the window, or right after a
@@ -127,10 +128,27 @@ final String pageLinksFunction =
       if (/^(about|blob|data):$/.test(url.protocol)) return;
       open(url.href);
     };
+    // Under a `<base>` that leads elsewhere, `#part` is one of another page. A
+    // page without an address has the app's to start with, which is none.
+    const start = document.baseURI;
+    const page = (address) => address.split('#')[0];
+    const based = () => document.querySelector('base[href]') &&
+      document.baseURI !== start &&
+      page(document.baseURI) !== page(location.href);
+    // Whether another window or frame is to show it, which the browser finds.
+    // A page without an address can be shown nowhere else.
+    const elsewhere = (link) => {
+      // An empty one is none to the engines, whatever the standard says.
+      const target = link.getAttribute('target') ||
+        document.querySelector('base[target]')?.getAttribute('target') || '';
+      return /^https?:$/.test(location.protocol) && target !== '' &&
+        target !== window.name && !/^_self$/i.test(target) &&
+        !(parent === window && /^_(top|parent)$/i.test(target));
+    };
     const follow = (event, link) => {
       if (event.defaultPrevented) return;
       const href = hrefOf(link).trim();
-      const toPart = href.startsWith('#');
+      const toPart = href.startsWith('#') && !based() && !elsewhere(link);
       if (!toPart && !(open && takes(event, href))) return;
       event.preventDefault();
       if (toPart) {

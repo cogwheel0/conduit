@@ -1103,6 +1103,21 @@ void main() {
         _l10n.headerNameReserved('Authorization'),
       );
       expect(rig.closed, isEmpty);
+      // Drawn again, as in another language, it keeps both; left, neither.
+      final name = row('header-name', 'lan');
+      await rig.open(header);
+      expect(
+        rig.rows(header).first.title,
+        _l10n.headerNameReserved('Authorization'),
+      );
+      expect(
+        rig.rows(header).singleWhere((r) => r.id == name).value,
+        'Authorization',
+      );
+      rig.module.pageLeft(header);
+      await rig.open(header);
+      expect(rig.rows(header).first.id, name);
+      expect(rig.rows(header).first.value, isEmpty);
 
       await rig.change(row('header-name', 'lan'), 'X-Team');
       await rig.change(row('header-value', 'lan'), 'blue');

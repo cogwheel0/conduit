@@ -114,7 +114,10 @@ void main() {
       },
     ]);
 
+    // Until then its file is known here.
+    check(HiveCacheMigrator.waitingUploadNames(boxes())).deepEquals({'a.png'});
     await migrator().migrateIfNeeded();
+    check(HiveCacheMigrator.waitingUploadNames(boxes())).isEmpty();
 
     final rows = await db.attachmentQueueDao.getAll();
     check(rows.length).equals(1);

@@ -5436,7 +5436,7 @@
   },
   "assistantSummarizePage": "Summarize page",
   "@assistantSummarizePage": {
-    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
+    "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to the open chat, or to a new one when none is open, to summarize."
   },
   "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
   "@assistantScreenNotSent": {
@@ -10563,7 +10563,7 @@
   },
   "signInHttpsNeeded": "This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.",
   "@signInHttpsNeeded": {
-    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password. A button Use https is below. {address} is the full https address.",
+    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.",
     "placeholders": {
       "address": {
         "type": "String",
@@ -12729,6 +12729,10 @@
   "@iosProfileSave": {
     "description": "iPhone: the button that saves the native profile sheet."
   },
+  "iosSearch": "Search",
+  "@iosSearch": {
+    "description": "Placeholder of the search field over a long list on the iPhone, such as the languages or the voices."
+  },
   "iosSelect": "Select",
   "@iosSelect": {
     "description": "iPhone: the title of a native list to choose from, and its field while nothing is chosen."
@@ -14828,7 +14832,7 @@
   },
   "earlierMessagesTitle": "Send earlier messages to {server}?",
   "@earlierMessagesTitle": {
-    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.",
+    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to a server that has not had it: the account's, or a Direct connection's. The buttons say Send and Cancel.",
     "placeholders": {
       "server": {
         "type": "String"
@@ -14837,7 +14841,7 @@
   },
   "earlierMessagesMessage": "{model} runs on {server}. To go on here, everything said so far in this chat is sent there.",
   "@earlierMessagesMessage": {
-    "description": "Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
+    "description": "Under earlierMessagesTitle. The model just asked runs on that server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
     "placeholders": {
       "model": {
         "type": "String"
@@ -14853,7 +14857,11 @@
   },
   "earlierMessagesDocuments": "The text of your documents stays on this device.",
   "@earlierMessagesDocuments": {
-    "description": "The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them."
+    "description": "The last sentence of the question, where the chat has documents and goes to the account's server: only their names go to the server, not what this device read from them."
+  },
+  "earlierMessagesDocumentsSent": "The text of your documents is sent too.",
+  "@earlierMessagesDocumentsSent": {
+    "description": "The last sentence of the question in place of earlierMessagesDocuments, where the messages go to a Direct connection: what this device read from the chat's documents goes there with them."
   },
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {

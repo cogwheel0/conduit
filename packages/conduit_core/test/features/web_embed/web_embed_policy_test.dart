@@ -57,4 +57,28 @@ void main() {
       check(decided).equals(testCase['expected'] as bool);
     });
   }
+
+  // The native iPhone screens' copy of the rule still answers otherwise
+  // (docs/parity/iphone.md): these join the shared cases with it.
+  test('a frame shows its own document, and no empty page in its place', () {
+    for (final (url, frame, around) in [
+      ('about:srcdoc', true, false),
+      ('about:srcdoc#pier', true, false),
+      ('about:srcdoc?pier', false, false),
+      ('about:blank', false, false),
+      ('about:blank#pier', false, false),
+    ]) {
+      check(
+        because: url,
+        webEmbedShouldAllowAutomaticNavigation(url),
+      ).equals(frame);
+      check(
+        because: '$url around the frame',
+        webEmbedShouldAllowAutomaticNavigation(url, isForMainFrame: true),
+      ).equals(around);
+    }
+    check(
+      webEmbedShouldAllowInlineFragmentNavigation('about:blank#pier'),
+    ).isFalse();
+  });
 }

@@ -46648,19 +46648,22 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// [context], [knowledge] or [compareModels], nor without [openChat]
   /// (`invalidParams`).
   public var followUp: Bool
-  /// In a temporary chat a Direct connection or an Apple model was asked in
-  /// last, a turn on a model of the account's is refused (`conflict`,
-  /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
-  /// would go to that account's server, which has not been sent it. The
-  /// refusal's args are what to ask the person: `server`, its saved name;
-  /// `serverHost`, where another account has that name too; `model`;
-  /// `documents`, where the chat has some, whose text stays on this device;
-  /// and `onlyTemporary`, where every chat of the account is temporary.
+  /// In a temporary chat, a turn on a model that runs elsewhere than the one
+  /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
+  /// nothing: everything said in the chat would go to the account's server, or
+  /// to that Direct connection or Private Cloud Compute, which has not been
+  /// sent it. Not on Apple's on-device model, which sends nothing. The
+  /// refusal's args are what to ask the person: `server`, the name of the
+  /// account's server or of the connection; `serverHost`, where another one has
+  /// that name too; `model`; `documents`, where the chat has some, whose text
+  /// stays on this device; `documentsSent`, where their text goes along; and
+  /// `onlyTemporary`, where every chat of the account is temporary.
   ///
   /// After a yes, the same message with this set to the refusal's
-  /// `agreement`. The chat goes on as another temporary chat, the account's:
-  /// `route.remap` names it, as does the answer. A yes holds for the chat as
-  /// it was then: one that has changed is refused again.
+  /// `agreement`. On a model of the account's the chat goes on as another
+  /// temporary chat, the account's: `route.remap` names it, as does the answer.
+  /// A yes holds for the chat as it was then: one that has changed is refused
+  /// again.
   public var earlierMessages: String?
 
   public init(
@@ -60038,7 +60041,6 @@ let wireEntries: [UInt64] = [
   0xe52ecd8e16cd, // constant kWaitToken
   0x2985ed73dc40, // constant negotiatedSubprotocol
   0xf3c6cae3e470, // constant redactedOutsideDart
-  0xf87a215298e1, // constant reservedMethodPrefixes
   0x68f8dc2cad75, // dto AboutInfo
   0xe5cf6c16a7e9, // dto AcceptedResult
   0x11e0c5c77d99, // dto AccessEdit

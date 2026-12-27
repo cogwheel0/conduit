@@ -252,8 +252,6 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   Future<void> _handleNewChat() async {
     DebugLogger.log('Widget: Starting new chat', scope: 'widget');
     await _waitForNavigation();
-    await uncoverApp();
-    if (!ref.mounted) return;
     await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: true, resetChat: true);

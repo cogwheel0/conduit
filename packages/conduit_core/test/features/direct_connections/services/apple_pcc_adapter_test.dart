@@ -53,6 +53,34 @@ void main() {
     expect(await events, isEmpty);
   });
 
+  test('a PCC request says that it leaves, and not one turned down', () async {
+    for (final refused in [false, true]) {
+      final host = _FakePccHost();
+      var left = 0;
+      DirectCompletionRun start() =>
+          ApplePccAdapter(host: host).startCompletion(
+            DirectConnectionProfile.applePrivateCloudCompute(),
+            DirectCompletionRequest(
+              remoteModelId: kApplePccRemoteModelId,
+              messages: [DirectChatMessage.text(role: 'user', text: 'Hello')],
+              enableWebSearch: refused,
+              onLeaving: () => left++,
+            ),
+          );
+      if (refused) {
+        expect(start, throwsA(isA<DirectProviderException>()));
+      } else {
+        final run = start();
+        final events = run.events.toList();
+        await host.started.future;
+        await run.cancel();
+        await events;
+      }
+      expect(left, refused ? 0 : 1);
+      expect(host.started.isCompleted, !refused);
+    }
+  });
+
   test('an unreported on-device context size falls back to the default', () {
     // The simulator reports 0 when the on-device model has no context size.
     PlatformPccStatus status(int? contextSize) => PlatformPccStatus(

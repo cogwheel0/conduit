@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../notes/utils/note_from_chat.dart';
 import 'answer_chip.dart';
@@ -99,12 +100,22 @@ class _MadeItemsState extends ConsumerState<MadeItems> {
     );
   }
 
+  Future<void> _openCanvas(Uri address) async {
+    final opened = await openArtifactInBrowser(address);
+    if (opened || !mounted) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.artifactNotOpened,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+
   void _open(MadeItem item, MadeItemOpening opening) {
     switch (item.kind) {
       case MadeItemKind.note:
         openNoteFromChat(item.id);
       case MadeItemKind.canvas:
-        unawaited(openArtifactInBrowser(opening.canvasAddress(item.id)!));
+        unawaited(_openCanvas(opening.canvasAddress(item.id)!));
     }
   }
 }

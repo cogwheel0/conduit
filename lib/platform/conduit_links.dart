@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/services/shared_link_opener.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/platform/app_intents_service.dart';
+import 'package:conduit/platform/uncover_app.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
-import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
@@ -145,8 +144,6 @@ class ConduitLinks {
   Future<void> _open(ConduitLink link) async {
     if (!_ref.mounted) return;
     _ref.read(launchHoldProvider).end();
-    await uncoverApp();
-    if (!_ref.mounted) return;
     switch (link) {
       case ConduitNewChatLink(:final text):
         await _ref
@@ -157,17 +154,12 @@ class ConduitLinks {
               resetChat: true,
             );
       case ConduitChatLink(:final chatId):
+        await uncoverApp();
+        if (!_ref.mounted) return;
         _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
         final context = NavigationService.context;
         if (context == null || !context.mounted) return;
         await openChatById(context, chatId);
     }
   }
-}
-
-/// Closes what iOS presents over the app, which is no page of its own: the
-/// in-app browser, where most links are tapped, and Settings.
-Future<void> uncoverApp() async {
-  await closeInAppBrowser();
-  await NativeSheetBridge.instance.dismiss();
 }

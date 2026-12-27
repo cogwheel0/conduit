@@ -1,3 +1,7 @@
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show kHermesSessionConversationIdPrefix;
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show withShownText;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -37,7 +41,11 @@ AppNotification? appNotificationForDirectRun(DirectRunCompletion completion) {
     scope: scope.value,
     title: clipNotificationText(completion.title, notificationTitleLimit),
     // A failure's own text can be technical; the surface says it failed.
-    body: failed ? '' : notificationPreviewText(completion.message.content),
+    body: failed
+        ? ''
+        : notificationPreviewText(
+            withShownText(completion.message, conversationId).content,
+          ),
     sourceId: conversationId,
     dedupKey: scope.dedupKey(
       'direct:$conversationId:${completion.assistantMessageId}:'
@@ -73,7 +81,11 @@ AppNotification? appNotificationForHermesTurn(
         : NotificationKind.chatCompletion,
     scope: scope.value,
     title: clipNotificationText(completion.title, notificationTitleLimit),
-    body: failed ? '' : notificationPreviewText(completion.message.content),
+    body: failed
+        ? ''
+        : notificationPreviewText(
+            withShownText(completion.message, '$kHermesSessionConversationIdPrefix$sessionId').content,
+          ),
     sourceId: sessionId,
     dedupKey: scope.dedupKey('hermes:$sessionId:${completion.turnKey}'),
     group: 'hermes:$sessionId',
