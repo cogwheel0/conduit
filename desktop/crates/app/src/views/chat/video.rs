@@ -50,6 +50,7 @@ impl VideoState {
                 match result {
                     Ok(path) => match InlineWebView::player(&path, window) {
                         Some(view) => {
+                            view.round(cx.conduit().card_radius());
                             s.view = Some(view);
                             s.path = Some(path);
                             s.phase = Phase::Playing;

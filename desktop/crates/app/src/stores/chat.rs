@@ -637,7 +637,7 @@ pub enum ChatStoreEvent {
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
-    /// A page or an app in an answer was opened, and grows from here down.
+    /// A page or an app in an answer is shown, and grows from here down.
     EmbedOpened,
     /// A clicked link in a page of an answer leads to a part of it, now at `y`
     /// in the window.

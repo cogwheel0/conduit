@@ -301,13 +301,20 @@ impl EmbedView {
         }
     }
 
-    /// Its web view is there, and takes its room with the next frame.
+    /// Its web view is there, and takes its room with the next frame. An app
+    /// may still not start: until it does, it only waits.
     pub(super) fn opened(&mut self, cx: &mut Context<Self>) {
         self.state = State::Open;
+        if self.embed.kind != EmbedKind::McpApp {
+            self.tell_shown(cx);
+        }
+        cx.notify();
+    }
+
+    fn tell_shown(&self, cx: &mut Context<Self>) {
         let _ = self
             .store
             .update(cx, |_, cx| cx.emit(ChatStoreEvent::EmbedOpened));
-        cx.notify();
     }
 
     fn builder(&self, cx: &Context<Self>) -> wry::WebViewBuilder<'static> {
@@ -704,12 +711,16 @@ impl EmbedView {
             }
             McpAppEventKind::Resize => {
                 if let Some(h) = event.height {
+                    if !self.started {
+                        self.tell_shown(cx);
+                    }
                     self.height = (h as f32).clamp(APP_MIN_HEIGHT, APP_MAX_HEIGHT);
                     cx.notify();
                 }
             }
             McpAppEventKind::Started => {
                 self.started = true;
+                self.tell_shown(cx);
                 cx.notify();
             }
             McpAppEventKind::Closed => {
@@ -1080,6 +1091,64 @@ mod tests {
             assert_eq!(v.failure(), Some(l10n.desktop_embed_load_failed().as_str()));
         });
         assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), 1);
+    }
+
+    /// The chat is told of an app once that runs, or first takes more room. One
+    /// that never starts has only waited, and its card is small again.
+    #[gpui_kit::test]
+    fn the_chat_is_told_of_an_app_once_it_runs(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use conduit_protocol::{McpAppEvent, McpAppEventKind as Kind};
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, ChatStoreEvent, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        for (kinds, told) in [
+            (vec![Kind::Closed], 0),
+            (vec![Kind::Started, Kind::Closed], 1),
+            (vec![Kind::Started, Kind::Resize, Kind::Resize], 1),
+            (vec![Kind::Resize], 1),
+        ] {
+            let daemon = FakeDaemon::new();
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let heard = Rc::new(Cell::new(0));
+            let hear = heard.clone();
+            let _heard = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| {
+                    if matches!(event, ChatStoreEvent::EmbedOpened) {
+                        hear.set(hear.get() + 1);
+                    }
+                })
+            });
+            let embed: EmbedDto = serde_json::from_value(serde_json::json!({
+                "kind": "mcpApp",
+                "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+            }))
+            .unwrap();
+            let weak = store.downgrade();
+            let view = cx.new(|cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
+            view.update(cx, |v, cx| {
+                v.app_id = Some("app-1".into());
+                v.opened(cx);
+            });
+            for kind in &kinds {
+                let event = McpAppEvent {
+                    app_id: "app-1".into(),
+                    kind: *kind,
+                    message: None,
+                    height: Some(800.),
+                };
+                view.update(cx, |v, cx| v.app_event(&event, cx));
+            }
+            cx.run_until_parked();
+            assert_eq!(heard.get(), told, "{kinds:?}");
+        }
     }
 
     /// The window turns dark or light: a running app is told once per change,
