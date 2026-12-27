@@ -4261,7 +4261,7 @@ const APPROVAL_MODES: [&str; 3] = ["manual", "smart", "off"];
 
 /// An approval mode's name: Manual, Smart or Off (Hermes' own word for one
 /// it adds later).
-fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
+pub(crate) fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
     match mode {
         "manual" => l10n.desktop_hermes_approval_manual(),
         "smart" => l10n.desktop_hermes_approval_smart(),
