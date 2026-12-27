@@ -15,7 +15,8 @@ abstract final class AdaptiveDocumentSelectionMenu {
   /// Keeps Fleather's editing menu and adapts its read-only iOS menu.
   ///
   /// With [openLink], text being edited offers [openLinkLabel] where the
-  /// selection is in a link.
+  /// selection is in a link. Fleather's own iOS menu takes no such item, so
+  /// there it is the read-only one's.
   static Widget richText(
     BuildContext context,
     fleather.EditorState state, {
@@ -26,28 +27,31 @@ abstract final class AdaptiveDocumentSelectionMenu {
         .getSelectionStyle()
         .get(fleather.ParchmentAttribute.link)
         ?.value;
-    if (!state.widget.readOnly &&
+    final offersLink =
+        !state.widget.readOnly &&
         link != null &&
         openLink != null &&
-        openLinkLabel != null) {
+        openLinkLabel != null;
+    if (!state.widget.readOnly && !offersLink) {
+      return fleather.defaultContextMenuBuilder(context, state);
+    }
+    final buttonItems = [
+      if (offersLink)
+        ContextMenuButtonItem(
+          label: openLinkLabel,
+          onPressed: () {
+            state.hideToolbar();
+            openLink(link);
+          },
+        ),
+      ...state.contextMenuButtonItems,
+    ];
+    if (!PlatformUiCapabilities.isIOS ||
+        !SystemContextMenu.isSupported(context)) {
       return legacy.AdaptiveTextSelectionToolbar.buttonItems(
         anchors: state.contextMenuAnchors,
-        buttonItems: [
-          ContextMenuButtonItem(
-            label: openLinkLabel,
-            onPressed: () {
-              state.hideToolbar();
-              openLink(link);
-            },
-          ),
-          ...state.contextMenuButtonItems,
-        ],
+        buttonItems: buttonItems,
       );
-    }
-    if (!PlatformUiCapabilities.isIOS ||
-        !state.widget.readOnly ||
-        !SystemContextMenu.isSupported(context)) {
-      return fleather.defaultContextMenuBuilder(context, state);
     }
     final renderEditor = state.renderEditor;
     final selection = state.textEditingValue.selection;
@@ -55,23 +59,23 @@ abstract final class AdaptiveDocumentSelectionMenu {
       renderEditor.preferredLineHeight(selection.base),
       renderEditor.preferredLineHeight(selection.extent),
     );
+    final rect = TextSelectionToolbarAnchors.getSelectionRect(
+      renderEditor,
+      height,
+      height,
+      [
+        for (final endpoint in renderEditor.getEndpointsForSelection(selection))
+          TextSelectionPoint(
+            endpoint.point + renderEditor.paintOffset,
+            endpoint.direction,
+          ),
+      ],
+    );
     return AdaptiveTextSelectionMenu(
-      selectionRect: TextSelectionToolbarAnchors.getSelectionRect(
-        renderEditor,
-        height,
-        height,
-        [
-          for (final endpoint in renderEditor.getEndpointsForSelection(
-            selection,
-          ))
-            TextSelectionPoint(
-              endpoint.point + renderEditor.paintOffset,
-              endpoint.direction,
-            ),
-        ],
-      ),
+      // A caret in a link being edited has no width.
+      selectionRect: rect.isEmpty ? rect.inflate(1) : rect,
       anchors: state.contextMenuAnchors,
-      buttonItems: state.contextMenuButtonItems,
+      buttonItems: buttonItems,
       onDismiss: () => state.hideToolbar(false),
     );
   }
