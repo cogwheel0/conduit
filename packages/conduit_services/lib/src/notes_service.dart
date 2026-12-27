@@ -32,6 +32,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -191,7 +192,10 @@ final class NotesService {
     try {
       final note = await readSettled(_container, noteByIdProvider(id).future);
       account.require('note $id was read');
-      if (note == null) return null;
+      if (note == null) {
+        if (!_container.read(isOnlineProvider)) throw _notReached(id);
+        return null;
+      }
       if (db == null) {
         return _detail(note, access, pageId: pageId, scope: scope);
       }
@@ -212,9 +216,16 @@ final class NotesService {
       );
     } on Object catch (error) {
       if (_notFound(error)) return null;
+      if (noteServerNotReached(error)) throw _notReached(id);
       rethrow;
     }
   }
+
+  /// Not on this device, and its server can't be asked: not a missing note.
+  static RpcError _notReached(String id) => RpcError(
+    code: ConduitErrorCodes.offline,
+    debugMessage: 'note $id is not stored here, and its server not reached',
+  );
 
   /// [detail] with its conflict copy, as [db], the store it was read from or
   /// written to, has it. Refused once another account than [account] is active.
