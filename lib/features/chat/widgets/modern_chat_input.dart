@@ -6048,10 +6048,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }) {
     final theme = context.conduitTheme;
     final recordingBorderColor = theme.buttonPrimary.withValues(alpha: 0.56);
-    final recordingSurfaceColor = Color.alphaBlend(
-      theme.buttonPrimary.withValues(alpha: 0.045),
-      theme.surfaceContainerHighest,
-    );
 
     if (conduitSupportsNativeGlass() && _isRouteVisible) {
       return Stack(
@@ -6091,8 +6087,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: isRecording
-            ? recordingSurfaceColor
-            : theme.surfaceContainerHighest,
+            ? theme.composerRecordingSurface
+            : theme.composerSurface,
         borderRadius: borderRadius,
       ),
       // Paint the state border over the surface instead of letting

@@ -53,7 +53,13 @@ List<(String, Color, double, Map<String, Color>)> _pairs(
       'a mention in the message box',
       t.mentionText,
       _words,
-      {'': Color.alphaBlend(t.mentionBackground, t.inputBackground)},
+      {
+        'at rest': Color.alphaBlend(t.mentionBackground, t.composerSurface),
+        'recording': Color.alphaBlend(
+          t.mentionBackground,
+          t.composerRecordingSurface,
+        ),
+      },
     ),
     (
       "a link in a table's header",

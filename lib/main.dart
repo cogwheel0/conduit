@@ -926,7 +926,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
             iconArgb: nativeTheme.iconSecondary.toARGB32(),
             borderArgb: nativeTheme.cardBorder.toARGB32(),
             accentArgb: nativeTheme.nativeSheetAccent.toARGB32(),
-            onAccentArgb: nativeTheme.buttonPrimaryText.toARGB32(),
+            accentFillArgb: nativeTheme.buttonPrimary.toARGB32(),
             destructiveArgb: nativeTheme.error.toARGB32(),
           );
           _pendingSheetTheme = sheetConfig;

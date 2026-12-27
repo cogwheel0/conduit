@@ -27,8 +27,15 @@ extension ConduitAccentColors on ConduitThemeExtension {
 
   /// A mention's plate in the message box, and its words there.
   Color get mentionBackground => buttonPrimary.withValues(alpha: 0.12);
-  Color get mentionText =>
-      accentTextOn([Color.alphaBlend(mentionBackground, inputBackground)]);
+  Color get mentionText => accentTextOn([
+    for (final surface in [composerSurface, composerRecordingSurface])
+      Color.alphaBlend(mentionBackground, surface),
+  ]);
+
+  /// The message box, and while it records.
+  Color get composerSurface => surfaceContainerHighest;
+  Color get composerRecordingSurface =>
+      Color.alphaBlend(buttonPrimary.withValues(alpha: 0.045), composerSurface);
 
   /// Behind a table's header row, and a link in it, wherever the table stands.
   Color get tableHeaderBackground =>

@@ -229,10 +229,20 @@ class _ModelAvatar extends StatelessWidget {
     const double size = 28;
 
     if (profileUrl != null && profileUrl!.isNotEmpty) {
-      return ModelAvatar(size: size, imageUrl: profileUrl, label: modelName);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: _under(context),
+          borderRadius: BorderRadius.circular(AppBorderRadius.small),
+        ),
+        child: ModelAvatar(size: size, imageUrl: profileUrl, label: modelName),
+      );
     }
     return _fallback(context);
   }
+
+  /// The card, not the chosen row's colour: the accent on the avatar's tint is
+  /// computed for the first.
+  Color _under(BuildContext context) => context.conduitTheme.cardBackground;
 
   Widget _fallback(BuildContext context) {
     const double size = 28;
@@ -241,7 +251,10 @@ class _ModelAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: context.conduitTheme.buttonPrimary.withValues(alpha: 0.12),
+        color: Color.alphaBlend(
+          context.conduitTheme.buttonPrimary.withValues(alpha: 0.12),
+          _under(context),
+        ),
       ),
       child: Center(
         child: Icon(
