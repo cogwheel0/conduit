@@ -210,4 +210,63 @@ void main() {
     expect(copied, selectedText);
     expect(controller.document.toPlainText(), 'A small paper bird.\n');
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a link in text being edited has Open Link in the system menu, '
+      'and other text the editor\'s own', (tester) async {
+    final controller = fleather.FleatherController(
+      document: fleather.ParchmentDocument.fromJson([
+        {
+          'insert': 'lighthouse',
+          'attributes': {'a': 'https://coast.example.invalid/'},
+        },
+        {'insert': ' and quay\n'},
+      ]),
+    );
+    addTearDown(controller.dispose);
+    final opened = <String>[];
+    await tester.pumpWidget(
+      host(
+        fleather.FleatherEditor(
+          controller: controller,
+          contextMenuBuilder: (context, state) =>
+              AdaptiveDocumentSelectionMenu.richText(
+                context,
+                state,
+                openLinkLabel: 'Open Link',
+                openLink: opened.add,
+              ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final state = tester.state<fleather.EditorState>(
+      find.byType(fleather.RawEditor),
+    );
+    Future<void> menuAt(TextSelection selection) async {
+      controller.updateSelection(
+        selection,
+        source: fleather.ChangeSource.local,
+      );
+      state.requestKeyboard();
+      await tester.pump();
+      state.showToolbar(createIfNull: true);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await menuAt(const TextSelection(baseOffset: 0, extentOffset: 10));
+    final payload =
+        calls.lastWhere((call) => call.method == 'show').arguments as Map;
+    final labels = payload['labels'] as List;
+    expect(labels.first, 'Open Link');
+    expect(labels, containsAll(['Cut', 'Copy']));
+    replies.last.complete(0);
+    await tester.pump();
+    expect(opened, ['https://coast.example.invalid/']);
+
+    calls.clear();
+    await menuAt(const TextSelection(baseOffset: 11, extentOffset: 14));
+    expect(calls.where((call) => call.method == 'show'), isEmpty);
+    expect(find.text('Open Link'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }
