@@ -25,7 +25,7 @@ import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesApiServiceProvider;
+    show hermesActiveConnectionIdProvider, hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show libreChatCatalog;
@@ -43,6 +43,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/chat_speech.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -60,6 +61,7 @@ void main() {
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late DictationService dictation;
+  late VoiceService voice;
   late TemporaryChats temporary;
   late ChatsService chats;
   late SpeechService speech;
@@ -112,6 +114,9 @@ void main() {
       folder,
       overrides: [
         hermesApiServiceProvider.overrideWithValue(hermes),
+        hermesActiveConnectionIdProvider.overrideWith(
+          (ref) => ref.watch(_hermes),
+        ),
         primaryAccountKindProvider.overrideWith((ref) => ref.watch(_kind)),
         activeLibreChatAccountProvider.overrideWith(
           (ref) => LibreChatAccount(
@@ -187,7 +192,8 @@ void main() {
         speechVoice: 'alloy',
       ),
     );
-    final voice = VoiceService(container, events: events);
+    voice = VoiceService(container, events: events)
+      ..speechOfChat = (chatId) => speechOfStoredChat(container, chatId);
     dictation = DictationService(container, voice: voice);
     temporary = TemporaryChats();
     chats = ChatsService(container, temporary: temporary);
@@ -336,6 +342,102 @@ void main() {
     await calls.end();
   });
 
+  tearDown(() => runtime.container.read(_hermes.notifier).next('kelp'));
+
+  /// Another Hermes connection comes into use, until the test is over.
+  void switchHermes() => runtime.container.read(_hermes.notifier).next('reef');
+
+  /// [switchHermes] as [service] answers what it is asked next.
+  void switchHermesAsAsked(String service) {
+    if (service == 'openWebUi') {
+      owui.onRequest = (request) {
+        if (request.contains('/audio/')) switchHermes();
+      };
+      addTearDown(() => owui.onRequest = null);
+    } else {
+      others[service]!.onAsked = switchHermes;
+      addTearDown(() => others[service]!.onAsked = null);
+    }
+  }
+
+  for (final service in ['hermes', 'openWebUi', 'direct']) {
+    final theirs = service == 'hermes';
+    Future<VoiceTranscript> transcribe([Object? began]) => dictation.transcribe(
+      sound,
+      engine: 'server',
+      modelId: theirs ? null : selectable[service]!.id,
+      chatId: theirs ? 'local:hermes_d' : null,
+      session: began,
+    );
+    Future<void> hears(Future<VoiceTranscript> transcript) => theirs
+        ? expectLater(
+            transcript,
+            throwsA(
+              isA<RpcError>().having(
+                (e) => e.code,
+                'code',
+                ConduitErrorCodes.sessionExpired,
+              ),
+            ),
+          )
+        : expectLater(transcript, completes);
+
+    test('sound for $service that is on its way as another Hermes '
+        'connection comes into use goes '
+        '${theirs ? 'nowhere' : 'there all the same'}', () async {
+      asked();
+      final began = dictation.session();
+      switchHermes();
+      await hears(transcribe(began));
+      expect(asked(), theirs ? isEmpty : {service});
+    });
+
+    test('what $service writes down as another Hermes connection comes into '
+        'use is ${theirs ? 'given to nobody' : 'given back'}', () async {
+      asked();
+      switchHermesAsAsked(service);
+      await hears(transcribe());
+      expect(asked(), {service});
+    });
+  }
+
+  group('words to say in a Hermes session,', () {
+    final refused = throwsA(anyOf(isA<RpcError>(), isA<Exception>()));
+    Future<String> speak() async => (await voice.speak(
+      const VoiceSpeak(text: 'The tide turns.', chatId: 'local:hermes_d'),
+    )).jobId;
+
+    setUp(asked);
+
+    test('are its own connection\'s to say', () async {
+      expect((await voice.audio(await speak())).bytes, isNotEmpty);
+      expect(asked(), {'hermes'});
+    });
+
+    test('are given to no other that comes into use as they arrive', () async {
+      final job = speak();
+      switchHermes();
+      await expectLater(job.then(voice.audio), refused);
+      expect(asked(), isEmpty);
+    });
+
+    test(
+      'are heard by no other that comes into use as they are said',
+      () async {
+        switchHermesAsAsked('hermes');
+        await expectLater(speak().then(voice.audio), refused);
+        expect(asked(), {'hermes'});
+      },
+    );
+  });
+
+  test('words Open WebUI says are heard, though another Hermes connection '
+      'comes into use', () async {
+    final job = await voice.speak(const VoiceSpeak(text: 'The tide turns.'));
+    switchHermes();
+    expect((await voice.audio(job.jobId)).bytes, isNotEmpty);
+  });
+
   // An answer that names no model is its chat's own service's.
   for (final (service, chatId, kept, spokenBy) in [
     ('an Open WebUI chat', 'local:a', ChatStorageKind.openWebUi, 'openWebUi'),
@@ -408,9 +510,7 @@ void main() {
         title: '',
         createdAt: DateTime.utc(2026),
         updatedAt: DateTime.utc(2026),
-        metadata: {
-          kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name,
-        },
+        metadata: {kChatStorageKindMetadataKey: ChatStorageKind.libreChat.name},
       ),
     );
     final container = runtime.container;
@@ -521,6 +621,15 @@ void main() {
       expect(asked(), spokenBy);
     });
   }
+}
+
+/// The Hermes connection in use.
+final _hermes = NotifierProvider<_Connection, String>(_Connection.new);
+
+class _Connection extends Notifier<String> {
+  @override
+  String build() => 'kelp';
+  void next(String id) => state = id;
 }
 
 /// The LibreChat account in charge.

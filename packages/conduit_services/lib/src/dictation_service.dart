@@ -80,10 +80,12 @@ final class DictationService {
       _container.read(primaryAccountProvider).id == account ||
       _container.read(apiServiceProvider)?.serverConfig.id == account;
 
-  bool _stillSession(Object began) {
+  /// Whether [began] is still so for what [source] hears; none for this
+  /// device's own engine.
+  bool _stillSession(Object began, [ServerSpeechSource? source]) {
     final now = session() as ({SpeechAccounts accounts, String? account});
     return began is ({SpeechAccounts accounts, String? account}) &&
-        sameSpeechAccount(began.accounts, now.accounts) &&
+        sameSpeechAccount(began.accounts, now.accounts, source: source) &&
         began.account == now.account;
   }
 
@@ -144,7 +146,7 @@ final class DictationService {
     }
     // Another account has the chats since the request began: its audio goes to
     // no backend of that account's. No await between this and the send.
-    if (!_stillSession(began)) throw _accountChanged;
+    if (!_stillSession(began, speech.source)) throw _accountChanged;
     final language = SettingsService.normalizeSttLanguageCode(
       _container.read(appSettingsProvider).sttLanguageCode,
     );
@@ -156,18 +158,18 @@ final class DictationService {
         language: language,
       );
       // Nor is what was said read by that account.
-      if (!_stillSession(began)) throw _accountChanged;
+      if (!_stillSession(began, speech.source)) throw _accountChanged;
       return VoiceTranscript(text: text.trim());
     } on SpeechAccountChangedException {
       throw _accountChanged;
     } on DioException catch (error) {
-      if (!_stillSession(began)) throw _accountChanged;
+      if (!_stillSession(began, speech.source)) throw _accountChanged;
       throw VoiceService.rpcErrorFromDio(error);
     } on RpcError {
       rethrow;
     } on Object catch (error) {
       // An account that is left closes its client under the request.
-      if (!_stillSession(began)) throw _accountChanged;
+      if (!_stillSession(began, speech.source)) throw _accountChanged;
       DebugLogger.warning(
         'transcription-failed',
         scope: 'daemon/dictation',

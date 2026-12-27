@@ -291,6 +291,7 @@ final class VoiceService {
               preferredVoice: speech.offersVoiceChoice ? voice : null,
             ),
       session,
+      speech?.source,
     );
     _trim();
     return VoiceSpeech(jobId: id);
@@ -332,8 +333,11 @@ final class VoiceService {
   /// The audio for job [id], generated on first request.
   Future<({Uint8List bytes, String contentType})> audio(String id) async {
     var job = _jobs[id];
-    bool isOurs(_SpeechJob job) =>
-        sameSpeechAccount(job.session, speechAccounts(_container.read));
+    bool isOurs(_SpeechJob job) => sameSpeechAccount(
+      job.session,
+      speechAccounts(_container.read),
+      source: job.source,
+    );
     // The text is the account's it was made under: after a switch or a
     // sign-out it is spoken by no one, rather than sent to the next
     // account's server.
@@ -580,10 +584,11 @@ final class VoiceService {
 }
 
 final class _SpeechJob {
-  _SpeechJob(this.make, this.session) : kept = false;
+  _SpeechJob(this.make, this.session, this.source) : kept = false;
 
   _SpeechJob.ready(Uint8List bytes, String mimeType, this.session)
     : make = (() => Future.value((bytes: bytes, mimeType: mimeType))),
+      source = null,
       kept = true {
     audio = make();
   }
@@ -596,5 +601,9 @@ final class _SpeechJob {
 
   /// The accounts it was made under.
   final SpeechAccounts session;
+
+  /// Who says it; none for Open WebUI, and for audio already made, which is
+  /// given to nobody any more.
+  final ServerSpeechSource? source;
   Future<({Uint8List bytes, String mimeType})>? audio;
 }

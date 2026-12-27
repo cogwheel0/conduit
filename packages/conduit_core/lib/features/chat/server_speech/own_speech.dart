@@ -59,9 +59,16 @@ SpeechAccounts speechAccounts(ServerSpeechRead read) => (
 );
 
 /// Whether the account that has the chats, and its session, are in [now] what
-/// they were in [then]. A Hermes connection is none of its own.
-bool sameSpeechAccount(SpeechAccounts then, SpeechAccounts now) =>
-    identical(then.openWebUi, now.openWebUi) && then.libreChat == now.libreChat;
+/// they were in [then]; and for what Hermes hears or says, its connection.
+/// Another [source] has nothing to do with that one.
+bool sameSpeechAccount(
+  SpeechAccounts then,
+  SpeechAccounts now, {
+  ServerSpeechSource? source,
+}) =>
+    identical(then.openWebUi, now.openWebUi) &&
+    then.libreChat == now.libreChat &&
+    (source != ServerSpeechSource.hermes || then.hermes == now.hermes);
 
 bool _sameLibreChat(SpeechAccounts then, SpeechAccounts now) =>
     now.libreChat != null && then.libreChat == now.libreChat;
