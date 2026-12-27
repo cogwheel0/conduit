@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -18,9 +17,9 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import '../support/cookie_proxy.dart';
 import '../support/fake_openwebui_sessions.dart';
 import '../support/openwebui_session_tokens.dart';
 import '../support/sign_out_device.dart';
@@ -329,7 +328,7 @@ void main() {
   group('on 0.14.3, behind a proxy that signs in by its header', () {
     const email = 'a@example.test';
     late FakeOpenWebUiSessions server;
-    late _CookieProxy proxy;
+    late CookieProxy proxy;
     late SignOutProcess process;
     late String began;
 
@@ -351,7 +350,7 @@ void main() {
       server = FakeOpenWebUiSessions(version: '0.14.3')
         ..users[email] = (id: 'user-a', password: 'invented-password-a')
         ..users['b@example.test'] = (id: 'user-b', password: 'invented-b');
-      proxy = await _CookieProxy.start(server);
+      proxy = await CookieProxy.start(server);
       addTearDown(proxy.close);
       final account = ServerConfig(
         id: 'a',
@@ -361,7 +360,7 @@ void main() {
       );
       await device.storage.saveServerConfigs([account]);
       await device.storage.setActiveServerId(account.id);
-      process = await device.start(openWebUi: _Loopback());
+      process = await device.start(openWebUi: Loopback());
       check(
         await process.auth.login(
           email,
@@ -442,7 +441,7 @@ void main() {
     // server asks; nothing of the other person's session stays on it.
     for (final stuck in [false, true]) {
     test('with the access token run out, another person\'s proxy session '
-        'is not kept, and the account signs in again'
+        'is not kept, and the account keeps its session'
         '${stuck ? ', though its saved sign-in can\'t be cleared' : ''}', () async {
       server.expireAccessTokens();
       if (stuck) device.secure.alwaysRefusedDeleteKey = 'user_credentials_v2';
@@ -450,9 +449,8 @@ void main() {
       await check(renew('other')).throws<Object>();
 
       check(await storedCookies()).deepEquals(['proxy_session=old']);
-      check(process.current.status)
-          .not((it) => it.equals(AuthStatus.authenticated));
-      check(process.current.token).isNull();
+      check(process.current.status).equals(AuthStatus.error);
+      check(process.current.token).equals(began);
     });
     }
 
@@ -565,6 +563,7 @@ void main() {
     for (final moment in [
       'before its route is read',
       'before its install',
+      'before its session is renewed',
       'between its install and its confirming write',
       'between its install and its rollback',
     ]) {
@@ -607,14 +606,16 @@ void main() {
             }
           }
 
-          final runOut = moment.startsWith('between');
+          final runOut =
+              moment.startsWith('between') ||
+              moment == 'before its session is renewed';
           final cookie = moment.endsWith('rollback') ? 'other' : 'renewed';
           if (runOut) server.expireAccessTokens();
           bool Function()? stillWanted;
           switch (moment) {
             case 'before its route is read':
               proxy.hooks['GET /api/v1/auths/'] = interfere;
-            case 'before its install':
+            case 'before its install' || 'before its session is renewed':
               stillWanted = () {
                 unawaited(interfere());
                 return true;
@@ -748,7 +749,12 @@ void main() {
             : renew(cookie));
 
         check(await storedCookies()).deepEquals([stored]);
-        if (cookie == 'other' || changed) {
+        if (cookie == 'other') {
+          check(process.current.status).equals(AuthStatus.error);
+          check(process.current.token).equals(began);
+          return;
+        }
+        if (changed) {
           check(process.current.token).isNull();
           check(process.current.status)
               .not((it) => it.equals(AuthStatus.authenticated));
@@ -794,8 +800,9 @@ void main() {
     for (final failure in [
       BrowserSignInFailure.refreshExpired,
       BrowserSignInFailure.network,
+      BrowserSignInFailure.userMismatch,
     ]) {
-      final ended = failure.isTerminal;
+      final ended = failure == BrowserSignInFailure.refreshExpired;
       test('a browser sign-in whose renewal fails (${failure.name}) '
           '${ended ? 'ends, and the new cookie stays' : 'stays, with the '
               'earlier cookie'}', () async {
@@ -827,7 +834,7 @@ void main() {
           'nothing is renewed: the session and the earlier cookie stay' : 'is '
           'served there, the session renews'}', () async {
         final before = HttpOverrides.current;
-        HttpOverrides.global = _AtPort80(proxy);
+        HttpOverrides.global = AtPort80(proxy);
         addTearDown(() => HttpOverrides.global = before);
         final [account] = await device.storage.getServerConfigsStrict();
         await device.storage.saveServerConfigs([
@@ -879,156 +886,4 @@ void main() {
       check(await storedCookies()).deepEquals(['proxy_session=old']);
     });
   });
-}
-
-/// A sign-in proxy on loopback in front of [server]. Each cookie it takes
-/// is one person's session ([people]), whose address it sends as a trusted
-/// header; a request without one is sent to its sign-in page. Open WebUI
-/// refuses a token of another user than that header names, word for word
-/// as 0.14.3 does.
-final class _CookieProxy {
-  _CookieProxy._(this._http, this.server);
-
-  final HttpServer _http;
-  final FakeOpenWebUiSessions server;
-  final people = <String, String>{'proxy_session=old': 'a@example.test'};
-
-  /// While set, a request for this path gets the proxy's own error.
-  String? unanswered;
-
-  /// Run, and waited for, when the next request for that path arrives,
-  /// before it is answered: something else happening at that moment.
-  final hooks = <String, Future<void> Function()>{};
-
-  String get url => 'http://127.0.0.1:${_http.port}';
-
-  /// While set, the address of a renewal only leads to its https one.
-  var refreshLeadsToHttps = false;
-
-  /// How often that address was asked before a renewal.
-  var askedBeforeRenewal = 0;
-
-  static Future<_CookieProxy> start(FakeOpenWebUiSessions server) async {
-    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final proxy = _CookieProxy._(http, server);
-    http.listen(proxy._answer);
-    return proxy;
-  }
-
-  Future<void> _answer(HttpRequest request) async {
-    await hooks.remove('${request.method} ${request.uri.path}')?.call();
-    if (request.uri.path == unanswered) {
-      request.response.statusCode = HttpStatus.badGateway;
-      await request.response.close();
-      return;
-    }
-    if (request.uri.path == '/api/v1/auths/sessions/refresh') {
-      if (request.method == 'GET') askedBeforeRenewal++;
-      if (refreshLeadsToHttps) {
-        request.response
-          ..statusCode = HttpStatus.movedPermanently
-          ..headers.set(
-            HttpHeaders.locationHeader,
-            'https://chat.example${request.uri.path}',
-          );
-        await request.response.close();
-        return;
-      }
-    }
-    final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
-    final person = cookie
-        .split(';')
-        .map((c) => people[c.trim()])
-        .nonNulls
-        .firstOrNull;
-    if (person == null) {
-      request.response
-        ..statusCode = HttpStatus.found
-        ..headers.set(HttpHeaders.locationHeader, 'https://proxy.invalid/');
-      await request.response.close();
-      return;
-    }
-    final headers = <String, dynamic>{};
-    request.headers.forEach((name, values) => headers[name] = values.join(','));
-    if (headers['authorization'] case final String auth) {
-      headers['Authorization'] = auth;
-    }
-    if (headers['cookie'] case final String cookies) {
-      headers['Cookie'] = cookies;
-    }
-    final body = await request.fold<List<int>>(
-      [],
-      (all, part) => all..addAll(part),
-    );
-    ResponseBody answer;
-    try {
-      answer = await server.fetch(
-        RequestOptions(
-          method: request.method,
-          path: request.uri.toString(),
-          baseUrl: url,
-          headers: headers,
-        ),
-        Stream.value(Uint8List.fromList(body)),
-        null,
-      );
-    } on DioException {
-      request.response.statusCode = HttpStatus.badGateway;
-      await request.response.close();
-      return;
-    }
-    var bytes = await answer.stream.fold<List<int>>(
-      [],
-      (all, part) => all..addAll(part),
-    );
-    if (request.method == 'GET' &&
-        request.uri.path == '/api/v1/auths/' &&
-        answer.statusCode == 200 &&
-        (jsonDecode(utf8.decode(bytes)) as Map)['email'] != person) {
-      answer = ResponseBody.fromString('', 401);
-      bytes = utf8.encode(
-        jsonEncode({'detail': 'User mismatch. Please sign in again.'}),
-      );
-    }
-    request.response
-      ..statusCode = answer.statusCode
-      ..headers.contentType = ContentType.json
-      ..add(bytes);
-    await request.response.close();
-  }
-
-  Future<void> close() => _http.close(force: true);
-}
-
-/// Every client's own connection to loopback.
-final class _Loopback implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) {
-    final adapter = HttpClientAdapter();
-    return adapter
-        .fetch(options, requestStream, cancelFuture)
-        .whenComplete(adapter.close);
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// Leads every http client to [proxy], whatever address it was given.
-final class _AtPort80 extends HttpOverrides {
-  _AtPort80(this.proxy);
-
-  final _CookieProxy proxy;
-
-  @override
-  HttpClient createHttpClient(SecurityContext? context) =>
-      super.createHttpClient(context)
-        ..connectionFactory = (_, _, _) => Socket.startConnect(
-          InternetAddress.loopbackIPv4,
-          proxy._http.port,
-        );
 }

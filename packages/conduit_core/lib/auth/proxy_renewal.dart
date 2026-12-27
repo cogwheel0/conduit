@@ -157,10 +157,11 @@ class ProxyRenewalWrongUser implements Exception {
 /// the kept one is), and it must be the user the account is signed in as.
 /// Another user throws [ProxyRenewalWrongUser], and nothing is saved. Where
 /// Open WebUI refuses the kept session itself, its access token may only have
-/// run out: the cookies are kept for as long as the session takes to renew
-/// through them, and the renewed token is asked the same; failing, the earlier
-/// cookies go back. A session that has ended leaves the cookies: they reach
-/// Open WebUI, whose own sign-in is what the account needs next.
+/// run out: it is renewed through the cookies, before any of them is saved
+/// ([RefusedOpenWebUiSession.renewRefusedSession]), and saved together with
+/// them. A session that has ended leaves the cookies: they reach Open WebUI,
+/// whose own sign-in is what the account needs next. Anything else changes
+/// nothing: not the cookies, the session, or the saved sign-in.
 ///
 /// Then the fresh cookies replace all the old ones on the route renewed
 /// ([withCapturedProxyCookies]) -- the same server identity, so storage keeps
@@ -231,10 +232,9 @@ Future<bool> renewProxySessionInPlace(
     user = await api.getCurrentUser(suppressAuthFailureNotification: true);
   } on DioException catch (error) {
     // On 0.14.2 and later the access token runs out within minutes, and its
-    // session renews it through the account's own client. Open WebUI
-    // refusing the token through the new cookies shows they reach it, not
-    // whose proxy session they carry: that is asked below, once the session
-    // has renewed through them.
+    // session renews it. Open WebUI refusing the token through the new cookies
+    // shows they reach it, not whose proxy session they carry: that is asked
+    // below, as the session renews through them.
     if (taken.isFullyAuthenticated || !_refusesSession(error)) rethrow;
   } finally {
     api.dispose();
@@ -286,7 +286,36 @@ Future<bool> renewProxySessionInPlace(
   // Everything that waits is done. From here, each write is preceded by
   // [canCommit] with nothing awaited between them.
   if (!mayCommit()) return false;
-  if (!await swap(before, installed)) return false;
+  RefusedSessionRenewed? again;
+  if (user == null) {
+    // Asked through the new cookies by clients of its own: nothing is saved
+    // before it is known what became of the session.
+    switch (await authManager.renewRefusedSession(
+      kept!.token!,
+      from: activeServer,
+      through: updatedServer,
+      userId: keptUser.id,
+      mayBegin: mayCommit,
+    )) {
+      case RefusedSessionKept(
+        why: RefusedSessionKeptWhy.anotherUser ||
+            RefusedSessionKeptWhy.issuedAndRefused,
+      ):
+        throw const ProxyRenewalWrongUser();
+      case RefusedSessionKept():
+        throw StateError('the session did not renew');
+      case final RefusedSessionEnded ended:
+        if (!mayCommit() || !await swap(before, installed)) return false;
+        await authManager.endRefusedSession(ended);
+      case final RefusedSessionRenewed renewed:
+        // Its commit wrote the cookies, too.
+        again = renewed;
+        ref.invalidate(serverConfigsProvider);
+        ref.invalidate(activeServerProvider);
+    }
+  } else if (!await swap(before, installed)) {
+    return false;
+  }
 
   // Whether the account still reaches its server where this renewal wrote,
   // through cookies this renewal left there. Another route in use, or a newer
@@ -360,18 +389,10 @@ Future<bool> renewProxySessionInPlace(
       )) {
         return false;
       }
-    } else if (user == null) {
-      // Installed for now, to renew through: the account's own session renews
-      // through them, and its renewed token must then be the account's user
-      // through them as well (behind a proxy that signs in by its header,
-      // Open WebUI refuses another person's). A proxy session not shown to
-      // be the account's never stays on it.
-      final (:token, :ended) = await authManager.renewOrEndRefusedSession(
-        kept!.token!,
-      );
-      if (token == null) {
-        if (!ended) throw StateError('the session did not renew');
-      } else if (!await _isUser(ref, updatedServer, token, keptUser.id)) {
+    } else if (again case final again?) {
+      // Asked once more, now that it is the account's: a proxy that lets go of
+      // the session at once has not renewed it.
+      if (!await _isUser(ref, updatedServer, again.token, keptUser.id)) {
         throw const ProxyRenewalWrongUser();
       }
       // Shown to be the account's: still this renewal's to report?

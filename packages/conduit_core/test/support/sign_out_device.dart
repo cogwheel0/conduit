@@ -136,6 +136,9 @@ final class SignOutDevice {
   /// While set, a browser sign-in's renewal fails so.
   BrowserSignInFailure? browserRenewalFails;
 
+  /// While set, a browser sign-in's renewal brings this.
+  BrowserSignInRenewal Function()? browserRenews;
+
   /// When set, the next sign-out's storage call throws before it clears.
   var signOutThrows = false;
 
@@ -746,6 +749,7 @@ final class _Renewals extends BrowserSignInService {
     if (_device.browserRenewalFails case final failure?) {
       throw BrowserSignInException(failure);
     }
+    if (_device.browserRenews case final renews?) return renews();
     return super.renew(accountId: accountId, api: api, storage: storage);
   }
 
