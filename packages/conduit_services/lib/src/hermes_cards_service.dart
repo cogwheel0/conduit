@@ -298,9 +298,21 @@ final class HermesCardsService {
     if (watch.held) _release(watch.chatId);
   }
 
-  /// Reads [subagentId]'s output with the work (none for null).
+  /// Reads [subagentId]'s output with the work (none for null). Asked again
+  /// for one that couldn't be read, it is read anew.
   void _followOutput(_Watch watch, String? subagentId, {bool force = false}) {
     if (!force && watch.outputFor == subagentId && watch.output != null) {
+      final storedId = watch.container.read(hermesOpenSessionIdProvider);
+      if (watch.output!.read().failed &&
+          storedId != null &&
+          subagentId != null) {
+        watch.container.invalidate(
+          hermesSubagentTailProvider((
+            storedId: storedId,
+            subagentId: subagentId,
+          )),
+        );
+      }
       return;
     }
     watch.output?.close();

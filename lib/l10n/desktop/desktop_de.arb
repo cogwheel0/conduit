@@ -2728,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "Wenn du hier fortsetzt, endet dieser Chat in der anderen App, und sie beginnt bei der nächsten Nachricht einen neuen. Eine Kopie lässt den Chat unverändert, speichert die früheren Nachrichten aber nur auf diesem Mac. Sie behält bis zu 1.000 der neuesten Nachrichten (1 MB), für die 32 zuletzt geöffneten Kopien.",
   "desktopHermesContinueChoiceExplanationPc": "Wenn du hier fortsetzt, endet dieser Chat in der anderen App, und sie beginnt bei der nächsten Nachricht einen neuen. Eine Kopie lässt den Chat unverändert, speichert die früheren Nachrichten aber nur auf diesem Computer. Sie behält bis zu 1.000 der neuesten Nachrichten (1 MB), für die 32 zuletzt geöffneten Kopien.",
   "desktopTailscalePrivacyNote": "Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Macs.",
-  "desktopTailscalePrivacyNotePc": "Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Computers."
+  "desktopTailscalePrivacyNotePc": "Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Computers.",
+  "desktopSettingsNotLoaded": "Diese Einstellungen konnten nicht geladen werden.",
+  "desktopVoicesNotLoaded": "Die Stimmen des Servers konnten nicht geladen werden."
 }

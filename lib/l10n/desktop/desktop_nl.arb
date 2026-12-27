@@ -2728,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "Als je hier doorgaat, eindigt deze chat in de andere app, die bij het volgende bericht een nieuwe begint. Een kopie laat die chat ongemoeid, maar bewaart de eerdere berichten alleen op deze Mac. Ze bewaart maximaal de nieuwste 1.000 berichten (1 MB), voor de 32 kopieën die het laatst zijn geopend.",
   "desktopHermesContinueChoiceExplanationPc": "Als je hier doorgaat, eindigt deze chat in de andere app, die bij het volgende bericht een nieuwe begint. Een kopie laat die chat ongemoeid, maar bewaart de eerdere berichten alleen op deze computer. Ze bewaart maximaal de nieuwste 1.000 berichten (1 MB), voor de 32 kopieën die het laatst zijn geopend.",
   "desktopTailscalePrivacyNote": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je Mac.",
-  "desktopTailscalePrivacyNotePc": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je computer."
+  "desktopTailscalePrivacyNotePc": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je computer.",
+  "desktopSettingsNotLoaded": "Deze instellingen konden niet worden geladen.",
+  "desktopVoicesNotLoaded": "De stemmen van de server konden niet worden geladen."
 }

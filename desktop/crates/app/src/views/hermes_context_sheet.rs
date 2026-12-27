@@ -41,6 +41,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::rpc::Rpc;
 use crate::views::chat::hermes_blocks::reset_time;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::sheet::{self, SheetBody};
 
 const WIDTH: f32 = 520.;
@@ -99,7 +100,12 @@ pub fn dollars(usd: f64) -> String {
 }
 
 impl ContextSheet {
-    fn new(rpc: Rpc, chat_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        rpc: Rpc,
+        chat_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let hint = cx.l10n().hermes_context_compact_focus();
         let focus = forms::input(hint.clone(), false, window, cx);
         focus.update(cx, |i, cx| i.set_placeholder(hint, window, cx));
@@ -118,6 +124,7 @@ impl ContextSheet {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.failed = false;
         let call = self
             .rpc
             .call::<methods::HermesContextGet>(&HermesContextRef {
@@ -317,16 +324,24 @@ impl Render for ContextSheet {
         let n = |v: i64| grouped_number(v, locale);
         let mut sections: Vec<AnyElement> = vec![];
         match &self.report {
+            None if self.failed => {
+                let retry = Rc::new(cx.listener(|s, _, _, cx| {
+                    s.load(cx);
+                    cx.notify();
+                }));
+                let text = l.hermes_context_load_failed();
+                sections.push(
+                    not_loaded::line("hermes-context-retry", text, retry, cx)
+                        .py(px(12.))
+                        .into_any_element(),
+                )
+            }
             None => sections.push(
                 div()
                     .py(px(12.))
                     .text_size(px(m.control))
                     .text_color(r.text_subtle)
-                    .child(SharedString::from(if self.failed {
-                        l.hermes_context_load_failed()
-                    } else {
-                        l.desktop_loading()
-                    }))
+                    .child(SharedString::from(l.desktop_loading()))
                     .into_any_element(),
             ),
             Some(report) => {

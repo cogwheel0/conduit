@@ -2728,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "Pokračováním zde se tento chat v druhé aplikaci ukončí a ta při další zprávě začne nový. Kopie ten chat ponechá beze změny, ale dřívější zprávy uloží jen na tomto Macu. Uchová nejvýše 1 000 nejnovějších zpráv (1 MB), a to u 32 naposledy otevřených kopií.",
   "desktopHermesContinueChoiceExplanationPc": "Pokračováním zde se tento chat v druhé aplikaci ukončí a ta při další zprávě začne nový. Kopie ten chat ponechá beze změny, ale dřívější zprávy uloží jen v tomto počítači. Uchová nejvýše 1 000 nejnovějších zpráv (1 MB), a to u 32 naposledy otevřených kopií.",
   "desktopTailscalePrivacyNote": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti Macu.",
-  "desktopTailscalePrivacyNotePc": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti počítače."
+  "desktopTailscalePrivacyNotePc": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti počítače.",
+  "desktopSettingsNotLoaded": "Tato nastavení se nepodařilo načíst.",
+  "desktopVoicesNotLoaded": "Hlasy serveru se nepodařilo načíst."
 }

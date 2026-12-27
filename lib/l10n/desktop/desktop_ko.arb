@@ -2728,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "여기서 계속하면 다른 앱의 이 채팅이 종료되고, 그 앱은 다음 메시지에서 새 채팅을 시작합니다. 사본은 그 채팅을 그대로 두지만 이전 메시지는 이 Mac에만 저장됩니다. 최근 메시지를 최대 1,000개(1MB)까지 보관하며, 최근에 연 사본 32개에만 해당됩니다.",
   "desktopHermesContinueChoiceExplanationPc": "여기서 계속하면 다른 앱의 이 채팅이 종료되고, 그 앱은 다음 메시지에서 새 채팅을 시작합니다. 사본은 그 채팅을 그대로 두지만 이전 메시지는 이 컴퓨터에만 저장됩니다. 최근 메시지를 최대 1,000개(1MB)까지 보관하며, 최근에 연 사본 32개에만 해당됩니다.",
   "desktopTailscalePrivacyNote": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 Mac의 보안 저장소에 보관됩니다.",
-  "desktopTailscalePrivacyNotePc": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 컴퓨터의 보안 저장소에 보관됩니다."
+  "desktopTailscalePrivacyNotePc": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 컴퓨터의 보안 저장소에 보관됩니다.",
+  "desktopSettingsNotLoaded": "이 설정을 불러오지 못했습니다.",
+  "desktopVoicesNotLoaded": "서버의 음성을 불러오지 못했습니다."
 }

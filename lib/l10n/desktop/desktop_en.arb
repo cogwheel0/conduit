@@ -8660,5 +8660,13 @@
   "desktopTailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your Mac's secure storage.",
   "@desktopTailscalePrivacyNote": {"description": "On the Mac, the phone's tailscalePrivacyNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
   "desktopTailscalePrivacyNotePc": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your computer's secure storage.",
-  "@desktopTailscalePrivacyNotePc": {"description": "The Mac's desktopTailscalePrivacyNote on Windows and Linux (\"this computer\" for \"this Mac\")."}
+  "@desktopTailscalePrivacyNotePc": {"description": "The Mac's desktopTailscalePrivacyNote on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopSettingsNotLoaded": "Couldn't load these settings.",
+  "@desktopSettingsNotLoaded": {
+    "description": "Settings › Direct Connections: in place of a group of settings that couldn't be read, with Try Again beside it."
+  },
+  "desktopVoicesNotLoaded": "Couldn't load the server's voices.",
+  "@desktopVoicesNotLoaded": {
+    "description": "Settings › Voice: under the voice menu when the server's voices couldn't be read, with Try Again beside it."
+  }
 }
