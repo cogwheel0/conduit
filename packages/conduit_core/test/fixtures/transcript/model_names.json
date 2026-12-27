@@ -33,7 +33,9 @@
     { "id": "hermes:agent:default", "name": "Harbour" },
     { "id": "lab.qwen", "name": "Server Qwen" },
     { "id": "b", "name": "Bee" },
-    { "id": "x", "name": "b" }
+    { "id": "x", "name": "b" },
+    { "id": "librechat:model:Quay/quay-small", "name": "quay-small" },
+    { "id": "librechat:spec:notes", "name": "Quick Notes" }
   ],
   "cases": [
     {
@@ -158,6 +160,21 @@
       "name": "LibreChat: a model the list does not hold shows its id",
       "message": { "role": "assistant", "model": "gpt-4o-mini" },
       "expected": { "displayName": "gpt-4o-mini", "matchedModelId": null }
+    },
+    {
+      "name": "LibreChat: a preset's answer shows the preset's label, not its model",
+      "message": { "role": "assistant", "model": "quay-small", "metadata": { "modelName": "Quick Notes" } },
+      "expected": { "displayName": "Quick Notes", "matchedModelId": "librechat:model:Quay/quay-small" }
+    },
+    {
+      "name": "LibreChat: a name the server made from the model gives way to the model's",
+      "message": { "role": "assistant", "model": "quay-small", "metadata": { "modelName": "AI" } },
+      "expected": { "displayName": "quay-small", "matchedModelId": "librechat:model:Quay/quay-small" }
+    },
+    {
+      "name": "LibreChat: an answer being written shows the listed name",
+      "message": { "role": "assistant", "model": "librechat:spec:notes", "metadata": { "modelName": "Older Notes" } },
+      "expected": { "displayName": "Quick Notes", "matchedModelId": "librechat:spec:notes" }
     }
   ]
 }
