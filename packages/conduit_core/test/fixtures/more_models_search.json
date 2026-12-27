@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the list under More Models in the phones' model picker (the core's modelSelectorSearchLayout and modelSearchMatches, the iPhone's ModelSearch, the Mac's match_models): without a search the models past the featured ones, for a search every match among all models, in the list's order. A model matches by its id, its name, the line under it or a tag, whatever the case and the accents. `letters` has every letter with accents of the Latin, Greek and Cyrillic blocks under the one it is found by: those Unicode takes apart into a letter and marks of U+0300 to U+036F. The models are the same in every case. Every name is invented.",
+  "about": "Shared cases for the list under More Models in the phones' model picker (the core's modelSelectorSearchLayout and modelSearchMatches, the iPhone's ModelSearch, the Mac's match_models): without a search the models past the featured ones, for a search every match among all models, in the list's order. A model matches by its id, its name, the line under it or a tag, whatever the case and the accents. `letters` has every letter with accents of the Latin, Greek and Cyrillic blocks under the one it is found by: those Unicode takes apart into a letter and marks of U+0300 to U+036F. `stays` has what is no letter with accents, though Unicode takes it apart or has another sign for it, under the one it is not found by in the core and on the Mac; the iPhone's search is Foundation's, which finds all but the arrow. The models are the same in every case. Every name is invented.",
   "models": [
     {"id": "tide-tables", "name": "Tide Tables", "subtitle": "Knows the harbour", "tags": ["Coast"]},
     {"id": "heron", "name": "Heron"},
@@ -84,5 +84,10 @@
     "ѵ": "ѷ",
     "ә": "ӛ",
     "ө": "ӫ"
+  },
+  "stays": {
+    "=": "≠",
+    "→": "↛",
+    "豈": "\uf900"
   }
 }
