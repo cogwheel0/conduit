@@ -665,16 +665,16 @@ final class AuthService {
         args: <String, String>{'reason': 'nothingCaptured'},
       );
     }
-    var refused = false;
+    final ProxyRenewalOutcome outcome;
     try {
-      await renewProxySessionInPlace(
+      outcome = await renewProxySessionInPlace(
         _container,
         activeServer: active,
         capture: capture,
         // Asked right before the first write, after everything that waits:
         // the account AND its session as the renewal began (a newer
         // sign-in on this account is not this renewal's to overwrite).
-        canCommit: () => !(refused = !account.isCurrent),
+        canCommit: () => account.isCurrent,
       );
     } on ProxyRenewalWrongUser {
       // Someone else signed in at the proxy's window: nothing was saved.
@@ -689,11 +689,11 @@ final class AuthService {
         debugMessage: error.runtimeType.toString(),
       );
     }
-    if (refused) {
+    if (outcome == ProxyRenewalOutcome.overtaken) {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
         args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed before the proxy session was saved',
+        debugMessage: 'the account changed while the proxy session renewed',
       );
     }
     return _settledSnapshot();

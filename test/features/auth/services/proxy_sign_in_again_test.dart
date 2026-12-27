@@ -493,20 +493,30 @@ void main() {
     );
   });
 
-  testWidgets('a renewal that fails once another account is in use says '
-      'nothing there', (tester) async {
-    final container = await openChat(tester);
-    var asked = 0;
-    final failure = await renewProxySignIn(
-      container,
-      _server,
-      const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
-      AppLocalizations.of(NavigationService.context!)!,
-      inUse: () => asked++ == 0,
-    );
-    expect(failure, isNull);
-    expect(asked, 2);
-  });
+  // The host's own guard speaks of the session its window was opened for,
+  // which a renewal can have replaced itself: a failure after that is said.
+  for (final other in [false, true]) {
+    testWidgets('a renewal that fails says so '
+        '${other ? 'nowhere once another account is in use' : 'though the '
+            'session is another by now'}', (tester) async {
+      final container = await openChat(tester);
+      if (other) {
+        container
+            .read(_active.notifier)
+            .use(_server.copyWith(id: 'other', name: 'Other'));
+        await tester.pumpAndSettle();
+      }
+      var asked = 0;
+      final failure = await renewProxySignIn(
+        container,
+        _server,
+        const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
+        AppLocalizations.of(NavigationService.context!)!,
+        inUse: () => asked++ == 0,
+      );
+      expect(failure, other ? isNull : isNotNull);
+    });
+  }
 
   test('said in Flutter only where its chat page is the one shown', () {
     for (final native in [false, true]) {

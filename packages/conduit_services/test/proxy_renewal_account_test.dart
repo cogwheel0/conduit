@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -353,6 +354,110 @@ void main() {
           .equals(newer);
     },
   );
+
+  // The renewal's own write gives the account another session, or none. That
+  // is not the account changing: whoever is asked answers with it.
+  for (final left in ['its session', 'a new session', 'no session']) {
+    for (final meanwhile in ['nothing', 'another account', 'a newer sign-in']) {
+      // Nothing is asked after a session's end for something else to happen in.
+      if (left == 'no session' && meanwhile != 'nothing') continue;
+      test('a refused session that leaves $left, meanwhile $meanwhile', () async {
+        owui.sessionRoutes.enabled = left == 'its session';
+        addTearDown(() => owui.sessionRoutes.enabled = false);
+        await accounts.switchTo(AccountRef(accountId: robin));
+        final signedIn = await auth.loginWithPassword(
+          const PasswordLogin(username: 'robin@example.com', password: 'pw-r'),
+        );
+        check(signedIn.isAuthenticated).isTrue();
+        final storage = runtime.container.read(optimizedStorageServiceProvider);
+        if (left == 'no session') await storage.deleteSavedCredentials();
+        final manager = runtime.container.read(
+          authStateManagerProvider.notifier,
+        );
+        final before = manager.state.value!.token!;
+        final cookie = 'left-${left.length}-${meanwhile.length}';
+        // Only the renewed cookie gets past the proxy from here on.
+        owui
+          ..proxyRefuses = true
+          ..proxyAccepts = 'proxy_session=$cookie'
+          ..revokeSessions();
+        addTearDown(() {
+          owui
+            ..proxyRefuses = false
+            ..proxyAccepts = null;
+        });
+        manager.onAuthIssue();
+        Completer<void>? hold;
+        final written = runtime.container.listen<AsyncValue<AuthState>>(
+          authStateManagerProvider,
+          (_, next) {
+            if (hold != null ||
+                meanwhile == 'nothing' ||
+                next.value?.isAuthenticated != true) {
+              return;
+            }
+            // The renewal's last question waits.
+            hold = owui.holdSessionCheck = Completer<void>();
+            owui.sessionChecked = Completer<void>();
+          },
+        );
+        addTearDown(written.close);
+        final renewing = auth.renewProxy(
+          ExternalAuthCompletion(
+            origin: owui.url,
+            cookies: {'proxy_session': cookie},
+            account: robin,
+          ),
+        );
+        if (meanwhile != 'nothing') {
+          final refused = check(renewing).throws<RpcError>(
+            (e) => e
+                .has((e) => e.code, 'code')
+                .equals(ConduitErrorCodes.sessionExpired),
+          );
+          while (hold == null) {
+            await Future<void>.delayed(Duration.zero);
+          }
+          await owui.sessionChecked.future;
+          owui.holdSessionCheck = null;
+          if (meanwhile == 'another account') {
+            await accounts.switchTo(AccountRef(accountId: sky));
+          } else {
+            check(
+              (await auth.loginWithPassword(
+                const PasswordLogin(
+                  username: 'robin@example.com',
+                  password: 'pw-r',
+                ),
+              )).isAuthenticated,
+            ).isTrue();
+          }
+          final newer = manager.state.value?.token;
+          hold!.complete();
+          await refused;
+          check(manager.state.value?.token).equals(newer);
+          check((await accounts.list()).activeAccountId)
+              .equals(meanwhile == 'another account' ? sky : robin);
+          return;
+        }
+
+        final renewed = await renewing;
+        check(await cookieOf(robin)).isNotNull().contains(cookie);
+        final after = manager.state.value!;
+        if (left == 'no session') {
+          check(renewed.isAuthenticated).isFalse();
+          check(renewed.hasToken).isFalse();
+          check(after.status).equals(AuthStatus.credentialError);
+        } else {
+          check(renewed.isAuthenticated).isTrue();
+          check(renewed.user?.name).equals('Robin');
+          check(after.token).isNotNull().not((it) => it.equals(before));
+          check(sameOpenWebUiSession(after.token, before))
+              .equals(left == 'its session');
+        }
+      });
+    }
+  }
 
   // Last: it leaves a third account in charge.
   test('a proxy that lets a sign-in window through keeps its cookie for the '
