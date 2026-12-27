@@ -130,31 +130,6 @@ extension _UploadExecution on MediaUploadCoordinator {
     return _ref.read(attachedFilesProvider.notifier);
   }
 
-  /// Uploads [file], whose path another chat's file had until now, unless it is
-  /// gone or has that one's result.
-  void _startAnew(FileUploadState file) {
-    final path = file.file.path;
-    if (!_waitingInTray(path).any((entry) => identical(entry, file))) return;
-    _startUpload(
-      filePath: path,
-      fileName: file.fileName,
-      fileSize: file.fileSize,
-      mimeType: null,
-      checksum: null,
-      attachment: file,
-    ).inflight.terminalFuture.ignore();
-  }
-
-  /// The attachments at [filePath] whose upload is not over.
-  Iterable<FileUploadState> _waitingInTray(String filePath) => _everywhere
-      .where(
-        (entry) =>
-            entry.file.path == filePath &&
-            !entry.isRemote &&
-            (entry.status == FileUploadStatus.pending ||
-                entry.status == FileUploadStatus.uploading),
-      );
-
   /// The chat of [files] is deleted: they go as if each was taken out.
   void _forget(List<FileUploadState> files) {
     _deleteUnsentCopies(files);
@@ -225,14 +200,11 @@ extension _UploadExecution on MediaUploadCoordinator {
         _ref.container.listen(selectedModelProvider, (_, _) => look()),
         _ref.container.listen(attachedFilesProvider, (_, _) => look()),
       ];
-      inflight
-        ..abortRequest = look
-        ..waitsForModel = true;
+      inflight.abortRequest = look;
       look();
       try {
         await done.future;
       } finally {
-        inflight.waitsForModel = false;
         for (final subscription in heard) {
           subscription.close();
         }

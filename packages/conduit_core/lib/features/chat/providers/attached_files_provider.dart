@@ -151,12 +151,6 @@ class FileUploadState {
     this.attachedFor,
   });
 
-  /// Whether this one, waiting for another file's upload at its path, takes
-  /// [next], that upload's news, for its own: only where both are known to go
-  /// to the same place. What becomes of a file elsewhere is not its news.
-  bool follows(FileUploadState next) =>
-      attachedFor != null && attachedFor == next.attachedFor;
-
   /// Whether this attachment references a previously uploaded server file.
   bool get isRemote => file.path.startsWith('remote://');
 }
@@ -170,8 +164,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
 
   /// The chat a file was added in (null: a new one) and the model it had then,
   /// where that was known.
-  final _addedIn = Expando<({Conversation? chat, Model? model, int order})>();
-  int _added = 0;
+  final _addedIn = Expando<({Conversation? chat, Model? model})>();
 
   /// The state [updateFileState] put in each one's place: the same file, its
   /// upload further on.
@@ -185,27 +178,8 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
 
   /// What an upload of [file] that begins once its chat is left goes by; null
   /// while the file is in the shown box.
-  ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) {
-    if (!isAside(file)) return null;
-    final added = _addedIn[file!];
-    return (chat: added?.chat, model: added?.model);
-  }
-
-  /// Of [files], the one added last, whichever chat's box it is in.
-  FileUploadState? newestOf(Iterable<FileUploadState> files) {
-    int order(FileUploadState file) => _addedIn[file]?.order ?? 0;
-    return files.fold<FileUploadState?>(
-      null,
-      (newest, file) =>
-          newest == null || order(file) >= order(newest) ? file : newest,
-    );
-  }
-
-  /// Whether both are in boxes, and not in the same one.
-  bool inTwoChats(FileUploadState? a, FileUploadState? b) =>
-      everywhere.any((file) => identical(file, a)) &&
-      everywhere.any((file) => identical(file, b)) &&
-      !identical(boxOf(a), boxOf(b));
+  ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) =>
+      isAside(file) ? _addedIn[file!] ?? (chat: null, model: null) : null;
 
   /// What [captured] is now: itself, or the state that took its place as its
   /// upload went on. A file attached anew at its path is another file.
@@ -218,7 +192,14 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
     }
   }
 
+  /// Each has a path of its own (`takePickedFile`): its upload is known by it.
   void addFiles(List<LocalAttachment> attachments) {
+    assert(
+      !everywhere.any(
+        (held) => attachments.any((next) => next.file.path == held.file.path),
+      ),
+      'Another attachment has this path.',
+    );
     final newStates = attachments
         .map(
           (attachment) => FileUploadState(
@@ -239,7 +220,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
         _ => null,
       };
       for (final file in newStates) {
-        _addedIn[file] = (chat: chat, model: model, order: ++_added);
+        _addedIn[file] = (chat: chat, model: model);
       }
     }
     state = [...state, ...newStates];
@@ -265,8 +246,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   }
 
   /// Puts [newState] in the place of the file at [filePath]: of exactly [of],
-  /// where it is given, and of those that wait for its upload
-  /// ([FileUploadState.follows]).
+  /// where it is given.
   void updateFileState(
     String filePath,
     FileUploadState newState, {
@@ -276,9 +256,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
       (files) => [
         for (final fileState in files)
           if (fileState.file.path == filePath &&
-              (of == null ||
-                  identical(fileState, of) ||
-                  _isUnfinished(fileState) && fileState.follows(newState)))
+              (of == null || identical(fileState, of)))
             _succeed(fileState, newState)
           else
             fileState,
@@ -401,10 +379,6 @@ final class QueuedDraftAttachment {
       QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
 }
 
-bool _isUnfinished(FileUploadState upload) =>
-    upload.status == FileUploadStatus.pending ||
-    upload.status == FileUploadStatus.uploading;
-
 /// Files of queued drafts. Their uploads keep running after they leave the
 /// composer tray, so the upload states are the same objects the upload
 /// controller reports into.
@@ -420,26 +394,13 @@ class QueuedDraftAttachmentsNotifier
     state = [...state, ...held];
   }
 
-  /// Applies progress from the upload that captured [current]: that exact state
-  /// is replaced. Files of the same queue at the same pathname that are still
-  /// waiting joined this upload, and those that go to the same place follow it
-  /// ([FileUploadState.follows]). A file held by any other queue never does,
-  /// whatever its pathname.
+  /// Puts [next], [current]'s upload further on, in its place. False when no
+  /// draft holds [current].
   bool replaceUpload(FileUploadState current, FileUploadState next) {
-    final owner = state
-        .where((entry) => identical(entry.upload, current))
-        .firstOrNull;
-    if (owner == null) return false;
+    if (!state.any((entry) => identical(entry.upload, current))) return false;
     state = [
       for (final entry in state)
-        if (identical(entry.upload, current) ||
-            (entry.queueId == owner.queueId &&
-                entry.upload.file.path == current.file.path &&
-                _isUnfinished(entry.upload) &&
-                entry.upload.follows(next)))
-          entry._withUpload(next)
-        else
-          entry,
+        identical(entry.upload, current) ? entry._withUpload(next) : entry,
     ];
     return true;
   }

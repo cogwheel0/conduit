@@ -16,7 +16,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart'
-    show cleanupTerminalAttachmentFile;
+    show cleanupTerminalAttachmentFile, takePickedFile;
 
 import '../../../core/services/media_upload_controller.dart'
     show convertImageForUpload;
@@ -223,20 +223,36 @@ String _timestampedName({required String prefix, required String extension}) {
   return '${prefix}_$timestamp$ext';
 }
 
-LocalAttachment _localAttachmentFromPath({
+Future<LocalAttachment> _localAttachmentFromPath({
   required String filePath,
   required String? preferredName,
   required String fallbackPrefix,
-}) {
+}) async {
   final displayName = _deriveDisplayName(
     preferredName: preferredName,
     filePath: filePath,
     fallbackPrefix: fallbackPrefix,
   );
-  return LocalAttachment(file: File(filePath), displayName: displayName);
+  return LocalAttachment(
+    file: await takePickedFile(filePath),
+    displayName: displayName,
+  );
 }
 
-LocalAttachment _localAttachmentFromXFile(
+Future<List<LocalAttachment>> _localAttachmentsFrom(
+  List<PlatformFile> files, {
+  required String fallbackPrefix,
+}) async => [
+  for (final file in files)
+    if (file.path case final path?)
+      await _localAttachmentFromPath(
+        filePath: path,
+        preferredName: file.name,
+        fallbackPrefix: fallbackPrefix,
+      ),
+];
+
+Future<LocalAttachment> _localAttachmentFromXFile(
   XFile file, {
   required String fallbackPrefix,
 }) {
@@ -265,6 +281,7 @@ Future<LocalAttachment> compressPickedImage(LocalAttachment picked) async {
       await cleanupTerminalAttachmentFile(converted);
       return picked;
     }
+    await cleanupTerminalAttachmentFile(picked.file.path);
     return LocalAttachment(
       file: File(converted),
       displayName: '${path.basenameWithoutExtension(picked.displayName)}.jpg',
@@ -376,7 +393,7 @@ Future<List<LocalAttachment>?> retrieveLostPhotos() async {
   if (lost.isEmpty) return null;
   return [
     for (final photo in lost.files ?? const <XFile>[])
-      _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+      await _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
   ];
 }
 
@@ -399,17 +416,7 @@ class FileAttachmentService {
         return [];
       }
 
-      return files.where((file) => file.path != null).map((file) {
-        final displayName = _deriveDisplayName(
-          preferredName: file.name,
-          filePath: file.path!,
-          fallbackPrefix: 'attachment',
-        );
-        return LocalAttachment(
-          file: File(file.path!),
-          displayName: displayName,
-        );
-      }).toList();
+      return await _localAttachmentsFrom(files, fallbackPrefix: 'attachment');
     } catch (e) {
       throw Exception('Failed to pick files: $e');
     }
@@ -474,13 +481,7 @@ class FileAttachmentService {
       final files = await FilePicker.pickFiles(type: FileType.image);
       if (files.isEmpty) return [];
 
-      return files.where((file) => file.path != null).map((file) {
-        return _localAttachmentFromPath(
-          filePath: file.path!,
-          preferredName: file.name,
-          fallbackPrefix: 'photo',
-        );
-      }).toList();
+      return await _localAttachmentsFrom(files, fallbackPrefix: 'photo');
     } catch (e) {
       DebugLogger.log(
         'FilePicker images failed: $e',
@@ -501,7 +502,7 @@ class FileAttachmentService {
 
       if (image == null) return null;
       return await compressPickedImage(
-        _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+        await _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
       );
     } catch (e) {
       throw Exception('Failed to pick image: $e');
@@ -518,8 +519,8 @@ class FileAttachmentService {
       );
       return await Future.wait(
         images.map(
-          (image) => compressPickedImage(
-            _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+          (image) async => compressPickedImage(
+            await _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
           ),
         ),
       );
@@ -538,7 +539,7 @@ class FileAttachmentService {
 
       if (photo == null) return null;
       return await compressPickedImage(
-        _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+        await _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
       );
     } catch (e) {
       throw Exception('Failed to take photo: $e');
@@ -692,17 +693,7 @@ class MockFileAttachmentService {
         return [];
       }
 
-      return files.where((file) => file.path != null).map((file) {
-        final displayName = _deriveDisplayName(
-          preferredName: file.name,
-          filePath: file.path!,
-          fallbackPrefix: 'attachment',
-        );
-        return LocalAttachment(
-          file: File(file.path!),
-          displayName: displayName,
-        );
-      }).toList();
+      return await _localAttachmentsFrom(files, fallbackPrefix: 'attachment');
     } catch (e) {
       throw Exception('Failed to pick files: $e');
     }
@@ -715,7 +706,7 @@ class MockFileAttachmentService {
       );
       if (image == null) return null;
       return await compressPickedImage(
-        _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+        await _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
       );
     } catch (e) {
       throw Exception('Failed to pick image: $e');
@@ -730,8 +721,8 @@ class MockFileAttachmentService {
       );
       return await Future.wait(
         images.map(
-          (image) => compressPickedImage(
-            _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
+          (image) async => compressPickedImage(
+            await _localAttachmentFromXFile(image, fallbackPrefix: 'photo'),
           ),
         ),
       );
@@ -748,7 +739,7 @@ class MockFileAttachmentService {
       );
       if (photo == null) return null;
       return await compressPickedImage(
-        _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+        await _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
       );
     } catch (e) {
       throw Exception('Failed to take photo: $e');
