@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
+import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/models/note.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 
 bool noteEditorHasPage(Note note, String pageId) =>
     pageId == kNoteMainPageId ||
@@ -23,7 +25,7 @@ enum NoteSaveResult {
 /// The page and text captured before a write. A concurrent attachment may
 /// have added links to the stored data by the time the note lock is taken.
 final class NoteEditorWrite {
-  const NoteEditorWrite({
+  NoteEditorWrite({
     required this.pageId,
     required this.draft,
     required this.linkBase,
@@ -58,14 +60,20 @@ final class NoteEditorWrite {
   String resolvedTitle(String raw) =>
       raw.trim().isEmpty ? untitled : raw.trim();
   String get title => resolvedTitle(draft.title);
-  Map<String, dynamic> get data =>
-      namesText ? noteContentData(draft.markdown) : const {};
+
+  /// The text as it is stored: what was not edited stays as it stood in the
+  /// page the editor showed.
+  late final String text = switch (seen) {
+    final seen? => keepNoteText(source: seen.text, mine: draft.markdown),
+    null => draft.markdown,
+  };
+  Map<String, dynamic> get data => namesText ? noteContentData(text) : const {};
   Map<String, dynamic> merge(Map<String, dynamic> existing) => namesText
       ? noteContentData(
           mergeNoteFileLinks(
             base: linkBase,
             stored: notePageMarkdown(existing, pageId),
-            mine: draft.markdown,
+            mine: text,
           ),
         )
       : const {};
@@ -88,6 +96,13 @@ enum NoteRefreshResult {
 /// Persistence state of one open editor. The host owns the document and reads
 /// its markdown only at save/refresh boundaries, never on each keystroke.
 final class NoteEditorPersistence {
+  NoteEditorPersistence({WorkerManager Function()? worker}) : _worker = worker;
+
+  final WorkerManager Function()? _worker;
+
+  /// From this length on, a page is read ahead of its first save.
+  static const int _long = 2048;
+
   Timer? _timer;
   bool dirty = false;
   bool writeRefused = false;
@@ -215,6 +230,23 @@ final class NoteEditorPersistence {
     savedMarkdown = markdown;
     _shownText = stored;
     _savedTitle = title ?? _savedTitle;
+    if (stored.length >= _long) unawaited(_readAhead(stored, markdown));
+  }
+
+  /// The first save reads the whole page, while the next letters are typed.
+  Future<void> _readAhead(String stored, String markdown) async {
+    final worker = _worker?.call();
+    if (worker == null) return;
+    try {
+      rememberNoteTextPieces(
+        await worker.schedule(noteTextPieces, (
+          stored,
+          markdown,
+        ), debugLabel: 'note_read_ahead'),
+      );
+    } catch (_) {
+      // The save reads the page itself.
+    }
   }
 
   /// The stored title may be one given to the note elsewhere since, which the
@@ -379,7 +411,7 @@ final class NoteEditorPersistence {
           write.namesText &&
           ended == _ended &&
           currentPage()) {
-        _shownText = write.draft.markdown;
+        _shownText = write.text;
       }
     } on NoteWriteDeniedException {
       final rejected = obsolete();

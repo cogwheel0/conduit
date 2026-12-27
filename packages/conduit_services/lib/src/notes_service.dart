@@ -16,6 +16,7 @@ import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
+import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/utils/note_page_entries.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
@@ -550,6 +551,23 @@ final class NotesService {
         base != null &&
         request.markdown == null &&
         (markdown == base || _rewritten(markdown) == _rewritten(base));
+    // What was not edited stays as it stands in the page the editor was
+    // given: the stored one, unless it was changed elsewhere since.
+    String kept(String? stored) {
+      final sources = [
+        ?stored,
+        if (_seen[id] case final seen?) _pageMarkdown(seen, pageId),
+      ];
+      final source = base == null
+          ? null
+          : sources
+                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+                .firstOrNull;
+      return source == null
+          ? markdown
+          : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
+    }
+
     final Note? saved;
     ({String? id, int? fill, int newest})? copy;
     try {
@@ -560,7 +578,7 @@ final class NotesService {
         api: _container.read(apiServiceProvider),
         db: db,
         title: title,
-        data: untouched ? const {} : noteContentData(markdown),
+        data: untouched ? const {} : noteContentData(kept(null)),
         // Read inside the note lock: a file link the stored page gained
         // since the editor loaded it is kept, and one the user took out
         // stays out.
@@ -570,7 +588,7 @@ final class NotesService {
                 mergeNoteFileLinks(
                   base: base,
                   stored: notePageMarkdown(existing, pageId),
-                  mine: markdown,
+                  mine: kept(notePageMarkdown(existing, pageId)),
                 ),
               ),
         pageId: pageId,
@@ -604,7 +622,7 @@ final class NotesService {
     // else is a failed save the editor retries.
     final row = await db.notesDao.getNote(resolved);
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
-    return _recover(id, title: title, markdown: markdown, access: access);
+    return _recover(id, title: title, markdown: kept(null), access: access);
   }
 
   static RpcError _readOnly(String id) => RpcError(

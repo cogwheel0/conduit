@@ -1071,10 +1071,15 @@ void main() {
     var title = 'Seeds';
     var ops = (await notes.get(row.id))!.ops;
     late NoteDetail saved;
-    Future<void> save({String? line, String? rename}) async {
+    Future<void> save({
+      String? line,
+      String? rename,
+      List<Map<String, Object?>> above = const [],
+    }) async {
       final next = line == null
           ? ops
           : [
+              ...above,
               {'insert': '$line\n'},
             ];
       saved = await notes.save(
@@ -1110,6 +1115,17 @@ void main() {
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
     await save(line: 'Basil first', rename: 'Garden');
     expect(await stored(), ['Garden: Basil first']);
+
+    // What was not edited stays as it was stored, save after save.
+    const table = '| Herb | Row |\n|---|---|\n| Dill | 3 |\n\n- a\n  - b\n\n';
+    await syncPuts('Garden', '${table}Sown');
+    ops = (await notes.get(row.id))!.ops;
+    expect(ops.last, {'insert': 'Sown\n'});
+    final above = ops.sublist(0, ops.length - 1);
+    for (final line in ['Sown today', 'Sown today, late']) {
+      await save(line: line, above: above);
+      expect(await stored(), ['Garden: $table$line']);
+    }
 
     await syncPuts('Seeds', 'Chives, *then* dill');
     // Neither a rename in between nor a read whose answer isn't shown makes

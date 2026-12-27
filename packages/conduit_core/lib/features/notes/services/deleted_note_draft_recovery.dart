@@ -5,6 +5,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
@@ -231,7 +233,13 @@ class DeletedNoteDraftRecovery {
         title: draft.title.trim().isEmpty
             ? _untitledTitle()
             : draft.title.trim(),
-        markdown: draft.markdown,
+        markdown: keepNoteText(
+          source: notePageMarkdown(
+            previous.data.toJson(),
+            pageId ?? kNoteMainPageId,
+          ),
+          mine: draft.markdown,
+        ),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
