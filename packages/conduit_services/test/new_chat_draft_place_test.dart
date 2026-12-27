@@ -17,6 +17,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -294,6 +295,30 @@ void main() {
     await reading;
     check(read!.text).equals('Any herons?');
     check(read!.stored).isTrue();
+  });
+
+  test('is not waited for longer than three seconds, and then not said to be '
+      'empty', () {
+    fakeAsync((time) {
+      final (container: _, :drafts) = start(
+        accountDb: database(),
+        storage: (_) => null,
+        signIn: (_) => AuthNavigationState.loading,
+      );
+      Object? failure;
+      unawaited(
+        drafts
+            .get(const DraftRef())
+            .then<void>((_) {}, onError: (Object error) => failure = error),
+      );
+      time.elapse(const Duration(milliseconds: 2900));
+      check(failure).isNull();
+      time.elapse(const Duration(milliseconds: 200));
+      check(failure)
+          .isA<RpcError>()
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.timeout);
+    });
   });
 
   test("takes nothing of another account's that comes into use as it is "

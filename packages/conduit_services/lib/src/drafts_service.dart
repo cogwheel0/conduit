@@ -6,7 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
-    show accountStoreForRead;
+    show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -145,33 +145,51 @@ final class DraftsService {
     return null;
   }
 
+  /// How long a read waits for the account: nobody can type in its box
+  /// meanwhile. As long as a new chat waits for the account's rights.
+  static const Duration _settling = kAccountRightsWait;
+
   /// With [settled], once the account in use is known and its storage open.
-  /// Before that a draft would be taken for empty, and written over.
+  /// Before that a draft would be taken for empty, and written over: where it
+  /// takes longer than [_settling], this fails.
   Future<_NewChat> _newChat(String? folderId, {bool settled = true}) async {
-    if (settled) await _signInSettled();
-    final epoch = _container.read(openWebUiAuthSessionEpochProvider);
-    if (settled) {
-      await accountStoreForRead(_container);
-    } else {
-      await _serverKnown();
-    }
-    _checkAccount(epoch);
-    final to = newChatDraftOfAnyModel(_container.read, folderId: folderId);
-    if (settled &&
-        to.store == null &&
-        _container.read(openWebUiAccountAvailableProvider) &&
-        _container.read(openWebUiDatabaseAccessProvider) !=
-            OpenWebUiDatabaseAccessPhase.closed) {
+    final late = Completer<void>();
+    late.future.ignore();
+    final limit = Timer(
+      _settling,
+      () => late.completeError(TimeoutException('the account is not settled')),
+    );
+    Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
+    try {
+      if (settled) await _signInSettled(inTime);
+      final epoch = _container.read(openWebUiAuthSessionEpochProvider);
+      if (settled) {
+        await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      } else {
+        await _serverKnown();
+      }
+      _checkAccount(epoch);
+      final to = newChatDraftOfAnyModel(_container.read, folderId: folderId);
+      if (settled &&
+          to.store == null &&
+          _container.read(openWebUiAccountAvailableProvider) &&
+          _container.read(openWebUiDatabaseAccessProvider) !=
+              OpenWebUiDatabaseAccessPhase.closed) {
+        throw TimeoutException("the account's storage is not open yet");
+      }
+      return (
+        epoch: epoch,
+        to: to,
+        apart: hermesNewChatDraftStores(_container.read),
+      );
+    } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
-        debugMessage: "the account's storage is not open yet",
+        debugMessage: "the account's drafts cannot be read yet",
       );
+    } finally {
+      limit.cancel();
     }
-    return (
-      epoch: epoch,
-      to: to,
-      apart: hermesNewChatDraftStores(_container.read),
-    );
   }
 
   Future<void> _serverKnown() async {
@@ -182,8 +200,10 @@ final class DraftsService {
     }
   }
 
-  Future<void> _signInSettled() async {
-    await _serverKnown();
+  Future<void> _signInSettled(
+    Future<void> Function(Future<void> wait) inTime,
+  ) async {
+    await inTime(_serverKnown());
     if (_container.read(activeServerProvider).value == null ||
         _container.read(primaryAccountKindProvider) ==
             PrimaryAccountKind.libreChat) {
@@ -196,7 +216,7 @@ final class DraftsService {
       }
     }, fireImmediately: true);
     try {
-      await settled.future;
+      await inTime(settled.future);
     } finally {
       watch.close();
     }

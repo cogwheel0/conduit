@@ -13,6 +13,27 @@ pub(super) struct Owed {
     saves: u64,
     /// The drafts last stored as none.
     emptied: HashSet<DraftKey>,
+    /// What was typed for drafts that could not be read, and left: it goes
+    /// below them once they can be.
+    below: HashMap<DraftKey, String>,
+}
+
+/// The seconds until a draft that could not be read is asked for again; the
+/// last one from then on.
+const WAITS: [u64; 3] = [2, 5, 10];
+
+fn waits() -> impl Iterator<Item = Duration> {
+    let last = WAITS[WAITS.len() - 1];
+    let waits = WAITS.into_iter().chain(std::iter::repeat(last));
+    waits.map(Duration::from_secs)
+}
+
+fn joined(stored: &str, typed: &str) -> String {
+    match (stored.trim().is_empty(), typed.trim().is_empty()) {
+        (true, _) => typed.to_string(),
+        (_, true) => stored.to_string(),
+        _ => format!("{stored}\n\n{typed}"),
+    }
 }
 
 impl Owed {
@@ -20,10 +41,14 @@ impl Owed {
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
         self.emptied.clear();
+        self.below.clear();
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
     pub(super) fn rekey(&mut self, from: &DraftKey, to: DraftKey) {
+        if let Some(typed) = self.below.remove(from) {
+            self.below.insert(to.clone(), typed);
+        }
         if let Some(owed) = self.drafts.remove(from) {
             self.drafts.insert(to, owed);
         }
@@ -94,6 +119,67 @@ impl ComposerStore {
         }
     }
 
+    /// The draft shown could not be read: it is asked for until it is, and then
+    /// shown above what was typed meanwhile.
+    pub(super) fn read_again(&mut self, cx: &mut Context<Self>) {
+        self._draft_read = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                for wait in waits() {
+                    cx.background_executor().timer(wait).await;
+                    let asked = this.update(cx, |s, cx| {
+                        let key = s.unread_key()?;
+                        Some(s.get_draft(&key, cx))
+                    });
+                    let Ok(Some(call)) = asked else {
+                        return;
+                    };
+                    let Ok(text) = call.await else {
+                        continue;
+                    };
+                    let _ = this.update(cx, |s, cx| {
+                        let Some(key) = s.unread_key() else {
+                            return;
+                        };
+                        s.draft_unknown = false;
+                        s.draft_saved = text.clone();
+                        cx.emit(ComposerEvent::DraftLoaded { key, text });
+                    });
+                    return;
+                }
+            },
+        ));
+    }
+
+    /// The draft shown, when it could not be read and is not being read.
+    fn unread_key(&self) -> Option<DraftKey> {
+        let unread = self.draft_unknown && self.draft_reading.is_none() && !self.from_outside();
+        self.draft.clone().filter(|_| unread)
+    }
+
+    /// `typed` was left in `key`'s chat, whose draft could not be read: it is
+    /// stored below that draft once it can be.
+    pub(super) fn save_below(&mut self, key: DraftKey, typed: &str, cx: &mut Context<Self>) {
+        if typed.trim().is_empty() {
+            return;
+        }
+        let above = self.owed.below.remove(&key).unwrap_or_default();
+        self.owed.below.insert(key.clone(), joined(&above, typed));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            for wait in waits() {
+                cx.background_executor().timer(wait).await;
+                let asked = this.update(cx, |s, cx| {
+                    let owed = s.owed.below.contains_key(&key);
+                    owed.then(|| s.get_draft(&key, cx))
+                });
+                let Ok(Some(call)) = asked else {
+                    return;
+                };
+                let _ = call.await;
+            }
+        })
+        .detach();
+    }
+
     /// `key`'s draft: what is owed for it, else the stored one.
     pub(super) fn get_draft(
         &mut self,
@@ -106,13 +192,25 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
         });
         let key = key.clone();
+        let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let stored = call.await.map(|draft| draft.text);
-            let owed = this.read_with(cx, |s, _| s.owed.drafts.get(&key).cloned());
-            match owed {
-                Ok(Some((_, text))) => Ok(text),
-                _ => stored,
-            }
+            let mut stored = call.await.map(|draft| draft.text);
+            let _ = this.update(cx, |s, cx| {
+                // Another account's by now.
+                if s.scope != scope {
+                    return;
+                }
+                if let Some((_, text)) = s.owed.drafts.get(&key) {
+                    stored = Ok(text.clone());
+                }
+                if let Ok(text) = &mut stored
+                    && let Some(typed) = s.owed.below.remove(&key)
+                {
+                    *text = joined(text, &typed);
+                    s.save_now(&key, text, cx);
+                }
+            });
+            stored
         })
     }
 }
