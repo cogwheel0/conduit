@@ -941,6 +941,8 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "すべて既読にする",
+  "hermesMarkAllReadPartly": "{count}件のチャットを既読にできませんでした。",
   "markAsRead": "既読にする",
   "markAsUnread": "未読にする",
   "@markAsUnread": {

@@ -1173,6 +1173,9 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Oznacz wszystkie jako przeczytane",
+  "hermesMarkAllReadPartly": "{count, plural, one{Nie udało się oznaczyć {count} czatu jako przeczytanego.} other{Nie udało się oznaczyć {count} czatów jako przeczytanych.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {

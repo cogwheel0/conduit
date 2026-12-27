@@ -941,6 +941,8 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Označit vše jako přečtené",
+  "hermesMarkAllReadPartly": "{count, plural, one{{count} chat se nepodařilo označit jako přečtený.} few{{count} chaty se nepodařilo označit jako přečtené.} other{{count} chatů se nepodařilo označit jako přečtené.}}",
   "markAsRead": "Označit jako přečtené",
   "markAsUnread": "Označit jako nepřečtené",
   "@markAsUnread": {

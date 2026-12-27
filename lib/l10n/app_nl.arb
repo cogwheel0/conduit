@@ -226,6 +226,8 @@
   "enterChatName": "Chatnaam invoeren",
   "failedToRenameChat": "Kan chat niet hernoemen",
   "failedToUpdateArchive": "Kan archief niet bijwerken",
+  "markAllAsRead": "Alles als gelezen markeren",
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat kon niet als gelezen worden gemarkeerd.} other{{count} chats konden niet als gelezen worden gemarkeerd.}}",
   "markAsRead": "Markeren als gelezen",
   "markAsUnread": "Markeren als ongelezen",
   "failedToMarkChatUnread": "Kan chat niet als ongelezen markeren",

@@ -226,6 +226,8 @@
   "enterChatName": "Inserisci nome chat",
   "failedToRenameChat": "Impossibile rinominare la chat",
   "failedToUpdateArchive": "Impossibile aggiornare l'archivio",
+  "markAllAsRead": "Segna tutto come letto",
+  "hermesMarkAllReadPartly": "{count, plural, =1{Non è stato possibile segnare 1 chat come letta.} other{Non è stato possibile segnare {count} chat come lette.}}",
   "markAsRead": "Segna come letta",
   "markAsUnread": "Segna come non letta",
   "failedToMarkChatUnread": "Impossibile segnare la chat come non letta",
