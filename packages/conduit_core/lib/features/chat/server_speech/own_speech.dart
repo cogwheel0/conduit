@@ -302,7 +302,7 @@ Future<ServerSpeechProvider?> speechOfSavedModel(
   if (service.isHermes && hermesChatIsElsewhere(container.read, chat)) {
     return null;
   }
-  final model = await _model(container, named);
+  final model = await _model(container, named, of: service);
   return model != null && ModelService.of(model) == service
       ? speechOfModel(container, model)
       : null;
@@ -350,14 +350,20 @@ Future<ServerSpeechProvider?> _libreChatSpeech(
 ///
 /// Whoever waits has the device's voice as well: what has not been told by
 /// then is taken as the last list says.
-Future<Model?> _model(ProviderContainer container, String wanted) =>
-    _lookUpModel(container, wanted).timeout(
+///
+/// [of]: the service it was saved on, where that is known: a server may name a
+/// model of its own like a Direct one.
+Future<Model?> _model(
+  ProviderContainer container,
+  String wanted, {
+  ModelService? of,
+}) => _lookUpModel(container, wanted, of).timeout(
       _limit,
       onTimeout: () =>
           (container.read(modelsProvider).value ?? const <Model>[])
               .where((model) => model.id == wanted)
               .firstOrNull ??
-          _unlisted(wanted),
+          _unlisted(wanted, of),
     );
 
 /// How long a server is asked for before the device speaks or listens instead.
@@ -365,14 +371,18 @@ const _limit = Duration(seconds: 10);
 
 /// Model [wanted] that no list names: an Open WebUI one not loaded yet, or null
 /// for one of the others, which are known by identity.
-Model? _unlisted(String wanted) =>
-    DirectModelId.decode(wanted) != null ||
+Model? _unlisted(String wanted, [ModelService? of]) =>
+    of?.isOpenWebUi != true && DirectModelId.decode(wanted) != null ||
         wanted.startsWith(kHermesModelIdPrefix) ||
         wanted.startsWith(kLibreChatModelIdPrefix)
     ? null
     : Model(id: wanted, name: wanted);
 
-Future<Model?> _lookUpModel(ProviderContainer container, String wanted) async {
+Future<Model?> _lookUpModel(
+  ProviderContainer container,
+  String wanted,
+  ModelService? of,
+) async {
   final session = container.read(openWebUiAuthSessionEpochProvider);
   List<Model> models;
   try {
@@ -382,7 +392,7 @@ Future<Model?> _lookUpModel(ProviderContainer container, String wanted) async {
   }
   final known = models.where((m) => m.id == wanted).firstOrNull;
   if (known != null) return known;
-  if (DirectModelId.decode(wanted) != null) {
+  if (of?.isOpenWebUi != true && DirectModelId.decode(wanted) != null) {
     try {
       final state = await readSettled(
         container,
@@ -408,5 +418,5 @@ Future<Model?> _lookUpModel(ProviderContainer container, String wanted) async {
   } on Object {
     // The list or the server could not be read: as not loaded yet.
   }
-  return _unlisted(wanted);
+  return _unlisted(wanted, of);
 }
