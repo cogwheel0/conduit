@@ -24,6 +24,26 @@ void main() {
     }
   });
 
+  test('an emoji typed over a selected one takes its place', () {
+    for (final (before, typed, after) in [
+      // A part of the one selected, too.
+      ('👩‍🚀', '🚀', '🚀'),
+      ('👍🏽', '👍', '👍'),
+      ('👩‍🚀', '', ''),
+      ('👩‍🚀', 'f', '👩‍🚀'),
+      ('1️⃣', '1', '1️⃣'),
+    ]) {
+      final held = const OneEmojiFormatter().formatEditUpdate(
+        TextEditingValue(
+          text: before,
+          selection: TextSelection(baseOffset: 0, extentOffset: before.length),
+        ),
+        TextEditingValue(text: typed),
+      );
+      expect(held.text, after, reason: '"$typed" over "$before"');
+    }
+  });
+
   test('on the iPhone\'s sheet an emoji typed goes before the icon picked', () {
     for (final (picked, typed, saved) in [
       ('briefcase', '🔥', 'fire'),

@@ -81,8 +81,12 @@ class OneEmojiFormatter extends TextInputFormatter {
     final old = oldValue.text;
     final text = newValue.text;
     if (text == old) return newValue;
-    if (text.isEmpty || old.contains(text)) return TextEditingValue.empty;
-    final emoji = lastEmojiIn(text.replaceFirst(old, ''));
+    if (text.isEmpty) return TextEditingValue.empty;
+    final selected = oldValue.selection;
+    final replaced =
+        selected.isValid && selected.textInside(old).length == old.length;
+    if (!replaced && old.contains(text)) return TextEditingValue.empty;
+    final emoji = lastEmojiIn(replaced ? text : text.replaceFirst(old, ''));
     return emoji == null
         ? oldValue
         : TextEditingValue(
