@@ -760,7 +760,7 @@ void main() {
     final question = await db.messagesDao.getMessage('chat-1', 'q3');
     check(question?.parentId).equals('chat-1-m1');
     // The stored tree agrees with itself: its new parent lists it, and a
-    // delete of that parent takes the turn with it, leaving nothing behind.
+    // delete of that parent leaves the turn whole.
     final stored = {
       for (final m in await db.messagesDao.getForChat('chat-1'))
         m.id: jsonDecode(m.payload) as Map<String, dynamic>,
@@ -772,8 +772,8 @@ void main() {
       'chat-1-m1',
     );
     check(after).isNotNull();
-    check(stored.keys).deepEquals(['a3']);
-    check(stored['a3']!['parentId']).isNull();
+    check(stored.keys).deepEquals(['q3', 'a3']);
+    check(stored['q3']!['parentId']).isNull();
 
     // Remove: the response's request goes, and nothing holds the chat up.
     // The question stays, and is written back with the chat, after what the

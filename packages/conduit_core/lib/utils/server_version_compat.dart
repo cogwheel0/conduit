@@ -174,9 +174,21 @@ class ServerVersionCompat {
   static bool keepsAnswersLeftOut(String? version) =>
       _isReleaseFrom(version, '0.12.0');
 
+  /// Whether a server that said [version] keeps the messages an update of a
+  /// chat leaves out, and makes their lists of replies from their parents: Open
+  /// WebUI from 0.10.0 on (`Chats.merge_history`), which also has a delete of
+  /// one message. An older one has neither, and what is sent of a history takes
+  /// its place. Null for a version that isn't three plain numbers.
+  static bool? keepsMessagesLeftOut(String? version) =>
+      version != null && _release.hasMatch(version)
+      ? isAtLeast(version, '0.10.0')
+      : null;
+
+  static final RegExp _release = RegExp(r'^\d+\.\d+\.\d+$');
+
   static bool _isReleaseFrom(String? version, String minimum) =>
       version != null &&
-      RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version) &&
+      _release.hasMatch(version) &&
       isAtLeast(version, minimum);
 
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
