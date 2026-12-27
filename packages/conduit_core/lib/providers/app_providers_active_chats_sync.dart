@@ -226,6 +226,9 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
 /// GLOBAL chat handler so generations started by other sessions/devices light
 /// up the sidebar spinner and `chat:title` events update durable list state.
 /// The same handler hears that an administrator changed the account's access.
+///
+/// Without a live connection (a proxy that refuses it) nothing says that an
+/// answer has ended: the server is asked, while a chat counts as answering.
 @Riverpod(keepAlive: true)
 class ActiveChatsSync extends _$ActiveChatsSync {
   SocketEventSubscription? _globalActiveSub;
@@ -245,9 +248,25 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// asked since it was made, or the last one failed: the next list asks.
   Object? _asked;
 
+  /// How long after the last answer the server is asked again how the
+  /// answering chats stand ([_askUnconnected]), and at most, while it can't be
+  /// reached.
+  static const _askEvery = Duration(seconds: 3);
+  static const _askAtMost = Duration(seconds: 30);
+  Timer? _askAgain;
+
+  /// Whether a chat was answering while there was no live connection, and the
+  /// server hasn't been asked about it since: its end was then not heard.
+  bool _unheard = false;
+
   @override
   void build() {
+    ref.listen(activeChatIdsProvider, (_, chats) {
+      if (chats.isNotEmpty) _askAgain ??= Timer(_askEvery, _askUnconnected);
+    }, fireImmediately: true);
     ref.onDispose(() {
+      _askAgain?.cancel();
+      _askAgain = null;
       _bindingGeneration++;
       _asked = null;
       _globalActiveSub?.dispose();
@@ -430,6 +449,39 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           if (conversationUsesOpenWebUiStorage(chat)) chat.id,
       ]),
     );
+  }
+
+  /// Ends the mark of each chat the server runs nothing in, as `chat:active`
+  /// would, where no live connection brings that, and once more when one comes.
+  /// A chat marked again since it was asked for stays.
+  Future<void> _askUnconnected([Duration waited = _askEvery]) async {
+    final timer = _askAgain;
+    var next = _askEvery;
+    final api = ref.read(apiServiceProvider);
+    final connected = _socket?.isConnected == true;
+    if (!connected) _unheard = true;
+    if (api != null &&
+        _unheard &&
+        ref.read(appLifecycleProvider).current?.isBackground != true) {
+      final chats = ref.read(activeChatIdsProvider.notifier);
+      try {
+        for (final id in ref.read(activeChatIdsProvider)) {
+          final token = chats.activationToken(id);
+          final tasks = await api.getTaskIdsByChat(id);
+          if (!ref.mounted || !identical(timer, _askAgain)) return;
+          if (!identical(api, ref.read(apiServiceProvider))) break;
+          if (tasks.isEmpty) chats.setInactiveIfUnchanged(id, token);
+        }
+        if (connected) _unheard = false;
+      } catch (_) {
+        // No answer about any of them.
+        if (!ref.mounted || !identical(timer, _askAgain)) return;
+        next = waited * 2 > _askAtMost ? _askAtMost : waited * 2;
+      }
+    }
+    _askAgain = ref.read(activeChatIdsProvider).isEmpty
+        ? null
+        : Timer(next, () => _askUnconnected(next));
   }
 
   void _handleChatActiveEvent(Map<String, dynamic> map) {
