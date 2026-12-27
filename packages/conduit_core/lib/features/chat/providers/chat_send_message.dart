@@ -259,6 +259,15 @@ Future<void> _sendMessageInternal(
   }
   final contextAttachments = ownContext ?? ref.read(contextAttachmentsProvider);
   if (ownContext == null) onContextTaken?.call(contextAttachments);
+  // They leave the box of the chat they were in, whichever is open by then. A
+  // caller's own are in none.
+  void removeSentContextAttachments() {
+    if (contextAttachments.isEmpty) return;
+    ref
+        .read(contextAttachmentsProvider.notifier)
+        .removeTaken(contextAttachments);
+  }
+
   if (directRoute != null && contextAttachments.isNotEmpty) {
     throw const ChatContextNotTakenException();
   }
@@ -756,10 +765,7 @@ Future<void> _sendMessageInternal(
       }
     }
     try {
-      if (chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-        ref.read(contextAttachmentsProvider.notifier).clear();
-      }
+      removeSentContextAttachments();
     } catch (_) {}
     return;
   }
@@ -926,10 +932,7 @@ Future<void> _sendMessageInternal(
         sendHandle: sendHandle,
         onRunStarting: sendHandle._runStarting(onTurnStarted),
       );
-      if (_isDirectConversationOwnerActive(ref, runOwner) &&
-          identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
-        ref.read(contextAttachmentsProvider.notifier).clear();
-      }
+      removeSentContextAttachments();
       return;
     } catch (error) {
       if (error is _DirectOpenWebUiAuthSessionChanged) {
@@ -1622,16 +1625,7 @@ Future<void> _sendMessageInternal(
     // This prevents stale attachments from being included in subsequent messages.
     void clearSentContextAttachments() {
       try {
-        final ownerStillActive =
-            submittedOwner != null &&
-            activeOpenWebUiChatIdForMutation(ref, submittedOwner) != null;
-        if (ownerStillActive &&
-            identical(
-              ref.read(contextAttachmentsProvider),
-              contextAttachments,
-            )) {
-          ref.read(contextAttachmentsProvider.notifier).clear();
-        }
+        removeSentContextAttachments();
       } catch (_) {}
     }
 

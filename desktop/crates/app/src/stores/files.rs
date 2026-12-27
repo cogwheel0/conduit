@@ -311,16 +311,25 @@ pub fn stage_file(file: FileRef, name: &str, cx: &mut App) -> Task<Result<PathBu
         let (bytes, _) = fetch(http, file).await?;
         let target = path.clone();
         cx.background_executor()
-            .spawn(async move { write_whole(&target, &bytes) })
+            .spawn(async move { write_staged(&target, &bytes) })
             .await?;
         Ok(path)
     })
 }
 
-/// Writes `bytes` beside `target`, then moves them into place: a file is
-/// at `target` only once it is whole (a staged file found there is taken
-/// as done, and a video player may already be reading it).
-fn write_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes `bytes` beside `target`, marked as downloaded, then moves them into
+/// place: a file is at `target` only once it is whole and marked. Another open
+/// of the same file may be about to hand it to its app, a staged file found
+/// there is taken as done, and a video player may already be reading it.
+fn write_staged(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_whole(target, bytes, mark_downloaded)
+}
+
+fn write_whole(
+    target: &Path,
+    bytes: &[u8],
+    mark: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -333,27 +342,35 @@ fn write_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
             .and_then(|f| f.to_str())
             .unwrap_or("file")
     ));
-    std::fs::write(&part, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&part, target).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+    std::fs::write(&part, bytes)
+        .and_then(|()| mark(&part))
+        .and_then(|()| std::fs::rename(&part, target))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            e.to_string()
+        })
 }
 
-/// [`write_whole`], marked: a file that can't be is an error, and not opened.
-fn write_marked(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    write_whole(target, bytes)?;
-    mark_downloaded(target).map_err(|e| e.to_string())
-}
-
-/// Copies `from` to `target`, where the user saves it, and marks it.
+/// Copies `from`, something a server or a model sent, to `target`, where the
+/// user saves it, and marks it.
 pub fn save_marked(from: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::copy(from, target)?;
-    // A disk that keeps no such mark still gets the file the user asked for.
+    mark_saved(target);
+    Ok(())
+}
+
+/// [`save_marked`] for `bytes`.
+pub fn save_bytes_marked(bytes: &[u8], target: &Path) -> std::io::Result<()> {
+    std::fs::write(target, bytes)?;
+    mark_saved(target);
+    Ok(())
+}
+
+/// A disk that keeps no such mark still gets the file the user asked for.
+fn mark_saved(target: &Path) {
     if let Err(e) = mark_downloaded(target) {
         log::warn!("a saved file was not marked as downloaded: {e}");
     }
-    Ok(())
 }
 
 /// Marks the file at `path` as downloaded, as a browser does, so that the
@@ -406,10 +423,7 @@ pub fn stage_bytes(bytes: Vec<u8>, key: &str, name: &str, cx: &App) -> Result<Pa
         .join("open")
         .join(safe_name(key))
         .join(safe_name(name));
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    write_staged(&path, &bytes)?;
     Ok(path)
 }
 
@@ -430,7 +444,7 @@ pub fn open_attachment(
         let (bytes, _) = fetch(http, file).await?;
         let target = path.clone();
         cx.background_executor()
-            .spawn(async move { write_marked(&target, &bytes) })
+            .spawn(async move { write_staged(&target, &bytes) })
             .await?;
         match how {
             OpenWith::DefaultApp => {
@@ -480,17 +494,19 @@ mod tests {
         assert_eq!(image_format("application/pdf", b"%PDF-1.7"), None);
     }
 
-    /// A file opened in its app, and one saved where the user says.
+    /// A file opened in its app, and those saved where the user says.
     #[test]
     #[cfg(target_os = "macos")]
     fn a_file_from_a_server_is_marked_as_downloaded() {
         let temp = crate::temp_dir_for_test();
         let opened = temp.path().join("open").join("tides.command");
         let saved = temp.path().join("tides.command");
-        write_marked(&opened, b"echo tides").unwrap();
+        let written = temp.path().join("written.command");
+        write_staged(&opened, b"echo tides").unwrap();
         std::fs::write(temp.path().join("staged"), "echo tides").unwrap();
         save_marked(&temp.path().join("staged"), &saved).unwrap();
-        for file in [opened, saved] {
+        save_bytes_marked(b"echo tides", &written).unwrap();
+        for file in [opened, saved, written] {
             assert_eq!(std::fs::read(&file).unwrap(), b"echo tides");
             let mark = std::process::Command::new("/usr/bin/xattr")
                 .args(["-p", "com.apple.quarantine"])
@@ -505,12 +521,39 @@ mod tests {
         }
     }
 
+    /// Two opens of one attachment share its path: what the second writes must
+    /// not stand there unmarked while the first hands it to its app.
+    #[test]
+    fn a_staged_file_is_in_place_only_once_marked() {
+        let temp = crate::temp_dir_for_test();
+        let target = temp.path().join("tides.command");
+        let stands = || std::fs::read(&target).ok();
+        write_whole(&target, b"echo first", |_| Ok(())).unwrap();
+        write_whole(&target, b"echo second", |part| {
+            assert_eq!(std::fs::read(part).unwrap(), b"echo second");
+            assert_eq!(stands().unwrap(), b"echo first", "in place before its mark");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(stands().unwrap(), b"echo second");
+        let refused = write_whole(&target, b"echo third", |_| {
+            Err(std::io::Error::other("the disk keeps no marks"))
+        });
+        assert!(refused.is_err());
+        assert_eq!(stands().unwrap(), b"echo second", "an unmarked file");
+        assert_eq!(
+            std::fs::read_dir(temp.path()).unwrap().count(),
+            1,
+            "a part was left"
+        );
+    }
+
     #[test]
     fn a_staged_file_is_in_place_only_once_whole() {
         let temp = crate::temp_dir_for_test();
         let dir = temp.path().to_path_buf();
         let target = dir.join("open").join("clip.mp4");
-        write_whole(&target, b"synthetic movie bytes").unwrap();
+        write_staged(&target, b"synthetic movie bytes").unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"synthetic movie bytes");
         let left: Vec<_> = std::fs::read_dir(target.parent().unwrap())
             .unwrap()

@@ -862,7 +862,11 @@ pub fn download(stores: Stores, handle: String, path: String, began: InSession, 
                 target
             }
         };
-        if let Err(e) = std::fs::write(&target, bytes) {
+        let saved =
+            cx.background_spawn(
+                async move { crate::stores::files::save_bytes_marked(&bytes, &target) },
+            );
+        if let Err(e) = saved.await {
             log::warn!("terminal download: {e}");
             failed(cx);
         }

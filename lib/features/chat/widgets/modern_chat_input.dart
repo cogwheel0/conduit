@@ -22,6 +22,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show composerSpeechProvider;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -1258,16 +1260,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
-  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
-  /// none, the text as shown -- a mention made before switching to it would
-  /// reach LibreChat as markup.
-  String _outgoingText() {
-    final model = ref.read(selectedModelProvider);
-    return (model != null && isLibreChatModel(model)
-            ? _controller.text
-            : _controller.toWireFormat())
-        .trim();
-  }
+  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
+  /// backend does not read it ([mentionsGoAsMarkup]).
+  String _outgoingText() =>
+      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+              ? _controller.toWireFormat()
+              : _controller.text)
+          .trim();
 
   void _sendMessage() {
     if (_startingVoice || _isTranscribing || _isRecoveringRecording) return;
@@ -1327,15 +1326,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
 
-    final wireText = _outgoingText();
-
     final post = widget.onPostDraft;
     if (post != null) {
-      unawaited(_postDraft(wireText, post));
+      // A channel is Open WebUI's, whichever model is selected.
+      unawaited(_postDraft(_controller.toWireFormat().trim(), post));
       return;
     }
 
-    widget.onSendMessage(wireText);
+    widget.onSendMessage(_outgoingText());
     _controller.clearMentions();
     _controller.clear();
     _focusNode.unfocus();
@@ -6338,6 +6336,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         return;
       }
       // Centralized permission + start
+      final speech = ref.read(composerSpeechProvider)();
       final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
         await _voiceInputService.endComposer(recording.sink);
@@ -6373,7 +6372,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             },
             onError: (Object error) async {
               run.noteFailure();
-              final saved = await recording.noteFailure(error);
+              final saved = await recording.noteFailure(error, server: speech);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;

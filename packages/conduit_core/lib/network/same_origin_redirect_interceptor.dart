@@ -88,8 +88,13 @@ RequestOptions? nextSameOriginRedirectRequest({
 /// what may is [isCredentialSafeRedirectTarget]'s to say. Only a read follows
 /// it ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
 /// never arrives. A redirect elsewhere, to a sign-in page say, is none.
-bool redirectsToHttps(Response<dynamic>? response) {
-  if (response?.statusCode == HttpStatus.seeOther) return false;
+///
+/// Nor is a 303, which says that what was sent has arrived.
+bool redirectsToHttps(Response<dynamic>? response) =>
+    response?.statusCode != HttpStatus.seeOther &&
+    _sameAddressAtHttps(response);
+
+bool _sameAddressAtHttps(Response<dynamic>? response) {
   final from = response?.requestOptions.uri;
   final to = _httpsOfItsHost(response);
   return to != null && to.path == from!.path && to.query == from.query;
@@ -152,7 +157,11 @@ abstract final class HttpsOnlyOrigins {
   /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
   /// of its own may be all the app asks a server before a file.
   static void note(Response<dynamic> response) {
-    if (redirectsToHttps(response)) {
+    // To a read, a 303 says no more than the other redirects.
+    final method = response.requestOptions.method.toUpperCase();
+    if (method == 'GET' || method == 'HEAD'
+        ? _sameAddressAtHttps(response)
+        : redirectsToHttps(response)) {
       _seen.add(response.requestOptions.uri.origin);
     }
   }

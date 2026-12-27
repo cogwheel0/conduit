@@ -329,6 +329,10 @@ final class ChatVoiceMicrophone {
   var _opening = false;
   var _cutOff = false;
 
+  /// Whether the listen opened under a reply is to go on, the reply over: it
+  /// does once its audio mode is set, and what it hears already counts.
+  var _goesOn = false;
+
   /// Whether the turn just begun still needs its audio mode, until setting it
   /// has succeeded; and the change it failed at while the call was paused,
   /// which does not try again.
@@ -518,19 +522,23 @@ final class ChatVoiceMicrophone {
     switch (_wish) {
       case MicrophoneWish.closed:
         if (_capture == _Capture.closed) return null;
-        return _capture == _Capture.listening && _call.keepsLastWords
-            ? _finish
-            : _stop;
+        final listens =
+            _capture == _Capture.listening ||
+            _capture == _Capture.bargeIn && _goesOn;
+        return listens && _call.keepsLastWords ? _finish : _stop;
       case MicrophoneWish.keepAlive:
         if (open || _capture == _Capture.ended) return _handOver;
         return _capture == _Capture.keptAlive ? null : _keepAlive;
       case MicrophoneWish.bargeIn:
         if (!open) return _restart == null ? _open : null;
         _capture = _Capture.bargeIn;
+        _goesOn = false;
         return null;
       case MicrophoneWish.listening:
         if (!open) return _restart == null ? _open : null;
-        return _capture == _Capture.listening ? null : _listenOn;
+        if (_capture == _Capture.listening) return null;
+        _goesOn = true;
+        return _listenOn;
     }
   }
 

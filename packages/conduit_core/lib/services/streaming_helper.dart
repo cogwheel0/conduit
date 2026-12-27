@@ -78,9 +78,16 @@ final _plainContentUnescape = HtmlUnescape();
 // whitespace belonging to the answer, such as the indentation of a leading
 // indented code block. That is why this deliberately does NOT share
 // stripRenderedSemanticDetails.
-final _plainWrapperDetailsPattern = RegExp(
-  r'''<details\b(?=[^>]*\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["'])[\s\S]*?</details>\n?''',
-);
+final _plainWrapperDetails = [
+  MarkupBlock(
+    RegExp(r'<details\b'),
+    hasAttributes: false,
+    holding: RegExp(
+      r'''\btype\s*=\s*["'](?:reasoning|tool_calls|code_interpreter|openai_builtin_tool)["']''',
+    ),
+    closing: RegExp(r'</details>\n?'),
+  ),
+];
 
 /// Append-only text storage for transport streams.
 ///
@@ -933,7 +940,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   String initialPlainStreamingContent(String content) {
     var plain = content;
     if (plain.contains('<details')) {
-      plain = plain.replaceAll(_plainWrapperDetailsPattern, '');
+      plain = withoutBlocks(plain, _plainWrapperDetails);
     }
     return plain.contains('&') ? _plainContentUnescape.convert(plain) : plain;
   }

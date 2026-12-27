@@ -95,7 +95,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
     // boundary synchronously. The broader cleanup below may need to await
     // attachment retirement and must not leave the departing account's
     // composer context or knowledge results visible in that interval.
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     clearKnowledgeCaches();
     // Capture the departing composer's exact state objects and upload
     // generations synchronously. Authentication can complete again before the
@@ -143,7 +143,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
       return;
     }
     ref.read(conversationSelectionProvider.notifier).cancel();
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
         .captureAttachmentOwnership();
@@ -168,7 +168,7 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   // boundary: everything the departing account owned goes now.
   ref.listen<String?>(settledActiveAccountIdProvider, (previous, next) {
     if (previous == null || previous == next) return;
-    ref.read(contextAttachmentsProvider.notifier).clear();
+    ref.read(contextAttachmentsProvider.notifier).clearEverywhere();
     clearKnowledgeCaches();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)

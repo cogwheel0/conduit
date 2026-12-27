@@ -7,8 +7,9 @@ import 'package:clock/clock.dart';
 import '../../../database/app_database.dart';
 
 /// What went wrong with a saved recording: its capture was cut short, or
-/// it was not turned into text.
-enum ComposerRecordingFailure { capture, transcription }
+/// it was not turned into text, as the server takes files at its https address
+/// only or for another reason.
+enum ComposerRecordingFailure { capture, transcription, needsHttps }
 
 /// A recording's failure, and when it was noted: a larger [noted] is newer.
 typedef ComposerRecordingFailureNote = ({

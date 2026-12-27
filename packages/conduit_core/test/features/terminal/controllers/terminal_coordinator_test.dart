@@ -105,21 +105,37 @@ void main() {
     return container;
   }
 
-  test('a shell of another page is neither opened nor ended', () async {
+  test('a shell the server lists for nobody here is neither opened nor ended, '
+      'and one of another chat is ended as such', () async {
     final container = openTerminal();
+    var live = const ['s-1'];
     when(
-      () =>
-          before.liveShells(box, sessionScopeId: any(named: 'sessionScopeId')),
-    ).thenAnswer((_) async => const [TerminalLiveShell(id: 's-1')]);
+      () => before.scopeOfShell(
+        box,
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((call) async {
+      final id = call.positionalArguments[1];
+      if (id == "another chat's") return 'chat-2';
+      return live.contains(id)
+          ? call.namedArguments[#sessionScopeId] as String
+          : null;
+    });
     when(
       () => before.endShell(
         box,
         any(),
         sessionScopeId: any(named: 'sessionScopeId'),
+        elsewhere: any(named: 'elsewhere'),
       ),
     ).thenAnswer((_) async {});
-    Future<void> end(String id) =>
-        before.endShell(box, id, sessionScopeId: any(named: 'sessionScopeId'));
+    Future<void> end(String id, {bool elsewhere = false}) => before.endShell(
+      box,
+      id,
+      sessionScopeId: any(named: 'sessionScopeId'),
+      elsewhere: elsewhere,
+    );
     await pumpEventQueue();
     final page = terminal.shellsPage!;
 
@@ -127,6 +143,8 @@ void main() {
     verifyNever(() => end(any()));
     await terminal.endShell(page, 's-1');
     verify(() => end('s-1')).called(1);
+    await terminal.endShell(page, "another chat's");
+    verify(() => end("another chat's", elsewhere: true)).called(1);
 
     // The one chosen is shown, or none; Disconnect says that this very one
     // goes on, where the server keeps it.
@@ -140,13 +158,7 @@ void main() {
       ('s-2', true, false),
       ('s-1', false, false),
     ]) {
-      List<TerminalLiveShell> live = const [TerminalLiveShell(id: 's-1')];
-      when(
-        () => before.liveShells(
-          box,
-          sessionScopeId: any(named: 'sessionScopeId'),
-        ),
-      ).thenAnswer((_) async => live);
+      live = const ['s-1'];
       final shown = terminal.openShell(page, 's-1');
       await pumpEventQueue();
       final (uri, _, channel) = opened.last;
@@ -159,7 +171,7 @@ void main() {
         channel.closeFromServer(4009);
       }
       check(await shown).equals(keeps);
-      live = [TerminalLiveShell(id: runs)];
+      live = [runs];
       terminal.screen.clear();
       await terminal.disconnect();
       check(terminal.screen.written.toString().contains('[Still running]'))

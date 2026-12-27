@@ -1,12 +1,17 @@
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../composer/draft_boxes.dart';
 import '../models/chat_context_attachment.dart';
 import '../services/url_context.dart';
 
-class ContextAttachmentsNotifier extends Notifier<List<ChatContextAttachment>> {
+/// The web pages, notes and knowledge of the message box, for the chat it shows
+/// ([DraftBox]).
+class ContextAttachmentsNotifier extends DraftBox<ChatContextAttachment> {
+  ContextAttachmentsNotifier({super.followsChats});
+
   @override
-  List<ChatContextAttachment> build() => const [];
+  bool get goWithHermes => false;
 
   void add(ChatContextAttachment attachment) {
     state = [...state, attachment];
@@ -131,15 +136,10 @@ class ContextAttachmentsNotifier extends Notifier<List<ChatContextAttachment>> {
     state = const [];
   }
 
-  /// Removes [taken], the entries a message took, matched by identity:
+  /// Removes [taken], the entries a message took, whichever chat is open by now:
   /// entries attached since stay.
-  void removeTaken(List<ChatContextAttachment> taken) {
-    final kept = [
-      for (final item in state)
-        if (!taken.any((t) => identical(t, item))) item,
-    ];
-    if (kept.length != state.length) state = kept;
-  }
+  void removeTaken(List<ChatContextAttachment> taken) =>
+      releaseIdentical(taken);
 }
 
 final contextAttachmentsProvider =
