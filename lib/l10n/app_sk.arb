@@ -8175,5 +8175,6 @@
   "earlierMessagesMessage": "{model} beží na serveri {server}. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo.",
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
-  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite."
+  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
+  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
 }

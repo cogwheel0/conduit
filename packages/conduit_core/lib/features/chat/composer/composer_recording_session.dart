@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/capture_ports.dart';
 
@@ -108,14 +110,15 @@ class ComposerRecordingSession {
     if (_closing != null) await _background?.stopVoiceLease(id);
   }
 
-  Future<bool> noteFailure(Object error) async {
+  /// [server] wrote the recording down, where one did.
+  Future<bool> noteFailure(Object error, {ServerSpeechProvider? server}) async {
     await stopped;
     if ((writer?.savedBytes ?? 0) == 0) return false;
     owner.store?.recordings.noteFailure(
       id,
       error is NativeSttException && error.code == 'AUDIO_PRESERVATION_FAILED'
           ? ComposerRecordingFailure.capture
-          : ComposerRecordingFailure.transcription,
+          : _failureAt(server, error),
     );
     return true;
   }
@@ -148,6 +151,16 @@ class ComposerRecordingSession {
     }
   }
 }
+
+/// Why [server] did not write a recording down. That it takes files at https
+/// only sends the user to the accounts' addresses, where nothing but an Open
+/// WebUI server's is.
+ComposerRecordingFailure _failureAt(
+  ServerSpeechProvider? server,
+  Object error,
+) => server?.source == ServerSpeechSource.openWebUi && failedForHttps(error)
+    ? ComposerRecordingFailure.needsHttps
+    : ComposerRecordingFailure.transcription;
 
 /// Recovery always reads the original draft. Recheck ownership after disk I/O
 /// before handing any audio to a recognizer, and again before inserting text.
@@ -184,9 +197,9 @@ Future<void> transcribeComposerRecording({
       insert(text.trim());
       store.clearFailure(id);
     }
-  } catch (_) {
+  } catch (error) {
     if (current()) {
-      store.noteFailure(id, ComposerRecordingFailure.transcription);
+      store.noteFailure(id, _failureAt(server, error));
     }
   }
 }

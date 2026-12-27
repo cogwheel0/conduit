@@ -22,6 +22,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -6340,6 +6341,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         return;
       }
       // Centralized permission + start
+      final speech = ref.read(composerSpeechProvider)();
       final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
         await _voiceInputService.endComposer(recording.sink);
@@ -6375,7 +6377,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             },
             onError: (Object error) async {
               run.noteFailure();
-              final saved = await recording.noteFailure(error);
+              final saved = await recording.noteFailure(error, server: speech);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;
