@@ -1042,10 +1042,9 @@ pub struct ComposerStore {
     temporary: bool,
     aside: Option<aside::Aside>,
     outside: Option<aside::Outside>,
-    /// What the stored draft holds is not known: its read failed. This
-    /// composer then writes no draft at all (not while open, not on
-    /// leaving): the stored draft stays as it was, and a chat opened again
-    /// reads it afresh.
+    /// What the stored draft holds is not known: its read failed. Nothing is
+    /// written over it meanwhile. It is read again ([`Self::read_again`]), and
+    /// what was typed until then goes below it.
     draft_unknown: bool,
     /// The draft read still on its way (its number), until it lands or
     /// fails: the composer takes no input and sends nothing until then.
@@ -4738,6 +4737,7 @@ impl ComposerStore {
     /// follows it, and its list is read again under the new id (the daemon
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        self.owed.rekey(from, to);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4759,7 +4759,6 @@ impl ComposerStore {
             chat_id: Some(to.to_string()),
             folder_id: draft.folder_id.clone(),
         };
-        self.owed.rekey(draft, moved.clone());
         self.draft = Some(moved);
         self.follow_moved_queries(from, to);
         if self.channel.is_none() {
@@ -4881,17 +4880,20 @@ impl ComposerStore {
         if same {
             return;
         }
+        let outside = self.from_outside();
         self.leave_outside(text, cx);
-        // Left while its read is on its way, or unknown: nothing is
-        // written, and the stored draft stays as it was (what was typed
-        // then is not kept).
+        // Left while its read is on its way: the stored draft stays as it was
+        // (the field took no typing).
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
             && self.may_store(text)
             && text != self.draft_saved
-            && !self.draft_unknown
         {
-            self.save_now(&old, text, cx);
+            if !self.draft_unknown {
+                self.save_now(&old, text, cx);
+            } else if !outside {
+                self.save_below(old, text, cx);
+            }
         }
         self._draft = None;
         self._draft_read = None;
@@ -4961,6 +4963,7 @@ impl ComposerStore {
                         (_, Err(e)) => {
                             log::warn!("drafts.get: {e}");
                             s.draft_unknown = true;
+                            s.read_again(cx);
                         }
                         // Read for a composition started over since (shared
                         // text started fresh): it lands nowhere, and the
@@ -5018,7 +5021,9 @@ impl ComposerStore {
     /// chat's, for [`Self::put_draft_back`].
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Option<(DraftKey, String)> {
         self._draft = None;
-        self._draft_read = None;
+        if !self.draft_unknown {
+            self._draft_read = None;
+        }
         self.end_draft_read(cx);
         let stored = std::mem::take(&mut self.draft_saved);
         // Unknown, the stored draft is left as it is: never cleared unseen.

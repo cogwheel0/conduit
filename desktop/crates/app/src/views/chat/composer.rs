@@ -475,10 +475,21 @@ impl ChatComposer {
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
-                        if this.text(cx).is_empty() {
+                        let typed = this.text(cx);
+                        if typed.is_empty() {
                             this.set_text(text, window, cx);
-                        } else {
+                        } else if typed.trim().is_empty() {
                             this.restore_with(text, &[], window, cx);
+                            this.text_changed(cx);
+                        } else {
+                            // Someone may be typing: the caret stays with it.
+                            let state = this.input.read(cx);
+                            let after = state.value().len() - state.cursor();
+                            this.restore_with(text, &[], window, cx);
+                            this.input.update(cx, |s, cx| {
+                                let caret = s.value().len() - after;
+                                s.set_selected_range(caret..caret, cx);
+                            });
                             this.text_changed(cx);
                         }
                     }

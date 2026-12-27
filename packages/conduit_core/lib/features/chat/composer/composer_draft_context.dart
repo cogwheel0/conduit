@@ -7,6 +7,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -154,6 +156,44 @@ ComposerDraftContext resolveComposerDraftContext(
   );
 }
 
+/// Where a host whose windows each show a model of their own keeps a new chat's
+/// draft in [folderId]: in one place, whatever model that is.
+ComposerDraftContext newChatDraftOfAnyModel(
+  ComposerDraftRead read, {
+  required String? folderId,
+}) {
+  final database = _newChatDatabase(
+    read,
+    hermes: false,
+    onDevice: () => _accountsSettled(read),
+  );
+  return (
+    owner: _accountDraftOwner(read),
+    scope: 'new:${folderId ?? ''}',
+    chatId: '',
+    store: database == null
+        ? null
+        : read(_composerDraftStoreProvider(database)),
+    temporary: false,
+  );
+}
+
+/// Moves what was kept apart for new chats of Hermes models into [draft]
+/// ([newChatDraftOfAnyModel]), below what is there: what its own database has,
+/// and only while [atWrite] doesn't throw. Another database's stays there, as
+/// its other new chats' drafts do.
+Future<void> bringHermesNewChatDrafts(
+  ComposerDraftContext draft, {
+  required void Function() atWrite,
+}) async {
+  final folder = draft.scope.substring('new'.length);
+  await draft.store?.bring(
+    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    to: draft.scope,
+    atWrite: atWrite,
+  );
+}
+
 String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';
 
 bool _isDirect(ComposerDraftRead read, Model? model) =>
@@ -239,5 +279,14 @@ final newChatDraftStoresProvider = Provider<Object>(
     _accountsSettled(ref.watch),
     _accountDraftOwner(ref.watch),
     ref.watch(hermesConnectionsProvider),
+    _directIsSelected(ref),
   ),
 );
+
+bool _directIsSelected(Ref ref) {
+  final model = ref.watch(selectedModelProvider);
+  if (model == null || !isLocallyMintedDirectModel(model)) return false;
+  // The registry of Direct models changes without a word: discovery tells.
+  ref.watch(directModelDiscoveryProvider);
+  return _isDirect(ref.watch, model);
+}
