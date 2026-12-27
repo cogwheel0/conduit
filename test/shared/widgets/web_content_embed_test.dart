@@ -1182,7 +1182,11 @@ Widget _buildServerHarness(
 }) {
   return ProviderScope(
     overrides: [
-      apiServiceProvider.overrideWith((ref) => ref.watch(_activeApi)),
+      // The client has its account's session first, as in the app.
+      apiServiceProvider.overrideWith(
+        (ref) =>
+            ref.watch(_activeApi)?..updateAuthToken(ref.watch(_activeToken)),
+      ),
       authTokenProvider3.overrideWith((ref) => ref.watch(_activeToken)),
       openWebUiAccountAvailableProvider.overrideWith(
         (ref) => ref.watch(_activeApi) != null,

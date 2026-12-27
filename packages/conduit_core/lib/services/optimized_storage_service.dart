@@ -40,6 +40,7 @@ export 'optimized_storage_exceptions.dart';
 part 'optimized_storage_account_facts.dart';
 part 'optimized_storage_address_move.dart';
 part 'optimized_storage_cache.dart';
+part 'optimized_storage_live_session.dart';
 part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
 
@@ -394,6 +395,9 @@ class OptimizedStorageService {
   bool _serverConfigsReadSuppressed = false;
   bool _activeServerIdReadSuppressed = false;
 
+  /// Whose the live session was when it was last read, by its digest.
+  ({String session, String? account})? _liveSessionOwner;
+
   /// The account a failed park could not put back live: its session is only
   /// in its vault, and its live slots are empty. Until the session is taken
   /// up or dropped, or the account is moved away from, a stash of the account
@@ -547,6 +551,10 @@ class OptimizedStorageService {
     () => _readOwnedLiveTokenUnlocked(scope: 'storage/optimized/auth-token'),
   );
 
+  /// The account in use when [getAuthTokenStrict] gave out [token], which is
+  /// its session. Null when it gave out another one since.
+  String? accountOfLiveToken(String token) => _liveOwnerOf(token);
+
   /// A switch or park can run before bootstrap reads the token. Check the
   /// same ownership evidence before moving that live slot into a vault.
   /// Called with the auth lock held and the server config lock free.
@@ -567,28 +575,14 @@ class OptimizedStorageService {
         configs: configs,
         rawActiveServerId: _readActiveServerIdState().rawServerId,
       );
-      if (!_tokenOwnerConflicts(token, active, configs)) return token;
+      if (!_tokenOwnerConflicts(token, active, configs)) {
+        _liveSessionOwner = (session: _sessionDigest(token), account: active);
+        return token;
+      }
       _sessionLeftInVaultFor = active;
       await _deleteAuthTokenUnlocked();
       return null;
     });
-  }
-
-  bool _tokenOwnerConflicts(
-    String token,
-    String? active,
-    List<ServerConfig> configs,
-  ) {
-    const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
-    bool matches(String id) => openWebUiAccountOwnerMarkerMatchesToken(
-      marker: markers.read(id),
-      token: token,
-    );
-    final foreign = configs.where((config) => config.id != active);
-    return foreign.any((config) => config.isActive) ||
-        (active != null &&
-            !matches(active) &&
-            foreign.any((config) => matches(config.id)));
   }
 
   Future<String?> _getAuthTokenStrictUnlocked({
