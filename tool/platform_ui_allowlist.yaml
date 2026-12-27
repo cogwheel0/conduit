@@ -1305,12 +1305,6 @@ exceptions:
     reason: "Existing use awaiting migration to the platform UI seam"
     removal: platform-ui-migration
   - path: lib/shared/services/enhanced_accessibility_service.dart
-    symbol: "IconButton"
-    count: 1
-    owner: shared-widgets
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
-  - path: lib/shared/services/enhanced_accessibility_service.dart
     symbol: "SwitchListTile"
     count: 1
     owner: shared-widgets

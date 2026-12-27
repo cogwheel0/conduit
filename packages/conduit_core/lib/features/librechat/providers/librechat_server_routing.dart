@@ -1,7 +1,10 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show libreChatRepliesRunProvider, stopLibreChatRunsOnProvider;
+    show
+        endStoppedLibreChatRunsOnProvider,
+        libreChatRepliesRunProvider,
+        stopLibreChatRunsOnProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
@@ -94,13 +97,14 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   }
   final now = container.read(libreChatRegistryProvider).value ?? registry;
   var outcome = LibreChatRoutingOutcome.saved;
+  var affected = const <String>[];
   bool mayWrite(LibreChatRegistry current) {
     // Another server at this host and port loses its connection too when the
     // router ends every direct one there.
     final ending = container
         .read(tailscaleRouterProvider)
         .directConnectionsEndedBy(onceSaved());
-    final affected = [
+    affected = [
       for (final account in current.accounts)
         if (account.server.baseUrl == server.baseUrl ||
             ending.any(account.server.owns))
@@ -127,6 +131,9 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
     await container
         .read(libreChatRegistryProvider.notifier)
         .setRouting(server.baseUrl, routing, mayWrite: mayWrite);
+    if (outcome == LibreChatRoutingOutcome.saved && stopReplies) {
+      container.read(endStoppedLibreChatRunsOnProvider)(affected);
+    }
   }
   return outcome;
 }

@@ -103,6 +103,7 @@ void main() {
       db: db,
       locks: locks,
       clock: const SystemSyncClock(),
+      goneOnce: {},
     ).run(ReconcileReason.manualRefresh);
   }
 

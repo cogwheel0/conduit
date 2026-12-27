@@ -3400,6 +3400,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   ),
                 Semantics(
                   button: true,
+                  selected: isSelected,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
@@ -4327,6 +4328,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               icon: icon,
               label: label,
               isActive: webSearchEnabled,
+              toggled: webSearchEnabled,
               dense: true,
               onTap: widget.enabled && !_isRecording ? handleTap : null,
             ),
@@ -4349,6 +4351,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               icon: icon,
               label: label,
               isActive: imageGenEnabled,
+              toggled: imageGenEnabled,
               dense: true,
               onTap: widget.enabled && !_isRecording ? handleTap : null,
             ),
@@ -4369,6 +4372,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               icon: icon,
               label: pill.name,
               isActive: isSelected,
+              toggled: isSelected,
               dense: true,
               onTap: widget.enabled && !_isRecording ? handleTap : null,
               iconUrl: pill.iconUrl,
@@ -4399,6 +4403,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               icon: icon,
               label: pill.name,
               isActive: isSelected,
+              toggled: isSelected,
               dense: true,
               onTap: widget.enabled && !_isRecording ? handleTap : null,
             ),
@@ -4430,6 +4435,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           iconColor: blockReason != null ? context.conduitTheme.warning : null,
           label: l10n.codeInterpreter,
           isActive: blockReason == null,
+          toggled: true,
           dense: true,
           semanticsHint: blockReason,
           onTap: !widget.enabled || _isRecording
@@ -5689,6 +5695,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
+  /// [isActive] is the look alone; an on/off choice says its state in
+  /// [toggled].
   Widget _buildPillButton({
     Key? key,
     required IconData icon,
@@ -5700,6 +5708,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool haptic = true,
     Color? iconColor,
     String? semanticsHint,
+    bool? toggled,
     bool menuArrow = false,
   }) {
     final bool enabled = onTap != null;
@@ -5724,6 +5733,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       key: key,
       button: true,
       enabled: enabled,
+      toggled: toggled,
       hint: semanticsHint,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

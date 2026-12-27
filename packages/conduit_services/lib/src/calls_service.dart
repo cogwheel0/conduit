@@ -20,6 +20,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'chat_speech.dart';
 import 'event_bus.dart';
 import 'speech_service.dart';
 import 'turns_service.dart';
@@ -138,16 +139,18 @@ final class CallsService {
       _publish(CallState(call: call));
       rethrow;
     }
-    // The call owns the speaker from here on: a reading stops. Not before, as
-    // a start that is refused, or asked about first, leaves it alone.
-    hold.onClosed = () => _ended(call);
-    if (wanted()) await _stopReading();
     if (!wanted()) {
-      // Ended while the chat opened, or the reading stopped.
+      // Ended while the chat opened.
       hold.release();
       return _state;
     }
     _hold = hold;
+    hold.onClosed = () => _ended(call);
+    // The call owns the speaker from here on: a reading stops. Not before, as
+    // a start that is refused, or asked about first, leaves it alone.
+    await _stopReading();
+    // Ended meanwhile: its end let the chat go.
+    if (!wanted()) return _state;
     final scope = hold.scope.container;
     final controller = scope.read(chatVoiceModeControllerProvider.notifier);
     _controller = controller;
@@ -172,6 +175,11 @@ final class CallsService {
           (_, _) => _follow(call, scope.read(chatVoiceModeControllerProvider)),
         ),
       );
+    // Its answers are said by the server of the model it talks to.
+    _watches.add(
+      scope.listen(selectedModelProvider, (_, _) => unawaited(_speakAs(call))),
+    );
+    unawaited(_speakAs(call));
     unawaited(
       controller
           .start(
@@ -194,6 +202,23 @@ final class CallsService {
           ),
     );
     return _state;
+  }
+
+  /// Has the call's answers said by the backend of its scope's model, and
+  /// until that is known by this Mac: never by that of a chat read aloud
+  /// before, or of the model selected in the app.
+  Future<void> _speakAs(int call) async {
+    final scope = _hold?.scope;
+    if (call != _call || scope == null || scope.isDisposed) return;
+    final model = scope.container.read(selectedModelProvider);
+    _speech?.sayCallBy(null);
+    final speech = await speechOfModel(_container, model);
+    if (call != _call || !identical(scope, _hold?.scope) || scope.isDisposed) {
+      return;
+    }
+    if (identical(scope.container.read(selectedModelProvider), model)) {
+      _speech?.sayCallBy(speech);
+    }
   }
 
   Future<void> _stopReading() async {
@@ -233,7 +258,8 @@ final class CallsService {
     final controller = _controller;
     final call = _call;
     if (controller == null) {
-      if (_active) _publish(_state.copyWith(phase: CallPhase.ended));
+      // Not begun yet: a chat it holds already is let go at once.
+      if (_active) _ended(call);
       return _state;
     }
     try {
@@ -429,6 +455,7 @@ final class CallsService {
     _controller = null;
     final hold = _hold;
     _hold = null;
+    _speech?.callEnded();
     final chatId = hold?.chatId ?? _state.chatId;
     hold?.release();
     final audio = _audio;

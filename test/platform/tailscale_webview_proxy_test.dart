@@ -453,7 +453,7 @@ void main() {
     (TailscaleRouter, List<List<String>>) embeds({
       bool takesRules = true,
       WebViewRules? takes,
-      Future<bool> Function()? apply,
+      Future<bool?> Function()? apply,
     }) {
       final router = TailscaleRouter()
         ..updateState(
@@ -575,6 +575,103 @@ void main() {
       }
     });
 
+    group('right after a start, when the switch is read as off,', () {
+      /// Whether an embed opens when [first] answers the rule the app asks for
+      /// before it knows the switch, [late] only once the switch is read, and
+      /// [then] answers each one after it, which takes a rule back.
+      bool? opens(
+        Future<bool?> Function() first,
+        Future<bool?> Function() then, {
+        bool late = false,
+        WebViewRules takes = WebViewRules.everyHost,
+      }) => fakeAsync((time) {
+        final answers = [first, then];
+        final held = Completer<void>();
+        final (router, rules) = embeds(
+          takes: takes,
+          apply: () async {
+            final answer = answers.length > 1
+                ? answers.removeAt(0)
+                : answers.single;
+            if (late && answers.length == 1 && !held.isCompleted) {
+              await held.future;
+            }
+            return answer();
+          },
+        );
+        router.updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+          configLoaded: false,
+        );
+        final sync = TailscaleWebViewGate.debugEmbedRule!.sync..request(router);
+        time.flushMicrotasks();
+        expect(rules.single, contains('*.ts.net'));
+        router.updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+        sync.request(router);
+        held.complete();
+        time.flushMicrotasks();
+        final own = ask(time);
+        time.elapse(kTailscaleNodeWait * 3);
+        return own();
+      });
+
+      Future<bool?> yes() async => true;
+      Future<bool?> no() async => false;
+      Future<bool?> unknown() async => null;
+      Future<bool?> never() => Completer<bool>().future;
+
+      test('a rule that was refused holds nothing shut', () {
+        for (final then in [no, unknown, never]) {
+          for (final late in [false, true]) {
+            expect(opens(no, then, late: late), isTrue, reason: '$late');
+          }
+        }
+      });
+
+      test('one that is refused while an embed waits for it holds nothing '
+          'shut', () {
+        for (final (first, mayLoad) in [(false, true), (null, false)]) {
+          for (final then in [no, unknown, never]) {
+            fakeAsync((time) {
+              final refusal = Completer<bool?>();
+              final answers = [() => refusal.future, then];
+              final (router, rules) = embeds(
+                takes: WebViewRules.everyHost,
+                apply: () => answers.length > 1
+                    ? answers.removeAt(0)()
+                    : answers.single(),
+              );
+              void read({required bool switchRead}) => router.updateState(
+                config: const TailscaleConfig(),
+                status: const TailscaleStatus(),
+                configLoaded: switchRead,
+              );
+              read(switchRead: false);
+              final own = ask(time);
+              expect(rules, hasLength(1));
+              read(switchRead: true);
+              time.flushMicrotasks();
+              expect(own(), isNull);
+              refusal.complete(first);
+              time.elapse(kTailscaleNodeWait * 3);
+              expect(own(), mayLoad, reason: 'first answered $first');
+            });
+          }
+        }
+      });
+
+      test('one that was set, or may be, does until it is taken back', () {
+        for (final first in [yes, unknown, never]) {
+          expect(opens(first, no), isFalse);
+          expect(opens(first, yes), isTrue);
+        }
+      });
+    });
+
     test('stays shut while an earlier rule may still be in force, until it '
         'is known to be gone', () {
       fakeAsync((time) {
@@ -584,6 +681,14 @@ void main() {
         expect(ask(time)(), isTrue);
 
         works = false;
+        // Another rule that is refused leaves the one before it.
+        router.setServerOverrides(const [
+          (
+            url: 'https://nas.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+        ]);
+        expect(ask(time)(), isFalse);
         router.setServerOverrides(const []);
         expect(ask(time)(), isFalse);
 

@@ -58,7 +58,7 @@ use conduit_protocol::{
     ComposerMentionDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn, Event, ForkChat,
     McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd,
     QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef,
-    RateTurn, RatingDetailsDto, RegenerateTurn, RetryQueuedResult, SendTurn, SendTurnAccepted,
+    RateTurn, RatingDetailsDto, RegenerateTurn, RetryQueuedResult, SendTurnAccepted,
     ServerWrittenRowDto, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
 };
 use gpui_kit::{
@@ -77,6 +77,7 @@ mod earlier;
 mod message_actions;
 mod queue_read;
 mod queued_state;
+mod sending;
 pub use answer_group::{AnswerGroup, hover_moves};
 pub use earlier::EarlierMessages;
 pub use queued_state::QueuedState;
@@ -300,6 +301,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         embeds: None,
         changed_files: None,
         made_artifacts: None,
+        made_items: None,
         hermes_error: None,
         group: None,
     }
@@ -318,9 +320,10 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
-            false
-        }
+        MessageBlockKind::Sources
+        | MessageBlockKind::FollowUps
+        | MessageBlockKind::MadeItems
+        | MessageBlockKind::Unknown => false,
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -340,7 +343,12 @@ pub fn shows(block: &MessageBlockDto) -> bool {
 pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
     blocks
         .iter()
-        .filter(|b| b.kind != MessageBlockKind::Unknown)
+        .filter(|b| {
+            !matches!(
+                b.kind,
+                MessageBlockKind::MadeItems | MessageBlockKind::Unknown
+            )
+        })
         .cloned()
         .collect()
 }
@@ -629,6 +637,8 @@ pub enum ChatStoreEvent {
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
+    /// A page or an app in an answer was opened, and grows from here down.
+    EmbedOpened,
     /// An answer this chat waited for completed, with its final text, as
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.
@@ -865,6 +875,7 @@ pub struct ChatStore {
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
     awaiting: bool,
+    sent: sending::Sent,
     /// The answers this chat waits for (sent or run again from here, or
     /// seen starting): the one that then completes is told once
     /// ([`ChatStoreEvent::AnswerFinished`]).
@@ -1048,6 +1059,7 @@ impl ChatStore {
             live: None,
             pending: None,
             awaiting: false,
+            sent: Default::default(),
             expected: Default::default(),
             stop_requested: false,
             artifacts_told: HashMap::new(),
@@ -2372,7 +2384,8 @@ impl ChatStore {
         let cut = pending_shown
             .and_then(|p| p.replaces.as_ref())
             .and_then(|id| messages.iter().position(|m| &m.id == id))
-            .unwrap_or(messages.len());
+            .unwrap_or(messages.len())
+            .min(self.unnamed_from());
         let hidden = cut.saturating_sub(self.window);
         let mut rows = Vec::with_capacity(cut - hidden + 2);
         // The overlay takes the place of the stored row with its own id (the
@@ -3114,16 +3127,6 @@ impl ChatStore {
         self.awaiting && !self.live.as_ref().is_some_and(LiveTurn::streaming)
     }
 
-    /// `turns.send` or `turns.edit` came back: the waiting row gives way to
-    /// the turn's overlay (or to nothing, if it was refused). A Stop
-    /// pressed while it was on its way goes out now.
-    fn answered(&mut self, accepted: bool, cx: &mut Context<Self>) {
-        self.awaiting = false;
-        if std::mem::take(&mut self.stop_requested) && accepted {
-            self.stop(cx);
-        }
-    }
-
     /// Another user's chat, reached through a folder shared with this
     /// account: it can be read but not answered, branched or rated.
     pub fn read_only(&self) -> bool {
@@ -3462,48 +3465,6 @@ impl ChatStore {
         });
     }
 
-    /// Sends a message in this chat. The message shows at once; the task
-    /// resolves with the daemon's answer (the composer restores its text
-    /// on an error).
-    pub fn send(
-        &mut self,
-        mut turn: SendTurn,
-        pending: PendingMessage,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<SendTurnAccepted, RpcError>> {
-        turn.chat_id = Some(self.chat_id.clone());
-        self.pending = Some(pending.clone());
-        self.awaiting = true;
-        self.rebuild(cx);
-        let call = self.rpc.call::<methods::TurnsSend>(&turn);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match &result {
-                Ok(accepted) => {
-                    s.pending = Some(PendingMessage {
-                        message_id: Some(accepted.user_message_id.clone()),
-                        ..pending
-                    });
-                    s.expect_answer(&accepted.assistant_message_id, None);
-                    s.answered(true, cx);
-                    s.rebuild(cx);
-                }
-                Err(e) => {
-                    s.pending = None;
-                    s.answered(false, cx);
-                    // A refusal that names a file is the composer's to say,
-                    // on that file's chip, and one to be asked about is the
-                    // window's to ask; the sender says it otherwise.
-                    if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none() {
-                        s.failed(ChatAction::Send, e, cx);
-                    }
-                    s.rebuild(cx);
-                }
-            });
-            result
-        })
-    }
-
     /// `turns.stop`. Before the daemon has taken the turn there is nothing
     /// to stop yet: it goes out once it has ([`Self::answered`]).
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -3772,25 +3733,17 @@ impl ChatStore {
             replaces: Some(message_id.to_string()),
             ..PendingMessage::new(text)
         };
-        self.pending = Some(pending.clone());
-        self.awaiting = true;
-        self.rebuild(cx);
+        let sent = self.send_begins(pending.clone(), cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 match result {
                     Ok(accepted) => {
                         s.end_question_edit(&edited, cx);
-                        s.pending = Some(PendingMessage {
-                            message_id: Some(accepted.user_message_id.clone()),
-                            ..pending
-                        });
-                        s.expect_answer(&accepted.assistant_message_id, None);
-                        s.answered(true, cx);
+                        s.send_named(sent, pending, &accepted, cx);
                     }
                     Err(e) => {
-                        s.pending = None;
-                        s.answered(false, cx);
+                        s.send_refused(sent, cx);
                         s.failed(ChatAction::Edit, &e, cx);
                     }
                 }
@@ -4570,6 +4523,7 @@ mod tests {
             server_rows: vec![],
             answer_parts: None,
             regenerate_from: None,
+            time_line_ms: None,
             server_written: None,
             hidden: false,
         }
@@ -6783,6 +6737,7 @@ mod tests {
     mod queue_read;
     mod queued_comparison;
     mod queued_effort;
+    mod sent_once;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

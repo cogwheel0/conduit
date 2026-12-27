@@ -17,7 +17,8 @@ fn refusal(code: &str, args: &[(&str, &str)]) -> conduit_daemon::RpcError {
 }
 
 /// Each refusal with the words the window should say. The bench's list
-/// names `k` Kestrel; `owl` is not listed, so it goes by its id.
+/// names `k` Kestrel; `owl` is not listed, and called what it was as it was
+/// chosen.
 fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
     let compare = |reason: &str, models: &str| {
         refusal("invalidParams", &[("reason", reason), ("models", models)])
@@ -41,11 +42,11 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
         ),
         (
             compare("modelUnavailable", r#"["owl"]"#),
-            l10n.chat_compare_error_model_unavailable("owl", 1),
+            l10n.chat_compare_error_model_unavailable("Owl", 1),
         ),
         (
             compare("visionUnsupported", r#"["k","owl"]"#),
-            l10n.chat_compare_error_vision("Kestrel and owl", 2),
+            l10n.chat_compare_error_vision("Kestrel and Owl", 2),
         ),
         // An id may hold a comma.
         (

@@ -156,27 +156,32 @@ void main() {
     );
   });
 
-  test('an upload for another account than the one in use is refused, '
-      'unread', () async {
-    build();
-    var read = false;
-    final answer = await routes.handle(
-      ByteRequest(
-        method: 'POST',
-        url: Uri.parse(ConduitHttpRoutes.upload.substring(1)),
-        headers: const <String, String>{
-          'x-conduit-filename': 'tide-notes.txt',
-          'x-conduit-account': 'account-b',
-        },
-        read: () {
-          read = true;
-          return Stream<List<int>>.value(utf8.encode('Low tide at dusk.'));
-        },
-      ),
-    )!;
-    expectProblem(answer, 401, ConduitErrorCodes.sessionExpired);
-    expect(read, isFalse);
-  });
+  for (final path in [
+    ConduitHttpRoutes.upload,
+    '${ConduitHttpRoutes.transcribe}?note=true&engine=server',
+  ]) {
+    test('$path for another account than the one in use is refused, '
+        'unread', () async {
+      build();
+      var read = false;
+      final answer = await routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(path.substring(1)),
+          headers: const <String, String>{
+            'x-conduit-filename': 'tide-notes.txt',
+            'x-conduit-account': 'account-b',
+          },
+          read: () {
+            read = true;
+            return Stream<List<int>>.value(utf8.encode('Low tide at dusk.'));
+          },
+        ),
+      )!;
+      expectProblem(answer, 401, ConduitErrorCodes.sessionExpired);
+      expect(read, isFalse);
+    });
+  }
 
   test('a file for Hermes is refused, unread, where no gateway takes '
       'files, and past the Hermes limit by its length alone', () async {

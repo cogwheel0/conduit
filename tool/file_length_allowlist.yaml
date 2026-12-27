@@ -30,7 +30,7 @@ files:
   desktop/crates/app/src/views/chat/blocks.rs: 2261
   desktop/crates/app/src/views/chat/composer.rs: 7442
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
-  desktop/crates/app/src/views/chat/rows.rs: 4392
+  desktop/crates/app/src/views/chat/rows.rs: 4307
   desktop/crates/app/src/views/chat/transcript.rs: 5172
   desktop/crates/app/src/views/chat_pane.rs: 10432
   desktop/crates/app/src/views/direct/form.rs: 1842
@@ -45,8 +45,7 @@ files:
   desktop/crates/app/src/views/settings/account_security.rs: 1816
   desktop/crates/app/src/views/settings/connection_editor.rs: 1989
   desktop/crates/app/src/views/settings/hermes_agent.rs: 1774
-  desktop/crates/app/src/views/settings/server_sheet.rs: 2075
-  desktop/crates/app/src/views/sheet.rs: 1530
+  desktop/crates/app/src/views/settings/server_sheet.rs: 1699
   desktop/crates/app/src/views/sidebar.rs: 10753
   desktop/crates/app/src/views/sidebar_model.rs: 3530
   desktop/crates/app/src/views/tasks/editor.rs: 2169
@@ -119,7 +118,6 @@ files:
   packages/conduit_core/lib/services/settings_service.dart: 2017
   packages/conduit_core/lib/services/socket_service.dart: 2538
   packages/conduit_core/lib/services/streaming_helper.dart: 5492
-  packages/conduit_core/lib/sync/sync_engine.dart: 1567
   packages/conduit_core/test/database/daos/chats_dao_outbox_test.dart: 2149
   packages/conduit_core/test/database/daos/chats_dao_test.dart: 1682
   packages/conduit_core/test/database/daos/outbox_dao_test.dart: 1643

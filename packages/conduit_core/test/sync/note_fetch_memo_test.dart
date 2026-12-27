@@ -91,6 +91,49 @@ void main() {
     });
   }
 
+  test('a batch of one moment is confirmed however large', () {
+    const count = 20000;
+    for (var cycle = 0; cycle < 2; cycle++) {
+      for (var i = 0; i < count; i++) {
+        memo.recordFetched('n$i', _t);
+      }
+      elapsedMs += 60000;
+    }
+    check([
+      for (var i = 0; i < count; i++)
+        if (!memo.isConfirmed('n$i', _t)) i,
+    ]).isEmpty();
+  });
+
+  test('of a batch with no room for all, those that fit are left', () async {
+    memo = PullFetchMemo(elapsedMs: () => elapsedMs, maxEntries: 5);
+    for (var i = 0; i < 8; i++) {
+      seed('n$i');
+    }
+    check(await cycle()).length.equals(8);
+    check(await cycle()).length.equals(8);
+    check(await cycle()).length.equals(3);
+    check(await cycle()).length.equals(3);
+  });
+
+  test('what no pull lists any more takes no room', () async {
+    memo = PullFetchMemo(elapsedMs: () => elapsedMs, maxEntries: 5);
+    for (var i = 0; i < 5; i++) {
+      seed('old$i');
+    }
+    await cycle();
+    await cycle();
+    // A minute later: the old ones are past the overlap.
+    const later = _t + 60 * 1000000000;
+    for (var i = 0; i < 5; i++) {
+      seed('new$i', updatedAt: later);
+    }
+    check(await cycle()).length.isGreaterOrEqual(5);
+    check(await cycle()).length.equals(5);
+    check(await cycle()).length.equals(5);
+    check(await cycle()).isEmpty();
+  });
+
   test('two cycles close together do not confirm a note', () async {
     seed('n');
     await cycle();

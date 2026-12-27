@@ -456,6 +456,10 @@ fn dictation_that_stops_says_why(cx: &mut gpui_kit::TestAppContext) {
     let held = daemon.hold::<methods::DictationStatus>();
     press(vcx);
     assert!(said(&stores, vcx).is_empty(), "the failed save stayed");
+    // Only the note's own server is asked for, whatever model is selected.
+    for asked in daemon.calls::<methods::DictationStatus>() {
+        assert_eq!(asked["note"], true);
+    }
 
     // So is that nothing was heard, which hides no failure of this run.
     vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));

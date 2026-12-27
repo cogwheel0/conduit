@@ -736,6 +736,14 @@ class NoteAttachmentsController {
         files.any((file) => file is Map && file['itemId'] == item.id);
   }
 
+  /// Whether the note [item] is for now, the copy that is left of its own, is
+  /// still there.
+  Future<bool> _isInCopy(PendingNoteAudioUpload item) async {
+    final notes = _container.read(appDatabaseProvider)?.notesDao;
+    final row = await notes?.getNote(await notes.noteOfRecording(item.noteId));
+    return row != null && !row.deleted;
+  }
+
   Future<void> _removePending(String id) async {
     // One that began while the user was asked goes on: cut off, it could
     // leave the recording on the server.
@@ -784,15 +792,22 @@ class NoteAttachmentsController {
       // Once the server owns the bytes, deleting only this local retry record
       // would misleadingly leave a private orphan on the server. Keep it
       // available for the idempotent attach retry instead.
-      if (current.serverFileId != null) {
+      final bool uploaded = current.serverFileId != null;
+      final bool ours = await _ifOurs(current, () async {
+        if (!uploaded) await _store.remove(current);
+      });
+      if (ours && uploaded) {
         _hidden.remove(id);
         _applyChange(id, current);
         if (!_disposed) _onNotice(NoteAudioNotice.uploadFailed);
         return;
       }
-      final bool ours = await _ifOurs(current, () => _store.remove(current));
       _applyChange(id, null);
-      if (ours && !_disposed) _onNotice(NoteAudioNotice.removed);
+      if (ours) {
+        if (!_disposed) _onNotice(NoteAudioNotice.removed);
+      } else if (await _isInCopy(current) && !_disposed) {
+        _onNotice(NoteAudioNotice.recordingSaved);
+      }
     } catch (error, stackTrace) {
       DebugLogger.error(
         'note-audio-remove-failed',

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -216,22 +217,34 @@ void main() {
       await db.notesDao.mergeServerNote(serverRaw: _herons);
     });
 
+    /// Ends with the first upload of each editor.
+    final firstUpload = Expando<Future<void>>();
+
     NoteAttachmentsController editor(
       Note note, {
       void Function(NoteAudioNotice notice)? told,
     }) {
-      final controller = NoteAttachmentsController(
+      var uploading = false;
+      final ended = Completer<void>();
+      late final NoteAttachmentsController controller;
+      controller = NoteAttachmentsController(
         container: container,
         store: store,
         noteId: note.id,
         currentNote: () => note,
         resolvedTitle: () => note.title,
         onNoteUpdated: (_) {},
-        onChanged: () {},
+        onChanged: () {
+          if (uploading && !controller.isUploading && !ended.isCompleted) {
+            ended.complete();
+          }
+          uploading = controller.isUploading;
+        },
         onNotice: told ?? (_) {},
       );
       // Waits for what it still writes, under a folder that goes next.
       addTearDown(controller.close);
+      firstUpload[controller] = ended.future;
       return controller;
     }
 
@@ -243,9 +256,7 @@ void main() {
     Future<NoteAttachmentsController> recordedIn(Note note) async {
       final open = editor(note);
       await open.stage(await recorded());
-      while (open.isUploading) {
-        await pumpEventQueue();
-      }
+      await firstUpload[open]!;
       return open;
     }
 
@@ -432,9 +443,7 @@ void main() {
       Future<NoteAttachmentsController> finishedIn(Note note) async {
         final open = editor(note, told: told.add);
         await open.stage(await recorded());
-        while (open.isUploading) {
-          await pumpEventQueue();
-        }
+        await firstUpload[open]!;
         return open;
       }
 
@@ -492,14 +501,34 @@ void main() {
           return true;
         };
         await open.stage(await recorded());
-        while (open.isUploading) {
-          await pumpEventQueue();
-        }
+        await firstUpload[open]!;
         await removed!;
         check(told).deepEquals([NoteAudioNotice.recordingSaved]);
         check(open.pending).isEmpty();
         await foundInTheCopy();
       });
+
+      for (final uploaded in [true, false]) {
+        test('is told as saved, once, to the user who deletes it in another '
+            'editor meanwhile, when the upload '
+            '${uploaded ? 'succeeds' : 'fails'}', () async {
+          final toldThere = <NoteAudioNotice>[];
+          final there = editor(note, told: toldThere.add);
+          Future<void>? removed;
+          server.uploading = () async {
+            await there.loadPending();
+            removed = there.removePending(there.pending.single.id);
+            await checkForDeleted();
+            return uploaded;
+          };
+          await finishedIn(note);
+          await removed!;
+          check(toldThere).deepEquals([NoteAudioNotice.recordingSaved]);
+          check(there.pending).isEmpty();
+          check(told).deepEquals([NoteAudioNotice.recordingSaved]);
+          await foundInTheCopy();
+        });
+      }
 
       test('brings back no note that was deleted here', () async {
         for (final confirmed in [false, true]) {

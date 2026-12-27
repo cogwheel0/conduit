@@ -18,6 +18,7 @@ import '../features/tailscale/services/tailscale_router.dart'
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
+import '../network/same_origin_redirect_interceptor.dart' show HttpsOnlyOrigins;
 import '../providers/openwebui_route_resolver.dart'
     show logoutFenceSuppressesCookies;
 import '../services/api_service.dart';
@@ -172,6 +173,7 @@ Future<String> upgradeSchemeLessServerUrl(
   }
   try {
     final response = await dio.get('/health');
+    HttpsOnlyOrigins.note(response);
     return _sameHostHttpsRedirect(
           original,
           statusCode: response.statusCode,

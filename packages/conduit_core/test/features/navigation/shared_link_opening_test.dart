@@ -243,7 +243,7 @@ void main() {
     const words = IncomingShare(text: 'Kite repairs');
     bool taken(IncomingShare share, {bool chat = true, bool model = false}) =>
         imports.canTake(share, chatReady: chat, hasModel: model);
-    check(imports.linkToOpen(link)?.shareId).equals('share-1');
+    check(imports.linkToOpen(link)?.chatId).equals('shared:share-1');
     check(taken(link)).isTrue();
     check(taken(link, chat: false)).isFalse();
     check(taken(words)).isFalse();
@@ -257,14 +257,16 @@ void main() {
   });
 
   test('a share is a link only when it is nothing else', () {
-    SharedChatLink? link(String text, [List<String> files = const []]) =>
-        sharedChatLinkIn(IncomingShare(text: text, filePaths: files));
-    check(link(' $sharedLinkHome/s/share-1\n')?.shareId).equals('share-1');
+    ChatLink? link(String text, [List<String> files = const []]) =>
+        chatLinkIn(IncomingShare(text: text, filePaths: files));
+    check(link(' $sharedLinkHome/s/share-1\n')?.chatId)
+        .equals('shared:share-1');
+    check(link('$sharedLinkHome/c/chat-1')?.chatId).equals('chat-1');
     for (final text in [
       'Look: $sharedLinkHome/s/share-1',
       '$sharedLinkHome/s/share-1 this one',
       'Kite repairs\n$sharedLinkHome/s/share-1',
-      '$sharedLinkHome/c/chat-1',
+      '$sharedLinkHome/c/chat-1 and more',
       '',
     ]) {
       check(because: text, link(text)).isNull();

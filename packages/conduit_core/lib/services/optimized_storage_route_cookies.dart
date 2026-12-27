@@ -2,7 +2,7 @@ part of 'optimized_storage_service.dart';
 
 /// [account] with [from]'s session headers in place of its own; as it is
 /// when null.
-ServerConfig _withSessionHeaders(
+ServerConfig withSessionHeaders(
   ServerConfig account,
   Map<String, String>? from,
 ) => from == null
@@ -26,7 +26,7 @@ ServerConfig _withSessionHeaders(
   final made = [
     for (final config in configs)
       config.id == id
-          ? _withSessionHeaders(config, sessionHeaders).copyWith(isActive: true)
+          ? withSessionHeaders(config, sessionHeaders).copyWith(isActive: true)
           : config.copyWith(isActive: false),
   ];
   return (

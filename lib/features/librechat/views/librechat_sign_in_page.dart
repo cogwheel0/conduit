@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -19,18 +20,32 @@ import 'librechat_account_form.dart';
 ///
 /// Laid out as the Open WebUI server and sign-in pages are: a large title
 /// for the step, the form, and the step's action pinned under it.
-class LibreChatSignInPage extends ConsumerWidget {
+class LibreChatSignInPage extends ConsumerStatefulWidget {
   const LibreChatSignInPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibreChatSignInPage> createState() =>
+      _LibreChatSignInPageState();
+}
+
+class _LibreChatSignInPageState extends ConsumerState<LibreChatSignInPage> {
+  /// The account in charge whose session ended.
+  LibreChatAccount? _ended;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(libreChatSessionProvider).value;
     final inCharge =
         ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
-    final ended = inCharge && session is LibreChatNeedsSignIn
-        ? session.account
-        : null;
+    // Signed in again, with this account or another, its form stays as it is
+    // until routing leaves the page.
+    _ended = switch (session) {
+      LibreChatNeedsSignIn(:final account) when inCharge => account,
+      LibreChatSignedInState() => _ended,
+      _ => null,
+    };
+    final ended = _ended;
 
     return LibreChatAccountForm(
       // A new account in charge starts the form again.

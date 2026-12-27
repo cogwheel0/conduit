@@ -773,10 +773,12 @@ async fn folder_settings(
     pass &= ok("the seeded knowledge base is listed", base.is_some());
     if let Some(base) = base.clone() {
         in_sheet::<FolderSettingsSheet, _>(cx, move |s, _, cx| {
-            s.on_choice(
-                &SettingsChoice {
-                    menu: "folder-add-knowledge".into(),
-                    value: format!("collection:{}", base.id),
+            s.add_knowledge(
+                conduit_protocol::FolderKnowledgeItem {
+                    r#type: "collection".into(),
+                    id: base.id,
+                    name: base.name,
+                    missing: false,
                 },
                 cx,
             )

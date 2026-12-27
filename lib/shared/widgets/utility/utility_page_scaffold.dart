@@ -337,20 +337,18 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
         ? null
         : AdaptiveTooltip(
             message: backLabel,
-            child: Semantics(
-              label: backLabel,
-              button: true,
-              child: ConduitAdaptiveAppBarIconButton(
-                key:
-                    backNavigation?.buttonKey ??
-                    const ValueKey<String>('utility-route-back-button'),
-                icon: context.usesCupertinoChrome
-                    ? CupertinoIcons.chevron_back
-                    : Icons.arrow_back,
-                onPressed:
-                    backNavigation?.onPressed ??
-                    () => Navigator.of(context).maybePop(),
-              ),
+            excludeFromSemantics: true,
+            child: ConduitAdaptiveAppBarIconButton(
+              key:
+                  backNavigation?.buttonKey ??
+                  const ValueKey<String>('utility-route-back-button'),
+              icon: context.usesCupertinoChrome
+                  ? CupertinoIcons.chevron_back
+                  : Icons.arrow_back,
+              semanticLabel: backLabel,
+              onPressed:
+                  backNavigation?.onPressed ??
+                  () => Navigator.of(context).maybePop(),
             ),
           );
     final leading = backButton == null

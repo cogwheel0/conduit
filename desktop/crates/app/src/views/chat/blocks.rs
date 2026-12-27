@@ -307,6 +307,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
         | MessageBlockKind::Sources
         | MessageBlockKind::FollowUps
         | MessageBlockKind::MadeArtifacts
+        | MessageBlockKind::MadeItems
         | MessageBlockKind::Unknown => return None,
     };
     let words = words.trim().to_string();
@@ -1585,9 +1586,10 @@ impl AssistantRow {
                 made_artifact_chips(&format!("{key}-{i}"), made, &self.host, &l10n, &t)
             }
             // Drawn by the row itself.
-            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
-                return None;
-            }
+            MessageBlockKind::Sources
+            | MessageBlockKind::FollowUps
+            | MessageBlockKind::MadeItems
+            | MessageBlockKind::Unknown => return None,
         })
     }
 
@@ -1620,6 +1622,10 @@ impl AssistantRow {
         } else {
             r.text_subtle
         };
+        // A title alone wraps where it is too long for the column, as a group's
+        // can be; the marks beside it stay on its first line.
+        let wraps = detail.is_none();
+        let mark = || div().flex_none().h(px(ACTIVITY_ROW)).flex().items_center();
         // No gap: the space above the body opens with it (reveal).
         div()
             .id(ElementId::Name(id.clone().into()))
@@ -1638,20 +1644,33 @@ impl AssistantRow {
                     .cursor_pointer()
                     .child(
                         activity_line()
+                            .when(wraps, |d| d.h_auto().min_h(px(ACTIVITY_ROW)).items_start())
                             .when(run == Run::Running, |d| {
-                                d.child(spinner(spin_id, DISCLOSURE_TEXT, r.text_subtle))
+                                d.child(mark().child(spinner(
+                                    spin_id,
+                                    DISCLOSURE_TEXT,
+                                    r.text_subtle,
+                                )))
                             })
                             .when(run == Run::Failed, |d| {
-                                d.child(icon(IconName::CircleAlert, DISCLOSURE_TEXT, r.danger))
+                                d.child(mark().child(icon(
+                                    IconName::CircleAlert,
+                                    DISCLOSURE_TEXT,
+                                    r.danger,
+                                )))
                             })
                             // Done: the call's own glyph (a wrench, a globe
                             // for a search), as the sheet's finished row.
                             .when(run == Run::Done, |d| {
-                                d.child(icon(leading, DISCLOSURE_TEXT, r.text_subtle))
+                                d.child(mark().child(icon(leading, DISCLOSURE_TEXT, r.text_subtle)))
                             })
                             .child(
                                 div()
-                                    .flex_none()
+                                    .map(|d| match wraps {
+                                        true => d.min_w_0().py(px((ACTIVITY_ROW - 18.) / 2.)),
+                                        false => d.flex_none(),
+                                    })
+                                    .line_height(px(18.))
                                     .text_size(px(DISCLOSURE_TEXT))
                                     .text_color(tone)
                                     .child(SharedString::from(title)),
@@ -1683,7 +1702,7 @@ impl AssistantRow {
                                         .child(SharedString::from(detail.text)),
                                 )
                             })
-                            .child(self.chevron_for(&toggle_key, t, cx)),
+                            .child(mark().child(self.chevron_for(&toggle_key, t, cx))),
                     )
                     .on_click(cx.listener({
                         let key = toggle_key.clone();

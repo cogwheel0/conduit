@@ -478,11 +478,13 @@ class TerminalService {
     return parsed;
   }
 
+  /// The server's own terminals for the account in use now. Fails once another
+  /// session is in use before the list was asked for.
   Future<List<TerminalServerInfo>> getSystemTerminalServers() =>
-      _readSystemTerminalServers(null);
+      _readSystemTerminalServers(api.captureAuthSnapshot());
 
   Future<List<TerminalServerInfo>> _readSystemTerminalServers(
-    ApiAuthSnapshot? session,
+    ApiAuthSnapshot session,
   ) async {
     final machines = await api.servesMachines();
     // An unknown version tries both. A missing route can answer with the web
@@ -497,7 +499,7 @@ class TerminalService {
         response = await api.dio.get(
           '$root/',
           options: Options(
-            extra: {ApiAuthInterceptor.authSnapshotExtraKey: ?session},
+            extra: {ApiAuthInterceptor.authSnapshotExtraKey: session},
           ),
         );
       } on DioException {

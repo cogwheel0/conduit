@@ -35,6 +35,9 @@ final class CallWindow {
 
   /// What happens as the voice is told to stop, before it says it did.
   void Function()? onSpeechStop;
+
+  /// The voice says that it stopped only once this is done.
+  Future<void>? speechStopped;
   CallState? last;
 
   final _waits = <(bool Function(), Completer<void>)>[];
@@ -149,11 +152,13 @@ final class CallWindow {
       case SpeechCommandKind.deviceStop:
         speechStops++;
         onSpeechStop?.call();
-        speech
+        void say() => speech
           ..report(SpeechReport(id: c.id, value: true))
           ..report(
             SpeechReport(kind: SpeechReportKind.cancel, utterance: utterance),
           );
+        final stopped = speechStopped;
+        stopped == null ? say() : unawaited(stopped.then((_) => say()));
       case SpeechCommandKind.devicePause:
       case SpeechCommandKind.deviceResume:
         speech.report(SpeechReport(id: c.id, value: true));

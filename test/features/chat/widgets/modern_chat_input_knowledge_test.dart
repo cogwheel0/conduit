@@ -71,6 +71,33 @@ void main() {
     expect(find.text('Browse Knowledge Base'), findsOneWidget);
   });
 
+  testWidgets('a screen reader hears which row of the # list Return takes', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final api = _SearchlessApi()
+      ..found = const [
+        {'id': 'tides', 'name': 'Tide Tables'},
+        {'id': 'seeds', 'name': 'Seed Lists'},
+      ];
+    await _pumpComposer(tester, api: api);
+    await tester.enterText(find.byType(TextField), '#');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    for (final name in ['Tide Tables', 'Seed Lists']) {
+      expect(
+        tester.getSemantics(find.text(name)),
+        isSemantics(
+          isButton: true,
+          isSelected: name == 'Tide Tables',
+          hasTapAction: true,
+        ),
+      );
+    }
+    semantics.dispose();
+  });
+
   testWidgets('an open # list closes when the account may add no files any '
       'more', (tester) async {
     final container = await _pumpComposer(tester);
@@ -148,7 +175,8 @@ final class _OneEmptyBase extends KnowledgeCacheNotifier {
   Future<void> fetchFilesForBase(String baseId) async {}
 }
 
-/// Finds nothing for `#`, so the composer offers to browse the bases.
+/// Finds no base for `#` but [found]: with none, the composer offers to browse
+/// the bases.
 final class _SearchlessApi extends ApiService {
   _SearchlessApi()
     : super(
@@ -161,6 +189,7 @@ final class _SearchlessApi extends ApiService {
       );
 
   bool fails = false;
+  List<Map<String, dynamic>> found = const [];
 
   @override
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
@@ -177,7 +206,7 @@ final class _SearchlessApi extends ApiService {
     String? query,
     String? viewOption,
     int? page,
-  }) async => fails ? throw StateError('away') : const [];
+  }) async => fails ? throw StateError('away') : found;
 
   @override
   Future<List<Map<String, dynamic>>> searchKnowledgeFiles({

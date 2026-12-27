@@ -119,6 +119,11 @@ abstract interface class SyncApiClient {
   /// `{id, title, updated_at, created_at, last_read_at}`.
   Future<List<Map<String, dynamic>>> getChatListPage(int page);
 
+  /// Whether the pages of [getChatListPage] are known to hold
+  /// `kOpenWebUiChatListPageSize` chats each, by the version the server said
+  /// last ([ServerVersionCompat.chatListReadVersion]).
+  bool get pagesChatsAsKnown;
+
   /// GET `/api/v1/chats/archived?page=N&order_by=updated_at&direction=desc` —
   /// raw maps.
   ///
@@ -301,8 +306,8 @@ abstract interface class SyncApiClient {
   /// WARNING: the list endpoint TRUNCATES `data['content']['md']` to 1000 chars
   /// (`_truncate_note_data`), so list `data` is NOT authoritative — the pull
   /// uses the list only for `{id, updated_at}` and full-fetches each changed
-  /// note via [getNoteRaw]. The bool is featureEnabled (false on 401/403, the
-  /// vendored "notes feature disabled / no permission" response).
+  /// note via [getNoteRaw]. The bool is featureEnabled (false when the
+  /// server has notes off, or the account may not have them).
   Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page});
 
   /// GET `/api/v1/notes/{id}` — the FULL (untruncated) `NoteResponse` map;
@@ -379,6 +384,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       authSnapshot: _session,
     );
   }
+
+  @override
+  bool get pagesChatsAsKnown => api.pagesChatsAsKnown;
 
   @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) {

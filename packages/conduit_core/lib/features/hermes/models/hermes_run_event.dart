@@ -303,9 +303,19 @@ final class HermesTurnUsage extends HermesRunEvent {
 /// The stored row of the turn's prompt (`messages.id`), as the Desktop
 /// Gateway's receipt names it (`message.complete.persisted_turn`).
 final class HermesPromptStored extends HermesRunEvent {
-  const HermesPromptStored(this.rowId);
+  const HermesPromptStored(this.rowId, {this.turnRowIds = const <int>{}});
+
+  /// Told by [receipt], which names the prompt's row as [rowId].
+  HermesPromptStored.of(this.rowId, Map<Object?, Object?> receipt)
+    : turnRowIds = switch (receipt['row_ids']) {
+        final List<Object?> rows => rows.whereType<int>().toSet(),
+        _ => const <int>{},
+      };
 
   final int rowId;
+
+  /// Every row of the turn, where the receipt lists them.
+  final Set<int> turnRowIds;
 }
 
 /// Text returned by a Desktop slash command that belongs back in the composer.

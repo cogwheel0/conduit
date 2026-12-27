@@ -647,6 +647,24 @@ void main() {
     expect(tester.getTopLeft(header).dx, 0);
   });
 
+  testWidgets('a close button given no name says Close', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final semantics = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        home: Scaffold(body: SheetCloseButton(onPressed: () {})),
+      ),
+    );
+
+    check(
+      tester.getSemantics(find.byType(IconButton)).getSemanticsData().tooltip,
+    ).equals('Close');
+    semantics.dispose();
+  });
+
   testWidgets('shared modal headers paint a divider below the title row', (
     tester,
   ) async {

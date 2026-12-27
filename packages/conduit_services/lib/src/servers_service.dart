@@ -904,8 +904,9 @@ final class ServersService {
   }
 
   /// The https addresses to use in place of [server]'s http one, each asked for
-  /// once the ones before were not it: the one saved beside it, and what
-  /// [signInHttps] and [httpsOffer] give.
+  /// once the ones before were not it: the one saved beside it, what
+  /// [signInHttps] and [httpsOffer] give, and for an account's where its server
+  /// sends on to at another port.
   Stream<String> _httpsOf(HttpsMove move, {String? accountId}) async* {
     final server = move.server;
     if (await savedHttpsAddress(_container, move) case final saved?) {
@@ -939,6 +940,9 @@ final class ServersService {
         if (await _askedForSignIn(server, ldap: ldap) case final asked?) {
           yield asked;
         }
+      }
+      if (await httpsAddressSentOnTo(_container, move) case final other?) {
+        yield other;
       }
     }
   }

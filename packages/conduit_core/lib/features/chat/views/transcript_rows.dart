@@ -4,7 +4,7 @@
 library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show stripRenderedSemanticDetails;
+    show dropUnterminatedSemanticDetails, stripRenderedSemanticDetails;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
@@ -654,10 +654,13 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
 
 /// Whether an answer's shown [content] reads as an error, which names its
 /// Regenerate button Retry even when the answer stored no error. Only its own
-/// words count: a tool, a code run or a thought in it may have met an error.
+/// words count: a tool, a code run or a thought in it may have met an error,
+/// also one the answer was cut off in.
 bool assistantContentLooksLikeError(String content) =>
     _namesAnError(content) &&
-    _namesAnError(stripRenderedSemanticDetails(content));
+    _namesAnError(
+      dropUnterminatedSemanticDetails(stripRenderedSemanticDetails(content)),
+    );
 
 bool _namesAnError(String text) =>
     text.contains('⚠️') ||

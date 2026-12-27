@@ -8,6 +8,23 @@ typedef _CompletionRefusal = ({
   bool httpsOnly,
 });
 
+extension FeatureRefusals on ApiService {
+  /// Whether [error], from a list of something a server can switch off or an
+  /// account may not have (notes, channels), says just that. Open WebUI words a
+  /// missing right as it words a session that has ended ("401 Unauthorized"),
+  /// so the server is asked whether it takes the session. An ended one, a
+  /// proxy's refusal and no answer say nothing of the account's rights.
+  Future<bool> refusesTheFeature(DioException error) async {
+    final response = error.response;
+    if (!const {401, 403}.contains(response?.statusCode) ||
+        !isOpenWebUiError(response)) {
+      return false;
+    }
+    return !ApiAuthInterceptor.refusesTheToken(response) ||
+        await sessionCheck.isTaken();
+  }
+}
+
 extension _CompletionRefusals on _ApiServiceBase {
   /// The words of an error answer to a completion request: its `error`, or
   /// FastAPI's `detail`. A provider's error that Open WebUI passes through

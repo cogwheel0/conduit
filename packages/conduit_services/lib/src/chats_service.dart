@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -41,13 +42,10 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
-import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -71,8 +69,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
         transcriptRowIsSkipped,
         chatModelLookup,
         assistantContentLooksLikeError;
-import 'package:conduit_core/features/hermes/models/hermes_model.dart'
-    show kHermesDefaultModelId;
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -90,7 +87,6 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
         WorkspacePrincipalType;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
-        OpenWebUiNotConnectedException,
         openChatAskedFor,
         openWebUiAccountGone,
         sendInOpenWebUiSession,
@@ -164,11 +160,14 @@ import 'account_scope.dart';
 import 'answer_presentations.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
+import 'librechat_copy_error.dart';
+import 'openwebui_answers.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'chat_versions.dart';
 import 'direct_files_service.dart';
+import 'chat_speech.dart' show ReadAloudAnswer;
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
@@ -738,6 +737,17 @@ final class ChatsService {
               messages,
               _answerPlaces(window, botTitle: hermes.bot?.title),
             );
+      // So do those whose line with the time the page changes.
+      final again = {
+        ...across,
+        if (window != null)
+          ...transcriptTimeLinesChanged(
+            window,
+            older: {for (final m in messages) m.id},
+            now: DateTime.now(),
+            followsUnloadedRows: page.hasOlder,
+          ),
+      };
       Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(
         of,
         chatId: id,
@@ -745,13 +755,14 @@ final class ChatsService {
         abilities: _hermes.abilities(sessionId),
         includesLatest: page.reset || of == window,
         within: of == window ? null : window,
+        olderUnloaded: page.hasOlder,
       );
       return ChatOlderResult(
         messages: [
           ...await read(messages),
-          if (across.isNotEmpty)
+          if (again.isNotEmpty)
             for (final m in await read(window!))
-              if (across.contains(m.id)) m,
+              if (again.contains(m.id)) m,
         ],
         hasOlder: page.hasOlder,
         reset: page.reset,
@@ -887,6 +898,7 @@ final class ChatsService {
           hermes: state,
           answeredBy: other?.connectionName,
           abilities: abilities,
+          olderUnloaded: hermes.hasOlder(sessionId),
         );
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
@@ -1946,21 +1958,20 @@ final class ChatsService {
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
   /// a temporary chat's is in this daemon's memory.
-  Future<({String content, String? model})> answerFor(
-    String chatId,
-    String messageId,
-  ) async {
+  Future<ReadAloudAnswer> answerFor(String chatId, String messageId) async {
     final List<core.ChatMessage> messages;
+    Conversation? chat;
     String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
       messages = await _hermesAnswers(chatId, sessionId, _hermes);
       botTitle = _hermes.chatState(sessionId).bot?.title;
     } else if (_temporary.contains(chatId)) {
+      chat = _temporary.conversation(chatId);
       messages = _temporary.transcript(chatId);
     } else if (mutations.isSharedLinkChatId(chatId)) {
       messages = _sharedMessages(chatId);
     } else {
-      final conversation = await _load(chatId);
+      final conversation = chat = await _load(chatId);
       messages = conversation.messages;
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
@@ -1969,11 +1980,15 @@ final class ChatsService {
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
-        return (content: whole ?? message.content, model: message.model);
+        return (
+          content: whole ?? message.content,
+          model: message.model,
+          chat: chat,
+        );
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
-          return (content: version.content, model: version.model);
+          return (content: version.content, model: version.model, chat: chat);
         }
       }
     }
@@ -1983,9 +1998,6 @@ final class ChatsService {
       debugMessage: 'no such message in that chat',
     );
   }
-
-  /// The model [chatId] answers with.
-  Future<String?> modelOf(String chatId) async => (await _load(chatId)).model;
 
   /// [chatId] as the core loads it, or not found.
   Future<Conversation> _load(String chatId) async {
@@ -2041,6 +2053,7 @@ final class ChatsService {
   /// reason in `args.reason`.
   static RpcError branchError(ChatBranchException error) => RpcError(
     code: switch (error.reason) {
+      _ when error.notReached => ConduitErrorCodes.connectionFailed,
       ChatBranchFailure.responseRunning ||
       ChatBranchFailure.responseWaiting ||
       ChatBranchFailure.forkConflict => ConduitErrorCodes.conflict,
@@ -2120,12 +2133,7 @@ final class ChatsService {
         }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
-        throw RpcError(
-          code: ConduitErrorCodes.serverError,
-          args: <String, String>{'detail': libreChatRefusalText(error)},
-          debugMessage:
-              'the chat could not be duplicated: ${libreChatRefusalText(error)}',
-        );
+        throw libreChatCopyError(error);
       }
     }
     final conversation = await _loadFor(account, chatId);
@@ -3260,6 +3268,7 @@ final class ChatsService {
         const <String, QueuedCompletionDto>{},
     Map<String, AnswerState> states = const <String, AnswerState>{},
     List<core.ChatMessage>? within,
+    bool olderUnloaded = false,
   }) async {
     messages = shownAnswers(messages, _container.read(apiServiceProvider));
     final byId = <String, core.ChatMessage>{
@@ -3341,6 +3350,7 @@ final class ChatsService {
       lookup: _lookup(catalog),
       botTitle:
           hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title,
+      answeredBy: answeredBy,
       readOnly: readOnly || (hermes?.readOnly ?? false),
       temporary: temporary,
       includesLatest: includesLatest,
@@ -3353,6 +3363,11 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    final times = transcriptTimeLines(
+      within ?? messages,
+      now: DateTime.now(),
+      followsUnloadedRows: olderUnloaded,
+    );
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
@@ -3361,13 +3376,13 @@ final class ChatsService {
           answers: answers,
           parent: byId[messages[i].metadata?['parentId']?.toString()],
           conversation: conversation,
-          answeredBy: answeredBy,
           models: models,
           queued: queued[messages[i].id],
           states: states,
           written: written,
           answerParts: places.parts[messages[i].id],
           regenerateFrom: places.from[messages[i].id],
+          timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
           parsedMessage: messageEntryIndex[i] >= 0

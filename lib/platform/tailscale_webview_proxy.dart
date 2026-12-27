@@ -44,9 +44,10 @@ final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 final class WebViewProxySync<T> {
   WebViewProxySync(this._apply);
 
-  /// Applies a state; answers whether its rule is in force. It writes to
-  /// the platform only while `current` answers true.
-  final Future<bool> Function(T state, bool Function() current) _apply;
+  /// Applies a state; answers whether its rule is in force, false when
+  /// nothing of it is, and null when that can't be told. It writes to the
+  /// platform only while `current` answers true.
+  final Future<bool?> Function(T state, bool Function() current) _apply;
   T? _next;
   bool _hasNext = false;
   bool _running = false;
@@ -75,10 +76,13 @@ final class WebViewProxySync<T> {
   static Object? _ruleOf(Object? state) =>
       state is TailscaleRouter ? _webViewRule(state) : state;
 
-  /// Whether a rule may be in force: one was applied, or tried, and has not
-  /// been taken back for sure since.
-  bool get mayHoldRule => _mayHoldRule;
-  bool _mayHoldRule = false;
+  /// Whether a rule may be in force: one was applied, or tried and not refused
+  /// for sure, and has not been taken back for sure since.
+  bool get mayHoldRule => _mayHold.isNotEmpty;
+
+  /// The applies whose rule may be in force, by their order.
+  final _mayHold = <int>{};
+  int _applies = 0;
 
   static bool _namesHosts(Object? state) =>
       state is! TailscaleRouter || _webViewRuleNamesHosts(state);
@@ -116,15 +120,23 @@ final class WebViewProxySync<T> {
         final version = _version;
         _made = _ruleOf(state);
         final namesHosts = _namesHosts(state);
-        if (namesHosts) _mayHoldRule = true;
+        final apply = ++_applies;
+        if (namesHosts) _mayHold.add(apply);
         final applying = _apply(state, () => _version == version);
         unawaited(
           applying.then((inForce) {
+            // Told of an older state too. The platform takes the calls in
+            // their order: one that took the rule back did so for those before
+            // it, and one that was refused leaves them.
+            if (namesHosts) {
+              if (inForce == false) _mayHold.remove(apply);
+            } else if (inForce == true) {
+              _mayHold.removeWhere((earlier) => earlier < apply);
+            }
             if (_version != version) return;
-            _installed = inForce;
+            _installed = inForce == true;
             _answered = version;
-            if (!inForce) return;
-            if (!namesHosts) _mayHoldRule = false;
+            if (inForce != true) return;
             _taken.add(null);
           }, onError: (_) {}),
         );
@@ -256,12 +268,16 @@ final class TailscaleWebViewGate {
       if (!proxy.isFor(router)) proxy.request(router);
     }
 
+    bool needsNone() => !proxy.mayHoldRule && !_webViewRuleNamesHosts(router);
+
     try {
       ask();
       await router.waitForWebViewRule();
       ask();
-      if (!proxy.mayHoldRule && !_webViewRuleNamesHosts(router)) return true;
+      if (needsNone()) return true;
       if (await Future.any([proxy.applied, limit.future])) return true;
+      // An earlier rule may have been refused meanwhile.
+      if (needsNone()) return true;
       if (page == null) {
         await Future.any([told, limit.future]);
         return takes != null && !takes!.canTake(router);
@@ -503,12 +519,13 @@ Object _webViewRule(TailscaleRouter router) {
   ];
 }
 
-/// Applies the rule for [router]; answers whether it is in force. Each
+/// Applies the rule for [router]; answers whether it is in force
+/// ([WebViewProxySync._apply]). Each
 /// platform write first asks [current]: a sync given up on (one call slow to
 /// settle) may resume after a newer state was asked for, and must not undo
 /// it. The platform takes these calls in the order they are made, so a write
 /// made while current lands before any newer sync's.
-Future<bool> _syncWebViewProxy(
+Future<bool?> _syncWebViewProxy(
   TailscaleRouter router,
   bool Function() current,
 ) async {
@@ -561,7 +578,9 @@ Future<bool> _syncWebViewProxy(
       scope: 'tailscale/webview',
       data: {'error': error.toString()},
     );
-    return false;
+    // Android refuses a rule before it sets any of it. On iOS the default store
+    // may have it, and the app's own stores not.
+    return Platform.isIOS ? null : false;
   }
 }
 
@@ -586,8 +605,8 @@ Future<bool> _ownStoresFollow(bool Function() current) async =>
 /// it is left without a proxy rather than refuse every site, unless the
 /// rule is for every host ([androidProxiedDomains] null), which it proxies
 /// less [androidBypassedDomains]. Answers whether the rule is in force: false when
-/// the web view cannot take it.
-Future<bool> _setProxy(
+/// the web view cannot take it, null when only iOS's default store has it.
+Future<bool?> _setProxy(
   ProxyController controller,
   bool Function() current, {
   required String proxyUrl,
@@ -615,7 +634,7 @@ Future<bool> _setProxy(
         ],
       ),
     );
-    return _ownStoresFollow(current);
+    return await _ownStoresFollow(current) ? true : null;
   }
   if (!Platform.isAndroid) return false;
   final takes = await _androidTakes();

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart' show BoolChecks, CoreChecks, check;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -46,6 +47,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/network/unanswered.dart' show UnansweredRequest;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show ToolsList, toolsListProvider;
@@ -893,6 +897,52 @@ void main() {
       uploadRetryArgs(dio(DioExceptionType.badResponse), 4)['retry'],
       'exhausted',
     );
+    check(refused.containsKey('httpsOnly')).isFalse();
+
+    // Sent on from http to https, a file is not tried a second time.
+    final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
+    final needsHttps = uploadRetryArgs(
+      DioException.badResponse(
+        statusCode: 301,
+        requestOptions: sentOn,
+        response: Response<void>(
+          requestOptions: sentOn,
+          statusCode: 301,
+          headers: Headers.fromMap({
+            'location': ['https://chat.example/api/v1/files/'],
+          }),
+        ),
+      ),
+      1,
+    );
+    check(needsHttps['retry']).equals('exhausted');
+    check(needsHttps['httpsOnly']).equals('true');
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'refused', needsHttps: true),
+        1,
+      )['retry'],
+    ).equals('exhausted');
+    // Never sent, a file for LibreChat waits, however often it was tried.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(
+          message: 'away',
+          unanswered: UnansweredRequest.neverSent,
+        ),
+        4,
+      )['retry'],
+    ).equals('offline');
+    // LibreChat may have it: only the user sends it again.
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(
+          message: 'late',
+          unanswered: UnansweredRequest.mayHaveArrived,
+        ),
+        1,
+      )['retry'],
+    ).equals('indeterminate');
   });
 
   test("a draft asked for under one account is not the next one's", () async {

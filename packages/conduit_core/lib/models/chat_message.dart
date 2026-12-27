@@ -80,6 +80,14 @@ sealed class ChatMessage with _$ChatMessage {
     /// output printed. Read from the stored message each time it is parsed,
     /// never written back.
     List<String>? serverWrittenProcesses,
+
+    /// The stored message has no time: [timestamp] is when it was read. Read
+    /// each time it is parsed, never written back.
+    @Default(false) bool timeUnknown,
+
+    /// When Open WebUI's server finished this answer (its `meta`:
+    /// `response_ended_at`). Read each time it is parsed, never written back.
+    DateTime? answerEndedAt,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>
