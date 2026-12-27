@@ -151,6 +151,13 @@ class ServerVersionCompat {
   /// folder's task board.
   static const String runsVersion = '0.14.0';
 
+  /// The oldest Open WebUI release tried with a saved chat's request that
+  /// names a session no socket has: it writes the reply as a job, stores the
+  /// text as it is written, and stops when told. A function that asks such a
+  /// session something is refused at once. The same on 0.13.5, 0.14.0 and
+  /// 0.14.3; older ones were not tried.
+  static const String unconnectedSessionVersion = '0.13.2';
+
   /// The first Open WebUI release that shows an API key once, in the answer
   /// that makes it: it keeps the key hashed, and `GET /api/v1/auths/api_key`
   /// answers a hint of it (`sk-…abcd`) where an older server answers the key.

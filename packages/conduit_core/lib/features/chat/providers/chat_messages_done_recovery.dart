@@ -237,28 +237,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           if (stored == null) continue;
           final current = _payloadOf(stored);
           if (current['done'] == true) continue;
-          final shown = _withOutputAsShown(answer);
-          final output = switch (current['output']) {
-            final List<Object?> items => [
-              for (final item in items)
-                if (item is Map) Map<String, dynamic>.from(item),
-            ],
-            _ => null,
-          };
-          // Never cut short: a pull while it ran can have brought more.
-          final fuller = storedAnswerHoldsMoreThan(
-            stored.content,
-            output,
-            shown.content,
-            shown.output,
-          );
           await db.messagesDao.upsertLocalEcho(
             _endedAnswerRow(
               stored,
               current,
-              fuller
-                  ? shown.copyWith(content: stored.content, output: output)
-                  : shown,
+              _neverCutShort(answer, stored, current),
               stoppedHere: true,
             ),
             keepDirty: true,
@@ -276,6 +259,45 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       );
       _owedStoppedAnswers.add(target..stopAccepted = false);
       return false;
+    }
+  }
+
+  /// Stores [ended], answers that may still be written, as they are shown: on
+  /// this device alone, with nothing queued for the server.
+  Future<void> _storeUnknownEnd(_OwedStoppedAnswers ended) async {
+    try {
+      await _withChatNow(ended.db, ended.locks, ended.chatId, (chatId) async {
+        for (final answer in ended.answers) {
+          final stored = await ended.db.messagesDao.getMessage(
+            chatId,
+            answer.id,
+          );
+          if (stored == null) continue;
+          final current = _payloadOf(stored);
+          // Finished by now, unless that too is only this device's word.
+          final metadata = current['metadata'];
+          final doubted =
+              metadata is Map && metadata[kEndUnknownMetadataKey] == true;
+          if (current['done'] == true && !doubted) continue;
+          await ended.db.messagesDao.upsertLocalEcho(
+            _endedAnswerRow(
+              stored,
+              current,
+              _neverCutShort(answer, stored, current),
+              stoppedHere: false,
+            ),
+            keepDirty: true,
+          );
+        }
+      });
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'unknown-end-not-stored',
+        scope: 'chat/providers',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'chatId': ended.chatId},
+      );
     }
   }
 
@@ -419,10 +441,17 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // task, shown finished because nothing marked it running: the server
       // stopped in the middle of it, and the final fetch below settles it as
       // cut off. One waiting on a saved prompt is not.
+      // Nor does one stored here as perhaps still being written: the server is
+      // asked how it stands, and it stays as it is while that can't be read.
+      final endUnknown =
+          !openedAsStreaming &&
+          openedTail.metadata?[kEndUnknownMetadataKey] == true;
       final cutOffAsOpened =
           !openedAsStreaming &&
           _isThisAccountsAnswer(openedTail) &&
-          openedTail.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+          (endUnknown ||
+              openedTail.metadata?[kMessageServerUnfinishedMetadataKey] ==
+                  true) &&
           findPendingOpenWebUiToolPrompt([openedTail]) == null;
       final settlesThroughFetch = openedAsStreaming || cutOffAsOpened;
       // A restored streaming tail settles through the final fetch below:
@@ -476,7 +505,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         _recheckEarlierAnswers();
         unawaited(_takeStoredCopyThatGoesOn(owner));
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
-          (_hasStreamingAssistant || cutOffAsOpened)) {
+          (_hasStreamingAssistant || cutOffAsOpened && !endUnknown)) {
         // Its copy could not be read: it is read again on the task checks'
         // schedule, as an answer restored running is, rather than settled
         // with this device's copy, which may hold less than the server's.
@@ -866,6 +895,22 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         _serverReportsRunning(authoritativeServerTail) &&
         findPendingOpenWebUiToolPrompt([authoritativeServerTail]) == null &&
         findPendingOpenWebUiToolPrompt([localTail]) == null;
+    // Unless the server writes it inside the request, as it does without a
+    // live connection: no task runs for it then either. With no task ever seen
+    // for it here, whether it has ended is not known. One whose request is
+    // still out is waited for.
+    final endUnknown =
+        cutOff &&
+        !_observedRemoteTask &&
+        localTail.metadata?['taskId'] == null &&
+        localTail.metadata?['transport'] !=
+            ChatCompletionTransport.taskSocket.name;
+    final held =
+        endUnknown &&
+        (isHeldReplyUnresolvedError(localTail.error?.content) ||
+            _ref.read(heldAnswersProvider).containsKey(localTail.id));
+    final api = _readApiServiceOrNull(_ref);
+    if (held && api is ApiService && api.answerHeld(localTail.id)) return false;
     // A cut-off copy is no catching-up frame of what streamed here: whichever
     // holds more is kept, whether or not one begins as the other does.
     final keepsLocalText = cutOff
@@ -918,6 +963,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (cutOff) {
       final metadata = <String, dynamic>{...?serverTail.metadata}
         ..remove(kMessageServerUnfinishedMetadataKey);
+      if (endUnknown) metadata[kEndUnknownMetadataKey] = true;
       // Text and output go together: the stored text is read from the output
       // when there is one.
       final kept = keepsLocalText ? localTail : authoritativeServerTail;
@@ -925,7 +971,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         content: kept.content,
         output: kept.output,
         error:
-            serverTail.error ?? TemporaryChatResume.connectionLost,
+            serverTail.error ??
+            (held
+                ? const ChatMessageError(content: kHeldReplyUnresolvedMessage)
+                : TemporaryChatResume.connectionLost),
         metadata: metadata.isEmpty ? null : metadata,
       );
     }
@@ -953,7 +1002,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     // and the server's copy is given what streamed here when it has less.
     if (cutOff) {
       final target = _endedAnswersTarget([serverTail]);
-      if (target != null) unawaited(_storeEndedAnswers(target));
+      if (target != null) {
+        unawaited(
+          endUnknown ? _storeUnknownEnd(target) : _storeEndedAnswers(target),
+        );
+      }
     }
 
     if ((live || othersNewerReplyRuns) && _messages.last.role == 'assistant') {
@@ -1141,6 +1194,31 @@ Future<T> _withChatNow<T>(
 Map<String, dynamic> _payloadOf(MessageRow stored) {
   final decoded = jsonDecode(stored.payload);
   return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+}
+
+/// [answer] as it is shown, with the text of its row [stored], whose payload is
+/// [current], where that holds more: a pull while it ran can have brought it.
+ChatMessage _neverCutShort(
+  ChatMessage answer,
+  MessageRow stored,
+  Map<String, dynamic> current,
+) {
+  final shown = _withOutputAsShown(answer);
+  final output = switch (current['output']) {
+    final List<Object?> items => [
+      for (final item in items)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ],
+    _ => null,
+  };
+  return storedAnswerHoldsMoreThan(
+        stored.content,
+        output,
+        shown.content,
+        shown.output,
+      )
+      ? shown.copyWith(content: stored.content, output: output)
+      : shown;
 }
 
 /// Whether a stored [payload] is marked as settled on this device.

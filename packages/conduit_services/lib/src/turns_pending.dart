@@ -5,6 +5,7 @@ final class _PendingTurn {
     required this.model,
     required this.userMessageId,
     required this.baseline,
+    required this.heldBefore,
     this.compare = false,
   });
 
@@ -45,6 +46,9 @@ final class _PendingTurn {
   /// The answers in the transcript before this turn, as they were; the turn
   /// is the answer that starts streaming, or that changed, since.
   final Map<String, ChatMessage> baseline;
+
+  /// The answers held as the turn began ([_HeldTurns._heldPastRefusal]).
+  final Map<String, Object> heldBefore;
 
   Future<void>? sending;
   bool sendSettled = false;

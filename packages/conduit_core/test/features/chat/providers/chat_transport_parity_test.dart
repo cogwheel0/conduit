@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -274,6 +275,7 @@ void main() {
       check(reply.isStreaming).isFalse();
       check(reply.error?.content).equals(kHeldReplyUnresolvedMessage);
       check(isHeldReplyUnresolvedError(reply.error?.content)).isTrue();
+      check(reply.metadata?[kEndUnknownMetadataKey]).equals(true);
       check(log.finishCount).equals(1);
       check(requests.paths).not((it) => it.contains('/api/chat/completions'));
     });
