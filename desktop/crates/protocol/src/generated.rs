@@ -7776,6 +7776,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    #[serde(default)]
+    pub chat_in_folder: bool,
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
@@ -7813,6 +7818,7 @@ impl Default for ComposerOptions {
             dictation: default_composer_options_dictation(),
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
+            chat_in_folder: Default::default(),
             folder_terminal: None,
         }
     }
@@ -34660,7 +34666,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x83a095545aec, // dto ComposerOptions
+    0xd905e3c4f7d1, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary

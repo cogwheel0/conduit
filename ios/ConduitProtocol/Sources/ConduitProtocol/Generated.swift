@@ -17659,6 +17659,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// coding agent's, or a `model_controls` entry: `models.controls`), which
   /// takes the place of the app's Reasoning Effort.
   public var ownEffortControl: Bool
+  /// The account keeps a new chat on this model, so it goes in the folder
+  /// it is sent with. False where chats have none: one kept on this device,
+  /// a Hermes or a LibreChat one, and for a chat that is open already.
+  public var chatInFolder: Bool
   /// The machine the chat's folder holds every chat in it to (Open WebUI
   /// 0.13.5), which its turns run on whatever the account selects: the
   /// Terminal section offers no other. Null when the folder fixes none.
@@ -17692,6 +17696,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     dictation: Bool = true,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
+    chatInFolder: Bool = false,
     folderTerminal: FolderTerminal? = nil
   ) {
     self.placeholderName = placeholderName
@@ -17721,6 +17726,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.dictation = dictation
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
+    self.chatInFolder = chatInFolder
     self.folderTerminal = folderTerminal
   }
 
@@ -17752,6 +17758,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case dictation
     case agentChat
     case ownEffortControl
+    case chatInFolder
     case folderTerminal
   }
 
@@ -17784,6 +17791,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
+    self.chatInFolder = try container.decodeIfPresent(Bool.self, forKey: .chatInFolder) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
   }
 
@@ -17816,6 +17824,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.dictation, forKey: .dictation)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
+    try container.encode(self.chatInFolder, forKey: .chatInFolder)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
   }
 }
@@ -60498,7 +60507,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x83a095545aec, // dto ComposerOptions
+  0xd905e3c4f7d1, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary

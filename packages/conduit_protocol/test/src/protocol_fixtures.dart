@@ -2663,6 +2663,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'composerOptions': const ComposerOptions(
     placeholderName: 'Tide',
+    chatInFolder: true,
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],

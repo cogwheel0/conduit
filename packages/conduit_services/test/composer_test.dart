@@ -609,6 +609,7 @@ void main() {
       expect(options.attachments.images, isTrue);
       expect(options.attachments.serverFiles, isFalse);
       expect(options.hermesFiles, isTrue);
+      expect(options.chatInFolder, isFalse);
     });
 
     test("another model's options do not wait for the gateway", () async {
@@ -1081,7 +1082,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(const core.Model(id: 'tide-notes', name: 'Tide notes'));
-      expect((await composer.options()).context, isTrue);
+      final server = await composer.options();
+      expect(server.context, isTrue);
+      expect(server.chatInFolder, isTrue);
       final direct = DirectService(container);
       await direct.setPreferred(preferred: true);
       final saved = await direct.save(
@@ -1110,11 +1113,12 @@ void main() {
       );
       await listed.future;
       subscription.close();
-      expect(
-        (await composer.options(ComposerOptionsQuery(modelId: directId)))
-            .context,
-        isFalse,
+      final own = await composer.options(
+        ComposerOptionsQuery(modelId: directId),
       );
+      expect(own.context, isFalse);
+      // Its chats stay on this device: no account to keep them is signed in.
+      expect(own.chatInFolder, isFalse);
     },
   );
 

@@ -27,5 +27,6 @@
   "voiceCall": false,
   "dictation": true,
   "agentChat": true,
-  "ownEffortControl": true
+  "ownEffortControl": true,
+  "chatInFolder": false
 }

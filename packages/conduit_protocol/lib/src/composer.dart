@@ -221,6 +221,11 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     @Default(false) bool ownEffortControl,
 
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    @Default(false) bool chatInFolder,
+
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
