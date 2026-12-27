@@ -7,6 +7,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         folderDefaultModelCandidates,
         openWebUiChatSettingsAccessProvider,
         resolveFolderDefaultModels;
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiNotConnectedException, openWebUiAccountGone;
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show automationsAvailableProvider;
@@ -23,6 +25,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'openwebui_answers.dart';
 import 'settled.dart';
 
 /// How many saved files are asked about at once.
@@ -44,7 +47,10 @@ final class FolderSettingsService {
   final ProviderContainer _container;
   final EventBus? _events;
 
-  Future<FolderSettings> get(String folderId) async {
+  Future<FolderSettings> get(String folderId) =>
+      asOpenWebUiSession('the folder was read', () => _get(folderId));
+
+  Future<FolderSettings> _get(String folderId) async {
     final notifier = _container.read(foldersProvider.notifier);
     final owner = _owner();
     final listed = await _listed(folderId);
@@ -85,13 +91,13 @@ final class FolderSettingsService {
   /// `folders.overview`: the folder's automations, the people in its chats
   /// and its tags, as Open WebUI 0.13's folder page lists them. The three
   /// are asked together; one the server does not offer is left out.
-  Future<FolderOverview> overview(String folderId) async {
-    final api =
-        _container.read(apiServiceProvider) ??
-        (throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          debugMessage: 'no Open WebUI account is in use',
-        ));
+  Future<FolderOverview> overview(String folderId) => asOpenWebUiSession(
+    "the folder's overview was read",
+    () => _overview(folderId),
+  );
+
+  Future<FolderOverview> _overview(String folderId) async {
+    final api = _container.read(apiServiceProvider) ?? _throwNoClient();
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final me = _container.read(currentUserProvider2)?.id;
     // The rule reads no while the account's permissions or the server's
@@ -169,7 +175,10 @@ final class FolderSettingsService {
     );
   }
 
-  Future<FolderSettings> update(FolderUpdate request) async {
+  Future<FolderSettings> update(FolderUpdate request) =>
+      asOpenWebUiSession('the folder was changed', () => _update(request));
+
+  Future<FolderSettings> _update(FolderUpdate request) async {
     final notifier = _container.read(foldersProvider.notifier);
     // The account the edit is for, before any await: the name and icon go
     // out through its client, and only while it is still the one in use.
@@ -212,12 +221,7 @@ final class FolderSettingsService {
       }
       if (name != null) await _refuseTakenName(folder, name);
       final meta = <String, dynamic>{...?folder.meta, 'icon': ?icon};
-      if (api == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          debugMessage: 'no Open WebUI account is signed in',
-        );
-      }
+      if (api == null) _throwNoClient();
       ensureOwner();
       // An icon-only change sends no name: one read before a rename still
       // on its way would put the old name back on the server.
@@ -273,13 +277,16 @@ final class FolderSettingsService {
     }
     refreshConversationsCache(_container, includeFolders: true);
     _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
-    return get(folder.id);
+    return _get(folder.id);
   }
 
   /// What a new chat in the folder starts on: the core's own resolution, so
   /// the window shows the model the first turn will run on.
   Future<FolderDraftModel> draftModel(String folderId) async {
-    final resolved = await resolveFolderDefaultModels(_container, folderId);
+    final resolved = await asOpenWebUiSession(
+      "the folder's models were read",
+      () => resolveFolderDefaultModels(_container, folderId),
+    );
     return FolderDraftModel(
       folderId: folderId,
       modelIds: <String>[for (final model in resolved.usable) model.id],
@@ -471,13 +478,19 @@ final class FolderSettingsService {
     final owner = _container
         .read(foldersProvider.notifier)
         .captureProjectOwner();
-    if (owner == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        debugMessage: 'no Open WebUI account is signed in',
-      );
+    return owner ?? _throwNoClient();
+  }
+
+  /// Signed out, or only without a client while the server's configuration is
+  /// away.
+  Never _throwNoClient() {
+    if (!openWebUiAccountGone(_container)) {
+      throw const OpenWebUiNotConnectedException();
     }
-    return owner;
+    throw const RpcError(
+      code: ConduitErrorCodes.unauthenticated,
+      debugMessage: 'no Open WebUI account is signed in',
+    );
   }
 
   static RpcError _failure(FolderProjectWriteFailure reason) => RpcError(

@@ -45,7 +45,6 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
-import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -86,7 +85,6 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
         WorkspacePrincipalType;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
-        OpenWebUiNotConnectedException,
         openChatAskedFor,
         openWebUiAccountGone,
         sendInOpenWebUiSession,
@@ -161,6 +159,7 @@ import 'answer_presentations.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
 import 'librechat_copy_error.dart';
+import 'openwebui_answers.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
