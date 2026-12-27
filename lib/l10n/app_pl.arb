@@ -10069,6 +10069,138 @@
   "appIntentUnableSendText": "Nie można wysłać tekstu",
   "appIntentUnableSendLink": "Nie można wysłać linku",
   "appIntentUnableSendImage": "Nie można wysłać obrazu",
+  "appIntentSentPage": "Strona internetowa dołączona w Conduit",
+  "appIntentSentVideo": "Film z YouTube dołączony w Conduit",
+  "appIntentSentLinkUnread": "Otwieranie Conduit z linkiem (nie udało się odczytać jego zawartości)",
+  "appIntentImageAttached": "Obraz dołączony w Conduit",
+  "appIntentNoText": "Nie podano tekstu.",
+  "appIntentNoLink": "Nie podano linku.",
+  "appIntentLinkPromptPage": "Podsumuj lub przeanalizuj tę stronę:",
+  "appIntentLinkPromptVideo": "Podsumuj lub przeanalizuj ten film:",
+  "appIntentFailed": "Conduit nie mógł tego zrobić. Spróbuj ponownie.",
+  "appIntentBusy": "Conduit wciąż pracuje nad wcześniejszymi prośbami. Spróbuj ponownie.",
+  "appIntentAlreadyDone": "Conduit już to zrobił.",
+  "appIntentEarlierUnsure": "Conduit mógł tego nie dokończyć. Sprawdź w Conduit i spróbuj ponownie.",
+  "appIntentPhraseAsk": "Zapytaj {applicationName}",
+  "@appIntentPhraseAsk": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartChat": "Rozpocznij nowy czat w {applicationName}",
+  "@appIntentPhraseStartChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseOpenComposer": "Otwórz pole wiadomości w {applicationName}",
+  "@appIntentPhraseOpenComposer": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseStartVoiceCall": "Rozpocznij połączenie głosowe w {applicationName}",
+  "@appIntentPhraseStartVoiceCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseCall": "Zadzwoń do {applicationName}",
+  "@appIntentPhraseCall": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseVoiceChat": "Rozpocznij czat głosowy w {applicationName}",
+  "@appIntentPhraseVoiceChat": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendText": "Wyślij tekst do {applicationName}",
+  "@appIntentPhraseSendText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseShareText": "Udostępnij tekst w {applicationName}",
+  "@appIntentPhraseShareText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeText": "Podsumuj to w {applicationName}",
+  "@appIntentPhraseSummarizeText": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSummarizeLink": "Podsumuj link w {applicationName}",
+  "@appIntentPhraseSummarizeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeLink": "Przeanalizuj link w {applicationName}",
+  "@appIntentPhraseAnalyzeLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendLink": "Wyślij link do {applicationName}",
+  "@appIntentPhraseSendLink": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSendImage": "Wyślij obraz do {applicationName}",
+  "@appIntentPhraseSendImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseAnalyzeImage": "Przeanalizuj obraz w {applicationName}",
+  "@appIntentPhraseAnalyzeImage": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
+  "appIntentPhraseSharePhoto": "Udostępnij zdjęcie w {applicationName}",
+  "@appIntentPhraseSharePhoto": {
+    "placeholders": {
+      "applicationName": {
+        "type": "String"
+      }
+    }
+  },
   "iosProfileAvatar": "Awatar",
   "iosChooseModel": "Wybierz model",
   "iosClear": "Wyczyść",

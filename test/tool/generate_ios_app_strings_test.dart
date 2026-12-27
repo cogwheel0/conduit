@@ -72,6 +72,51 @@ void main() {
     }
   });
 
+  test('a phrase has the place of the app\'s name iOS looks for', () {
+    final files = generateIosShortcutPhrases({
+      'en': _en(
+        'Ask {applicationName}',
+        placeholders: {'applicationName': 'String'},
+      ),
+      'de': {'note': '{applicationName} fragen'},
+    }, {r'Ask with ${applicationName}': 'note'});
+    check(files['de.lproj/AppShortcuts.strings']!).contains(
+      r'"Ask with ${applicationName}" = "${applicationName} fragen";',
+    );
+    for (final wrong in ['Fragen', '{applicationName}, {applicationName}']) {
+      check(
+        () => generateIosShortcutPhrases({
+          'en': _en(
+            'Ask {applicationName}',
+            placeholders: {'applicationName': 'String'},
+          ),
+          'de': {'note': wrong},
+        }, {'Ask': 'note'}),
+      ).throws<StringsException>();
+    }
+  });
+
+  // One missing is said and shown in English in every language.
+  test('every word of the shortcuts is in the lists', () {
+    final source = File('ios/Runner/ConduitAppIntents.swift')
+        .readAsStringSync();
+    final phrases = {
+      for (final m in RegExp(r'"([^"]*\\\(\.applicationName\)[^"]*)"')
+          .allMatches(source))
+        m[1]!.replaceAll(r'\(.applicationName)', r'${applicationName}'),
+    };
+    check(phrases).deepEquals(iosShortcutPhrases.keys.toSet());
+    final words = {
+      for (final m in RegExp(
+        r'(?:LocalizedStringResource = |IntentDescription\(\s*|title: '
+        r'|IntentDialog\()"([^"]+)"',
+      ).allMatches(source))
+        m[1]!,
+    };
+    check(words.length).equals(18);
+    check(words.difference(iosAppStrings.keys.toSet())).isEmpty();
+  });
+
   // A key looked up by its English and gone from the list, or reworded,
   // shows English in every language without a word.
   test('every text Swift asks for is in the list', () {
