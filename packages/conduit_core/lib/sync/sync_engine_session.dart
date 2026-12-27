@@ -69,4 +69,17 @@ extension _SyncSession on SyncEngine {
     _drainer = null;
     _drainerStaleAfterDrain = false;
   }
+
+  Future<bool> _needsHttps() async =>
+      ref.mounted &&
+      await ref.read(proxySignInNeededProvider.notifier).needsHttps();
+
+  Future<bool> _serverAnswers({
+    bool refused = true,
+    bool sentOn = false,
+  }) async =>
+      ref.mounted &&
+      await ref
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers(refused: refused, sentOn: sentOn);
 }
