@@ -173,6 +173,10 @@ final class ModelsService {
   Map<String?, _Pick> _picksOf(AccountScope account) =>
       _picks.putIfAbsent(account.identity, () => <String?, _Pick>{});
 
+  /// The model picked by hand in the chat [chatId], if one is.
+  core.Model? pickedIn(String chatId) =>
+      _picksOf(AccountScope.capture(_container))[_now(chatId)]?.model;
+
   /// [model] as [chatId]'s pick for [account], at a new revision.
   void _pick(AccountScope account, String? chatId, core.Model model) {
     _picksOf(account)[_now(chatId)] = _Pick(model, ++_revision);

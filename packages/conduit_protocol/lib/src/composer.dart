@@ -602,9 +602,9 @@ abstract class ServerFileList with _$ServerFileList {
 /// What a mention stands for.
 enum MentionKind { entity, skill }
 
-/// A mention in a message: the core's `ComposerMention`. The daemon turns
-/// the text into Open WebUI's wire format (`<@U:id|Name>`, `<$id|Name>`)
-/// with the core's tracker.
+/// A mention in a message: the core's `ComposerMention`. For a channel and a
+/// model on Open WebUI's server, the daemon turns the text into its wire format
+/// (`<@U:id|Name>`, `<$id|Name>`) with the core's tracker.
 @freezed
 abstract class ComposerMentionDto with _$ComposerMentionDto {
   const factory ComposerMentionDto({

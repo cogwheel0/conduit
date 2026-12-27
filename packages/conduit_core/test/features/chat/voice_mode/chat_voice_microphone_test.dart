@@ -411,6 +411,25 @@ void main() {
     });
   }
 
+  test('a mute as a listen under a reply goes on after it keeps last words',
+      () async {
+    final (:host, :call, :microphone) = _microphone();
+    call.wish = MicrophoneWish.bargeIn;
+    await microphone.look();
+    host.holdAt = 0;
+    call.wish = MicrophoneWish.listening;
+    unawaited(microphone.look());
+    await pumpEventQueue();
+    check(host.heldStep).equals('listening mode');
+
+    call
+      ..keepsLastWords = true
+      ..wish = MicrophoneWish.closed;
+    await microphone.look();
+    check(await call.lastWords).equals('two herons');
+    check(host.open).isFalse();
+  });
+
   test('a pause while a listen opens does not wait for it', () async {
     final (:host, :call, :microphone) = _microphone();
     host.holdAt = 2;

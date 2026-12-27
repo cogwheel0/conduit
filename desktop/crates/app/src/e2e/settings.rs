@@ -579,12 +579,8 @@ fn placeholder(cx: &mut App) -> Option<(String, Option<String>)> {
     let pane = super::chat::pane(cx)?;
     let pane = pane.read(cx);
     let shown = pane.composer.read(cx).shown_placeholder().to_string();
-    let model = pane
-        .composer_store
-        .read(cx)
-        .selected_model()
-        .map(|m| m.name.clone());
-    Some((shown, model))
+    let options = &pane.composer_store.read(cx).options;
+    Some((shown, options.placeholder_name.clone()))
 }
 
 /// Show Model Name in Message Box (mobile's #1053): off by default; on, the
@@ -622,10 +618,7 @@ async fn model_name_in_message_box(
     set(true, cx);
     let named = wait_until(cx, Duration::from_secs(10), |cx| {
         placeholder(cx).is_some_and(|(shown, model)| {
-            let want = model
-                .as_deref()
-                .and_then(crate::stores::composer::placeholder_model_name)
-                .map(|n| cx.l10n().message_hint_text_for_model(&n));
+            let want = model.map(|n| cx.l10n().message_hint_text_for_model(&n));
             want.is_some_and(|w| shown == w && w.starts_with("Ask "))
         })
     })

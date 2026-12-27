@@ -136,6 +136,7 @@ void main() {
   late FakeSyncClock clock;
   late DeletionReconcile reconcile;
   late List<String> purgedIds;
+  late Set<String> inBox;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
@@ -144,12 +145,14 @@ void main() {
     locks = ConversationLocks();
     clock = FakeSyncClock()..now = 1_000_000;
     purgedIds = <String>[];
+    inBox = {};
     reconcile = DeletionReconcile(
       client: client,
       db: db,
       locks: locks,
       clock: clock,
       onPurged: purgedIds.add,
+      boxHolds: inBox.contains,
     );
   });
 
@@ -277,23 +280,26 @@ void main() {
   });
 
   group('read state on list rows', () {
-    test('a chat marked unread elsewhere shows unread after reconcile', () async {
-      await seedServerChat(db, id: 'kept-for-later', updatedAt: 100);
-      await db.chatsDao.setLastReadAt('kept-for-later', 300);
-      server.seedChat(
-        id: 'kept-for-later',
-        blob: blobFor('kept-for-later'),
-        createdAt: 50,
-        updatedAt: 100,
-        lastReadAt: 0,
-      );
+    test(
+      'a chat marked unread elsewhere shows unread after reconcile',
+      () async {
+        await seedServerChat(db, id: 'kept-for-later', updatedAt: 100);
+        await db.chatsDao.setLastReadAt('kept-for-later', 300);
+        server.seedChat(
+          id: 'kept-for-later',
+          blob: blobFor('kept-for-later'),
+          createdAt: 50,
+          updatedAt: 100,
+          lastReadAt: 0,
+        );
 
-      await reconcile.run(ReconcileReason.manualRefresh);
+        await reconcile.run(ReconcileReason.manualRefresh);
 
-      final row = await db.chatsDao.getChat('kept-for-later');
-      check(row!.lastReadAt).equals(0);
-      check(row.updatedAt).equals(100);
-    });
+        final row = await db.chatsDao.getChat('kept-for-later');
+        check(row!.lastReadAt).equals(0);
+        check(row.updatedAt).equals(100);
+      },
+    );
 
     test('an older server read never undoes a newer local read', () async {
       await seedServerChat(db, id: 'read-here', updatedAt: 100);
@@ -459,6 +465,64 @@ void main() {
         check(await db.messagesDao.getForChat('ghost')).length
             .equals(stays ? 1 : 0);
         check(purgedIds).deepEquals([if (!stays) 'ghost']);
+      });
+    }
+
+    for (final (what, unsent)
+        in <(String, Future<void> Function(AppDatabase)?)>[
+          ('nothing unsent', null),
+          (
+            'a change',
+            (db) => (db.update(db.chats)..where((t) => t.id.equals('ghost')))
+                .write(const ChatsCompanion(dirty: Value(true))),
+          ),
+          (
+            'a message to be sent',
+            (db) => db.outboxDao.enqueue(
+              kind: OutboxKind.requestCompletion,
+              chatId: 'ghost',
+              payload: const {
+                'assistantMessageId': 'a1',
+                'model': 'model-1',
+                'toolIds': <String>[],
+              },
+            ),
+          ),
+          (
+            'a draft',
+            (db) => db.composerDraftsDao.saveDraft(
+              scope: 'chat',
+              chatId: 'ghost',
+              content: 'Any egrets?',
+              updatedAt: 60,
+            ),
+          ),
+          ('files or notes in its message box', (_) async => inBox.add('ghost')),
+          (
+            'a recording',
+            (db) => db
+                .into(db.composerRecordings)
+                .insert(
+                  ComposerRecordingsCompanion.insert(
+                    id: 'r1',
+                    scope: 'chat',
+                    chatId: 'ghost',
+                    createdAt: 60,
+                  ),
+                ),
+          ),
+        ]) {
+      test('a chat that only seems gone, with $what, '
+          '${unsent == null ? 'goes' : 'stays'}', () async {
+        await seedServerChat(db, id: 'ghost');
+        await unsent?.call(db);
+        client.seemsGoneIds.add('ghost');
+
+        await reconcile.run(ReconcileReason.manualRefresh);
+
+        check(await db.chatsDao.getChat('ghost') != null)
+            .equals(unsent != null);
+        check(purgedIds).deepEquals([if (unsent == null) 'ghost']);
       });
     }
 

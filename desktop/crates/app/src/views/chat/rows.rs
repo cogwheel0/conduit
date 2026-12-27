@@ -40,6 +40,7 @@ use gpui_kit::{
 };
 
 use super::actions::{MessageAction, RowCommand, RowContext, RunRowCommand};
+use super::answer_lines;
 use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
@@ -1949,7 +1950,7 @@ impl AssistantRow {
             && item.columns.len() < 2
             && !self.draws_anything(&item)
         {
-            body.push(waiting_line(&mk, &t, &l10n, window, cx));
+            body.push(answer_lines::waiting(&mk, &t, &l10n, window, cx));
         }
         // Suggestions open under the last answer once it is done (150 ms,
         // height and fade) and leave the moment the next message is sent
@@ -2247,7 +2248,7 @@ impl AssistantRow {
                 .flex()
                 .items_center()
                 .opacity(shown)
-                .child(waiting_line(&mk, &t, &l10n, window, cx))
+                .child(answer_lines::waiting(&mk, &t, &l10n, window, cx))
         });
 
         let merged = (!leaving && (item.merged.is_some() || item.merging))
@@ -2258,6 +2259,8 @@ impl AssistantRow {
             .then(|| item.queued.clone())
             .flatten()
             .map(|q| self.queued_banner(&key, &q, &t, cx));
+        let ran_out =
+            (item.question_ran_out && !stale).then(|| answer_lines::ran_out(&key, &t, &l10n));
         let mut actions = if queued.is_some() { None } else { actions };
         if let Some(layout) = compare_layout {
             let in_column = if layout.0 {
@@ -2283,6 +2286,7 @@ impl AssistantRow {
             .children(body)
             .children(merged)
             .children(queued)
+            .children(ran_out)
             .children(actions)
             .children(column_actions)
             .children(waiting_slot)
@@ -2746,47 +2750,6 @@ impl Render for AssistantRow {
 
 /// The key of an answer's open compaction summary among its disclosures.
 const COMPACTION_SUMMARY: &str = "compaction-summary";
-
-/// "Waiting for the answer…": a soft band of highlight gliding along it, or
-/// under Reduce Motion a still line beside a spinner (an activity
-/// indicator, which macOS keeps turning under Reduce Motion).
-fn waiting_line(
-    mk: &str,
-    t: &ConduitTheme,
-    l10n: &crate::l10n::L10n,
-    window: &mut Window,
-    cx: &App,
-) -> AnyElement {
-    let (r, m) = (t.roles, t.metrics);
-    let text = SharedString::from(l10n.desktop_waiting_for_answer());
-    let line = div()
-        .id(ElementId::Name(format!("waiting-{mk}").into()))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(22.))
-        .text_size(px(m.control))
-        .text_color(r.text_subtle);
-    if cx.reduce_motion() {
-        line.child(spinner(
-            ElementId::Name(format!("waiting-spinner-{mk}").into()),
-            13.,
-            r.text_faint,
-        ))
-        .child(text)
-        .into_any_element()
-    } else {
-        line.child(motion::shimmer_text(
-            text,
-            m.control,
-            r.text_subtle,
-            r.text,
-            window,
-            cx,
-        ))
-        .into_any_element()
-    }
-}
 
 fn follow_up_list(
     key: &str,
