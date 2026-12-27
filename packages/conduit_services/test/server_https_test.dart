@@ -8,6 +8,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show openWebUiAccountUserBindProvider;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show HttpsOnlyOrigins;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -33,6 +35,8 @@ void main() {
   Completer<void>? recordsUser;
 
   setUp(() async {
+    HttpsOnlyOrigins.debugReset();
+    addTearDown(HttpsOnlyOrigins.debugReset);
     final folder = Directory.systemTemp.createTempSync('server-https-test');
     addTearDown(() => folder.deleteSync(recursive: true));
     network = await _RedirectsToHttps.start();
@@ -84,7 +88,10 @@ void main() {
         (http, https),
         ('$http/', https),
         (https, null),
-        ('$http:8080', null),
+        ('$http:8080', '$https:8080'),
+        // Taken there by itself.
+        ('chat.example', null),
+        ('chat.example:8080', '$https:8080'),
         ('http://ada:synthetic@chat.example', null),
         ('http://', null),
       ]) {
@@ -385,6 +392,47 @@ void main() {
     });
   }
 
+  test("a yes to stopping a reply stops none of another account's that began "
+      'meanwhile', () async {
+    network.redirects = false;
+    final first = await add(http);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    network.redirects = true;
+    final replies = servers.replies = _Replies();
+    Future<ServerAddressSaveResult> ask([String? id]) => servers.useHttps(
+      ServerUseHttpsRequest(
+        accountId: first.id,
+        confirmationId: id,
+        sendSessionConfirmed: id != null,
+        stopReplies: id != null,
+      ),
+    );
+    void asks(ServerAddressSaveResult result) {
+      check(result.confirmation)
+          .equals(ServerAddressConfirmation.replyInProgress);
+      check(replies.stopped).equals(0);
+    }
+
+    final asked = await ask((await ask()).confirmationId);
+    asks(asked);
+    final second = await add(http);
+    check(second.id).not((it) => it.equals(first.id));
+    check(second.serverId).equals(first.serverId);
+    replies.running = {'second'};
+    final again = await ask(asked.confirmationId);
+    asks(again);
+    // One of those asked about has ended since: the yes still counts.
+    replies.running = {'second', 'third'};
+    final both = await ask(again.confirmationId);
+    asks(both);
+    replies.running = {'third'};
+    final done = await ask(both.confirmationId);
+    check(done.outcome).equals(ServerAddressChangeOutcome.done);
+    check(replies.stopped).equals(1);
+  });
+
   test('a server being added moves to the https address saved beside its http '
       'one, though http sends nobody on any more', () async {
     network.redirects = false;
@@ -458,8 +506,14 @@ void main() {
 final class _Replies implements AddressReplies {
   var stopped = 0;
 
+  /// The answers running now.
+  Set<Object> running = {'first'};
+
   @override
   bool get addressAnswering => stopped == 0;
+
+  @override
+  Set<Object> get addressAnswers => running;
 
   @override
   Future<void> stopAddressAnswers() async => stopped++;

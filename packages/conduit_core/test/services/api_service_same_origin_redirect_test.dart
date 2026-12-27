@@ -85,9 +85,10 @@ void main() {
       workerManager: WorkerManager(worker: const InlineWorkerPort()),
     );
     addTearDown(api.dispose);
-    // A redirect it does not follow; sent on, it would find nothing there.
+    // A redirect it does not follow; sent on, it would find nothing there. It
+    // is no sign-in proxy's: this address is not one to use.
     check(await api.checkHealthWithProxyDetection())
-        .equals(HealthCheckResult.proxyAuthRequired);
+        .equals(HealthCheckResult.notOpenWebUI);
   });
 
   group('same-origin redirect recovery', () {

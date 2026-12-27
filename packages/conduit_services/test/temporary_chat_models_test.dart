@@ -66,6 +66,13 @@ void main() {
   Completer<void>? holdPauses;
   var pausesFree = 0;
 
+  /// The last words of each request the account's server had for [chatId]: one
+  /// from another chat can still be on its way.
+  List<String> askedIn(String chatId) => [
+    for (final request in owui.chats.completions)
+      if (request['chat_id'] == chatId) _wordsOf(request['messages']).last,
+  ];
+
   /// The chats that go on under another id.
   final remaps = <(String, String)>[];
   final remapWaits = <String, Completer<String>>{};
@@ -409,10 +416,9 @@ void main() {
     final gone = (chatId: await moved.future);
     await queueOf(gone.chatId, (queue) => queue.drafts.isEmpty);
     // The queue lets it go as its turn begins, before the server is asked.
+    await endOf(turns.openMessages(gone.chatId)!.last.id).future;
     await turns.settled(gone.chatId);
-    check(_wordsOf(owui.chats.completions.last['messages'])).last
-        .equals('Egrets?');
-    await turns.settled(gone.chatId);
+    check(askedIn(gone.chatId)).deepEquals(['Egrets?']);
   });
 
   test('a yes to the Send Now of one of two messages sends that one, and the '
@@ -448,7 +454,6 @@ void main() {
         .firstWhere((model) => model.id == models[_By.openWebUi]);
     scope.read(isManualModelSelectionProvider.notifier).set(true);
     scope.read(selectedModelProvider.notifier).set(account);
-    final before = owui.chats.completions.length;
     final chosen = turns.queueGet(chatId).drafts.last.id;
     step = 'the refusal of Send Now';
     final refused = await turns.queueSendNow(
@@ -476,10 +481,7 @@ void main() {
     await endOf(turns.openMessages(next)!.last.id).future;
     step = 'the chat to settle';
     await turns.settled(next);
-    check([
-      for (final request in owui.chats.completions.skip(before))
-        _wordsOf(request['messages']).last,
-    ]).deepEquals(['Rails?', 'Egrets?']);
+    check(askedIn(next)).deepEquals(['Rails?', 'Egrets?']);
   });
 
   /// The files held on this computer.

@@ -29,7 +29,7 @@ Future<ServerConfig?> atHttpsIfChosen(
   String? serverId,
   String? endpointId,
 }) async {
-  if (typed == null || !hasExplicitHttpScheme(typed)) return address;
+  if (typed == null || !Uri.parse(address.url).isScheme('http')) return address;
   final container = ProviderScope.containerOf(context, listen: false);
   // Read before the server is asked. That it can't be is said only if it is
   // needed: most addresses connected to move nothing.
@@ -42,6 +42,7 @@ Future<ServerConfig?> atHttpsIfChosen(
     address,
     serverId: serverId,
     endpointId: endpointId,
+    typedScheme: hasExplicitHttpScheme(typed),
   );
   if (offered == null || !context.mounted) return address;
   final l10n = AppLocalizations.of(context)!;
@@ -74,8 +75,8 @@ Future<ServerConfig?> atHttpsIfChosen(
         joining: true,
         begun: move,
       )) {
-        case ServerAddressProblemFailure(:final problem):
-          throw ServerAddressInputException(problem);
+        case ServerAddressProblemFailure(:final problem, :final savedAs):
+          throw ServerAddressInputException(problem, savedAs: savedAs);
         case ServerAddressErrorText(:final text):
           throw Exception(text);
         case null:

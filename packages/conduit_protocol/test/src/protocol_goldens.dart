@@ -680,6 +680,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "problem": "differentServer"
 }''',
 
+  'serverAddressSavedElsewhere': r'''
+{
+  "outcome": "notSaved",
+  "problem": "savedOnAnotherServer",
+  "savedAs": "Annex"
+}''',
+
   'serverAddressRemoveRequest': r'''
 {
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d",

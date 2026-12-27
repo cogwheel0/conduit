@@ -40102,6 +40102,9 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   case certificateRejected
   case serverMissing
   case differentServer
+  /// Another saved server is reached there exactly so:
+  /// [ServerAddressSaveResult.savedAs].
+  case savedOnAnotherServer
   case needsSignIn
   case proxySessionRevoked
   /// Signed in through the proxy, the address still did not answer as an
@@ -40145,6 +40148,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "certificateRejected": self = .certificateRejected
     case "serverMissing": self = .serverMissing
     case "differentServer": self = .differentServer
+    case "savedOnAnotherServer": self = .savedOnAnotherServer
     case "needsSignIn": self = .needsSignIn
     case "proxySessionRevoked": self = .proxySessionRevoked
     case "proxyVerificationFailed": self = .proxyVerificationFailed
@@ -40187,6 +40191,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .certificateRejected: return "certificateRejected"
     case .serverMissing: return "serverMissing"
     case .differentServer: return "differentServer"
+    case .savedOnAnotherServer: return "savedOnAnotherServer"
     case .needsSignIn: return "needsSignIn"
     case .proxySessionRevoked: return "proxySessionRevoked"
     case .proxyVerificationFailed: return "proxyVerificationFailed"
@@ -40783,6 +40788,9 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
   /// back with this.
   public var confirmationId: String?
   public var problem: ServerAddressProblemCode?
+  /// What Accounts calls the server the address is saved on
+  /// ([ServerAddressProblemCode.savedOnAnotherServer]).
+  public var savedAs: String?
   public var errorText: String?
   /// The server's addresses after the change; not told by
   /// `servers.useHttps`.
@@ -40794,6 +40802,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     host: String? = nil,
     confirmationId: String? = nil,
     problem: ServerAddressProblemCode? = nil,
+    savedAs: String? = nil,
     errorText: String? = nil,
     addresses: ServerAddresses? = nil
   ) {
@@ -40802,6 +40811,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     self.host = host
     self.confirmationId = confirmationId
     self.problem = problem
+    self.savedAs = savedAs
     self.errorText = errorText
     self.addresses = addresses
   }
@@ -40812,6 +40822,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     case host
     case confirmationId
     case problem
+    case savedAs
     case errorText
     case addresses
   }
@@ -40823,6 +40834,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     self.host = try container.decodeIfPresent(String.self, forKey: .host)
     self.confirmationId = try container.decodeIfPresent(String.self, forKey: .confirmationId)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
+    self.savedAs = try container.decodeIfPresent(String.self, forKey: .savedAs)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.addresses = try container.decodeIfPresent(ServerAddresses.self, forKey: .addresses)
   }
@@ -40834,6 +40846,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.host, forKey: .host)
     try container.encodeIfPresent(self.confirmationId, forKey: .confirmationId)
     try container.encodeIfPresent(self.problem, forKey: .problem)
+    try container.encodeIfPresent(self.savedAs, forKey: .savedAs)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.addresses, forKey: .addresses)
   }
@@ -60703,7 +60716,7 @@ let wireEntries: [UInt64] = [
   0xa18b9b49c231, // dto ServerAddressRemoveRequest
   0x73ecd2759094, // dto ServerAddressReorderRequest
   0x3b323fe349e2, // dto ServerAddressSaveRequest
-  0x884fce236e6f, // dto ServerAddressSaveResult
+  0x14094b9009c8, // dto ServerAddressSaveResult
   0xb493e478180a, // dto ServerAddresses
   0x99a3c82ac044, // dto ServerDraft
   0xa73633c7fcf6, // dto ServerFile
@@ -61011,7 +61024,7 @@ let wireEntries: [UInt64] = [
   0x027c505b0b19, // enum ServerAddressChangeOutcome
   0x429edb4e4a1f, // enum ServerAddressCheckOutcome
   0x04ce5f581eea, // enum ServerAddressConfirmation
-  0x2aefc8283b96, // enum ServerAddressProblemCode
+  0x11fdfb5cd1d5, // enum ServerAddressProblemCode
   0x70925fd4cc34, // enum ServerReachability
   0xbebd540032cc, // enum ServerWrittenKind
   0xf014df815a68, // enum SettingsKeyboard

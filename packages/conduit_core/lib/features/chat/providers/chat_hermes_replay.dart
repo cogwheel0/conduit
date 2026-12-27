@@ -1,16 +1,16 @@
 part of 'chat_providers.dart';
 
-/// Checks and reads the files of a message to the selected Hermes model, for
-/// a caller that leaves its page to send (a folder's new chat): a refusal is
-/// thrown while it is still there. [durableSend] takes the result, so nothing
-/// is read twice. Null when another backend's model is selected.
+/// Checks and reads the files of a message to the Hermes [model] it is sent
+/// to, for a caller that leaves its page to send (a folder's new chat): a
+/// refusal is thrown while it is still there. [durableSend] takes the result, so
+/// nothing is read twice. Null for another backend's model.
 Future<PreparedHermesTurn?> prepareHermesTurn(
   dynamic ref, {
   required String text,
   required List<String>? attachmentIds,
   required List<FileUploadState> attachmentStates,
+  required Model? model,
 }) async {
-  final model = ref.read(selectedModelProvider) as Model?;
   if (model == null || !isHermesModel(model)) return null;
   final prepared = await _prepareHermesTurn(
     ref,

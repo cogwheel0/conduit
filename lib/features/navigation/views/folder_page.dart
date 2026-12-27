@@ -730,7 +730,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       // refusal leaves the user on this page with the draft.
       await requireChatBackendReady(
         container,
-        container.read(selectedModelProvider),
+        owner.model.now(container),
         temporary: owner.temporary,
       );
       if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
@@ -749,24 +749,26 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         text: text,
         attachmentIds: uploadedFileIds,
         attachmentStates: files.attachments,
+        model: owner.model.now(container),
       );
       await untilUncovered();
       if (!_isShowing || !stillSends()) return null;
       final toolIds = container.read(selectedToolIdsProvider);
-      final sendingModel = container.read(selectedModelProvider);
+      final sendingModel = owner.model.now(container);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
         chatId: null,
         attachmentIds: uploadedFileIds,
         states: files.attachments,
       );
-      chat.refuseContextNotTaken(container, chat: null);
+      chat.refuseContextNotTaken(container, chat: null, model: sendingModel);
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
       final routeFacts = chat.chatSendRouteFactsFor(
         container,
         chat: null,
+        model: sendingModel,
         temporary: owner.temporary,
       );
       final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
@@ -1810,7 +1812,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
                   title: conversation.title.isEmpty
-                      ? 'Chat'
+                      ? l10n.untitled
                       : conversation.title,
                   pinned: conversation.pinned,
                   selected: false,

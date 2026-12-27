@@ -468,6 +468,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     (session) => !session.root && _answersThroughAddress(session),
   );
 
+  @override
+  Set<Object> get addressAnswers => {
+    for (final session in _sessions)
+      if (_answersThroughAddress(session))
+        switch (session.turn) {
+          final turn? when !turn.finished => turn.pending ?? turn,
+          _ => session.pending ?? session,
+        },
+  };
+
   /// Stops the answers [addressAnswering] counts, as they are when asked:
   /// the running ones, and at once each send of one not yet started, dropped
   /// as Stop drops one ([_dropSend]) rather than waited out (with no socket,
@@ -1363,7 +1373,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      asked: ask(request.chatId),
+      asked: ask(request.chatId, turn: appAsked?.model),
       // A send that only names the chat goes on in it, should the app leave.
       mayLeave: !request.openChat,
     );
@@ -1454,6 +1464,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             !(session.root && request.compareModels.isNotEmpty) &&
             (request.model != null || request.compareModels.isNotEmpty),
       );
+      if (appAsked != null && request.model != null) {
+        appAsked = askedOnModel(
+          appAsked,
+          TurnModel.chosenNow(scope, scope.read(activeConversationProvider)),
+        );
+      }
       // Only now is it known whether it can go behind an answer that waits.
       if (scope.read(isNextMessageHeldProvider) ||
           scope.read(queueAwaitsCopyProvider)) {
@@ -1925,11 +1941,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
+    // The model of this moment, before anything is waited for: whatever is
+    // picked meanwhile is the next turn's.
+    var turn = _openTurn(request.chatId);
+    final shown = request.model != null || turn != null
+        ? null
+        : (selectedNow?.call()?..ignore());
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
     _refuseTemporary(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
+    final pick = turn == null
+        ? _actOn(session).read(chatModelPickProvider)
+        : turn.pick;
     _Claim? claim;
     try {
       claim = await _requireIdle(session);
@@ -1954,7 +1979,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // that a comparison's answer keeps its column's own model there: so
       // the readiness check, the selection and `turn.started` name the model
       // that answers.
-      final pick = _actOn(session).read(chatModelPickProvider);
       final column = request.model != null
           ? null
           : comparisonColumnModelId(
@@ -1968,8 +1992,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final model = await _resolveModel(
         request.model ??
             column ??
-            (session.root ? null : await selectedNow?.call()),
-        asked: session.root ? ask(session.chatId) : null,
+            (session.root ? null : await shown),
+        asked: session.root ? ask(session.chatId, turn: turn) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -1992,6 +2016,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null || column != null,
       );
+      if (!session.root || request.model != null || column != null) turn = null;
       if (request.withoutReasoningEffort) {
         // "Automatic" clears the local pick and, for a model that was sent
         // it, the chat's saved override; the retry goes only once both are
@@ -2017,6 +2042,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (_) => regenerateHistoricalMessageById(
           session.scope.container,
           request.messageId,
+          model: turn,
           onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );
@@ -2156,6 +2182,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
+    // As in [regenerate].
+    var turn = _openTurn(request.chatId);
+    final shown = request.model != null || turn != null
+        ? null
+        : (selectedNow?.call()?..ignore());
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -2192,8 +2223,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       final model = await _resolveModel(
-        request.model ?? (session.root ? null : await selectedNow?.call()),
-        asked: session.root ? ask(session.chatId) : null,
+        request.model ?? (session.root ? null : await shown),
+        asked: session.root ? ask(session.chatId, turn: turn) : null,
       );
       await _requireBackendFor(model, session.chatId);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -2207,6 +2238,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null,
       );
+      if (!session.root || request.model != null) turn = null;
       return await _run(
         session,
         account: account,
@@ -2224,6 +2256,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               session.scope.container,
               messageId: request.messageId,
               newText: text,
+              model: turn,
               isStillCurrent: () => !session.scope.isDisposed,
               isCancelled: () => pending?.dropped ?? false,
               onAssistantPlaceholderCreated: pending?.follow,
@@ -3513,7 +3546,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The call's choice for a new chat, as these words began: a call that
     // ends while they wait below still makes the chat as it chose.
     final choice = session.callNewChat;
-    final model = turnModelNow(scope, agreed);
+    final turn = TurnModel.chosenNow(
+      scope,
+      scope.read(activeConversationProvider),
+    );
+    final model = turnModelNow(scope, agreed, turn);
     final sent = Completer<void>();
     session.holds++;
     try {
@@ -3572,6 +3609,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             scope,
             text,
             null,
+            // To the model it was reported under, whatever is picked since.
+            askedBy: captureChatSendOwner(scope, model: turn),
             toolIds: toolIds,
             contextAttachments: contextAttachments,
             isVoiceMode: isVoiceMode,
@@ -6380,7 +6419,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         model,
         temporary: appAsked?.temporary ?? request.temporary,
         openChat: request.openChat,
-        shows: request.openChat && request.model == null,
       );
     } on ChatBackendNotReadyException {
       account.require('its store was open');

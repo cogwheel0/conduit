@@ -41,6 +41,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'serverAddressSaveRequest': ServerAddressSaveRequest.fromJson,
       'serverAddressSaveAsks': ServerAddressSaveResult.fromJson,
       'serverAddressSaveRefused': ServerAddressSaveResult.fromJson,
+      'serverAddressSavedElsewhere': ServerAddressSaveResult.fromJson,
       'serverAddressRemoveRequest': ServerAddressRemoveRequest.fromJson,
       'serverAddressReorderRequest': ServerAddressReorderRequest.fromJson,
       'serverAddressEditResult': ServerAddressEditResult.fromJson,

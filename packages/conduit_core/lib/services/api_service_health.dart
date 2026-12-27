@@ -139,7 +139,8 @@ mixin _HealthApi on _ApiServiceBase {
   /// transport failure instead of a collapsed [HealthCheckResult.unreachable].
   ///
   /// An http address that only sends the app on to its https one is no proxy:
-  /// what answers there is looked at in its place, and a proxy there is one.
+  /// what answers there is looked at in its place, and a proxy there is one. One
+  /// that sends it on to another port is no address of Open WebUI's.
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
   }) async {
@@ -178,6 +179,9 @@ mixin _HealthApi on _ApiServiceBase {
           options: Options(responseType: ResponseType.stream),
         );
       }
+      // To another port they may not, so nothing follows there: this address is
+      // not one to use, whatever that one is.
+      if (redirectsToHttps(response)) return HealthCheckResult.notOpenWebUI;
       final statusCode = response.statusCode ?? 0;
 
       DebugLogger.log(

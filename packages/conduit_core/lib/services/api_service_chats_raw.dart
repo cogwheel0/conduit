@@ -102,26 +102,40 @@ mixin _ChatsRawApi on _ApiServiceBase {
   /// A caller that already authorized this read for one account passes the
   /// [authSnapshot] it captured, so a token change that lands before the
   /// request is sent cannot read another account's chat with the new bearer.
+  ///
+  /// The null doesn't say whether the 404 was the server's or worked out behind
+  /// a proxy. [readChatRaw] does.
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    DebugLogger.log('fetch-raw', scope: 'api/chat', data: {'id': id});
     try {
-      final response = await sureOf404(
-        () => _dio.get(
-          '/api/v1/chats/$id',
-          options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
-        ),
-      );
-      return await _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
+      return await readChatRaw(id, authSnapshot: authSnapshot);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
         return null;
       }
       rethrow;
     }
+  }
+
+  /// [getChatRaw] with its 404 thrown as its 401 is, so that a chat that only
+  /// seems gone ([onlySeemsGone]) is told from one that is.
+  Future<Map<String, dynamic>> readChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('fetch-raw', scope: 'api/chat', data: {'id': id});
+    final response = await _chatGone.sure(
+      () => sureOf404(
+        () => _dio.get(
+          '/api/v1/chats/$id',
+          options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
+        ),
+      ),
+    );
+    return _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
   }
 
   /// POST `/api/v1/chats/{id}/fork` body `{message_id: messageId}` — the raw
@@ -302,12 +316,13 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/chats/$id',
           data: {'chat': chat},
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => _chatIsGone(id, authSnapshot),
       );
       return _requireResponseMap(response.data, 'updateChatRaw $id');
     } on DioException catch (e) {
@@ -436,11 +451,12 @@ mixin _ChatsRawApi on _ApiServiceBase {
   @override
   Future<bool> deleteChatRaw(String id, {ApiAuthSnapshot? authSnapshot}) async {
     try {
-      await sureOf404(
+      await writeOnce(
         () => _dio.delete(
           '/api/v1/chats/$id',
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => _chatIsGone(id, authSnapshot),
       );
       return true;
     } on DioException catch (e) {
@@ -496,11 +512,12 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/chats/$id/pin',
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => _chatIsGone(id, authSnapshot),
       );
       return _requireResponseMap(response.data, 'togglePinRaw $id');
     } on DioException catch (e) {
@@ -529,11 +546,12 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/chats/$id/archive',
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => _chatIsGone(id, authSnapshot),
       );
       return _requireResponseMap(response.data, 'toggleArchiveRaw $id');
     } on DioException catch (e) {
@@ -558,12 +576,15 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/chats/$id/folder',
           data: {'folder_id': folderId},
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => folderId == null
+            ? _chatIsGone(id, authSnapshot)
+            : _folderTakesNothing(folderId, authSnapshot),
       );
       return _requireResponseMap(response.data, 'moveChatToFolderRaw $id');
     } on DioException catch (e) {
@@ -575,6 +596,48 @@ mixin _ChatsRawApi on _ApiServiceBase {
           statusCode: code,
           message: 'moveChatToFolder $id forbidden',
         );
+      }
+      rethrow;
+    }
+  }
+
+  /// Whether a read of chat [id] says that it is gone.
+  Future<bool> _chatIsGone(String id, ApiAuthSnapshot? authSnapshot) async {
+    try {
+      return await getChatRaw(id, authSnapshot: authSnapshot) == null;
+    } on DioException catch (error) {
+      return saysChatIsGone(error.response);
+    }
+  }
+
+  /// Whether a read of folder [id] says that it is gone.
+  Future<bool> folderIsGone(String id, ApiAuthSnapshot? authSnapshot) async =>
+      await _folderRaw(id, authSnapshot) == null;
+
+  /// Whether folder [id] is gone, or takes no chat of this account's: Open
+  /// WebUI answers a move there alike.
+  Future<bool> _folderTakesNothing(
+    String id,
+    ApiAuthSnapshot? authSnapshot,
+  ) async => switch (await _folderRaw(id, authSnapshot)) {
+    null || {'write_access': false} => true,
+    _ => false,
+  };
+
+  /// The folder as the server has it; null when it is gone.
+  Future<Object?> _folderRaw(String id, ApiAuthSnapshot? authSnapshot) async {
+    try {
+      final response = await sureOf404(
+        () => _dio.get<dynamic>(
+          '/api/v1/folders/$id',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
+      );
+      return response.data ?? const <String, dynamic>{};
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404 &&
+          isOpenWebUiError(error.response)) {
+        return null;
       }
       rethrow;
     }
@@ -594,12 +657,13 @@ mixin _ChatsRawApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      await sureOf404(
+      await writeOnce(
         () => _dio.delete(
           '/api/v1/folders/$id',
           queryParameters: {'delete_contents': deleteContents},
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () => folderIsGone(id, authSnapshot),
       );
       return true;
     } on DioException catch (e) {

@@ -462,6 +462,8 @@ pub struct RowItem {
     /// A question the server holds until a reply still running in the chat
     /// ends, and answers then.
     pub held: bool,
+    /// The answer asked something nobody answered in time.
+    pub question_ran_out: bool,
     /// The answer is open for editing in place.
     pub editing: bool,
     /// Open WebUI's summary of the messages before this one (the chat was
@@ -647,8 +649,11 @@ pub enum ChatStoreEvent {
     /// Another version of a message is shown (the version pager, or a pick
     /// from the versions card).
     VersionShown,
-    /// A page or an app in an answer was opened, and grows from here down.
+    /// A page or an app in an answer is shown, and grows from here down.
     EmbedOpened,
+    /// A clicked link in a page of an answer leads to a part of it, now at `y`
+    /// in the window.
+    PagePart { y: gpui_kit::Pixels },
     /// An answer this chat waited for completed, with its final text, as
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.
@@ -2924,6 +2929,8 @@ impl ChatStore {
                     siblings: m.sibling_ids.clone(),
                     queued: if assistant { m.queued.clone() } else { None },
                     held: !assistant && m.held,
+                    // Known sooner, but said once it has ended.
+                    question_ran_out: current && !m.streaming && m.question_ran_out,
                     editing: false,
                     // A summary belongs to its own message, not to another
                     // version shown in its place.
@@ -6784,6 +6791,7 @@ mod tests {
     mod queue_read;
     mod queued_comparison;
     mod queued_effort;
+    mod ran_out;
     mod sent_once;
     mod told_failures;
 
