@@ -739,6 +739,9 @@ pub(crate) struct ActedAnswers {
 struct ActedInChat {
     stores: usize,
     answers: std::collections::HashSet<(String, u64)>,
+    /// The answers the user stopped, in whichever window, until they are
+    /// asked for again.
+    stopped: std::collections::HashSet<String>,
 }
 
 impl gpui_kit::Global for ActedAnswers {}
@@ -778,16 +781,38 @@ impl ActedAnswers {
         let Some(from) = acted.stores.get(&key).cloned().filter(|from| from != to) else {
             return;
         };
-        let answers = acted
+        let (answers, stopped) = acted
             .chats
             .get(&from)
-            .map(|c| c.answers.clone())
+            .map(|c| (c.answers.clone(), c.stopped.clone()))
             .unwrap_or_default();
         acted.leave(&from);
         let chat = acted.chats.entry(to.to_string()).or_default();
         chat.stores += 1;
         chat.answers.extend(answers);
+        chat.stopped.extend(stopped);
         acted.stores.insert(key, to.to_string());
+    }
+
+    fn set_stopped(chat_id: &str, ids: &[String], stopped: bool, cx: &mut App) {
+        // Nobody asks about a chat no window tracks.
+        let Some(chat) = cx.default_global::<ActedAnswers>().chats.get_mut(chat_id) else {
+            return;
+        };
+        for id in ids {
+            match stopped {
+                true => chat.stopped.insert(id.clone()),
+                false => chat.stopped.remove(id),
+            };
+        }
+    }
+
+    /// Whether the user stopped this answer.
+    pub(crate) fn was_stopped(chat_id: &str, message_id: &str, cx: &mut App) -> bool {
+        cx.default_global::<ActedAnswers>()
+            .chats
+            .get(chat_id)
+            .is_some_and(|chat| chat.stopped.contains(message_id))
     }
 
     /// Whether this answer and words are new (and now acted on).
@@ -2013,6 +2038,19 @@ impl ChatStore {
                     // An empty one that did not fail was no attempt.
                     .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
                     .map(|m| m.content.clone());
+                // The attempt a Stop may already have named, or a new one,
+                // which nobody has stopped yet. A Stop that went out before
+                // this first telling meant the companions as well.
+                let known = (self.live.as_ref())
+                    .filter(|l| l.message_id == e.message_id && l.streaming())
+                    .map(|l| l.heard);
+                if known != Some(true) {
+                    let stopped = known.is_some()
+                        && ActedAnswers::was_stopped(&self.chat_id, &e.message_id, cx);
+                    let mut ids = e.companion_ids.clone();
+                    ids.push(e.message_id.clone());
+                    ActedAnswers::set_stopped(&self.chat_id, &ids, stopped, cx);
+                }
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
                 // Told again after a reconnect, it is the same attempt.
@@ -3521,9 +3559,16 @@ impl ChatStore {
             chat_id: self.chat_id.clone(),
             message_id: None,
         });
+        let ids: Vec<_> = (self.live.iter().chain(&self.companions))
+            .map(|answer| answer.message_id.clone())
+            .collect();
+        ActedAnswers::set_stopped(&self.chat_id, &ids, true, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
-                let _ = this.update(cx, |s, cx| s.failed(ChatAction::Stop, &e, cx));
+                let _ = this.update(cx, |s, cx| {
+                    ActedAnswers::set_stopped(&s.chat_id, &ids, false, cx);
+                    s.failed(ChatAction::Stop, &e, cx)
+                });
             }
         })
         .detach();
@@ -3536,9 +3581,14 @@ impl ChatStore {
             chat_id: self.chat_id.clone(),
             message_id: Some(answer_id.to_string()),
         });
+        let ids = [answer_id.to_string()];
+        ActedAnswers::set_stopped(&self.chat_id, &ids, true, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
-                let _ = this.update(cx, |s, cx| s.failed(ChatAction::StopAnswer, &e, cx));
+                let _ = this.update(cx, |s, cx| {
+                    ActedAnswers::set_stopped(&s.chat_id, &ids, false, cx);
+                    s.failed(ChatAction::StopAnswer, &e, cx)
+                });
             }
         })
         .detach();
@@ -3604,6 +3654,7 @@ impl ChatStore {
         let switches = self.switches(cx);
         cx.default_global::<ToldFailures>()
             .run_again(&self.chat_id, message_id);
+        ActedAnswers::set_stopped(&self.chat_id, &[message_id.to_string()], false, cx);
         let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),
@@ -3681,6 +3732,7 @@ impl ChatStore {
         };
         cx.default_global::<ToldFailures>()
             .run_again(&self.chat_id, message_id);
+        ActedAnswers::set_stopped(&self.chat_id, &[message_id.to_string()], false, cx);
         let call = self.rpc.call::<methods::TurnsContinue>(&ContinueTurn {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),

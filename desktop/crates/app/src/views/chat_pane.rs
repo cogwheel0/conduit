@@ -3925,7 +3925,10 @@ impl ChatPane {
                         && progress.chat_id.as_deref() == Some(chat_id.as_str())
                         && progress.message_id.as_deref() == Some(message_id.as_str())))
         });
+        // The user cut it off: its words so far are not read, as on the phones.
+        let stopped = crate::stores::chat::ActedAnswers::was_stopped(&chat_id, &message_id, cx);
         if interface.response_auto_playback
+            && !stopped
             && crate::shell::speech_engine::speaks()
             && !being_read
             && !self.playback.waiting.iter().any(same)
@@ -8730,6 +8733,44 @@ mod tests {
             daemon.returns::<methods::SpeechToggle>(reading(2, Some("a2")));
             speech_is(reading(1, None), &daemon, &stores, vcx);
             assert_eq!(read_aloud(&daemon), ["a1", "a2"]);
+        }
+
+        /// An answer the user stopped is not read, as on the phones: all of a
+        /// comparison's with Stop, and one with Stop This Response. The same
+        /// answer taken further is read once it ends by itself.
+        #[gpui_kit::test]
+        fn a_stopped_answer_is_not_read(cx: &mut TestAppContext) {
+            let (daemon, stores, _pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([
+                    asked("u1", 1),
+                    answered("a1", "Broad beans.", 2),
+                    answered("b1", "Broad beans.", 2)
+                ]),
+            );
+            daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
+            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
+            let starts = |companions: &[&str], vcx: &mut VisualTestContext| {
+                store.update(vcx, |s, cx| {
+                    s.on_event(&turn_started("chat-a", "a1", companions), cx)
+                });
+            };
+
+            starts(&["b1"], vcx);
+            store.update(vcx, |s, cx| s.stop(cx));
+            vcx.run_until_parked();
+            completes(&store, "a1", "Broad", vcx);
+            completes(&store, "b1", "Broad", vcx);
+            assert_eq!(read_aloud(&daemon), [""; 0]);
+
+            starts(&["b1"], vcx);
+            store.update(vcx, |s, cx| s.stop_answer("b1", cx));
+            vcx.run_until_parked();
+            completes(&store, "b1", "Broad beans.", vcx);
+            assert_eq!(read_aloud(&daemon), [""; 0]);
+            completes(&store, "a1", "Broad beans.", vcx);
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+            speech_is(reading(1, None), &daemon, &stores, vcx);
         }
 
         /// An answer deleted while it waited is not read, and does not hold
