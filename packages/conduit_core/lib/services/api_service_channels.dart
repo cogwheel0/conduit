@@ -4,8 +4,8 @@ mixin _ChannelsApi on _ApiServiceBase {
   // Team Collaboration
 
   /// Returns a record with (channels data, feature enabled flag).
-  /// When the channels feature is disabled server-side (401 or 403),
-  /// returns ([], false). Mirrors the getNotes() pattern.
+  /// When the channels feature is disabled server-side or not the account's to
+  /// use, returns ([], false). Mirrors the getNotes() pattern.
   Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
     try {
       _traceApi('Fetching channels');
@@ -24,13 +24,11 @@ mixin _ChannelsApi on _ApiServiceBase {
       }
       throw const AnswerUnreadable('channels: expected a list');
     } on DioException catch (e) {
-      // 401/403 indicates channels feature is disabled server-side or user lacks permission
-      final statusCode = e.response?.statusCode;
-      if (statusCode == 401 || statusCode == 403) {
+      if (await (this as ApiService).refusesTheFeature(e)) {
         DebugLogger.log(
           'feature-disabled',
           scope: 'api/channels',
-          data: {'status': statusCode},
+          data: {'status': e.response?.statusCode},
         );
         return (const <Map<String, dynamic>>[], false);
       }

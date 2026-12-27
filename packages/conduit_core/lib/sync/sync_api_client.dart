@@ -301,8 +301,8 @@ abstract interface class SyncApiClient {
   /// WARNING: the list endpoint TRUNCATES `data['content']['md']` to 1000 chars
   /// (`_truncate_note_data`), so list `data` is NOT authoritative — the pull
   /// uses the list only for `{id, updated_at}` and full-fetches each changed
-  /// note via [getNoteRaw]. The bool is featureEnabled (false on 401/403, the
-  /// vendored "notes feature disabled / no permission" response).
+  /// note via [getNoteRaw]. The bool is featureEnabled (false when the
+  /// server has notes off, or the account may not have them).
   Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page});
 
   /// GET `/api/v1/notes/{id}` — the FULL (untruncated) `NoteResponse` map;
