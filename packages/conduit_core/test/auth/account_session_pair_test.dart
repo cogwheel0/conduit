@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -169,13 +170,17 @@ void main() {
         final whose = ownerOf(request.token);
         if (request.token != null) {
           check(because: '$request', whose).isNotNull();
-          check(because: '$request, of $whose', servers[whose]!.url)
-              .equals(server.url);
+          check(
+            because: '$request, of $whose',
+            servers[whose]!.url,
+          ).equals(server.url);
         }
         if (request.path != '/api/v1/meanwhile') continue;
         check(because: '$request', whose).equals(request.account);
-        check(because: '$request', request.cookie)
-            .equals('proxy_session=${request.account}');
+        check(
+          because: '$request',
+          request.cookie,
+        ).equals('proxy_session=${request.account}');
       }
     }
     for (final socket in sockets) {
@@ -192,9 +197,8 @@ void main() {
         await use('a');
       });
       eachCarriedItsOwn();
-      check(
-        servers['b']!.received.where((it) => it.account == 'b'),
-      ).isNotEmpty();
+      check(servers['b']!.received.where((it) => it.account == 'b'))
+          .isNotEmpty();
       check(sockets.map((it) => it.account).toSet()).deepEquals({'a', 'b'});
     });
 
@@ -248,16 +252,48 @@ void main() {
           .equals('b');
     });
 
-    test('another service takes over, then the other account, $where',
-        () async {
-      await bothSignedIn(oneServer: oneServer);
-      await askingAllAlong(() async {
-        await process.auth.parkActiveAccount();
-        await use('b');
-      });
-      eachCarriedItsOwn();
-    });
+    test(
+      'another service takes over, then the other account, $where',
+      () async {
+        await bothSignedIn(oneServer: oneServer);
+        await askingAllAlong(() async {
+          await process.auth.parkActiveAccount();
+          await use('b');
+        });
+        eachCarriedItsOwn();
+      },
+    );
   }
+
+  test('a cold start with a removed account still the one chosen', () async {
+    device = await SignOutDevice.open();
+    final sessions = FakeOpenWebUiSessions(version: '0.14.3')
+      ..users[people['a']!] = (id: 'user-a', password: 'invented-a');
+    servers = {'a': await CookieProxy.start(sessions)};
+    servers['a']!.people['proxy_session=a'] = people['a']!;
+    await device.storage.saveServerConfigs([
+      ServerConfig(
+        id: 'a',
+        name: 'a',
+        url: servers['a']!.url,
+        customHeaders: const {'Cookie': 'proxy_session=a'},
+      ),
+    ]);
+    await device.storage.setActiveServerId('a');
+    process = await device.start(openWebUi: Loopback());
+    await process.container.read(activeServerProvider.future);
+    check(await process.auth.login(people['a']!, 'invented-a')).isTrue();
+    await process.settled();
+
+    await device.restart();
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'removed');
+    process = await device.start(openWebUi: Loopback());
+    await process.settled();
+    await process.container.read(activeServerProvider.future);
+    check(process.current.isAuthenticated).isTrue();
+    check(ownerOf(process.container.read(apiServiceProvider)?.authToken))
+        .equals('a');
+  });
 }
 
 final class _Socket implements SocketService {

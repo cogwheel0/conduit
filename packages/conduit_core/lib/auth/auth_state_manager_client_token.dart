@@ -23,14 +23,15 @@ extension _ClientToken on AuthStateManager {
     );
   }
 
-  /// The account in use when none was chosen, as a single one never is. Null
-  /// when that can't be told: no client takes its token then.
-  Future<String?> _onlyAccount(OptimizedStorageService storage) async {
+  /// The account in use, whose session storage gives out. The one chosen can
+  /// have been removed since, so it counts only when the accounts can't be
+  /// read.
+  Future<String?> _accountInUse(OptimizedStorageService storage) async {
     try {
       return await storage.getEffectiveActiveServerId();
     } catch (error) {
       _logAuthenticationFailure('account-in-use-unread', error);
-      return null;
+      return PreferencesStore.getString(PreferenceKeys.activeServerId);
     }
   }
 }
