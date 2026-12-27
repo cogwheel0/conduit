@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/diagrams_service.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:mermaid_core/mermaid_core.dart' as mermaid;
 import 'package:test/test.dart';
 
 Matcher _refused(String code, [String? reason]) => isA<RpcError>()
@@ -79,6 +80,43 @@ erDiagram
     // own line.
     final line = column.x! - left;
     expect(line - (type.x! + type.width!), closeTo(left, 0.01));
+  });
+
+  test('drawn by hand, a table has its words in the same places', () {
+    List<DiagramOpDto> texts(String look) => [
+      ...DiagramsService.layOut('''
+%%{init: {"look": "$look"}}%%
+erDiagram
+  HARBOURMASTER ||--o{ FERRY_TIMETABLE : keeps
+  FERRY_TIMETABLE {
+    string hour
+  }''', dark: false).ops.where((op) => op.kind == DiagramOpKind.text),
+    ];
+    final plain = texts('classic'), byHand = texts('handDrawn');
+    expect(byHand.map((op) => op.text), plain.map((op) => op.text));
+    for (final (n, op) in byHand.indexed) {
+      // Its lines waver by a point or two.
+      expect(op.x, closeTo(plain[n].x!, 2), reason: op.text);
+      expect(op.y, closeTo(plain[n].y!, 2), reason: op.text);
+    }
+  });
+
+  test('a card is as high as its words need between its margins', () {
+    // Wider than the room in the card, and not than the card.
+    const words = 'Paint the lamp room now';
+    final scene = DiagramsService.layOut(
+      'kanban\n  todo[To do]\n    a[$words]',
+      dark: false,
+    );
+    final title = scene.ops.singleWhere((op) => op.text == words);
+    const measurer = mermaid.ApproximateTextMeasurer();
+    final needs = measurer.measure(
+      words,
+      mermaid.TextStyleSpec(fontFamily: '', fontSize: title.fontSize!),
+      maxWidth: title.width,
+    );
+    expect(needs.height, greaterThan(title.fontSize! * 2));
+    expect(title.height, needs.height);
   });
 
   test('a scene larger than any host draws is refused as too large', () async {

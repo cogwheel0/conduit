@@ -51,6 +51,9 @@ final class PageTaps {
 /// it holds or can scroll itself is its own, as are sideways drags, a second
 /// finger, a finger that rests (a text selection) and taps. Any other drag
 /// scrolls the chat. With nothing to scroll around it, the page has them all.
+///
+/// What the page says is its own word, and it may fill the screen: so along the
+/// sides of one that can, a drag up or down is the chat's whatever it says.
 final class PageTouches {
   PageTouches(this._state, {bool Function()? fills}) : _fills = fills;
 
@@ -79,8 +82,10 @@ final class PageTouches {
     parts = const [];
     controller.addJavaScriptHandler(
       handlerName: kWebEmbedTouchesHandler,
-      callback: (List<dynamic> arguments) =>
-          parts = webEmbedTouchParts(arguments.firstOrNull),
+      // Nothing to answer: the plugin sends the page what this returns.
+      callback: (List<dynamic> arguments) {
+        parts = webEmbedTouchParts(arguments.firstOrNull);
+      },
     );
   }
 
@@ -97,21 +102,35 @@ final class PageTouches {
     ).contains(point),
   );
 
-  bool _holds(Offset point) {
+  /// With the chat's own margin beside the page, a finger's width.
+  static const double _side = 32;
+
+  double get _window {
     final around = _around;
-    if (around == null || (_fills?.call() ?? false)) return true;
-    // A part as tall as the chat's viewport, such as a wrapper around the whole
-    // page, could fill the screen and leave nowhere to scroll the chat past it.
-    final limit = around.hasViewportDimension
+    return around != null && around.hasViewportDimension
         ? around.viewportDimension
         : double.infinity;
-    return _at(point).any((part) => part.holds && part.height < limit);
+  }
+
+  bool _atSide(Offset point) {
+    final page = _state.context.size;
+    return page != null &&
+        page.height >= _window &&
+        (point.dx < _side || point.dx > page.width - _side);
+  }
+
+  bool _holds(Offset point) {
+    if (_around == null || (_fills?.call() ?? false)) return true;
+    // A part as tall as the chat's viewport, such as a wrapper around the whole
+    // page, could fill the screen and leave nowhere to scroll the chat past it.
+    return !_atSide(point) &&
+        _at(point).any((part) => part.holds && part.height < _window);
   }
 
   /// Whether a part under [point] has more to show where a finger that moves
   /// by [dy] scrolls it. At its end, the next drag is the chat's.
   bool _scrolls(Offset point, double dy) =>
-      _at(point).any((part) => dy < 0 ? part.down : part.up);
+      !_atSide(point) && _at(point).any((part) => dy < 0 ? part.down : part.up);
 }
 
 class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
@@ -131,6 +150,11 @@ class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
+    // A platform view gives its recognizers none, and the chat's would take a
+    // finger that moves slowly first, by Android's smaller slop.
+    gestureSettings = MediaQuery.maybeGestureSettingsOf(
+      _touches._state.context,
+    );
     super.addAllowedPointer(event);
     _began[event.pointer] = event.localPosition;
     if (_began.length > 1 || _touches._holds(event.localPosition)) {
@@ -147,7 +171,11 @@ class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
       final moved = event.localPosition - from;
       final slop = computeHitSlop(event.kind, gestureSettings);
       if (moved.distance > slop) _resting?.cancel();
-      if (moved.dy.abs() > slop && _touches._scrolls(from, moved.dy)) _take();
+      if (moved.dy.abs() > slop && _touches._scrolls(from, moved.dy)) {
+        _take();
+        // The platform view has won for its team, and this one is done.
+        if (!_began.containsKey(event.pointer)) return;
+      }
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       _forget(event.pointer);
     }
