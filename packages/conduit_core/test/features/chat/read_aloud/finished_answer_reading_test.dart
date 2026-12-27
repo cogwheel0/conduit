@@ -350,6 +350,57 @@ void main() {
     check(speech.heard).deepEquals(['a1']);
   });
 
+  for (final (where, pausesAway) in [('away', true), ('back', false)]) {
+    run(
+      'an answer that pauses once you are $where, and goes on, is read at its '
+      'end',
+      () {
+        void shows(String text, {bool writing = true}) => messages.show([
+          question,
+          _message('a1', text: text, writing: writing),
+        ]);
+        shows('No');
+        pass();
+        inFront = false;
+        reader.noLongerInFront();
+        pass();
+        if (!pausesAway) inFront = true;
+        // The connection is taken up again: nothing is written for a while.
+        shows('No', writing: false);
+        pass();
+        inFront = true;
+        check(speech.asked).isEmpty();
+
+        for (final text in ['Noon', 'Noon, or', 'Noon, or near']) {
+          shows(text);
+          pass();
+        }
+        shows('Noon, or near it.', writing: false);
+        pass();
+        check(speech.asked).deepEquals([('a1', 'Noon, or near it.')]);
+      },
+    );
+
+    run('an answer that pauses once you are $where, and only comes whole, is '
+        'not', () {
+      messages.show([question, _message('a1', text: 'No', writing: true)]);
+      pass();
+      inFront = false;
+      reader.noLongerInFront();
+      pass();
+      if (!pausesAway) inFront = true;
+      messages.show([question, _message('a1', text: 'No')]);
+      pass();
+      inFront = true;
+      // Read anew, it shows running until its end is known.
+      messages.show([question, _message('a1', text: 'Noon.', writing: true)]);
+      pass(const Duration(seconds: 2));
+      messages.show([question, _message('a1', text: 'Noon.')]);
+      pass();
+      check(speech.asked).isEmpty();
+    });
+  }
+
   run('an answer asked for again while it waits is read in its new words', () {
     answer('a1', 'Noon.');
     pass();

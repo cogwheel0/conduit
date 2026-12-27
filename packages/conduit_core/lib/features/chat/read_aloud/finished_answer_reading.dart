@@ -64,6 +64,9 @@ class _Turn {
   /// Runs from the first words that come after the return.
   Timer? returned;
 
+  /// How much of it was written when last heard of.
+  int? length;
+
   void leave() {
     left = true;
     returned?.cancel();
@@ -147,6 +150,10 @@ class FinishedAnswerReader {
 
   List<ChatMessage> get _messages => _container.read(chatMessagesProvider);
 
+  /// The answers that ended, or seemed to, while the chat was left: the end
+  /// was not seen, and with the connection taken up again they can go on.
+  final _endedUnseen = <(String, int)>{};
+
   Object get _conversation =>
       _container.read(chatPicksSessionProvider.notifier).conversation;
 
@@ -166,6 +173,7 @@ class FinishedAnswerReader {
     for (final turn in _turns) {
       turn.cancel();
     }
+    _endedUnseen.clear();
     _turns.clear();
   }
 
@@ -206,22 +214,29 @@ class FinishedAnswerReader {
     // Asked for again: its old words are not read any more.
     _waiting.removeWhere((answer) => answer.ids.any(writing.contains));
     if (writing.contains(_reading)) _endUnheard();
+    final messages = _messages;
     for (final id in writing) {
       if (_turns.any((turn) => turn.ids.contains(id))) continue;
-      final turn = _turns.lastOrNull;
-      (turn != null && _sameAnswer(turn, id)
-              ? turn
-              : (_turns..add(_Turn())).last)
-          .ids
-          .add(id);
+      final last = _turns.lastOrNull;
+      final turn = last != null && _sameAnswer(last, id)
+          ? last
+          : (_turns..add(_Turn())).last;
+      turn.ids.add(id);
+      final versions = messages.lastWhere((m) => m.id == id).versions.length;
+      if (_endedUnseen.remove((id, versions))) turn.leave();
     }
     for (final turn in _turns) {
       if (turn.ids.any(writing.contains)) {
         turn.settling?.cancel();
         turn.settling = null;
+        final length = messages
+            .where((m) => turn.ids.contains(m.id))
+            .fold(0, (sum, m) => sum + m.content.length);
+        final goesOn = turn.length != null && length != turn.length;
+        turn.length = length;
         if (!isInFront()) {
           turn.leave();
-        } else if (turn.left) {
+        } else if (turn.left && goesOn) {
           turn.returned ??= Timer(_goesOn, () => turn.left = false);
         }
       } else if (turn.settling == null) {
@@ -251,12 +266,18 @@ class FinishedAnswerReader {
     if (!_turns.remove(turn)) return;
     final messages = _messages;
     _taken.addAll([for (final e in turn.stopped.entries) (e.key, e.value)]);
+    if (turn.left) {
+      return _endedUnseen.addAll([
+        for (final m in messages)
+          if (turn.ids.contains(m.id)) (m.id, m.versions.length),
+      ]);
+    }
     final answer = _answerOf(messages, turn);
     if (answer == null) return;
     final last = messages.lastWhere((m) => m.id == answer.ids.last);
     // Taken also when it isn't read: switched on later, nothing is caught up.
     if (!_taken.add((last.id, last.versions.length))) return;
-    if (turn.left || !_mayRead) return;
+    if (!_mayRead) return;
     _waiting.add(answer);
     _next();
   }
