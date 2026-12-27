@@ -1255,6 +1255,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final noteAdapter = _buildNoteAdapterForPull(cycleEpoch);
     AdapterPullResult? noteResult;
     int? previousNotesWatermark;
+    var notesLacking = const <String>{};
     if (noteAdapter != null) {
       try {
         previousNotesWatermark = await db.syncMetaDao.getNotesPullWatermark();
@@ -1270,6 +1271,12 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
+        // Before the outbox: a note whose delete goes out there was held.
+        final listed = noteAdapter.listedIds;
+        if (listed.isNotEmpty) {
+          final held = await db.notesDao.heldNoteDates();
+          notesLacking = listed.difference(held.keys.toSet());
+        }
         DebugLogger.log(
           'note-cycle-done',
           scope: 'sync/notes',
@@ -1350,7 +1357,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     await _reconcileChatsInCycle(ref, result);
     if (!_cycleStillBound(cycleEpoch, 'after-chat-reconcile')) return null;
     _readMissingChats(ref);
-    await _reconcileNotesInCycle(ref, noteAdapter?.listedIds ?? const {});
+    await _reconcileNotesInCycle(ref, notesLacking);
     if (!_cycleStillBound(cycleEpoch, 'after-note-reconcile')) return null;
 
     final foldersEnabled = result.foldersFeatureEnabled;

@@ -58,26 +58,38 @@ final class _Client extends ChatSyncClient {
 
   /// Listed by the server, but not to a full pass, which reads the first page
   /// a second time.
-  String? leftOutOfPasses;
+  Set<String> leftOutOfPasses = {};
   bool get _inPass => firstPages > 1;
   var firstPages = 0;
 
   /// Runs once, after the server gave the first page.
   Future<void> Function()? whileListLoads;
 
+  /// Runs as each page is asked for.
+  void Function(int page)? onPage;
+
   @override
   Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
     pages++;
     if (listFails || page == failingPage) throw StateError('no list');
     if (page == 1) firstPages++;
+    onPage?.call(page);
     final items = [
       for (final item in await super.getChatListPage(page))
-        if (item['id'] != leftOutOfPasses || !_inPass) item,
+        if (!_inPass || !leftOutOfPasses.contains(item['id'])) item,
     ];
     final hook = whileListLoads;
     whileListLoads = null;
     await hook?.call();
     return items;
+  }
+
+  var noteLists = 0;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) {
+    noteLists++;
+    return super.getNoteListRaw(page: page);
   }
 
   @override
@@ -591,7 +603,7 @@ void main() {
         check(await sync('periodic')).equals(1);
 
         import('stubborn', updatedAt: 5096);
-        client.leftOutOfPasses = 'stubborn';
+        client.leftOutOfPasses = {'stubborn'};
         check(await sync('periodic')).equals(3);
         check(await db.chatsDao.getChat('stubborn')).isNull();
         check(await sync('periodic')).equals(1);
@@ -620,6 +632,14 @@ void main() {
 
         await twoHoursPass();
         check(await sync('periodic')).equals(1);
+        // A server whose version is not known yet is looked at once it is.
+        client.pagesChatsAsKnown = false;
+        check(await sync('foreground')).equals(1);
+        client
+          ..pagesChatsAsKnown = true
+          ..failingPage = 2;
+        check(await sync('periodic')).equals(2);
+        await twoHoursPass();
         // A pass that gets no further than the last page brings nothing, and
         // the next look, an hour later, starts another.
         client.failingPage = 3;
@@ -629,8 +649,9 @@ void main() {
         check(await sync('foreground')).equals(1);
 
         await twoHoursPass();
-        // The first page, the look, and the whole list.
-        check(await sync('foreground')).equals(5);
+        // The first page, the look, and the whole list. A desktop's list is
+        // the only trigger it has.
+        check(await sync('chats.list')).equals(5);
         check(await db.chatsDao.heldChatIds()).length.equals(131);
 
         // Settled, it says nothing of a later import of as many.
@@ -648,7 +669,7 @@ void main() {
 
         // The same difference, once a pass did not settle it.
         import('stubborn');
-        client.leftOutOfPasses = 'stubborn';
+        client.leftOutOfPasses = {'stubborn'};
         await twoHoursPass();
         check(await sync('foreground')).equals(5);
         await twoHoursPass();
@@ -670,6 +691,70 @@ void main() {
         // The day's pass is due: it looks at everything anyway.
         await db.syncMetaDao.setLastFullReconcileAt(1);
         check(await sync('foreground')).equals(4);
+      }),
+    );
+
+    test(
+      'a full pass that was broken off, or that the session changed over, '
+      'does not count, and a look it changed over starts none',
+      () => signedIn((app, sync) async {
+        Future<void> nextLook() => db.syncMetaDao.setValue(kMoreChatsKey, '{}');
+        // Two that no pass lists: one is not here, one is.
+        import('stubborn');
+        client.leftOutOfPasses = {'stubborn', 'own-5'};
+        Future<int> kept() async {
+          final last = jsonDecode(
+            (await db.syncMetaDao.getValue(kMoreChatsKey))!,
+          ) as Map<String, dynamic>;
+          return last.length;
+        }
+
+        // The page that tells whether the session lives, before anything is
+        // removed.
+        client.onPage = (page) {
+          if (page == 1 && client.firstPages == 3) throw StateError('no list');
+        };
+        await nextLook();
+        // The first page, the look, the whole list, and that page.
+        check(await sync('foreground')).equals(5);
+        check(await kept()).equals(1);
+
+        // The first page and the look.
+        client.onPage = (page) {
+          if (page == 2) app.signInAgain();
+        };
+        await nextLook();
+        check(await sync('foreground')).equals(2);
+
+        client.onPage = (page) {
+          if (page == 1 && client.firstPages == 2) {
+            app.signInAgain();
+          }
+        };
+        await nextLook();
+        await sync('foreground');
+        check(await kept()).equals(1);
+
+        client.onPage = null;
+        await nextLook();
+        await sync('foreground');
+        check(await kept()).equals(3);
+      }),
+    );
+
+    test(
+      'a note deleted here as the sync begins is none that this device lacks',
+      () => signedIn((app, sync) async {
+        server.seedNote(id: 'own', title: 'Own', createdAt: 1, updatedAt: 9);
+        await sync('periodic');
+        final lists = client.noteLists;
+        await sync('periodic');
+        final usual = client.noteLists - lists;
+
+        await db.notesDao.tombstoneWithOutbox('own');
+        await sync('periodic');
+        check(await db.notesDao.getNote('own')).isNull();
+        check(client.noteLists - lists).equals(usual * 2);
       }),
     );
 

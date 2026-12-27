@@ -326,7 +326,7 @@ class ChatApp {
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(device),
-        isAuthenticatedProvider2.overrideWithValue(true),
+        isAuthenticatedProvider2.overrideWith((ref) => signedIn),
         currentUserProvider2.overrideWithValue(
           const User(
             id: FakeOpenWebUiServer.userId,
@@ -366,10 +366,21 @@ class ChatApp {
   }
 
   bool online;
+  bool signedIn = true;
 
   void goOnline() {
     online = true;
     container.invalidate(isOnlineProvider);
+  }
+
+  /// The session ends, and one like it begins.
+  void signInAgain() {
+    for (final now in [false, true]) {
+      signedIn = now;
+      container
+        ..invalidate(isAuthenticatedProvider2)
+        ..read(syncEngineProvider);
+    }
   }
 
   final AppDatabase db;
