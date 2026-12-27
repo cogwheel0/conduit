@@ -33,7 +33,6 @@ void main() {
       expect(report.failureCount, 1);
       expect(report.hasFailures, isTrue);
       expect(report.failures.single.label, 'Bravo');
-      expect(report.failures.single.error, contains('boom'));
     });
 
     test('all-success report has no failures', () async {
@@ -104,7 +103,6 @@ void main() {
           index: 1,
           label: 'Bravo',
           succeeded: false,
-          error: 'permission denied',
         ),
       ]);
 
@@ -147,7 +145,7 @@ void main() {
         findsOneWidget,
       );
       // The failed item surfaces its error message.
-      expect(find.text('permission denied'), findsOneWidget);
+      expect(find.text('Import failed'), findsOneWidget);
       expect(find.byIcon(Icons.error_outline), findsWidgets);
     });
 

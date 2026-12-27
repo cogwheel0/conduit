@@ -13,6 +13,7 @@ class SidebarPageLeadingButton extends ConsumerWidget {
   const SidebarPageLeadingButton({
     super.key,
     required this.fallback,
+    this.onBack,
     this.beforeBack,
     this.onMenu,
     this.menuButtonKey,
@@ -21,6 +22,10 @@ class SidebarPageLeadingButton extends ConsumerWidget {
 
   /// Where back goes when no earlier page is known.
   final String fallback;
+
+  /// Where another page than the sidebar opened it: back whatever the sidebar
+  /// is, and in this way.
+  final VoidCallback? onBack;
 
   /// Runs before going back; returning false keeps the page open.
   final Future<bool> Function()? beforeBack;
@@ -36,17 +41,19 @@ class SidebarPageLeadingButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    if (sidebarPagesGoBack(ref)) {
+    if (onBack != null || sidebarPagesGoBack(ref)) {
       return ConduitAdaptiveAppBarIconButton(
         key: const ValueKey<String>('sidebar-page-back-button'),
         icon: UiUtils.backIcon,
         iosSymbol: 'chevron.left',
         semanticLabel: l10n.back,
         iconColor: iconColor,
-        onPressed: () => goBackFromSidebarPage(
-          fallback: fallback,
-          beforeBack: beforeBack,
-        ),
+        onPressed:
+            onBack ??
+            () => goBackFromSidebarPage(
+              fallback: fallback,
+              beforeBack: beforeBack,
+            ),
       );
     }
     return ConduitAdaptiveAppBarIconButton(
@@ -56,7 +63,8 @@ class SidebarPageLeadingButton extends ConsumerWidget {
       semanticLabel: l10n.sidebarButtonLabel,
       iconColor: iconColor,
       onPressed:
-          onMenu ?? () => SidebarDrawerControllerScope.maybeOf(context)?.toggle(),
+          onMenu ??
+          () => SidebarDrawerControllerScope.maybeOf(context)?.toggle(),
     );
   }
 }

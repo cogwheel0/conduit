@@ -16,6 +16,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_providers.da
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/error_kind.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1188,7 +1189,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
       DebugLogger.error(
         'workspace-import-read-failed',
         scope: 'settings/workspace',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
       _notices[section] = (text: l10n.workspaceImportReadFailed, error: true);
@@ -1272,7 +1273,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
       DebugLogger.error(
         'workspace-import-failed',
         scope: 'settings/workspace',
-        error: error,
+        data: errorKind(error),
         stackTrace: stackTrace,
       );
     } finally {

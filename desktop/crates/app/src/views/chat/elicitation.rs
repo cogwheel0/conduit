@@ -264,6 +264,7 @@ pub fn body(
             )
             .id("elicitation-unsupported")
             .role(Role::Alert)
+            .aria_label(l10n.desktop_elicitation_unsupported())
             .into_any_element(),
         );
     } else {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -41,13 +42,10 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
-import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
@@ -89,7 +87,6 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
         WorkspacePrincipalType;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
-        OpenWebUiNotConnectedException,
         openChatAskedFor,
         openWebUiAccountGone,
         sendInOpenWebUiSession,
@@ -163,6 +160,8 @@ import 'account_scope.dart';
 import 'answer_presentations.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
+import 'librechat_copy_error.dart';
+import 'openwebui_answers.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
@@ -2134,12 +2133,7 @@ final class ChatsService {
         }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
-        throw RpcError(
-          code: ConduitErrorCodes.serverError,
-          args: <String, String>{'detail': libreChatRefusalText(error)},
-          debugMessage:
-              'the chat could not be duplicated: ${libreChatRefusalText(error)}',
-        );
+        throw libreChatCopyError(error);
       }
     }
     final conversation = await _loadFor(account, chatId);

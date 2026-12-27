@@ -728,16 +728,6 @@
       }
     }
   },
-  "failedToLoadImage": "Obrázok sa nepodarilo načítať: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Neplatný formát dátovej URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -2185,6 +2175,8 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Táto poznámka v tomto zariadení ešte nie je. Otvorte ju po pripojení.",
+  "madeItemCanvas": "Plátno",
   "untitled": "Bez názvu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -2689,6 +2681,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "Poznámku sa nepodarilo uložiť. Váš text je stále tu. Nechajte poznámku otvorenú a skúste to znova.",
+  "noteRefreshFailed": "Poznámku sa nepodarilo obnoviť.",
+  "noteFileRemoveFailed": "Súbor sa nepodarilo odstrániť.",
   "playAudio": "Prehrať zvuk",
   "@playAudio": {
     "description": "Tooltip for audio play button."

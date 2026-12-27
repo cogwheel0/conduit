@@ -395,91 +395,60 @@ pub async fn proxy(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
 
     // The proxy's session ends; the next server check meets its sign-in
-    // page: the Connection Issue, not a sign-out.
+    // page: the chats stay open, under a banner that offers the sign-in.
+    let asks = |cx: &mut App| {
+        cx.global::<AppState>()
+            .stores
+            .session
+            .read(cx)
+            .proxy_asks(cx)
+    };
     pass &= control(&proxy, "expire");
+    let before = cx.update(|cx| conduit_components::announce::AnnouncementLog::len(cx));
     cx.update(|cx| {
         let s = cx.global::<AppState>().stores.session.clone();
         s.update(cx, |s, cx| s.refresh_server(cx));
     });
-    pass &= wait_route(cx, Route::ConnectionIssue, Duration::from_secs(30)).await;
-    let Some(setup) = wait_setup(cx).await else {
-        return ok("the setup window shows the issue", false);
-    };
-    settle(cx, 600).await;
-    let page = in_setup(cx, |sw, _, cx| sw.page(cx));
     pass &= ok(
-        &format!("the Connection Issue page ({page:?})"),
-        page == Some(crate::views::setup_window::Page::ConnectionIssue),
+        "the window is told that the proxy asks",
+        wait_until(cx, Duration::from_secs(30), asks).await,
     );
-    let kept = cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.clone();
-        let a = s.accounts.read(cx);
-        (a.accounts().len(), a.active().map(|a| a.id.clone()))
+    pass &= wait_route(cx, Route::Main, Duration::from_secs(5)).await;
+    settle(cx, 800).await;
+    let l10n = cx.update(|cx| cx.l10n().clone());
+    let Some((main, _)) = cx.update(main_window) else {
+        return ok("the main window stays", false);
+    };
+    let controls = ax(main, "main-proxy-asks", dir, cx).await;
+    pass &= ok(
+        "Sign In to Proxy Again over the chats",
+        has(&controls, "Button", &l10n.proxy_auth_sign_in_again()),
+    );
+    let said: Vec<String> = cx.update(|cx| {
+        conduit_components::announce::AnnouncementLog::texts(cx)
+            .into_iter()
+            .skip(before)
+            .map(|t| t.to_string())
+            .collect()
     });
     pass &= ok(
-        &format!("the account is kept ({})", kept.0),
-        kept.0 == 1 && kept.1 == account,
+        &format!("…and VoiceOver hears it once ({said:?})"),
+        said.iter()
+            .filter(|t| **t == l10n.proxy_sign_in_ended())
+            .count()
+            == 1,
     );
-    shot(dir, "connection-issue-proxy", cx).await;
-    let l10n = cx.update(|cx| cx.l10n().clone());
-    let controls = ax(setup, "connection-issue-proxy", dir, cx).await;
-    pass &= ok(
-        "Sign Out, Try Again and Sign In to Proxy Again",
-        has(&controls, "Button", &l10n.desktop_sign_out())
-            && has(&controls, "Button", &l10n.desktop_try_again())
-            && has(&controls, "Button", &l10n.proxy_auth_sign_in_again()),
-    );
-
-    // Try Again cannot get past the proxy: the page stays, saying so, and
-    // VoiceOver hears what it says (the status line's live text); a second
-    // Try Again that comes back the same is heard again (each outcome is
-    // its own live region).
-    for attempt in 1..=2 {
-        let before = cx.update(|cx| conduit_components::announce::AnnouncementLog::len(cx));
-        in_setup(cx, |sw, window, cx| {
-            sw.connection_issue.update(cx, |v, cx| v.retry(window, cx))
-        });
-        let tried = wait_until(cx, Duration::from_secs(20), |cx| {
-            setup_window(cx).is_some_and(|(_, v)| {
-                let v = v.read(cx).connection_issue.read(cx);
-                !v.holds() && v.tries == attempt
-            })
-        })
-        .await;
-        settle(cx, 800).await;
-        let page = in_setup(cx, |sw, _, cx| sw.page(cx));
-        pass &= ok(
-            &format!(
-                "Try Again ({attempt}) keeps the issue while the proxy turns it away ({page:?})"
-            ),
-            tried && page == Some(crate::views::setup_window::Page::ConnectionIssue),
-        );
-        // What the page says now: the try's error, or the issue's own line.
-        let shown = in_setup(cx, |sw, _, cx| sw.connection_issue.read(cx).shown_error(cx))
-            .flatten()
-            .unwrap_or_else(|| l10n.desktop_proxy_session_ended());
-        let said: Vec<String> = cx.update(|cx| {
-            conduit_components::announce::AnnouncementLog::texts(cx)
-                .into_iter()
-                .skip(before)
-                .map(|t| t.to_string())
-                .collect()
-        });
-        pass &= ok(
-            &format!("…and VoiceOver hears “{shown}” once ({said:?})"),
-            said.iter().filter(|t| **t == shown).count() == 1,
-        );
-    }
-    shot(dir, "connection-issue-after-retry", cx).await;
+    shoot_main(dir, "main-proxy-asks", cx).await;
 
     // Sign In to Proxy Again: its page sends the user straight back, and
     // the new session is saved into the same account.
-    in_setup(cx, |sw, window, cx| {
-        sw.connection_issue
-            .update(cx, |v, cx| v.renew_proxy(window, cx))
+    in_main(cx, |mw, window, cx| {
+        mw.proxy.update(cx, |p, cx| p.sign_in(window, cx))
     });
-    pass &= wait_route(cx, Route::Main, Duration::from_secs(60)).await;
-    pass &= wait_main(cx).await.is_some();
+    pass &= ok(
+        "the banner goes once the proxy lets the app through",
+        wait_until(cx, Duration::from_secs(60), |cx| !asks(cx)).await,
+    );
     let after = cx.update(|cx| {
         let s = cx.global::<AppState>().stores.clone();
         let a = s.accounts.read(cx);

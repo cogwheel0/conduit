@@ -960,16 +960,6 @@
       }
     }
   },
-  "failedToLoadImage": "Nie udało się wczytać obrazu: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "Nieprawidłowy format adresu data URL",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -2480,6 +2470,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3005,6 +3003,18 @@
   "fileRemoved": "Usunięto plik",
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
+  },
+  "noteSaveFailed": "Nie można zapisać tej notatki. Twój tekst nadal tu jest. Pozostaw notatkę otwartą i spróbuj ponownie.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Nie można odświeżyć notatki.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Nie można usunąć pliku.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
   },
   "playAudio": "Odtwórz audio",
   "@playAudio": {

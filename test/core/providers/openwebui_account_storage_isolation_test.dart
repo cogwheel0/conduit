@@ -138,6 +138,9 @@ final class _CachedRestartStorage extends Fake
   Future<String?> getAuthTokenStrict() async => token;
 
   @override
+  String? accountOfLiveToken(String token) => _server.id;
+
+  @override
   Future<User?> getLocalUser() async => cachedUser;
 
   @override

@@ -18,6 +18,7 @@ import 'recorder_ownership.dart';
 import 'voice_routing.dart';
 
 part 'native_recognition.dart';
+part 'server_transcription.dart';
 
 /// Lightweight locale representation used across the UI.
 class LocaleName {
@@ -850,6 +851,27 @@ abstract class VoiceCapture implements VoiceModeInput {
     _releaseIfIdle();
   }
 
+  /// Waits for the words of the listen [finishListening] stops, until the
+  /// microphone is closed.
+  Completer<String>? _lastWords;
+
+  /// While the server transcribes speech that ended by itself.
+  void Function(Completer<String> to)? _handOverServerWords;
+
+  @override
+  ({Future<void> closed, Future<String> words}) finishListening() {
+    final last = _lastWords = Completer<String>();
+    _handOverServerWords?.call(last);
+    void done() {
+      if (!last.isCompleted) last.complete('');
+      if (identical(_lastWords, last)) _lastWords = null;
+    }
+
+    final closed = stopListening();
+    unawaited(closed.then((_) => done(), onError: (Object _) => done()));
+    return (closed: closed, words: last.future);
+  }
+
   /// Whether the stop under way keeps nothing of what was heard.
   bool _discardOnStop = false;
 
@@ -912,7 +934,8 @@ abstract class VoiceCapture implements VoiceModeInput {
       // Earlier stops may still be waiting for the server's transcript.
       // Closing the streams under them would lose the text (#822), so wait
       // for them while anything still listens for that text.
-      if (_stopsInFlight.isNotEmpty && _hasTranscriptConsumer) {
+      if (_stopsInFlight.isNotEmpty &&
+          (_hasTranscriptConsumer || _lastWords != null)) {
         await Future.wait(_stopsInFlight.toList());
         // A listen started or stopped meanwhile is not this stop's to end.
         if (generation != _listenGeneration) return;
@@ -964,14 +987,19 @@ abstract class VoiceCapture implements VoiceModeInput {
       await _closeRecording();
       final samples = _vadPendingSamples;
       _vadPendingSamples = null;
-      if (transcribeCapture(
+      final last = _lastWords;
+      if (last != null && !last.isCompleted) {
+        if (samples != null && samples.isNotEmpty && !_discardOnStop) {
+          last.complete(_transcribe(samples).then((text) => text ?? ''));
+        }
+      } else if (transcribeCapture(
         cancelled: _discardOnStop,
         hasSamples: samples != null && samples.isNotEmpty,
         hasTextConsumer: _textStreamController?.hasListener ?? false,
         hasTranscriptEventConsumer:
             _transcriptEventController?.hasListener ?? false,
       )) {
-        await _transcribeWithStatus(samples!);
+        await _reportServerWords(samples!);
       }
     } else {
       final wasUsingNativeLocalStt = _usingNativeLocalStt;
@@ -982,6 +1010,10 @@ abstract class VoiceCapture implements VoiceModeInput {
           _currentText.trim().isNotEmpty &&
           _receivedFinalResult;
       _isListening = false;
+      if (_lastWords case final last?
+          when !last.isCompleted && !_endsFinal && !_discardOnStop) {
+        last.complete(_currentText.trim());
+      }
       if (!(_textStreamController?.isClosed ?? true) &&
           !_discardOnStop &&
           _currentText.isNotEmpty &&
@@ -1309,55 +1341,6 @@ abstract class VoiceCapture implements VoiceModeInput {
     }
   }
 
-  /// Runs one transcription while keeping the host informed for as long as
-  /// any transcription is still in flight; VAD stops can overlap.
-  Future<void> _transcribeWithStatus(List<double> samples) {
-    late final Future<void> task;
-    task = () async {
-      try {
-        await _processVadSamples(samples);
-      } finally {
-        _activeTranscriptions.remove(task);
-        onTranscribing(_activeTranscriptions.isNotEmpty);
-      }
-    }();
-    _activeTranscriptions.add(task);
-    onTranscribing(true);
-    return task;
-  }
-
-  Future<void> _processVadSamples(List<double> samples) async {
-    final speech = _listeningSpeech;
-    if (speech == null || !speech.canTranscribe) return;
-
-    try {
-      final wavBytes = _samplesToWav(samples);
-      final fileName =
-          'conduit_voice_${DateTime.now().millisecondsSinceEpoch}.wav';
-
-      final transcript = await speech.transcribe(
-        wavBytes,
-        fileName: fileName,
-        mimeType: 'audio/wav',
-        language: _languageForServer(),
-      );
-
-      if (_discardOnStop) return;
-      if (transcript.trim().isNotEmpty) {
-        _currentText = transcript.trim();
-        _completedTranscriptIsSendable = _endsFinal = true;
-        _textStreamController?.add(_currentText);
-        _transcriptEventController?.add(
-          VoiceTranscriptEvent(text: _currentText, isFinal: true),
-        );
-      } else {
-        throw StateError('Empty transcription result');
-      }
-    } catch (error) {
-      _reportRecognitionError(error);
-    }
-  }
-
   /// Converts a silence timeout into VAD frames without shortening the pause.
   static int silenceDurationToVadFrames(
     int milliseconds, {
@@ -1389,60 +1372,6 @@ abstract class VoiceCapture implements VoiceModeInput {
     }
     final scaled = (peak * 12).round();
     return scaled.clamp(0, 10);
-  }
-
-  Uint8List _samplesToWav(List<double> samples) {
-    if (samples.isEmpty) {
-      return Uint8List(0);
-    }
-    final dataLength = samples.length * 2; // 2 bytes per sample (16-bit)
-    final bytesPerSample = 2;
-    final numChannels = 1;
-    final byteRate = _vadSampleRate * numChannels * bytesPerSample;
-    final blockAlign = numChannels * bytesPerSample;
-    const headerSize = 44;
-
-    final totalSize = headerSize + dataLength;
-    final buffer = Uint8List(totalSize);
-    final view = ByteData.view(buffer.buffer);
-
-    // RIFF chunk
-    buffer.setRange(0, 4, ascii.encode('RIFF'));
-    view.setUint32(4, 36 + dataLength, Endian.little);
-    buffer.setRange(8, 12, ascii.encode('WAVE'));
-
-    // fmt chunk
-    buffer.setRange(12, 16, ascii.encode('fmt '));
-    view.setUint32(16, 16, Endian.little); // PCM chunk size
-    view.setUint16(20, 1, Endian.little); // AudioFormat (1 = PCM)
-    view.setUint16(22, numChannels, Endian.little);
-    view.setUint32(24, _vadSampleRate, Endian.little);
-    view.setUint32(28, byteRate, Endian.little);
-    view.setUint16(32, blockAlign, Endian.little);
-    view.setUint16(34, 16, Endian.little); // BitsPerSample
-
-    // data chunk
-    buffer.setRange(36, 40, ascii.encode('data'));
-    view.setUint32(40, dataLength, Endian.little);
-
-    // Write samples
-    var offset = 44;
-    for (var i = 0; i < samples.length; i++) {
-      final clamped = samples[i].clamp(-1.0, 1.0);
-      // Convert float to 16-bit PCM
-      final pcm = (clamped * 32767).round().clamp(-32768, 32767);
-      view.setInt16(offset, pcm, Endian.little);
-      offset += 2;
-    }
-
-    return buffer;
-  }
-
-  String? _languageForServer() {
-    final settings = _ref?.read(appSettingsProvider);
-    return resolveServerLanguageHint(
-      configuredLanguageCode: settings?.sttLanguageCode,
-    );
   }
 
   Future<void> _closeControllers() async {

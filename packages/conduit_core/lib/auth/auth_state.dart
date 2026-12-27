@@ -9,6 +9,7 @@ class AuthState {
   const AuthState({
     required this.status,
     this.token,
+    this.account,
     this.user,
     this.error,
     this.isLoading = false,
@@ -16,6 +17,10 @@ class AuthState {
 
   final AuthStatus status;
   final String? token;
+
+  /// The id of the account [token] is the session of. A client takes the token
+  /// only when it was made for that account ([ApiAuthTokenMirror.tokenFor]).
+  final String? account;
   final User? user;
   final String? error;
   final bool isLoading;
@@ -29,6 +34,7 @@ class AuthState {
   AuthState copyWith({
     AuthStatus? status,
     String? token,
+    String? account,
     User? user,
     String? error,
     bool? isLoading,
@@ -39,6 +45,11 @@ class AuthState {
     return AuthState(
       status: status ?? this.status,
       token: clearToken ? null : (token ?? this.token),
+      account: clearToken
+          ? null
+          : token == null
+          ? this.account
+          : account,
       user: clearUser ? null : (user ?? this.user),
       error: clearError ? null : (error ?? this.error),
       isLoading: isLoading ?? this.isLoading,
@@ -51,13 +62,14 @@ class AuthState {
     return other is AuthState &&
         other.status == status &&
         other.token == token &&
+        other.account == account &&
         other.user == user &&
         other.error == error &&
         other.isLoading == isLoading;
   }
 
   @override
-  int get hashCode => Object.hash(status, token, user, error, isLoading);
+  int get hashCode => Object.hash(status, token, account, user, error, isLoading);
 
   @override
   String toString() =>
@@ -83,4 +95,4 @@ AuthState withoutEarlierSessionToken({
   required AuthState next,
 }) => openWebUiTokenReplaces(current.token, next.token)
     ? next
-    : next.copyWith(token: current.token);
+    : next.copyWith(token: current.token, account: current.account);
