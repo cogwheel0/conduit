@@ -4294,7 +4294,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final Brightness brightness = Theme.of(context).brightness;
 
     // Keep mention highlight colors in sync with the theme.
-    final mentionColor = context.conduitTheme.buttonPrimary;
+    final mentionColor = context.conduitTheme.accentTextOnTint;
     _controller.mentionColor = mentionColor;
     _controller.mentionBackground = mentionColor.withValues(alpha: 0.12);
 
@@ -5734,7 +5734,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         : theme.textSecondary.withValues(alpha: enabled ? 1.0 : Alpha.disabled);
 
     final Color glyphColor =
-        iconColor ?? (isActive ? theme.buttonPrimary : textColor);
+        iconColor ?? (isActive ? theme.accentText : textColor);
 
     return Semantics(
       key: key,

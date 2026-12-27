@@ -277,7 +277,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
             leading: const Icon(Icons.terminal_rounded),
             title: Text(l10n.terminal),
             trailing: panel == TerminalSidebarPanel.console
-                ? Icon(Icons.check_rounded, color: theme.buttonPrimary)
+                ? Icon(Icons.check_rounded, color: theme.accentText)
                 : null,
             onTap: () {
               ref
@@ -290,7 +290,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
             leading: const Icon(Icons.folder_outlined),
             title: Text(l10n.files),
             trailing: panel == TerminalSidebarPanel.files
-                ? Icon(Icons.check_rounded, color: theme.buttonPrimary)
+                ? Icon(Icons.check_rounded, color: theme.accentText)
                 : null,
             onTap: () {
               ref

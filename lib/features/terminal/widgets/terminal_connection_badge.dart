@@ -24,7 +24,7 @@ class TerminalConnectionBadge extends StatelessWidget {
     };
     final color = switch (state.status) {
       TerminalConnectionStatus.connected => const Color(0xFF16A34A),
-      TerminalConnectionStatus.connecting => theme.buttonPrimary,
+      TerminalConnectionStatus.connecting => theme.accentText,
       TerminalConnectionStatus.error => theme.error,
       TerminalConnectionStatus.disconnected => theme.textSecondary,
     };

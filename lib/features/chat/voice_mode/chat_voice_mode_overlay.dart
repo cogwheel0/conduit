@@ -706,7 +706,7 @@ class _StatusDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (snapshot.phase) {
       ChatVoiceModePhase.listening => context.conduitTheme.success,
-      ChatVoiceModePhase.speaking => context.conduitTheme.buttonPrimary,
+      ChatVoiceModePhase.speaking => context.conduitTheme.accentGraphic,
       ChatVoiceModePhase.paused ||
       ChatVoiceModePhase.muted => context.conduitTheme.warning,
       ChatVoiceModePhase.error => Theme.of(context).colorScheme.error,

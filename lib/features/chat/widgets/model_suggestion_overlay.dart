@@ -185,7 +185,7 @@ class ModelSuggestionOverlay extends ConsumerWidget {
                                     ? CupertinoIcons.checkmark_alt
                                     : Icons.check,
                                 size: IconSize.medium,
-                                color: context.conduitTheme.buttonPrimary,
+                                color: context.conduitTheme.accentText,
                                 // The row's `selected` is the highlight.
                                 semanticLabel: AppLocalizations.of(
                                   context,
@@ -249,7 +249,7 @@ class _ModelAvatar extends StatelessWidget {
               ? CupertinoIcons.sparkles
               : Icons.auto_awesome,
           size: IconSize.small,
-          color: context.conduitTheme.buttonPrimary,
+          color: context.conduitTheme.accentGraphic,
         ),
       ),
     );

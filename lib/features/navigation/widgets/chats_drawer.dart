@@ -1802,7 +1802,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           borderRadius: BorderRadius.circular(AppBorderRadius.small),
           border: Border.all(
             color: show
-                ? theme.navigationSelected
+                ? theme.accentGraphic
                 : theme.surfaceContainerHighest.withValues(alpha: 0.40),
             width: BorderWidth.thin,
           ),

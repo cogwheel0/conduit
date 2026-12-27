@@ -195,7 +195,7 @@ class _ServerFileTile extends StatelessWidget {
     final extension = file.extension;
     final accentColor = FileTypeUtils.colorForExtension(
       extension,
-      fallback: theme.buttonPrimary,
+      fallback: theme.accentGraphic,
     );
 
     return ConduitCard(
@@ -253,7 +253,7 @@ class _ServerFileTile extends StatelessWidget {
               Platform.isIOS
                   ? CupertinoIcons.add_circled_solid
                   : Icons.add_circle_rounded,
-              color: theme.buttonPrimary,
+              color: theme.accentText,
               size: IconSize.md,
             ),
           ],

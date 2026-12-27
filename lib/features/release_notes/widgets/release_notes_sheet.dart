@@ -309,7 +309,7 @@ class _ReleaseFeatureIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final foreground = theme.buttonPrimary;
+    final foreground = theme.accentTextOnTint;
     final graphic = iconAsset != null
         ? ImageIcon(
             AssetImage(iconAsset!),
@@ -409,7 +409,7 @@ class _ReleaseSupportSection extends StatelessWidget {
                   child: _ReleaseActionRow(
                     label: reviewLabel,
                     icon: Icons.rate_review_rounded,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                     onPressed: onReview,
                   ),
                 ),
@@ -568,7 +568,7 @@ class _VersionBadge extends StatelessWidget {
         child: Text(
           version,
           style: theme.caption?.copyWith(
-            color: theme.buttonPrimary,
+            color: theme.accentTextOnTint,
             fontWeight: FontWeight.w800,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),

@@ -743,7 +743,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: theme.buttonPrimary, size: IconSize.medium),
+              Icon(icon, color: theme.accentText, size: IconSize.medium),
               const SizedBox(width: Spacing.sm),
               Flexible(
                 child: Text(
@@ -837,7 +837,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                 alignment: Alignment.center,
                 child: Icon(
                   FileTypeUtils.iconForExtension(extension),
-                  color: theme.buttonPrimary,
+                  color: theme.accentGraphic,
                   size: IconSize.medium,
                 ),
               ),
@@ -917,7 +917,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                   Platform.isIOS
                       ? CupertinoIcons.doc_text
                       : Icons.sticky_note_2_outlined,
-                  color: theme.buttonPrimary,
+                  color: theme.accentGraphic,
                   size: IconSize.medium,
                 ),
               ),

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
+import '../../../theme/color_tokens.dart' show accentTextOf;
 import 'adaptive_focus_target.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
@@ -214,6 +215,16 @@ class AdaptiveButton extends StatelessWidget {
     AdaptiveButtonStyle.clearGlass => CNButtonStyle.clearGlass,
   };
 
+  /// The accent as this style draws it: a fill, or words on a tint or on none.
+  Color? _accent(BuildContext context) => switch (style) {
+    AdaptiveButtonStyle.filled ||
+    AdaptiveButtonStyle.prominentGlass => Theme.of(context).colorScheme.primary,
+    AdaptiveButtonStyle.tinted => accentTextOf(context, onTint: true),
+    AdaptiveButtonStyle.bordered ||
+    AdaptiveButtonStyle.plain => accentTextOf(context),
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) => _buildButton(context);
 
@@ -259,7 +270,7 @@ class AdaptiveButton extends StatelessWidget {
             onPressed: onPressed,
             enabled: active,
             semanticLabel: semanticLabel,
-            tint: color,
+            tint: color ?? _accent(context),
             // Sized to its label, the native button holds a new one until it
             // has that label's width, or 0.3 s. A width the parent sets never
             // comes to it, and the held label lands over a newer one.
@@ -272,7 +283,7 @@ class AdaptiveButton extends StatelessWidget {
           semanticLabel: semanticLabel,
           onPressed: onPressed,
           enabled: active,
-          tint: color,
+          tint: color ?? _accent(context),
           config: config,
         );
       } else if (icon case final iconData?) {
@@ -285,7 +296,10 @@ class AdaptiveButton extends StatelessWidget {
           semanticLabel: semanticLabel,
           onPressed: onPressed,
           enabled: active,
-          tint: symbolName == null ? iconColor ?? color : color,
+          tint:
+              (symbolName == null ? iconColor : null) ??
+              color ??
+              _accent(context),
           config: config,
         );
       } else {
@@ -294,7 +308,7 @@ class AdaptiveButton extends StatelessWidget {
           semanticLabel: semanticLabel,
           onPressed: onPressed,
           enabled: active,
-          tint: color,
+          tint: color ?? _accent(context),
           config: config,
         );
       }
@@ -367,13 +381,17 @@ class AdaptiveButton extends StatelessWidget {
   }
 
   Widget _buildCupertino(BuildContext context) {
-    final primary = color ?? CupertinoTheme.of(context).primaryColor;
+    final primary = color ?? Theme.of(context).colorScheme.primary;
     final resolvedRadius = borderRadius ?? BorderRadius.circular(8);
     final foreground = switch (style) {
       AdaptiveButtonStyle.filled => textColor ?? CupertinoColors.white,
       AdaptiveButtonStyle.gray =>
         textColor ?? CupertinoColors.label.resolveFrom(context),
-      _ => textColor ?? primary,
+      _ =>
+        textColor ??
+            color ??
+            _accent(context) ??
+            accentTextOf(context, onTint: true),
     };
     final customGlass =
         useNative &&
@@ -485,7 +503,15 @@ class AdaptiveButton extends StatelessWidget {
     );
     final accentContent = _semanticContent(
       _content(
-        fallbackColor: textColor ?? color ?? colorScheme.primary,
+        fallbackColor:
+            textColor ??
+            color ??
+            switch (style) {
+              AdaptiveButtonStyle.bordered ||
+              AdaptiveButtonStyle.plain => accentTextOf(context),
+              // The fill Material gives the others here.
+              _ => colorScheme.onSecondaryContainer,
+            },
         wrapCustomChild: false,
       ),
     );
@@ -515,8 +541,7 @@ class AdaptiveButton extends StatelessWidget {
       AdaptiveButtonStyle.plain => TextButton(
         onPressed: callback,
         style: TextButton.styleFrom(
-          foregroundColor:
-              textColor ?? color ?? Theme.of(context).colorScheme.primary,
+          foregroundColor: textColor ?? color ?? accentTextOf(context),
           padding: padding,
           minimumSize: minSize,
           shape: shape,

@@ -482,7 +482,7 @@ class _MemberRow extends StatelessWidget {
                     Text(
                       l10n.hermesRoomLead,
                       style: AppTypography.labelSmallStyle.copyWith(
-                        color: theme.buttonPrimary,
+                        color: theme.accentText,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -490,7 +490,7 @@ class _MemberRow extends StatelessWidget {
                     Icon(
                       Icons.check_rounded,
                       size: IconSize.small,
-                      color: theme.buttonPrimary,
+                      color: theme.accentText,
                     ),
                   ],
                 ),

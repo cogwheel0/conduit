@@ -128,6 +128,13 @@ class AppTheme {
       tokens: tokens,
     );
     final textInputAccentColor = variant.primary;
+    // Unavailable, a button keeps Material's own look.
+    final unfilledButtonStyle = ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.disabled) ? null : tokens.accentText,
+      ),
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -227,6 +234,11 @@ class AppTheme {
           color: conduitExtension.statusPalette.info.onBase,
         ),
         side: BorderSide(color: surfaces.border),
+      ),
+      textButtonTheme: TextButtonThemeData(style: unfilledButtonStyle),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: unfilledButtonStyle),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: tokens.accentGraphic,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: _segmentedButtonStyle(colorScheme, surfaces.background),
@@ -371,7 +383,7 @@ class AppTheme {
   }) {
     final primaryText = tokens.neutralOnSurface;
     final secondaryText = tokens.textSecondaryTone;
-    final actionColor = variant.primary;
+    final actionColor = tokens.accentText;
     final chromeTextTheme = AppTypography.cupertinoChromeTextTheme(
       primary: primaryText,
       secondary: secondaryText,

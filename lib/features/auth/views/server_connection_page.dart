@@ -1689,7 +1689,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
               key: const ValueKey<String>('add-custom-header-button'),
               title: l10n.addHeader,
               titleColor: _canAddCustomHeader
-                  ? theme.buttonPrimary
+                  ? theme.accentText
                   : theme.textTertiary,
               onTap: _canAddCustomHeader ? _addCustomHeader : null,
             ),
@@ -2103,7 +2103,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       backgroundColor: theme.buttonPrimary.withValues(alpha: 0.08),
-      textColor: theme.buttonPrimary,
+      textColor: theme.accentTextOnTint,
     );
   }
 
@@ -2135,7 +2135,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                   entry.key,
                   style: theme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                   ),
                 ),
                 const SizedBox(width: Spacing.sm),

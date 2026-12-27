@@ -94,7 +94,7 @@ class _MessageBubble extends StatelessWidget {
                           Text(
                             message.replyToMessage!.userName,
                             style: AppTypography.labelMediumStyle.copyWith(
-                              color: Theme.of(context).colorScheme.primary,
+                              color: context.conduitTheme.accentText,
                               fontWeight: FontWeight.w600,
                             ),
                           ),

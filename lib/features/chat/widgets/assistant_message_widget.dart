@@ -1750,7 +1750,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final errorColor = Theme.of(context).colorScheme.error;
     final accentColor = info.showsFailed
         ? errorColor
-        : conduitTheme.buttonPrimary;
+        : conduitTheme.accentText;
     final card = queuedCard(
       failed: info.showsFailed,
       parentGone: info.parentGone,
@@ -2660,7 +2660,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         ? CupertinoIcons.arrow_turn_down_right
                         : Icons.subdirectory_arrow_right,
                     size: IconSize.chip,
-                    color: theme.buttonPrimary,
+                    color: theme.accentText,
                   ),
                   const SizedBox(width: Spacing.xs),
                   Flexible(

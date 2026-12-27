@@ -277,7 +277,7 @@ class _FileAttachmentCard extends ConsumerWidget {
           alpha: 0.1,
         ),
         valueColor: AlwaysStoppedAnimation<Color>(
-          context.conduitTheme.buttonPrimary,
+          context.conduitTheme.accentGraphic,
         ),
         minHeight: 4,
       ),

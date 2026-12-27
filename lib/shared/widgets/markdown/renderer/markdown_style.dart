@@ -207,7 +207,7 @@ class ConduitMarkdownStyle {
       tableHeaderBackground: theme.textPrimary.withValues(
         alpha: dark ? 0.08 : 0.04,
       ),
-      linkColor: theme.variant.primary,
+      linkColor: theme.accentText,
       dividerColor: theme.dividerColor,
       textPrimary: theme.textPrimary,
       textSecondary: theme.textSecondary,
