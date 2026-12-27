@@ -1,11 +1,13 @@
 //! The quiet line with the time above a message: "Today · 2:02 PM", else the
 //! date. The core decides which messages have one (`ChatMessageDto.timeLineMs`);
-//! it is drawn as part of their row.
+//! it is drawn as part of their row. A question on its way has no stored copy
+//! yet: whether it will have one is decided here, by the core's rule.
 
 use std::collections::HashSet;
 
-use chrono::{Local, TimeZone as _};
+use chrono::{DateTime, Local, TimeZone};
 use conduit_components::ActiveConduitTheme as _;
+use conduit_protocol::ChatMessageDto;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, ListOffset, ListState, Role, SharedString, Task, div, px,
@@ -15,21 +17,71 @@ use super::transcript::Transcript;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::chat::{ChatStore, Row};
 use crate::views::dates::{self, Form};
-use crate::views::timeline_days::{day_title, watch_day};
+use crate::views::timeline_days::{day_title, timeline_days, watch_day};
 
 /// The time above `row`, if a line stands there. A row being written again
 /// keeps that of the message it takes the place of.
-fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
+pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
     let message = match row {
         Row::Stored(i) => store.messages().get(i),
         Row::Live => {
             let key = store.row_key(row);
             store.messages().iter().find(|m| m.id == key)
         }
-        Row::Pending | Row::Waiting => None,
+        Row::Pending => {
+            let (sent_ms, before, older) = store.on_its_way()?;
+            let sent = Local.timestamp_millis_opt(sent_ms).earliest()?;
+            return next_has_line(before, older, &sent).then_some(sent_ms);
+        }
+        Row::Waiting => None,
     };
     message?.time_line_ms
 }
+
+/// The pause after which the next message has a line.
+const PAUSE_MS: i64 = 3_600_000;
+
+/// Whether a question sent now has a line, after the messages `before` it:
+/// the core's `transcriptTimeLines` for a chat's last one, whose cases
+/// (`time_lines.json`) hold both to it. `older` says there are earlier
+/// messages not read yet.
+fn next_has_line<Tz: TimeZone>(before: &[ChatMessageDto], older: bool, now: &DateTime<Tz>) -> bool {
+    // A message without a known time is stamped with that of the read. The
+    // first with a known one has a line, so what is above that has none.
+    let known = before
+        .iter()
+        .position(|m| older || m.time_line_ms.is_some())
+        .unwrap_or(before.len());
+    let mut starts = vec![];
+    let mut last = None;
+    let mut in_answer = false;
+    for m in &before[known..] {
+        if m.server_written.is_some() || m.hidden {
+            continue;
+        }
+        let assistant = m.role == "assistant";
+        let continues = assistant && in_answer;
+        in_answer = assistant;
+        // A server that gives no time leaves it at the epoch.
+        if m.timestamp_ms < YEAR_2000_MS {
+            continue;
+        }
+        if !continues {
+            starts.push(Some(m.timestamp_ms));
+        }
+        last = Some(m.timestamp_ms);
+    }
+    let sent = now.timestamp_millis();
+    if last.is_some_and(|last| sent - last > PAUSE_MS) {
+        return true;
+    }
+    let first = starts.is_empty();
+    starts.push(Some(sent));
+    let day = timeline_days(&starts, now).pop().flatten();
+    day.is_some_and(|day| day.starts) && !(first && older)
+}
+
+const YEAR_2000_MS: i64 = 946_684_800_000;
 
 /// What the line for `ms` says.
 fn words(ms: i64, l: &L10n) -> Option<String> {
@@ -142,5 +194,67 @@ impl TimeLines {
                 offset_in_item: offset,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared_cases::{Case, cases, file, str_at, verdict};
+
+    /// Every question of the core's cases, as one sent then after the
+    /// messages above it.
+    #[test]
+    fn the_cores_shared_cases_for_the_next_question() {
+        const FILE: &str = "transcript/time_lines.json";
+        let at = |text: &str| {
+            let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").unwrap();
+            Local.from_local_datetime(&naive).earliest().unwrap()
+        };
+        let read = at(file(FILE)["now"].as_str().unwrap());
+        let run = |case: &Case| {
+            let f = case.take(&["messages", "expected"]);
+            let expected: Vec<String> = serde_json::from_value(f["expected"].clone()).unwrap();
+            let mut before: Vec<ChatMessageDto> = vec![];
+            for m in f["messages"].as_array().unwrap() {
+                let m = m.as_object().unwrap();
+                let id = str_at(m, "id").unwrap();
+                let time = str_at(m, "at").map(at);
+                let line = expected.iter().any(|e| e == id);
+                let written = str_at(m, "serverWritten");
+                if let Some(time) = time.filter(|_| m["role"] == "user" && written.is_none())
+                    && next_has_line(&before, false, &time) != line
+                {
+                    return Err(format!("{id}: the core says {line}"));
+                }
+                // As the wire has it: one without a time has the read's.
+                let ms = time.unwrap_or(read).timestamp_millis();
+                let message = serde_json::json!({
+                    "id": id, "role": m["role"], "content": "High water",
+                    "timestampMs": ms, "timeLineMs": line.then_some(ms), "serverWritten": written,
+                });
+                before.push(serde_json::from_value(message).unwrap());
+            }
+            Ok(())
+        };
+        let results = cases(FILE)
+            .iter()
+            .map(|c| (c.name.clone(), run(c)))
+            .collect();
+        let not_on_the_wire = "the protocol does not say it";
+        verdict(
+            FILE,
+            results,
+            &[
+                (
+                    "the pause counts from when the answer ended",
+                    not_on_the_wire,
+                ),
+                (
+                    "a time that is not known has none, and is passed over",
+                    not_on_the_wire,
+                ),
+            ],
+        );
     }
 }

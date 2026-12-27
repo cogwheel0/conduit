@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -29,73 +32,26 @@ void main() {
     );
   }
 
-  final cases = <(String, List<ChatMessage>, List<String>)>[
-    ('none', [], []),
-    (
-      'a chat written in one go has one, at its top',
-      [row('u1', '8 09:00'), row('a2', '8 09:00'), row('u3', '8 09:40')],
-      ['u1'],
-    ),
-    (
-      'a new day, however short the pause',
-      [row('u1', '7 23:58'), row('a2', '7 23:59'), row('u3', '8 00:01')],
-      ['u1', 'u3'],
-    ),
-    (
-      'over an hour after the answer was asked for',
-      [row('u1', '8 09:00'), row('a2', '8 09:00'), row('u3', '8 10:01')],
-      ['u1', 'u3'],
-    ),
-    (
-      'an hour to the minute is no pause',
-      [row('u1', '8 09:00'), row('a2', '8 09:00'), row('u3', '8 10:00')],
-      ['u1'],
-    ),
-    (
-      'the pause counts from when the answer ended',
-      [
-        row('u1', '8 09:00'),
-        row('a2', '8 09:00', ended: '8 10:30'),
-        row('u3', '8 11:00'),
-      ],
-      ['u1'],
-    ),
-    (
-      'an answer that came long after its question',
-      [row('u1', '8 09:00'), row('a2', '8 12:00'), row('u3', '8 12:10')],
-      ['u1', 'a2'],
-    ),
-    (
-      'a time that is not known has none, and is passed over',
-      [
-        row('u1', null),
-        row('a2', '8 09:00'),
-        row('u3', null),
-        row('u5', '8 11:00'),
-      ],
-      ['a2', 'u5'],
-    ),
-    (
-      'none inside an answer; the next question of that day has it',
-      [
-        row('u1', '7 23:50'),
-        row('a2', '7 23:51'),
-        row('u3', '8 01:30', written: 'timer'),
-        row('a4', '8 01:30'),
-        row('u5', '8 01:40'),
-      ],
-      ['u1', 'u5'],
-    ),
-    (
-      'a time out of order starts no day again',
-      [row('u1', '7 10:00'), row('u2', '8 09:00'), row('u3', '7 09:30')],
-      ['u1', 'u2'],
-    ),
-  ];
-  for (final (name, messages, expected) in cases) {
-    test(name, () {
+  // `time_lines.json` has the cases; the Mac runs them for a question on its
+  // way.
+  final file = File('test/fixtures/transcript/time_lines.json');
+  final cases = (jsonDecode(file.readAsStringSync()) as Map)['cases'] as List;
+  for (final shared in cases.cast<Map<String, dynamic>>()) {
+    test(shared['name'], () {
+      final messages = [
+        for (final m in (shared['messages'] as List).cast<Map>())
+          ChatMessage(
+            id: m['id'] as String,
+            role: m['role'] as String,
+            content: 'High water',
+            timestamp: DateTime.parse(m['at'] as String? ?? '$now'),
+            timeUnknown: m['at'] == null,
+            answerEndedAt: DateTime.tryParse(m['endedAt'] as String? ?? ''),
+            serverWritten: m['serverWritten'] as String?,
+          ),
+      ];
       final lines = transcriptTimeLines(messages, now: now);
-      check(lines.keys).deepEquals(expected);
+      check(lines.keys).deepEquals((shared['expected'] as List).cast<String>());
       for (final message in messages) {
         if (lines[message.id] case final time?) {
           check(time).equals(message.timestamp);

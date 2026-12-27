@@ -2,6 +2,8 @@
 //! time.
 
 use super::*;
+use crate::stores::chat::PendingMessage;
+use crate::views::chat::time_line::time_above;
 
 /// Load Older Messages, pinned to the transcript's top, sits below a
 /// header floating over the list (and the Find bar under it): 8 below
@@ -111,4 +113,82 @@ fn the_words_stay_where_they_are_when_a_line_comes_or_goes(cx: &mut TestAppConte
     let (top, bottom) = painted(&list, 0).expect("the first row");
     assert!(line.size.height > px(10.));
     assert!(f32::from(line.top()) >= top - 0.5 && f32::from(line.bottom()) < bottom);
+}
+
+/// A question on its way has the line its stored copy will have, so nothing
+/// moves when that comes: the only one of a chat, edited; the first of a new
+/// chat; the first of a day, or after a pause, in an old one. One sent soon
+/// after the last has none.
+#[gpui_kit::test]
+fn a_question_on_its_way_has_its_line(cx: &mut TestAppContext) {
+    const HOUR: i64 = 3_600_000;
+    let turn = |n: u32, at: i64, line: bool| {
+        let mut question = message(&format!("u{n}"), "user", "Which glaze?");
+        let mut answer = answer(&format!("a{n}"), 1, &[]);
+        (question.timestamp_ms, answer.timestamp_ms) = (at, at);
+        question.time_line_ms = line.then_some(at);
+        [question, answer]
+    };
+    let accepted = || conduit_protocol::SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u2".into(),
+        assistant_message_id: "a2".into(),
+    };
+    // When the chat's one turn was, if it has one, whether that is edited,
+    // and whether the question then sent has a line.
+    for (name, before, edited, expected) in [
+        ("the only one, edited", Some(HOUR / 60), true, true),
+        ("the first of a new chat", None, false, true),
+        ("the first of a day", Some(30 * HOUR), false, true),
+        ("after a pause", Some(2 * HOUR), false, true),
+        ("soon after the last", Some(0), false, false),
+    ] {
+        let sent = chrono::Local::now().timestamp_millis();
+        let before = before.map(|ago| turn(1, sent - ago, true).to_vec());
+        let before = before.unwrap_or_default();
+        let (store, transcript, cx, daemon) = open_with(before.clone(), cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        daemon.returns::<methods::TurnsEdit>(accepted());
+        daemon.returns::<methods::TurnsSend>(accepted());
+        store.update(cx, |s, cx| {
+            let pending = PendingMessage::new("Which glaze?");
+            if edited {
+                s.edit("u1", "Which glaze?".into(), cx);
+            } else if before.is_empty() {
+                s.started(pending, &accepted(), false, cx);
+            } else {
+                let options = crate::stores::chat::TurnOptions::default();
+                let turn = options.into_turn("Which glaze?".into(), None, false);
+                // Written a while ago: something was asked before it went.
+                let pending = PendingMessage {
+                    sent_ms: sent - HOUR,
+                    ..pending
+                };
+                s.send(turn, pending, cx).detach();
+            }
+        });
+        // The question's row and the time above it.
+        let shown = |row: &dyn Fn(&ChatStore) -> Option<usize>, cx: &mut VisualTestContext| {
+            draw(&transcript, cx);
+            let (ix, time) = store.read_with(cx, |s, _| {
+                let ix = row(s).expect("the question is a row");
+                (ix, time_above(s, s.rows()[ix]))
+            });
+            let above = painted(&list, 0).filter(|_| ix > 0);
+            (painted(&list, ix).expect("it is on screen"), above, time)
+        };
+        let on_its_way = shown(&|s| s.rows().iter().position(|r| *r == Row::Pending), cx);
+        let time = on_its_way.2;
+        assert_eq!(time.is_some(), expected, "{name}");
+        // Its own time, not that of the one it replaces.
+        assert!(time.is_none_or(|ms| ms >= sent), "{name}: {time:?}");
+
+        let kept = if edited { vec![] } else { before };
+        let stored = turn(2, time.unwrap_or(sent), expected).to_vec();
+        daemon.returns::<methods::ChatsGet>(chat_result([kept, stored].concat()));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        let row = |s: &ChatStore| s.rows().iter().position(|r| s.row_key(*r) == "u2");
+        assert_eq!(shown(&row, cx), on_its_way, "{name}");
+    }
 }
