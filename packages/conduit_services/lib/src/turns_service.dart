@@ -5571,6 +5571,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             onAssistantPlaceholderCreated,
             onCommitted,
             agreed,
+            askedBy,
           }) => _queuedSend(
             session,
             text,
@@ -5581,6 +5582,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
             onCommitted: onCommitted,
             agreed: agreed,
+            askedBy: askedBy,
           ),
         ),
         // ...once the chat has settled after the answer before it, with the

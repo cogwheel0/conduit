@@ -23,6 +23,7 @@ void _batchEndCases() {
             onAssistantPlaceholderCreated,
             onCommitted,
             agreed,
+            askedBy,
           }) async {
             if (agreed == null) throw ChatSendNotSent('Nobody was asked.');
             sent[text] = agreed;
@@ -90,6 +91,7 @@ void _batchEndCases() {
               onAssistantPlaceholderCreated,
               onCommitted,
               agreed,
+              askedBy,
             }) => durableSend(
               ref,
               text,
@@ -141,6 +143,7 @@ void _batchEndCases() {
               onAssistantPlaceholderCreated,
               onCommitted,
               agreed,
+              askedBy,
             }) async {
               if (agreed == null && asks) {
                 throw ChatSendNotSent('Nobody was asked.');
