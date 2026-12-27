@@ -232,6 +232,8 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,
+      if (chatObject case {'conduit': {'backend': kConduitDirectTransport}})
+        kSavedOnDirectConnectionMetadataKey: true,
       ..._unlistedChatMetadata(chatData),
     },
     'pinned': pinned,

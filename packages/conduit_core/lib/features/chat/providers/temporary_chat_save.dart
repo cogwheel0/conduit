@@ -18,6 +18,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
     show directMessageRow;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelSource, directBindingOf;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -183,10 +185,13 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
 
     final Model? selectedModel = model ?? ref.read(selectedModelProvider);
+    final direct = directBindingOf(selectedModel);
     Future<Conversation> create() => api.createConversation(
       title: temporaryChatTitle(messages),
       messages: messages,
-      model: selectedModel?.id ?? '',
+      // A connection the account keeps is known there by its provider's id.
+      model: direct?.openWebUiModelId ?? selectedModel?.id ?? '',
+      onDirectConnection: direct?.source == DirectModelSource.device,
       systemPrompt: source.systemPrompt,
       folderId: folder.id,
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
