@@ -169,12 +169,16 @@ pub struct AccessPrincipalQuery {
     pub query: String,
 }
 
-/// Reply to `access.principals`.
+/// Reply to `access.principals`. Users and groups are looked up apart: the
+/// kinds (`user`, `group`) whose lookup didn't reach the server are in
+/// `notReached`, beside what the other one found.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessPrincipals {
     #[serde(default)]
     pub items: Vec<AccessPrincipal>,
+    #[serde(default)]
+    pub not_reached: Vec<String>,
 }
 
 /// Who an account is, as the account list shows it: the name, email and
@@ -34157,7 +34161,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf65d01ccefe1, // dto AccessGrantDto
     0xa2e8a45554be, // dto AccessPrincipal
     0xc4d3394e9cdc, // dto AccessPrincipalQuery
-    0x0728594b89ed, // dto AccessPrincipals
+    0x5535f85f0f11, // dto AccessPrincipals
     0xd82194a89a74, // dto AccessRef
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef

@@ -1,7 +1,7 @@
 /// [text] as a search compares it: case and accents make no difference, so
 /// `resume` finds `Résumé` and `résumé` finds `Resume`.
 ///
-/// For Latin, modern Greek and Cyrillic this is Foundation's case and
+/// For Latin, Greek and Cyrillic this is Foundation's case and
 /// diacritic insensitive search, which the native iPhone lists use. As there,
 /// a letter of its own (`ø`, `ł`) is not an accented one.
 String foldForSearch(String text) {
@@ -25,7 +25,10 @@ final Map<String, String> _plain = {
     for (final rune in accented.runes) String.fromCharCode(rune): plain,
 };
 
-/// Each letter's precomposed accented forms, in lower case.
+/// Each letter's precomposed accented forms, in lower case: those of the Latin,
+/// Greek and Cyrillic blocks that Unicode takes apart into the letter and marks
+/// of U+0300 to U+036F. Written from its data, as are the same `letters` of
+/// `test/fixtures/more_models_search.json`.
 const Map<String, String> _accented = {
   'a': 'àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ',
   'b': 'ḃḅḇ',
@@ -52,17 +55,33 @@ const Map<String, String> _accented = {
   'x': 'ẋẍ',
   'y': 'ýÿŷȳẏẙỳỵỷỹ',
   'z': 'źżžẑẓẕ',
-  'α': 'ά',
-  'ε': 'έ',
-  'η': 'ή',
-  'ι': 'ΐίϊ',
-  'ο': 'ό',
-  'υ': 'ΰϋύ',
-  'ω': 'ώ',
+  'æ': 'ǣǽ',
+  'ø': 'ǿ',
+  'ſ': 'ẛ',
+  'ʒ': 'ǯ',
+  'α': 'άἀἁἂἃἄἅἆἇὰάᾀᾁᾂᾃᾄᾅᾆᾇᾰᾱᾲᾳᾴᾶᾷ',
+  'ε': 'έἐἑἒἓἔἕὲέ',
+  'η': 'ήἠἡἢἣἤἥἦἧὴήᾐᾑᾒᾓᾔᾕᾖᾗῂῃῄῆῇ',
+  'ι': 'ΐίϊἰἱἲἳἴἵἶἷὶίῐῑῒΐῖῗ',
+  'ο': 'όὀὁὂὃὄὅὸό',
+  'ρ': 'ῤῥ',
+  'υ': 'ΰϋύὐὑὒὓὔὕὖὗὺύῠῡῢΰῦῧ',
+  'ω': 'ώὠὡὢὣὤὥὦὧὼώᾠᾡᾢᾣᾤᾥᾦᾧῲῳῴῶῷ',
+  'ϒ': 'ϓϔ',
+  'а': 'ӑӓ',
   'г': 'ѓ',
-  'е': 'ѐё',
-  'и': 'йѝ',
+  'е': 'ѐёӗ',
+  'ж': 'ӂӝ',
+  'з': 'ӟ',
+  'и': 'йѝӣӥ',
   'к': 'ќ',
-  'у': 'ў',
+  'о': 'ӧ',
+  'у': 'ўӯӱӳ',
+  'ч': 'ӵ',
+  'ы': 'ӹ',
+  'э': 'ӭ',
   'і': 'ї',
+  'ѵ': 'ѷ',
+  'ә': 'ӛ',
+  'ө': 'ӫ',
 };

@@ -427,7 +427,7 @@ const shown = (told) => {
   const hears = [];
   const window = {addEventListener: (_, hear) => hears.push(hear)};
   const frame = {contentWindow: {}, style: {}};
-  new Function('window', 'document', ${jsonEncode(_frameScript)})(
+  new Function('window', 'document', ${jsonEncode(_frameScript())})(
     window, {getElementById: () => frame});
   for (const hear of hears) {
     hear({source: frame.contentWindow,
@@ -489,6 +489,39 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       'one line, hanging': [360, 48],
       'grows while it hangs': [360, 50, 700],
     });
+  });
+
+  test('the page around a frame hands on where a part of it stands, and in a '
+      'sheet nothing', () {
+    String heard({bool fills = false}) => '''
+(() => {
+  const hears = [], told = [];
+  const window = {addEventListener: (_, hear) => hears.push(hear),
+    flutter_inappwebview: {callHandler: (...what) => told.push(what)}};
+  const frame = {contentWindow: {}, style: {}};
+  new Function('window', 'document', ${jsonEncode(_frameScript(fills: fills))})(
+    window, {getElementById: () => frame});
+  for (const [source, top] of [
+    [frame.contentWindow, 640], [{}, 1], [frame.contentWindow, 'x'],
+  ]) {
+    for (const hear of hears) {
+      hear({source, data: {type: 'conduit-embed-part', top}});
+    }
+  }
+  return told;
+})()''';
+    final told = runNode(
+      'console.log(JSON.stringify([${heard()}, ${heard(fills: true)}]));',
+    );
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      [
+        [kWebEmbedPartHandler, 640],
+        // No number, which the app takes for none.
+        [kWebEmbedPartHandler, null],
+      ],
+      <Object?>[],
+    ]);
   });
 
   test('a page a little over the limit is shown whole', () {
@@ -557,15 +590,16 @@ String _attributeText(String value) => value
     .replaceAll('&amp;', '&');
 
 /// The script of the page around an embed's frame.
-final String _frameScript = () {
+String _frameScript({bool fills = false}) {
   final page = wrapSandboxedHtmlDocument(
     '<p>Tides</p>',
     network: WebEmbedNetwork.allowed,
     dark: false,
+    fillAvailableHeight: fills,
   );
   final start = page.indexOf('<script nonce=');
   return page.substring(
     page.indexOf('>', start) + 1,
     page.indexOf('</script>', start),
   );
-}();
+}

@@ -408,6 +408,10 @@ class ChatTimelineViewportController {
     await _state?._animateToLatest(duration: duration);
   }
 
+  /// Moves what stands at [globalTop] under the top bar, or as near as it can.
+  Future<void>? animateToTop(double globalTop) =>
+      _state?._animateToTop(globalTop);
+
   Future<bool> jumpToOldest() async => await _state?._jumpToOldest() ?? false;
 
   Future<bool> animateToOldest({
@@ -1891,6 +1895,32 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           null => null,
         },
         duration: duration,
+        velocity: velocity,
+      );
+    } finally {
+      _endNavigation(generation);
+    }
+  }
+
+  Future<void> _animateToTop(double globalTop) async {
+    final velocity = _springVelocity();
+    if (_programmaticNavigationActive) _cancelProgrammaticNavigation();
+    final (position, viewport) = (_dimensionedPosition, _viewportRect);
+    if (position == null || viewport == null) return;
+    final target =
+        position.pixels + globalTop - viewport.top - widget.topContentInset;
+    final generation = ++_navigationGeneration;
+    _programmaticNavigationActive = true;
+    try {
+      await _springTo(
+        () => switch (_dimensionedPosition) {
+          final position? => math.max(
+            position.minScrollExtent,
+            math.min(target, _contentLatestOffset(position)),
+          ),
+          null => null,
+        },
+        duration: const Duration(milliseconds: 300),
         velocity: velocity,
       );
     } finally {
