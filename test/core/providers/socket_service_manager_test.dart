@@ -245,6 +245,36 @@ void main() {
       check(viaFirstRoute.disposeCalls).equals(1);
     });
 
+    test('session headers saved for the server replace the socket before the '
+        'server is read again', () async {
+      const earlier = ServerConfig(
+        id: 'server-a',
+        name: 'Server A',
+        url: 'https://a.example.test',
+        customHeaders: {'Cookie': 'proxy_session=old'},
+      );
+      final harness = _SocketManagerHarness(
+        initialServer: Future<ServerConfig?>.value(earlier),
+        initialAuth: (authenticated: true, token: 'token-a', epoch: Object()),
+      );
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        socketServiceManagerProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      final before = await container.read(socketServiceManagerProvider.future)
+          as _TestSocketService;
+      container
+          .read(savedSessionHeadersProvider.notifier)
+          .saved(earlier, const {'Cookie': 'proxy_session=renewed'});
+      container.read(socketServiceManagerProvider);
+      check(before.disposeCalls).equals(1);
+      check(container.read(socketServiceProvider)).isNull();
+    });
+
     test('same-context rebuild retains the live socket', () async {
       final harness = _SocketManagerHarness(
         initialServer: Future<ServerConfig?>.value(serverA),

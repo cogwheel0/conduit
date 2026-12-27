@@ -14,7 +14,10 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
-import 'package:riverpod/riverpod.dart' show AsyncValue;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:dio/dio.dart' show DioException;
+import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
 import 'package:test/test.dart';
 
 import '../support/cookie_proxy.dart';
@@ -394,6 +397,18 @@ void main() {
               .singleWhere((config) => config.id == 'a')
               .customHeaders['Cookie'];
           final fails = last != _Last.answers;
+          // What is sent goes with what is kept.
+          final inUse = await process.container.read(
+            activeServerProvider.future,
+          );
+          if (inUse?.id == 'a') {
+            check(
+              process.container
+                  .read(apiServiceProvider)
+                  ?.serverConfig
+                  .customHeaders['Cookie'],
+            ).equals(cookie);
+          }
 
           switch (meanwhile) {
             case _Meanwhile.nothing:
@@ -435,4 +450,169 @@ void main() {
       }
     }
   }
+
+  // The cookies are in place before the session's end is shown. A sign-in that
+  // begins in between has the account: the end is not shown, and nothing ever
+  // showed whose the cookies are.
+  for (final (how, cookie) in [
+    ('comes to nothing', 'old'),
+    ('writes a cookie of its own', 'newer'),
+  ]) {
+    test('a sign-in begun as the cookies of an ended session are saved, which '
+        '$how', () async {
+      answers(_Saved.session, _Server.endsTheSession);
+      proxy.people['proxy_session=newer'] = email;
+      final from = (await device.storage.getServerConfigsStrict()).single;
+      final held = Completer<void>();
+      proxy.hooks['POST /api/v1/auths/signin'] = () => held.future;
+      Future<bool>? signIn;
+      var asked = 0;
+      final outcome = await renewProxySessionInPlace(
+        process.container,
+        activeServer: from,
+        capture: const ProxyAuthCapture(cookies: {'proxy_session': 'renewed'}),
+        // Asked last right before the cookies are saved.
+        canCommit: () {
+          if (++asked < 2) return true;
+          signIn = cookie == 'old'
+              ? process.auth
+                    .login(email, 'invented-password-a')
+                    .onError((_, _) => false)
+              : process.auth.commitPrevalidatedProxySession(
+                  serverConfig: from.copyWith(
+                    customHeaders: const {'Cookie': 'proxy_session=newer'},
+                  ),
+                  token: server.issueTo('user-a'),
+                  user: const User(
+                    id: 'user-a',
+                    username: 'a',
+                    email: email,
+                    role: 'user',
+                  ),
+                );
+          return true;
+        },
+      );
+      held.complete();
+      check(await signIn!).equals(cookie == 'newer');
+      check(outcome).equals(ProxyRenewalOutcome.overtaken);
+      check(
+        (await device.storage.getServerConfigsStrict())
+            .single
+            .customHeaders['Cookie'],
+      ).equals('proxy_session=$cookie');
+    });
+  }
+
+  // What the live client, and the check of the server's health, send.
+  for (final kind in _Saved.values) {
+    for (final shownSignedIn in [true, false]) {
+      test('once a renewal of ${kind.name} has saved the new cookie, no request '
+          'goes out with the earlier one, and one under way is answered'
+          '${shownSignedIn ? ', signed in throughout' : ''}', () async {
+        await save(kind);
+        if (shownSignedIn) {
+          proxy.people['proxy_session=old'] = email;
+          await process.auth.retryConnectionIssue();
+          check(process.current.isAuthenticated).isTrue();
+        }
+        answers(kind, _Server.issuesAndAccepts);
+        final container = process.container;
+        final released = Completer<void>();
+        final arrived = Completer<void>();
+        proxy.hooks['GET /api/v1/under-way'] = () async {
+          arrived.complete();
+          await released.future;
+        };
+        Future<int?> ask(String path) async {
+          final dio = container.read(apiServiceProvider)!.dio;
+          try {
+            return (await dio.get<Object?>(path)).statusCode;
+          } on DioException catch (error) {
+            return error.response?.statusCode;
+          }
+        }
+
+        final underWay = ask('/api/v1/under-way');
+        await arrived.future;
+        proxy.people.remove('proxy_session=old');
+
+        final asks = <Future<Object?>>[];
+        void saved() {
+          final health = container.read(connectivityServiceProvider);
+          asks
+            ..add(ask('/api/v1/after'))
+            // Once it has heard that there is a network.
+            ..add(Future(health.checkNow));
+        }
+
+        proxy.cookiesFor.remove('/health');
+        // The server is read again, or the session shown, once it is saved.
+        final reads = container.listen<AsyncValue<ServerConfig?>>(
+          activeServerProvider,
+          (_, next) {
+            if (next.isLoading) saved();
+          },
+        );
+        final shows = container.listen<AsyncValue<AuthState>>(
+          authStateManagerProvider,
+          (_, next) {
+            if (next.value?.isAuthenticated == true) saved();
+          },
+        );
+        await renew('renewed');
+        reads.close();
+        shows.close();
+        await Future.wait(asks);
+        for (final path in ['/api/v1/after', '/health']) {
+          check(because: path, proxy.cookiesFor[path])
+              .isNotNull()
+              .every((it) => it.equals('proxy_session=renewed'));
+        }
+        released.complete();
+        // The proxy's answer, as its cookie has run out: not cancelled.
+        check(await underWay).equals(302);
+      });
+    }
+  }
+
+  test("cookies saved for one account's server never go to another's",
+      () async {
+    final container = process.container;
+    final from = (await device.storage.getServerConfigsStrict()).single;
+    await device.storage.saveServerConfigs([
+      from,
+      const ServerConfig(id: 'b', name: 'B', url: 'http://127.0.0.1:1'),
+    ]);
+    await device.storage.setActiveServerId('b');
+    // Whoever waits for the server already hears of the other one first.
+    container.invalidate(activeServerProvider);
+    final live = container
+        .read(activeServerProvider.future)
+        .then((_) => container.read(liveServerProvider).value);
+    container
+        .read(savedSessionHeadersProvider.notifier)
+        .saved(from, const {'Cookie': 'proxy_session=renewed'});
+    check(container.read(liveServerProvider).value?.customHeaders)
+        .isNotNull()
+        .deepEquals({'Cookie': 'proxy_session=renewed'});
+    check(await live).isNotNull()
+      ..has((server) => server.id, 'id').equals('b')
+      ..has((server) => server.customHeaders, 'headers').isEmpty();
+  });
+
+  test('a renewal rolled back once it was shown leaves the live client with '
+      'the earlier cookie', () async {
+    answers(_Saved.session, _Server.issuesAndAccepts);
+    device.commitFailsAfterShown = true;
+    await check(renew('renewed')).throws<Object>();
+    await process.settled();
+    await process.container.read(activeServerProvider.future);
+    check(
+      process.container
+          .read(apiServiceProvider)!
+          .serverConfig
+          .customHeaders['Cookie'],
+    ).equals('proxy_session=old');
+  });
 }

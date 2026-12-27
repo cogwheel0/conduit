@@ -352,8 +352,15 @@ Future<bool> _renew(
       headers: to,
       sessionRevision: sessionRevision,
     );
-    ref.invalidate(serverConfigsProvider);
-    ref.invalidate(activeServerProvider);
+    if (swapped) {
+      final SavedSessionHeaders live = ref.read(
+        savedSessionHeadersProvider.notifier,
+      );
+      live.saved(withSessionHeaders(activeServer, from), to);
+    } else {
+      ref.invalidate(serverConfigsProvider);
+      ref.invalidate(activeServerProvider);
+    }
     return swapped;
   }
 
@@ -361,6 +368,7 @@ Future<bool> _renew(
   // with nothing awaited between them.
   if (!mayCommit()) throw const _Overtaken();
   RefusedSessionRenewed? again;
+  var declined = false;
   if (user == null) {
     // Asked through the new cookies by clients of its own: nothing is saved
     // before it is known what became of the session.
@@ -382,8 +390,8 @@ Future<bool> _renew(
       case final RefusedSessionEnded ended:
         if (!mayCommit()) throw const _Overtaken();
         if (!await swap(before, installed)) return false;
-        inCharge.token = null;
-        await authManager.endRefusedSession(ended);
+        declined = !await authManager.endRefusedSession(ended);
+        if (!declined) inCharge.token = null;
       case final RefusedSessionRenewed renewed:
         // Its commit wrote the cookies, too.
         again = renewed;
@@ -449,6 +457,8 @@ Future<bool> _renew(
 
   var renewed = false;
   try {
+    // Whoever has the account by now, nothing showed the cookies to be its own.
+    if (declined) throw const _Overtaken();
     if (taken.isFullyAuthenticated) {
       // The proxy's web view completed Open WebUI SSO too (before 0.14.2):
       // that session, its user shown above to be the account's, is adopted as
