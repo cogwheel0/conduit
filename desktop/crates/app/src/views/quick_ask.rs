@@ -525,11 +525,16 @@ impl QuickAskView {
             ConnectionEvent::Daemon(event) => {
                 self.composer_store
                     .update(cx, |c, cx| c.comparison_heard(event, cx));
-                if matches!(
-                    event.as_ref(),
-                    Event::ModelsChanged | Event::AccountsChanged(_)
-                ) {
-                    self.composer_store.update(cx, |c, cx| c.models_changed(cx));
+                match event.as_ref() {
+                    Event::ModelsChanged | Event::AccountsChanged(_) => {
+                        self.composer_store.update(cx, |c, cx| c.models_changed(cx));
+                    }
+                    Event::ChatsChanged(changed) => {
+                        let id = changed.chat_id.as_deref();
+                        self.composer_store
+                            .update(cx, |c, cx| c.chats_changed(id, cx));
+                    }
+                    _ => {}
                 }
                 if let Some(chat) = &self.chat {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
