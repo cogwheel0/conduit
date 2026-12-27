@@ -499,6 +499,27 @@ fn a_whole_answer_as_markdown_is_every_parts_stored_words(cx: &mut TestAppContex
     );
 }
 
+/// Words split around tool calls have no one stored text: they are copied as
+/// the core gives them, never as drawn (spaced, escaped, citations linked).
+#[gpui_kit::test]
+fn an_answer_split_around_tool_calls_is_copied_as_written(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.on::<methods::MessagesAnswerText>(|_| Ok(json!({"text": null})));
+    daemon.on::<methods::MessagesCopyText>(|params| {
+        assert_eq!(params["messageIds"], json!(["a3"]));
+        Ok(json!({"text": "The log of the pier\n[10:30]: $5"}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let read = store.update(cx, |s, cx| s.stored_answer_text("a3", cx));
+    let read = cx.spawn(async move |_| read.await);
+    cx.run_until_parked();
+    assert_eq!(
+        futures::FutureExt::now_or_never(read).flatten().as_deref(),
+        Some("The log of the pier\n[10:30]: $5")
+    );
+}
+
 /// A whole answer copied as Markdown while Continue Response writes its
 /// last part: a part whose stored words can't be read gives its Markdown as
 /// drawn, the live words' for that part, not the stored copy's older ones.

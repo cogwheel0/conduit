@@ -72,6 +72,10 @@ final _possibleReferenceDefinition = RegExp(
 ///   source has stays text, as the mobile renderer draws a chip only when
 ///   every number it names has a source.
 ///
+/// * **Line breaks.** A line break inside a paragraph becomes a hard one (two
+///   spaces before it): a plain renderer makes a space of it, while Open WebUI
+///   and the mobile renderer start a new line.
+///
 /// The result is meant only for display; keep the original for copying.
 String normalizeTextForPlainMarkdown(
   String markdown, {
@@ -82,12 +86,19 @@ String normalizeTextForPlainMarkdown(
   final text = markdown.contains('\r')
       ? markdown.replaceAll('\r\n', '\n')
       : markdown;
-  final mask = VerbatimMask(text, findVerbatimMarkdownRanges(text));
+  final codeLines = <int>{};
+  final ranges = findVerbatimMarkdownRanges(text, onCodeLine: codeLines.add);
+  final mask = VerbatimMask(text, ranges);
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
   var prose = _escapeProse(tokenized);
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
+  final masked = prose;
+  prose = _breakLines(masked, (start, end) {
+    final range = mask.rangeAt(masked, start, end);
+    return range != null && codeLines.contains(ranges[range].start);
+  });
 
   final withMath = tokenizer.replaceTokens(prose, (
     _,
@@ -161,6 +172,114 @@ List<MessageBlock> normalizeBlocksForPlainMarkdown(
         ToolCallsMessageBlock() => block,
       },
   ]);
+}
+
+// What a line inside quotes and list items starts with.
+final _containers = RegExp(
+  r'(?:[ \t]*(?:>|(?:[*+-]|\d{1,9}[.)])(?=[ \t])))*[ \t]*',
+);
+final _fence = RegExp(r'(`{3,}(?=[^`]*$)|~{3,})');
+
+/// Ends each line of masked [prose] that another line of text follows with a
+/// hard break. In a heading, a table or a definition those spaces mean
+/// nothing. [isCode] knows the lines of code blocks outside quotes and lists;
+/// those inside are found here.
+String _breakLines(String prose, bool Function(int start, int end) isCode) {
+  var end = prose.indexOf('\n');
+  if (end < 0) return prose;
+  final out = StringBuffer();
+  final fences = prose.contains('```') || prose.contains('~~~');
+  var copied = 0;
+  String? fence;
+  var quoted = false;
+  var afterBlank = false;
+  var indentedCode = false;
+  var start = 0;
+  var first = _firstInk(prose, 0, end);
+  while (end < prose.length) {
+    var next = prose.indexOf('\n', end + 1);
+    if (next < 0) next = prose.length;
+    final nextFirst = _firstInk(prose, end + 1, next);
+    if (first == end) {
+      afterBlank = true;
+    } else {
+      var code = false;
+      final unit = prose.codeUnitAt(first);
+      final deep =
+          (afterBlank || indentedCode) && first - start >= 2 && fence == null;
+      // Only a line that may open or go on in a block is read closely.
+      if (fence != null || deep || fences && _mayOpenBlock(unit)) {
+        final line = prose.substring(start, end);
+        final lead = _containers.matchAsPrefix(line)![0]!;
+        final inQuote = lead.contains('>');
+        if (quoted && !inQuote) fence = null;
+        final run = _fence.matchAsPrefix(line, lead.length)?[1];
+        // Four columns past a list item's text: code by its indentation.
+        indentedCode = deep && lead.trim().isEmpty && _width(lead) >= 6;
+        code = fence != null || run != null || indentedCode;
+        if (fence == null) {
+          fence = run;
+          quoted = inQuote;
+        } else if (run != null &&
+            run.startsWith(fence) &&
+            line.substring(lead.length + run.length).trim().isEmpty) {
+          fence = null;
+        }
+      } else {
+        indentedCode = false;
+      }
+      afterBlank = false;
+      if (!code &&
+          (nextFirst < next || next == prose.length) &&
+          !_escapedAt(prose, end) && // A hard break as written.
+          !isCode(start, end)) {
+        // Only ever added to: a renderer drawing the answer as it is written
+        // takes any other change for another text.
+        final spaced = end > 0 && prose.codeUnitAt(end - 1) == 0x20;
+        if (!spaced || end < 2 || prose.codeUnitAt(end - 2) != 0x20) {
+          // Nothing follows yet: it may be a break, or the paragraph's end.
+          if (nextFirst == next) {
+            out.write(prose.substring(copied, end));
+            return out.toString();
+          }
+          out
+            ..write(prose.substring(copied, end))
+            ..write(spaced ? ' ' : '  ');
+          copied = end;
+        }
+      }
+    }
+    start = end + 1;
+    end = next;
+    first = nextFirst;
+  }
+  if (copied == 0) return prose;
+  out.write(prose.substring(copied));
+  return out.toString();
+}
+
+bool _isBlank(int unit) => unit == 0x20 || unit == 0x09;
+
+int _firstInk(String text, int start, int end) {
+  var at = start;
+  while (at < end && _isBlank(text.codeUnitAt(at))) {
+    at++;
+  }
+  return at;
+}
+
+/// Whether a line's first character may begin a quote, a list item or a fence.
+bool _mayOpenBlock(int unit) => switch (unit) {
+  0x3E || 0x2A || 0x2B || 0x2D || 0x60 || 0x7E => true,
+  _ => unit >= 0x30 && unit <= 0x39,
+};
+
+int _width(String indent) {
+  var width = 0;
+  for (final unit in indent.codeUnits) {
+    width += unit == 0x09 ? 4 - width % 4 : 1;
+  }
+  return width;
 }
 
 /// Escapes unclaimed `$` and unescaped `<` in masked, math-tokenized prose.

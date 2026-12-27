@@ -1,4 +1,5 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 String plain(String markdown, {bool hasSources = false}) =>
@@ -50,6 +51,119 @@ void main() {
 
     test('a span that would swallow code stays prose', () {
       expect(plain(r'$a `b$c` d$'), r'\$a `b$c` d\$');
+    });
+  });
+
+  group('line breaks', () {
+    test('a line of its own stays one', () {
+      expect(
+        plain('The log of the pier\n[10:30]: started\n[11:05]: the kite is up'),
+        'The log of the pier  \n[10:30]: started  \n[11:05]: the kite is up',
+      );
+      expect(plain('- one\n  two\n- three'), '- one  \n  two  \n- three');
+      expect(plain('> one\n> two'), '> one  \n> two');
+      expect(plain('`a`\n**b** \nc\t\nd'), '`a`  \n**b**  \nc\t  \nd');
+      expect(plain('one\r\ntwo'), 'one  \ntwo');
+    });
+
+    test('a paragraph, a break as written and an unfinished line stay', () {
+      for (final text in [
+        'one\n\ntwo',
+        'one  \ntwo',
+        'one\\\ntwo',
+        'one\n\n',
+        'one\n  \ntwo',
+        '\none',
+      ]) {
+        expect(plain(text), text, reason: text);
+      }
+      expect(plain('one\\\\\ntwo'), 'one\\\\  \ntwo');
+    });
+
+    test('a second run changes nothing', () {
+      for (final text in [
+        'one\ntwo \nthree  \nfour\\\nfive',
+        '- one\n  two\n\n> a\n> b\n\n```\nc\nd\n```\ne\nf',
+        '# One\ntwo\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>\nx\n</b>',
+        'It is \$5\nor `a\nb`\nor \\(x\ny\\)\nthen',
+      ]) {
+        final once = plain(text);
+        expect(once, isNot(text));
+        expect(plain(once), once, reason: text);
+      }
+    });
+
+    // The Mac app shows text that isn't an extension of what it drew all at
+    // once, instead of at the pace it arrives.
+    test('an answer being written only grows', () {
+      const answer =
+          'The log of the pier\n[10:30]: started \n**The kite** is up\n\n'
+          '- one\n  more\n- two\n\n> quoted\n> on\n\n'
+          '- code\n\n  ~~~\n  a\n  b\n  ~~~\n\n      c\n      d\n\nlast\nline\n';
+      var before = '';
+      for (var end = 1; end <= answer.length; end++) {
+        final now = plain(answer.substring(0, end));
+        expect(now, startsWith(before), reason: answer.substring(0, end));
+        before = now;
+      }
+      expect(before, contains('pier  \n[10:30]: started  \n**The'));
+      expect(before, endsWith('last  \nline'));
+    });
+
+    test('code and formulas stay as they are', () {
+      for (final text in [
+        '```dart\nfinal a = 1;\nfinal b = 2;\n```',
+        '```\n`a`\n`b`\n```',
+        '~~~\na\nb\n~~~',
+        '    a\n    b',
+        '\ta\n\tb',
+        'one `a\nb` two',
+        '- one\n\n  ```\n  a\n  b\n  ```',
+        '- one\n\n    ```\n    a\n    b\n    ```',
+        '- one\n\n      a\n      b',
+        '1. one\n\n    ~~~\n    a\n    b\n    ~~~',
+        '> ```\n> a\n> b\n> ```',
+        '```\na\nb',
+      ]) {
+        expect(plain(text), text, reason: text);
+      }
+      expect(plain('\\(a\nb\\)'), r'$a b$');
+      const formula = '\$\$\nv = \\frac{a}{b} \n+ c\\\\\nd % note\n\$\$';
+      expect(plain(formula).trim(), formula);
+      expect(
+        plain('Speed:\n$formula\nis high\ntoday'),
+        allOf(contains(formula), endsWith('is high  \ntoday')),
+      );
+    });
+
+    test('breaks go on after code', () {
+      expect(plain('```\na\nb\n```\none\ntwo'), '```\na\nb\n```\none  \ntwo');
+      expect(
+        plain('> ```\n> a\n> ```\n> one\n> two'),
+        '> ```\n> a\n> ```\n> one  \n> two',
+      );
+      // The quote's end closes its fence.
+      expect(plain('> ```\n> a\none\ntwo'), '> ```\n> a\none  \ntwo');
+    });
+
+    test('headings, tables and definitions parse the same', () {
+      for (final text in [
+        '# One\ntwo',
+        'One\n===\ntwo',
+        '| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |',
+        '[a]:\n  https://example.com\n  "Tide"\n\n[a]',
+        '- one\n- two\n  1. three\n  2. four',
+        'one\n***\ntwo',
+      ]) {
+        String html(String source) => md
+            .markdownToHtml(
+              source,
+              extensionSet: md.ExtensionSet.gitHubFlavored,
+            )
+            .replaceAll('<br />', '')
+            .replaceAll(RegExp(' +\n'), '\n');
+        expect(html(plain(text)), html(text), reason: text);
+      }
     });
   });
 
@@ -149,7 +263,7 @@ void main() {
 
     test('indented code keeps everything; a lazy indented line is prose', () {
       expect(plain('Para\n\n    \$x\$ <i>\n'), 'Para\n\n    \$x\$ <i>\n');
-      expect(plain('Para\n    \$5 <i>'), 'Para\n    \\\$5 &lt;i>');
+      expect(plain('Para\n    \$5 <i>'), 'Para  \n    \\\$5 &lt;i>');
     });
 
     test('multi-line code spans keep everything', () {
@@ -164,7 +278,7 @@ void main() {
     });
 
     test('a span inside a single-line span is not confirmed by it', () {
-      expect(plain('``a `b`` \$4\nc` \$5'), '``a `b`` \\\$4\nc` \\\$5');
+      expect(plain('``a `b`` \$4\nc` \$5'), '``a `b`` \\\$4  \nc` \\\$5');
     });
 
     test(
@@ -221,7 +335,7 @@ void main() {
     test('a number that starts a line of text is cited, as on mobile', () {
       expect(
         plain('Sources:\n[1]: started\n[2]: two words', hasSources: true),
-        'Sources:\n[1](conduit-cite:1): started\n'
+        'Sources:  \n[1](conduit-cite:1): started  \n'
         '[2](conduit-cite:2): two words',
       );
     });
@@ -258,10 +372,12 @@ void main() {
           '[download][1] or [1] is ready, as [2] says.\n'
           '\n'
           '[1]:\n'
-          '  https://example.invalid/harbour-tides\n';
+          '  https://example.invalid/harbour-tides';
       expect(
         plain(defined, hasSources: true),
-        defined.replaceFirst('[2]', '[2](conduit-cite:2)'),
+        defined
+            .replaceFirst('[2]', '[2](conduit-cite:2)')
+            .replaceFirst('[1]:\n', '[1]:  \n'),
       );
     });
 
@@ -383,7 +499,7 @@ void main() {
           'After \$5 <end>.';
       expect(
         normalizeTextForPlainMarkdown(fencedAndIndented, hasSources: false),
-        'First `a` costs \\\$1.\n'
+        'First `a` costs \\\$1.  \n'
         'Second `b` costs \\\$2.\n\n'
         '```dart\n'
         '    final x = "\$3 <tag>";\n'
@@ -427,8 +543,8 @@ void main() {
           'See [1] and [2]: done.';
       expect(
         normalizeTextForPlainMarkdown(quotedMultiLineRef, hasSources: true),
-        '> [!NOTE]\n> Heads up.\n\n'
-        '> [1\n> ]:\n> https://example.com\n\n'
+        '> [!NOTE]  \n> Heads up.\n\n'
+        '> [1  \n> ]:  \n> https://example.com\n\n'
         'See [1] and [2](conduit-cite:2): done.',
       );
     });
