@@ -247,7 +247,10 @@ final class ContinueAnswerUnsupported implements Exception {
 /// streams a continuation to the socket session that asked for it. Nothing
 /// was sent.
 final class ContinueAnswerNeedsConnection implements Exception {
-  const ContinueAnswerNeedsConnection();
+  const ContinueAnswerNeedsConnection({this.httpsOnly = false});
+
+  /// As [TemporaryChatNeedsConnectionException.httpsOnly].
+  final bool httpsOnly;
 
   @override
   String toString() => 'Continuing an answer needs a live connection';

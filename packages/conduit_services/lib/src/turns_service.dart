@@ -6877,8 +6877,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return _notAgreed(error.earlier);
     }
     if (error is TemporaryChatNeedsConnectionException) {
-      return const RpcError(
+      return RpcError(
         code: ConduitErrorCodes.offline,
+        args: {if (error.httpsOnly) 'reason': 'httpsOnly'},
         debugMessage: 'a temporary chat needs a live connection to its server',
       );
     }
@@ -6919,8 +6920,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     if (error is ContinueAnswerNeedsConnection) {
-      return const RpcError(
+      return RpcError(
         code: ConduitErrorCodes.offline,
+        args: {if (error.httpsOnly) 'reason': 'httpsOnly'},
         debugMessage: 'continuing an answer needs a live connection',
       );
     }

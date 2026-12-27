@@ -7,6 +7,9 @@ ChatMessageError chatMessageErrorFor(
   Object e, [
   AnswerSource source = const AnswerSource(AnswerSource.genericKind),
 ]) {
+  if (e is TemporaryChatNeedsConnectionException && e.httpsOnly) {
+    return answerErrorFor(AnswerErrorCode.httpsOnly, source);
+  }
   if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
   if (e is DirectProviderException) {
     return _directAnswerErrorOf(e.message, e.failure, source);
@@ -68,6 +71,14 @@ final class ChatSettingsUnread implements Exception {
   @override
   String toString() => kSettingsUnreadMessage;
 }
+
+/// Why a temporary chat doesn't go to [api]'s server, which there are no live
+/// updates from.
+Future<TemporaryChatNeedsConnectionException> _withoutLiveUpdates(
+  ApiService api,
+) async => TemporaryChatNeedsConnectionException(
+  httpsOnly: await api.leadsToHttps(),
+);
 
 /// What a failure says as text alone, in English ([chatMessageErrorFor]).
 String chatErrorContentForException(Object e) =>
