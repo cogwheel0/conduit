@@ -677,6 +677,32 @@ void main() {
     });
   }
 
+  test(
+    'a call muted and hung up waits for no last words, and sends nothing',
+    () async {
+      final asked = provider.requests.length;
+      await calls.start(CallStart(model: model));
+      await window.until(() => window.last?.phase == CallPhase.listening);
+      calls.report(
+        CallReport(
+          kind: CallReportKind.words,
+          listen: window.listens.single.listen,
+          text: 'the heron is',
+        ),
+      );
+      // What a mute asks for; the window says no more once the call is over.
+      String? last;
+      unawaited(
+        runtime.calls.input.finishListening().words.then((w) => last = w),
+      );
+      await calls.mute();
+      await calls.end();
+      await pumpEventQueue();
+      expect(last, '');
+      expect(provider.requests, hasLength(asked));
+    },
+  );
+
   test('with barge-in the user talks over the answer', () async {
     await runtime.container
         .read(appSettingsProvider.notifier)
