@@ -10437,7 +10437,7 @@
   },
   "accountsAddressInUse": "In use",
   "@accountsAddressInUse": {
-    "description": "Badge on the address of an Open WebUI server that the app is connected through right now."
+    "description": "Badge on the address of an Open WebUI server that the app is connected through right now. Also read out by a screen reader for the check mark of the model in use, in the list the composer shows for @."
   },
   "accountsAddressName": "Name (Optional)",
   "@accountsAddressName": {

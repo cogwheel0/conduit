@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
@@ -699,7 +700,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     void Function(chat.ChatSendPlaceholderHandle)? onPrepared,
     MediaAttachmentOwnershipSnapshot? sentFiles,
     void Function(chat.ChatSendPlaceholderHandle)? onDraftCommitted,
-  }) async {
+    // Its model and its backend are waited for before the core's send counts it.
+  }) => onItsWay(ref, () async {
     final media = ref.read(mediaUploadControllerProvider);
     final files = sentFiles ?? media.captureSentAttachments();
     if (_isSendingComposerMessage ||
@@ -849,7 +851,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         setState(() => _isSendingComposerMessage = false);
       }
     }
-  }
+  });
 
   /// Sends the composer's message to [models] as one comparison turn that
   /// starts a chat in this folder. The result names the committed turn, or is
