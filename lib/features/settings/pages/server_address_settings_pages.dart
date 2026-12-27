@@ -10,8 +10,7 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
-import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show addressChangeReplyGuardProvider, addressChangeStopRepliesProvider;
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1406,6 +1405,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
     if (answer != 'change') return false;
     try {
       _ref.read(addressChangeStopRepliesProvider)();
+      await _ref.read(replyStopsProvider).answered();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'address-change-stop-replies-failed',

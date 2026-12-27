@@ -110,7 +110,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show leaveWaitingMessages;
+    show leaveWaitingMessages, replyStopLimitProvider, replyStopsProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -609,7 +609,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _stopRunning({
     bool Function(_Turn turn)? where,
     bool Function(_ChatSession session)? inChat,
+    bool atOnce = false,
   }) async {
+    final stops = <Future<void>>[];
     // Never the app's open chat's: the app asks about its own answers.
     final running = [
       for (final session in _sessions)
@@ -627,8 +629,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           turn.finished) {
         continue;
       }
-      await _stopTurn(session, turn);
+      final stop = _stopTurn(session, turn);
+      atOnce ? stops.add(stop) : await stop;
     }
+    await Future.wait(stops);
   }
 
   /// Whether [chatId] is answering, or about to.
@@ -3706,7 +3710,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   );
 
   /// Stops the answers [answersAnAccountChangeEnds] counts, each as Stop
-  /// does, its words so far kept.
+  /// does, its words so far kept. Not longer than [replyStopLimitProvider], which
+  /// a server that does not answer is given for all of them.
   Future<void> stopAnswersAnAccountChangeEnds() {
     for (final session in _sessions) {
       if (!session.root &&
@@ -3715,9 +3720,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         leaveWaitingMessages(session.scope.container);
       }
     }
-    return _stopRunning(
-      inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
-    );
+    final stops = _container.read(replyStopsProvider)
+      ..add(
+        _stopRunning(
+          inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
+          atOnce: true,
+        ),
+      );
+    return stops.answered();
   }
 
   Future<void> dispose() async {
