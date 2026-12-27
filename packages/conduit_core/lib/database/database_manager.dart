@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:drift/drift.dart'
+    show OpeningDetails, QueryExecutor, QueryExecutorUser;
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:path/path.dart' as p;
 
 import 'package:conduit_core/models/server_config.dart';
@@ -887,6 +890,38 @@ class DatabaseManager {
     r'^(server_[A-Za-z0-9_-]+)\.sqlite(-journal|-wal|-shm)?$',
   );
 
+  /// The names of the files that uploads are stored for, those of accounts
+  /// which are not open included. Each database is only read, as it is: opening
+  /// it as an [AppDatabase] would migrate it.
+  Future<Set<String>> queuedUploadNames() async {
+    final directory = await _databaseDirectory();
+    final names = <String>{};
+    for (final database in await serverDatabaseFileNames()) {
+      final reader = NativeDatabase.createInBackground(
+        File(p.join(directory.path, '$database.sqlite')),
+        enableMigrations: false,
+        setup: (raw) => raw.execute('PRAGMA query_only = ON'),
+      );
+      try {
+        await reader.ensureOpen(const _ReadOnly());
+        final tables = await reader.runSelect(
+          "SELECT 1 FROM sqlite_master WHERE name = 'attachment_queue'",
+          const [],
+        );
+        if (tables.isEmpty) continue;
+        for (final row in await reader.runSelect(
+          'SELECT file_path FROM attachment_queue',
+          const [],
+        )) {
+          names.add(p.basename(row['file_path']! as String));
+        }
+      } finally {
+        await reader.close();
+      }
+    }
+    return names;
+  }
+
   /// The [fileNameFor] names of the server databases now in the directory,
   /// in the form [deleteAllServerDatabases] takes as `only`.
   Future<Set<String>> serverDatabaseFileNames() async {
@@ -921,6 +956,17 @@ Set<String>? pendingAccountDatabaseWipeFiles(String value) {
     );
     return const <String>{};
   }
+}
+
+final class _ReadOnly implements QueryExecutorUser {
+  const _ReadOnly();
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  Future<void> beforeOpen(QueryExecutor executor, OpeningDetails details) =>
+      Future.value();
 }
 
 /// Result of a non-blocking [DatabaseManager.openForServerIdIfReady] request.
