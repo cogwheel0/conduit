@@ -184,7 +184,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       was,
       now,
     ) {
-      if (!ref.exists(openWebUiRanOutQuestionsProvider) ||
+      if (!ref.read(openWebUiRanOutQuestionsProvider.exists) ||
           !isActiveConversationInPlaceRemap(ref, was, now)) {
         return;
       }
@@ -655,7 +655,8 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void _noteRanOut(String chatId, String? answerId) {
     if (!ref.mounted) return;
     if (answerId == null) {
-      DebugLogger.warning('ran-out-question-of-no-answer', scope: 'chat/prompts');
+      // A server's own form belongs to no answer.
+      DebugLogger.log('ran-out-question-of-no-answer', scope: 'chat/prompts');
       return;
     }
     unawaited(
