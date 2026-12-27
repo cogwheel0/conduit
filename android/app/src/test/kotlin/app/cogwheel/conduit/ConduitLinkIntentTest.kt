@@ -49,6 +49,23 @@ class ConduitLinkIntentTest {
     }
 
     @Test
+    fun aLinkToAnythingElseOnlyBringsTheAppForward() {
+        // Another app can name the activity itself, past the manifest's filter.
+        for (address in listOf(
+            "conduit://mic",
+            "CONDUIT://mic",
+            "conduit:mic",
+            "conduit://camera?q=x",
+            "conduit://settings",
+            "conduit://"
+        )) {
+            val taken = conduitLinkIntent(link(address), isRecreated = false)
+            assertEquals(address, Intent.ACTION_MAIN, taken?.action)
+            assertNull(address, taken?.data)
+        }
+    }
+
+    @Test
     fun anyOtherIntentIsLeftAsItIs() {
         for (other in listOf(
             Intent(Intent.ACTION_MAIN),
