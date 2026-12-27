@@ -1,8 +1,8 @@
 //! Markdown for message text blocks: GPUI Kit's TextView plus Conduit's
 //! plugins.
 //!
-//! * inline `$…$` and display `$$…$$` math through ratex-gpui (TextView parses
-//!   math but ships no renderer). The daemon escapes prose `$` as `\$`, so
+//! * inline `$…$` and display `$$…$$` math through RaTeX (TextView parses math
+//!   but ships no renderer). The daemon escapes prose `$` as `\$`, so
 //!   only real math reaches these plugins;
 //! * fenced code as a [`CodeBlock`]: language label, Copy, and Preview for
 //!   html/mermaid/chart, highlighted by tree-sitter;
@@ -20,8 +20,9 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
-    RenderImage, Rgba, Role, SharedString, StyledText, Window, div, img, px, relative,
+    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, Image,
+    ImageFormat, RenderImage, Rgba, Role, SharedString, StyledText, SvgRenderer, Window, div, img,
+    px, relative,
 };
 
 use crate::assets::{IconName, icon};
@@ -70,8 +71,17 @@ fn math_cache() -> &'static Mutex<HashMap<MathKey, Option<MathImage>>> {
     CACHE.get_or_init(Default::default)
 }
 
+/// Blank pixels RaTeX leaves around a formula.
+const MATH_PAD: f32 = 8.;
+
 /// Renders (cached) `latex`: image, width, height and baseline from the top.
-fn render_math(latex: &str, font_size: f32, scale: f32, color: Hsla) -> Option<MathImage> {
+fn render_math(
+    latex: &str,
+    font_size: f32,
+    scale: f32,
+    color: Hsla,
+    images: SvgRenderer,
+) -> Option<MathImage> {
     let c: Rgba = color.into();
     let rgb = ((c.r * 255.) as u32) << 16 | ((c.g * 255.) as u32) << 8 | (c.b * 255.) as u32;
     let key = (
@@ -83,25 +93,43 @@ fn render_math(latex: &str, font_size: f32, scale: f32, color: Hsla) -> Option<M
     if let Some(hit) = math_cache().lock().ok()?.get(&key) {
         return hit.clone();
     }
-    let rendered = ratex_gpui::render::render_latex(latex, font_size, scale, color).map(|r| {
-        // Baseline: the raster padding plus the formula's height above it.
-        let height_em = ratex_parser::parser::parse(latex)
-            .ok()
-            .map(|nodes| {
-                ratex_layout::layout(&nodes, &ratex_layout::LayoutOptions::default()).height as f32
-            })
-            .unwrap_or(0.8);
-        (
-            r.image,
-            r.width,
-            r.height,
-            ratex_gpui::render::PAD + height_em * font_size,
-        )
-    });
+    let rendered = draw_math(latex, font_size, scale, c, images);
     if let Ok(mut cache) = math_cache().lock() {
         bounded_insert(&mut cache, key, rendered.clone());
     }
     rendered
+}
+
+/// `latex` in `color`, but for what names a color of its own.
+fn draw_math(
+    latex: &str,
+    font_size: f32,
+    scale: f32,
+    color: Rgba,
+    images: SvgRenderer,
+) -> Option<MathImage> {
+    let mut options = ratex_layout::LayoutOptions::default();
+    (options.color.r, options.color.g, options.color.b) = (color.r, color.g, color.b);
+    let math = ratex_layout::layout(&ratex_parser::parse(latex).ok()?, &options);
+    let mut page = ratex_render::RenderOptions {
+        font_size,
+        padding: MATH_PAD,
+        device_pixel_ratio: scale,
+        ..Default::default()
+    };
+    page.background_color.a = 0.;
+    let png = ratex_render::render_to_png(&ratex_layout::to_display_list(&math), &page).ok()?;
+    let image = Image::from_bytes(ImageFormat::Png, png)
+        .to_image_data(images)
+        .ok()?;
+    let size = image.size(0);
+    Some((
+        image,
+        size.width.0 as f32 / scale,
+        size.height.0 as f32 / scale,
+        // The blank above, and the formula's height above its baseline.
+        MATH_PAD + math.height as f32 * font_size,
+    ))
 }
 
 /// Formulas kept rendered. A streamed formula passes through many partial
@@ -115,7 +143,7 @@ fn bounded_insert<K: std::hash::Hash + Eq, V>(cache: &mut HashMap<K, V>, key: K,
     cache.insert(key, value);
 }
 
-/// `$…$`, through ratex-gpui.
+/// `$…$`, through RaTeX.
 pub struct InlineMath;
 
 impl MarkdownPlugin for InlineMath {
@@ -149,12 +177,23 @@ impl MarkdownPlugin for InlineMath {
         let math = node.data::<Math>()?;
         let size = f32::from(context.font_size());
         let color = cx.theme().foreground;
-        let (image, w, h, baseline) = render_math(&math.latex, size, window.scale_factor(), color)?;
+        let (image, w, h, baseline) = render_math(
+            &math.latex,
+            size,
+            window.scale_factor(),
+            color,
+            cx.svg_renderer(),
+        )?;
         // Pull in the raster padding so neighbouring words keep their gap.
-        let pad = ratex_gpui::render::PAD;
         Some(
-            InlineElement::new(img(image).w(px(w)).h(px(h)).mx(px(-pad + 1.)).my(px(-pad)))
-                .with_baseline(px(baseline - pad)),
+            InlineElement::new(
+                img(image)
+                    .w(px(w))
+                    .h(px(h))
+                    .mx(px(-MATH_PAD + 1.))
+                    .my(px(-MATH_PAD)),
+            )
+            .with_baseline(px(baseline - MATH_PAD)),
         )
     }
 }
@@ -166,7 +205,7 @@ struct DisplayMath {
     at: usize,
 }
 
-/// `$$…$$`, through ratex-gpui.
+/// `$$…$$`, through RaTeX.
 pub struct BlockMath;
 
 impl MarkdownPlugin for BlockMath {
@@ -203,7 +242,8 @@ impl MarkdownPlugin for BlockMath {
             });
         let color = cx.theme().foreground;
         let size = cx.conduit().metrics.body * 1.3;
-        let body = match render_math(&latex, size, window.scale_factor(), color) {
+        let images = cx.svg_renderer();
+        let body = match render_math(&latex, size, window.scale_factor(), color, images) {
             Some((image, w, h, _)) => img(image).w(px(w)).h(px(h)).into_any_element(),
             None => div()
                 .font_family(mono_font())
@@ -1060,6 +1100,54 @@ mod tests {
         assert!(shows_preview(Some("html"), true));
         assert!(!shows_preview(Some("rust"), true));
         assert!(!shows_preview(None, true));
+    }
+
+    /// The formula's pixels that show, as straight RGBA.
+    fn pixels(latex: &str, color: Hsla) -> Vec<[u8; 4]> {
+        let images = SvgRenderer::new(Arc::new(()));
+        let (image, ..) = render_math(latex, 40., 1., color, images).expect(latex);
+        let bgra = image.as_bytes(0).expect(latex).as_chunks::<4>().0;
+        bgra.iter()
+            .filter(|p| p[3] > 200)
+            .map(|p| [p[2], p[1], p[0], p[3]])
+            .collect()
+    }
+
+    #[test]
+    fn a_formula_keeps_the_colors_it_names() {
+        let ink = gpui_kit::gpui::white();
+        let near = |p: &[u8; 4], rgb: [u8; 3]| (0..3).all(|i| p[i].abs_diff(rgb[i]) < 24);
+        let shows = |latex: &str, rgb: [u8; 3]| pixels(latex, ink).iter().any(|p| near(p, rgb));
+        for latex in [
+            r"\frac{a}{\sqrt{b}}",
+            r"\left(\sum_a^b x\right)",
+            r"\text{中}",
+        ] {
+            let drawn = pixels(latex, ink);
+            assert!(!drawn.is_empty(), "{latex}");
+            assert!(drawn.iter().all(|p| near(p, [255; 3])), "{latex}");
+        }
+        assert!(shows(r"\color{red}{\text{DANGER}}", [255, 0, 0]));
+        assert!(shows(r"\textcolor{orange}{x}", [255, 165, 0]));
+        assert!(shows(r"\textcolor{#1fab54}{x}", [31, 171, 84]));
+        assert!(shows(r"\textcolor{red}{x}y", [255; 3]));
+        assert!(shows(r"\colorbox{yellow}{x}", [255, 255, 0]));
+        // As written, on a dark page too.
+        assert!(shows(r"\color{black}{x}", [0; 3]));
+    }
+
+    #[test]
+    fn a_formula_that_names_an_address_is_not_drawn() {
+        for latex in [
+            r"\includegraphics{https://a.test/a.png}",
+            r"\style{background:url(https://a.test)}{x}",
+            r"\color{url(https://a.test)}{x}",
+            r"\unknown{x}",
+        ] {
+            let images = SvgRenderer::new(Arc::new(()));
+            let drawn = render_math(latex, 40., 1., gpui_kit::gpui::white(), images);
+            assert!(drawn.is_none(), "{latex}");
+        }
     }
 
     #[test]
