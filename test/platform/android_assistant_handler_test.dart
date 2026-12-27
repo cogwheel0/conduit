@@ -25,6 +25,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/attached_router.dart';
+
 const _codec = StandardMethodCodec();
 const _pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 const _model = Model(id: 'model-a', name: 'Model A');
@@ -274,7 +276,7 @@ Future<ProviderContainer> _pumpApp(
       ),
     ],
   );
-  NavigationService.attachRouter(router);
+  attachRouterForTest(router);
   addTearDown(router.dispose);
   final container = ProviderContainer(
     overrides: [

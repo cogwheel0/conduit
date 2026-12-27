@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/attached_router.dart';
+
 const _tides = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 const _harbour = '1c7a3d2f-7b64-4a1f-9a66-4d2a7a2a8a21';
 
@@ -68,9 +70,8 @@ void main() {
         ),
       ],
     );
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     addTearDown(router.dispose);
-    addTearDown(NavigationService.detachRouter);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [madeItemOpeningProvider.overrideWithValue(opening)],

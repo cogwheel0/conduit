@@ -37,6 +37,8 @@ import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/attached_router.dart';
+
 class _MockOptimizedStorageService extends Mock
     implements OptimizedStorageService {}
 
@@ -219,7 +221,7 @@ void main() {
     );
     // The real router provider attaches itself; the override must do the same,
     // or a native action has nothing to navigate.
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     addTearDown(router.dispose);
     final container = ProviderContainer(
       overrides: [

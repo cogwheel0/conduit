@@ -19,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/attached_router.dart';
+
 const _model = Model(id: 'finch', name: 'Finch');
 
 /// What Siri, Shortcuts, a widget or a quick action ask for shows in the app
@@ -43,8 +45,7 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
-    addTearDown(NavigationService.detachRouter);
+    attachRouterForTest(router);
   });
   tearDown(() {
     PreferencesStore.debugReset();
