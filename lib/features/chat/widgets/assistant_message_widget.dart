@@ -26,6 +26,8 @@ import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
     show installedModelLogoCatalog;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
@@ -122,6 +124,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 
 import 'made_artifacts.dart';
+import 'made_items.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
@@ -961,6 +964,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return;
     }
 
+    // Another version, chat or account can be there once the text is ready.
+    final version = _activeVersionIndex;
+    final owner = AnswerOwner.open(
+      ref.read,
+      model: version >= 0
+          ? widget.message.versions[version].model
+          : widget.message.model,
+    );
     // A grouped response is one answer, so read it whole rather than stopping
     // at this row's share of it.
     final rawText =
@@ -969,7 +980,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (!mounted || speechText.trim().isEmpty) {
       return;
     }
-    await controller.toggleForMessage(messageId: messageId, text: speechText);
+    await controller.readShown(
+      messageId: messageId,
+      owner: owner,
+      text: speechText,
+    );
   }
 
   Widget _buildMessageContent(
@@ -1587,6 +1602,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   message: widget.message,
                   versionIndex: _activeVersionIndex,
                 ),
+                MadeItems(
+                  message: widget.message,
+                  versionIndex: _activeVersionIndex,
+                ),
 
                 // Display error banner if message or active version has an error
                 if (_getActiveError() != null) ...[
@@ -1751,7 +1770,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
       QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
       QueuedCardLine.settingsUnread => l10n.settingsUnread,
-      QueuedCardLine.httpsOnly => l10n.serverTakesHttpsOnly,
+      QueuedCardLine.httpsOnly => l10n.queuedNeedsHttps,
       QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
       QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
       QueuedCardLine.pending => l10n.chatQueuedPendingMessage,

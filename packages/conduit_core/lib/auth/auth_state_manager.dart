@@ -62,6 +62,7 @@ export 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart'
     show BrowserSessionRevocation;
 
 part 'auth_state_manager.g.dart';
+part 'auth_state_manager_client_token.dart';
 part 'auth_state_manager_refused_session.dart';
 part 'auth_state_manager_sessions.dart';
 part 'auth_state_manager_sign_out.dart';
@@ -385,6 +386,10 @@ class AuthStateManager extends _$AuthStateManager {
   /// browser sign-in, so a burst of refused requests renews once.
   String? _renewingRejectedToken;
 
+  /// The token of a session that is over and ends once the messages on their
+  /// way are sent: refused meanwhile, it is not asked about again.
+  String? _endOwedFor;
+
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
   bool _renewingTokenRefused = false;
@@ -640,15 +645,6 @@ class AuthStateManager extends _$AuthStateManager {
     ref.invalidate(apiServiceProvider);
   }
 
-  /// `_validateIssuedToken` installs the candidate token on the shared
-  /// `ApiService` interceptor before a login is checked for staleness. When a
-  /// login is superseded after validation, restore the interceptor token to the
-  /// authoritative current auth state so in-flight/subsequent requests don't
-  /// keep using the rejected attempt's token until the next update.
-  void _restoreApiServiceTokenToCurrent() {
-    _updateApiServiceToken(_current.hasValidToken ? _current.token : null);
-  }
-
   bool _claimAuthCommit({
     required String operation,
     bool Function()? claimCommit,
@@ -727,11 +723,12 @@ class AuthStateManager extends _$AuthStateManager {
             server: ownership.serverConfig,
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
+              final account = ownership.serverConfig.id;
               _setIncompleteLogoutFenceInMemory(false);
               if (sessionHeaders != null) {
                 _showSavedHeaders(ownership.serverConfig, sessionHeaders);
               }
-              _updateApiServiceToken(token);
+              _updateApiServiceToken(token, account: account);
               if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
                 throw StateError(
@@ -745,6 +742,7 @@ class AuthStateManager extends _$AuthStateManager {
                 (current) => current.copyWith(
                   status: AuthStatus.authenticated,
                   token: token,
+                  account: account,
                   user: user,
                   isLoading: false,
                   clearError: true,
@@ -1153,10 +1151,16 @@ class AuthStateManager extends _$AuthStateManager {
         if (formatOk) {
           // The client gets the token the auth state keeps.
           final kept = _retainedSessionToken(token);
-          _updateApiServiceToken(kept);
+          var account = storage.accountOfLiveToken(token);
+          if (account == null) {
+            account = await _accountInUse(storage);
+            if (_authAttemptSuperseded(attemptRevision)) return;
+          }
+          _updateApiServiceToken(kept, account: account);
           final activated = await _activateCachedTokenSession(
             storage: storage,
             token: kept,
+            account: account,
             reason: 'stored-token-fast-path',
             attemptRevision: attemptRevision,
             inheritedTransactionalRevision: inheritsTransactionalOwnership
@@ -1264,6 +1268,7 @@ class AuthStateManager extends _$AuthStateManager {
   Future<bool> _activateCachedTokenSession({
     required OptimizedStorageService storage,
     required String token,
+    required String? account,
     required String reason,
     required int attemptRevision,
     int? inheritedTransactionalRevision,
@@ -1327,6 +1332,7 @@ class AuthStateManager extends _$AuthStateManager {
         (current) => current.copyWith(
           status: AuthStatus.loading,
           token: token,
+          account: account,
           isLoading: true,
           clearError: true,
         ),
@@ -1342,6 +1348,7 @@ class AuthStateManager extends _$AuthStateManager {
       (current) => current.copyWith(
         status: AuthStatus.authenticated,
         token: token,
+        account: account,
         user: cachedUser,
         isLoading: false,
         clearError: true,
@@ -2817,7 +2824,10 @@ class AuthStateManager extends _$AuthStateManager {
             )
           : previousState;
       _set(safeState, restore: true);
-      _updateApiServiceToken(safeState.hasValidToken ? safeState.token : null);
+      _updateApiServiceToken(
+        safeState.hasValidToken ? safeState.token : null,
+        account: safeState.account,
+      );
       ref.invalidate(serverConfigsProvider);
       ref.invalidate(activeServerProvider);
       ref.invalidate(apiServiceProvider);
@@ -4303,11 +4313,12 @@ class AuthStateManager extends _$AuthStateManager {
               _current.isAuthenticated &&
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
+          final account = (ownership?.serverConfig ?? publishedFor)?.id;
           _setIncompleteLogoutFenceInMemory(false);
           if (sessionHeaders != null && ownership != null) {
             _showSavedHeaders(ownership.serverConfig, sessionHeaders);
           }
-          _updateApiServiceToken(token);
+          _updateApiServiceToken(token, account: account);
           if (!renewal) {
             ref.invalidate(activeServerProvider);
             ref.invalidate(apiServiceProvider);
@@ -4322,6 +4333,7 @@ class AuthStateManager extends _$AuthStateManager {
             (current) => current.copyWith(
               status: AuthStatus.authenticated,
               token: token,
+              account: account,
               user: user,
               isLoading: false,
               clearError: true,
@@ -4478,71 +4490,37 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Silent login ignored stale credential auth failure');
         return false;
       }
-      // Not awaited: a message's own request can be waiting for this answer.
-      // The server is asked again then, as by any refusal.
-      final token = _current.isAuthenticated ? _current.token : null;
-      if (token != null) {
-        final sent = ref.read(messagesOnTheirWayProvider).sent;
-        if (sent != null) {
-          DebugLogger.auth('Session end waits for messages on their way');
-          unawaited(
-            sent.then((_) {
-              if (ref.mounted && _current.token == token) {
-                onAuthIssue(AuthFailureKind.sessionRejected);
-              }
-            }),
-          );
-          return false;
-        }
-      }
-
-      // Only clear credentials if this is a real auth failure, not a network
-      // issue — and only the exact credentials we attempted, so a concurrent
-      // login that saved fresh credentials during this attempt isn't clobbered.
       final storage = ref.read(optimizedStorageServiceProvider);
-      try {
-        // Atomic compare-and-delete: clear only the exact credentials we tried,
-        // so a concurrent login that saved fresh credentials isn't clobbered.
-        final bool cleared;
-        if (attemptedCredentials == null) {
-          await storage.deleteSavedCredentials();
-          cleared = true;
-        } else {
-          cleared = await _clearRefusedSignIn(storage, attemptedCredentials);
-        }
-        DebugLogger.auth(
-          cleared ? 'Cleared invalid credentials after auth failure' : 'Skipped clearing credentials that changed during the auth attempt',
-        );
-      } catch (deleteError) {
-        _logAuthenticationFailure(
-          'silent-login-credential-clear-failed',
-          deleteError,
-        );
-        errorMessage =
-            '$errorMessage. Also failed to clear saved '
-            'credentials; please clear Conduit credentials from '
-            'system settings.';
-      }
-
-      // The bad credential is gone regardless; only publish the error state if a
-      // newer auth attempt hasn't started during the delete await.
-      if (!_canCommitAuth(canCommit)) {
-        DebugLogger.auth(
-          'Silent login cleared bad credentials but skipped stale state commit',
+      Future<void> end() => _endRefusedSignIn(
+        storage,
+        errorMessage: errorMessage,
+        attemptedCredentials: attemptedCredentials,
+        canCommit: canCommit,
+        onEnded: onEnded,
+      );
+      final token = _current.isAuthenticated ? _current.token : null;
+      final sent = token == null
+          ? null
+          : ref.read(messagesOnTheirWayProvider).sent;
+      if (token != null && sent != null) {
+        DebugLogger.auth('Session end waits for messages on their way');
+        _endOwedFor = token;
+        // Not awaited: a message's own request can be waiting for this answer.
+        unawaited(
+          sent.then((_) async {
+            if (_endOwedFor == token) _endOwedFor = null;
+            if (!ref.mounted ||
+                _current.token != token ||
+                !_canCommitAuth(canCommit)) {
+              return;
+            }
+            await end();
+            await _dropRefusedToken(storage, token);
+          }),
         );
         return false;
       }
-
-      // Set credential error status to trigger login page
-      onEnded?.call();
-      _update(
-        (current) => current.copyWith(
-          status: AuthStatus.credentialError,
-          error: errorMessage,
-          isLoading: false,
-          clearToken: true,
-        ),
-      );
+      await end();
       return false;
     } else if (isNetworkError) {
       DebugLogger.auth(
@@ -5545,14 +5523,6 @@ class AuthStateManager extends _$AuthStateManager {
 
   void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
       ref.read(savedSessionHeadersProvider).saved(server, headers);
-
-  /// Preload the default model as soon as authentication succeeds.
-  /// Update API service with current token
-  void _updateApiServiceToken(String? token) {
-    ref.read(apiAuthTokenMirrorProvider.notifier).set(token);
-    final api = ref.read(apiServiceProvider);
-    api?.updateAuthToken(token);
-  }
 
   void _setIncompleteLogoutFenceInMemory(bool suppressed) {
     final api = ref.read(apiServiceProvider);

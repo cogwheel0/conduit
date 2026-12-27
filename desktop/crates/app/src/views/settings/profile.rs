@@ -1165,6 +1165,36 @@ mod tests {
         });
     }
 
+    /// While the page is read, and when that fails, its one sentence is there
+    /// for VoiceOver too.
+    #[gpui_kit::test]
+    fn the_sentence_in_place_of_the_page_is_found_by_voiceover(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ProfileGet>(Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Timeout,
+        )));
+        let held = daemon.hold::<methods::ProfileGet>();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let l10n = cx.update(|cx| cx.l10n().clone());
+        let (_, vcx) = cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        let said = |vcx: &mut VisualTestContext, text: String| {
+            let nodes = crate::views::test_nodes(vcx);
+            assert!(
+                nodes.iter().any(|(_, label)| *label == text),
+                "{text}: {nodes:?}"
+            );
+        };
+        said(vcx, l10n.desktop_loading());
+        held.release();
+        vcx.run_until_parked();
+        said(vcx, l10n.desktop_action_failed());
+    }
+
     /// Set Status sends the emoji and message typed, the fields show the
     /// answer, and Clear Status sends neither; nothing is offered or sent
     /// where the server lets no account set a status.

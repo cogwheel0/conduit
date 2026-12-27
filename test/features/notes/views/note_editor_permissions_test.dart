@@ -191,7 +191,7 @@ void main() {
           (ref) async => WorkspaceCapabilities.all,
         ),
         syncEngineProvider.overrideWith(_QuietSyncEngine.new),
-        if (voice != null) voiceInputServiceProvider.overrideWithValue(voice),
+        if (voice != null) accountVoiceInputServiceProvider.overrideWithValue(voice),
         // People are named from a fixed list, never the network.
         workspacePrincipalLookupProvider.overrideWithValue(
           WorkspacePrincipalLookup(
@@ -1701,8 +1701,8 @@ void main() {
   );
 
   testWidgets('a refused opening says on the page alone whether the access or '
-      'the note is gone', (tester) async {
-    for (final status in [403, 404]) {
+      'the note is gone, and another failure in general words', (tester) async {
+    for (final status in [403, 404, 500]) {
       final request = RequestOptions(path: '/api/v1/notes/note-1');
       final refusal = DioException(
         requestOptions: request,
@@ -1714,7 +1714,14 @@ void main() {
       final l = l10n(tester);
       final words = status == 403 ? l.noteNoAccess : l.noteNotFound;
       expect(find.text(words), findsOneWidget);
-      expect(find.textContaining('DioException'), findsNothing);
+      if (status == 500) {
+        expect(
+          find.widgetWithText(SnackBar, l.errorMessage),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.byType(SnackBar), findsNothing);
+      }
       await closeEditor(tester);
     }
   });

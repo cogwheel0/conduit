@@ -45,6 +45,17 @@ impl HttpsNeeded {
 }
 
 impl SignInView {
+    /// The connection is back: what gave no address may not have been told, so
+    /// it is asked again once it is shown.
+    pub(super) fn https_again(&mut self, cx: &mut Context<Self>) {
+        for known in [&mut self.https.password, &mut self.https.ldap] {
+            if known.address.is_none() {
+                known.account.clear();
+            }
+        }
+        cx.notify();
+    }
+
     /// The `https` address a password has to go to, by the method shown.
     pub fn https_needed(&self, cx: &App) -> Option<String> {
         let account = self.stores.accounts.read(cx).active()?;

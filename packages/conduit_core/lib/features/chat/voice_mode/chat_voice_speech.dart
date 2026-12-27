@@ -1,15 +1,40 @@
 /// The spoken reply of one Standard voice call.
 library;
 
+import 'dart:async';
+
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatModelRead;
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show speechOfReply;
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
+    show ServerSpeechProvider;
+
 import 'chat_voice_microphone.dart' show MicrophoneFacts;
 import 'voice_mode_ports.dart';
+
+export 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show openChatSpeech, warmOpenChatSpeech;
+
+/// What a reply of model [id] is spoken by; [known] is false until a model is
+/// named.
+typedef ReplySpeech = ({bool known, ServerSpeechProvider? speaker});
+
+ReplySpeech replySpeech(ChatModelRead read, String? id) =>
+    id == null || id.isEmpty
+    ? (known: false, speaker: null)
+    : (known: true, speaker: speechOfReply(read, id));
 
 /// Holds what the reply says and gives it to the engine while the call may
 /// speak ([MicrophoneFacts.maySpeak]), and nothing else in a call feeds,
 /// pauses or resumes it. It asks again after every wait: a call paused
 /// meanwhile stays quiet.
 final class ChatVoiceSpeech {
-  ChatVoiceSpeech(this._engine, this._facts, this._lost);
+  ChatVoiceSpeech(this._engine, this._facts, this._lost, [this._writer]);
+
+  /// Who speaks for the model that writes the reply, which the message is sent
+  /// to: another may have been chosen since it was asked for.
+  final ReplySpeech Function()? _writer;
 
   /// Told why a reply can't be begun anew: nothing more is heard of it.
   final void Function(Object error, StackTrace stackTrace) _lost;
@@ -33,11 +58,24 @@ final class ChatVoiceSpeech {
   /// and is to begin anew before it is given anything.
   var _anew = false;
 
+  /// Who the engine was told says the reply, and whether that has been held
+  /// against the model that writes it; [_naming] while it is told anew.
+  ServerSpeechProvider? _speaker;
+  var _named = false;
+  var _naming = false;
+  var _reply = 0;
+
   /// Whether a reply is being spoken or waited for.
   bool get isOpen => _open;
 
   /// Whether the engine has begun to say it.
   bool get begun => _begun;
+
+  /// The engine gets ready for a reply [speaker] is expected to say.
+  Future<void> prepare(ServerSpeechProvider? speaker) {
+    _speaker = speaker;
+    return _engine.startStreamingTts(speaker: speaker);
+  }
 
   /// A reply is on its way.
   void open() {
@@ -51,7 +89,10 @@ final class ChatVoiceSpeech {
   /// more. Stopping the engine is the caller's.
   void drop() {
     ++_changes;
+    ++_reply;
     _open = false;
+    _named = false;
+    _naming = false;
     _begun = false;
     _text = '';
     _given = '';
@@ -133,7 +174,36 @@ final class ChatVoiceSpeech {
     }
   }
 
+  /// Has the engine begin anew where another server says the reply than was
+  /// expected, which alone takes a wait. False: something newer goes on with
+  /// it, or nothing does.
+  FutureOr<bool> _nameWriter() {
+    if (_naming) return false;
+    final writer = _named ? null : _writer?.call();
+    if (writer == null || !writer.known) return true;
+    _named = true;
+    if (writer.speaker?.source == _speaker?.source) return true;
+    return _beginAnewFor(writer.speaker);
+  }
+
+  Future<bool> _beginAnewFor(ServerSpeechProvider? speaker) async {
+    final reply = _reply;
+    _naming = true;
+    try {
+      await prepare(speaker);
+    } catch (error, stackTrace) {
+      if (reply == _reply) _lost(error, stackTrace);
+      return false;
+    }
+    if (reply != _reply) return false;
+    _naming = false;
+    return _facts.maySpeak;
+  }
+
   Future<void> _give() async {
+    if (_text.isEmpty && !_whole) return;
+    final named = _nameWriter();
+    if (named is bool ? !named : !await named) return;
     if (_whole) {
       if (_finished) return;
       _finished = true;

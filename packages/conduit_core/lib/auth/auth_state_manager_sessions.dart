@@ -1132,7 +1132,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // ends until it finishes, and owns what comes next: no trigger renews
     // that token meanwhile.
     if (_replacingAttempt == _authAttemptRevision ||
-        _browserSignInsUnderWay > 0) {
+        _browserSignInsUnderWay > 0 ||
+        _endOwedFor == token) {
       return false;
     }
     if (_renewingRejectedToken == token) {

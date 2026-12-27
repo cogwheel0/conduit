@@ -26,6 +26,8 @@ void main() {
         '(${answered ? 'answered' : 'no answer'})', () {
       fakeAsync((async) {
         final storage = _Storage();
+        when(() => storage.getEffectiveActiveServerId())
+            .thenAnswer((_) async => 'renewal-test');
         when(() => storage.getAuthTokenStrict())
             .thenAnswer((_) async => _sessionToken(4102444800));
         when(() => storage.getLocalUserWithAvatar())

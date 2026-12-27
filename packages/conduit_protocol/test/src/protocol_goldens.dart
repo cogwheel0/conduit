@@ -8198,6 +8198,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mergeableIds": [],
   "siblingIds": [],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false,
   "answerParts": [
@@ -8227,6 +8228,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "mergeableIds": [],
   "siblingIds": [],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [
     {
       "kind": "subagent",
@@ -8332,6 +8334,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "parentGone": false
   },
   "held": false,
+  "questionRanOut": false,
   "contextSummary": "The crew agreed on the north berth.",
   "serverRows": [],
   "hidden": true,
@@ -8397,6 +8400,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
+      "questionRanOut": false,
       "serverRows": [],
       "hidden": false,
       "timeLineMs": 1700000000000
@@ -8920,6 +8924,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
+      "questionRanOut": false,
       "serverRows": [],
       "hidden": false
     }
@@ -11083,6 +11088,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-b1"
   ],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false
 }''',

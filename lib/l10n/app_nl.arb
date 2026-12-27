@@ -183,7 +183,6 @@
   "apiUnavailable": "API-service niet beschikbaar",
   "unableToLoadImage": "Kan afbeelding niet laden",
   "notAnImageFile": "Geen afbeeldingsbestand: {fileName}",
-  "failedToLoadImage": "Kan afbeelding niet laden: {error}",
   "invalidDataUrl": "Ongeldig data-URL-formaat",
   "failedToDecodeImage": "Kan afbeelding niet decoderen",
   "invalidImageFormat": "Ongeldig afbeeldingsformaat",
@@ -227,6 +226,8 @@
   "enterChatName": "Chatnaam invoeren",
   "failedToRenameChat": "Kan chat niet hernoemen",
   "failedToUpdateArchive": "Kan archief niet bijwerken",
+  "markAllAsRead": "Alles als gelezen markeren",
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat kon niet als gelezen worden gemarkeerd.} other{{count} chats konden niet als gelezen worden gemarkeerd.}}",
   "markAsRead": "Markeren als gelezen",
   "markAsUnread": "Markeren als ongelezen",
   "failedToMarkChatUnread": "Kan chat niet als ongelezen markeren",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +946,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",
@@ -1178,6 +1172,9 @@
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
+  "noteSaveFailed": "Kan deze notitie niet opslaan. Je tekst staat hier nog. Houd de notitie open en probeer het opnieuw.",
+  "noteRefreshFailed": "Kan de notitie niet vernieuwen.",
+  "noteFileRemoveFailed": "Kan het bestand niet verwijderen.",
   "playAudio": "Audio afspelen",
   "removeFile": "Bestand verwijderen",
   "audioFileType": "Audio",
@@ -4860,6 +4857,8 @@
   "libreChatInvalidAddress": "Voer een serveradres in, zoals chat.example.com.",
   "libreChatUnreachable": "Kan de server niet bereiken. Controleer het adres en je verbinding.",
   "libreChatNotLibreChat": "Deze server is geen LibreChat-server. Controleer het adres.",
+  "libreChatRoutingNotSavedUnreachable": "Niet gewijzigd: de server is met deze instelling niet bereikbaar. Controleer je verbinding.",
+  "libreChatRoutingNotSavedNotLibreChat": "Niet gewijzigd: met deze instelling antwoordt er op dit adres geen LibreChat-server.",
   "libreChatIsOpenWebUi": "Dit is een Open WebUI-server. Voeg hem toe via het tabblad Open WebUI.",
   "libreChatPasswordSignInOff": "Deze server staat alleen inloggen via single sign-on toe.",
   "libreChatGoogleUnsupported": "Google staat inloggen binnen apps niet toe. Log op een andere manier in.",
@@ -6003,6 +6002,7 @@
   "commandLost": "Opdracht kwijt",
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "queuedNeedsHttps": "Deze server neemt berichten alleen aan op zijn https-adres.",
   "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",

@@ -221,7 +221,7 @@ void main() {
       const TailscaleRouteRefused(TailscaleRefusalReason.noRoute, always: true),
       _l10n.tailscaleAlwaysNotSavedNoRoute,
     ),
-    ('no answer', StateError('away'), _l10n.libreChatUnreachable),
+    ('no answer', StateError('away'), _l10n.libreChatRoutingNotSavedUnreachable),
   ]) {
     test('$name says why and goes back to what is saved', () async {
       await module().hydrate(_pageId, _l10n);

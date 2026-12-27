@@ -13,7 +13,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     final stat = isImage ? null : await file.stat();
     _throwIfOperationNotActive(filePath, inflight);
     final others = <String, FileUploadState>{
-      for (final attachment in _ref.read(attachedFilesProvider))
+      for (final attachment in _box.boxOf(inflight.attachmentOwner))
         if (attachment.file.path != filePath &&
             attachment.status != FileUploadStatus.failed)
           attachment.file.path: attachment,
@@ -362,7 +362,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     required UploadAttempt inflight,
   }) async {
     final shownName = sanitizeHermesDocumentFilename(fileName);
-    final attachments = _ref.read(attachedFilesProvider);
+    final attachments = _box.boxOf(inflight.attachmentOwner);
     final activeAttachments = attachments
         .where((attachment) => attachment.status != FileUploadStatus.failed)
         .toList(growable: false);
@@ -530,8 +530,11 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     // newly re-staged image that happens to reuse the same pathname.
   }
 
-  void _throwIfHermesFilesRefusedHere() {
-    if (!hermesFilesAllowedInChat(_ref.read(activeConversationProvider)?.id)) {
+  void _throwIfHermesFilesRefusedIn(Conversation? chat, UploadAttempt inflight) {
+    final now = _box.isAside(inflight.attachmentOwner)
+        ? chat
+        : _ref.read(activeConversationProvider);
+    if (!hermesFilesAllowedInChat(now?.id)) {
       throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
     }
   }

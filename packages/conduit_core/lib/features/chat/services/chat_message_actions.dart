@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
@@ -355,7 +356,8 @@ Future<bool> resendEditedUserMessage(
 
   /// The person's yes to what this takes to the account's server.
   EarlierMessagesYes? agreed,
-}) async {
+  // Its backend is waited for before the send counts the message itself.
+}) => onItsWay(ref, () async {
   var told = false;
   void taken() {
     if (told) return;
@@ -479,7 +481,7 @@ Future<bool> resendEditedUserMessage(
     if (takesContext) {
       refuseOtherModelFiles(
         messageFileIds(original),
-        taken: (id) => !staysOnDevice(id, states),
+        taken: (id) => !isDeviceDocumentId(id),
         states: states,
         files: original.files ?? const [],
         reason: FileRefusalReason.notSentWithEdit,
@@ -571,7 +573,7 @@ Future<bool> resendEditedUserMessage(
     }
     rethrow;
   }
-}
+});
 
 /// [message] with the links it had [before] a send linked it to its question.
 ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {

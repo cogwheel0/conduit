@@ -101,27 +101,6 @@ Future<String?> convertImageForUpload(String filePath) async {
   return null;
 }
 
-/// The app's `composerTrayCaptureProvider`: retiring what it captured takes
-/// those files from the composer's tray, then stops their uploads and
-/// removes their staged copies.
-void Function() captureComposerTray(Ref ref) {
-  final controller = ref.read(mediaUploadControllerProvider);
-  final captured = controller.captureAttachmentOwnership();
-  return () => unawaited(
-    controller.retireAttachmentOwnership(captured).catchError((
-      Object error,
-      StackTrace stackTrace,
-    ) {
-      DebugLogger.error(
-        'attachment-boundary-cleanup-failed',
-        scope: 'media/upload',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }),
-  );
-}
-
 /// The app's `composerTraySendProvider`: the files the composer's own send
 /// takes ([MediaUploadController.captureSentAttachments]), retired and
 /// released as it retires and releases them.

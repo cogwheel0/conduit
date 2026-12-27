@@ -1,3 +1,5 @@
+import '../../chat/services/voice_input_service.dart'
+    show accountComposerSpeech;
 import '../../chat/providers/composer_draft_provider.dart';
 
 import 'dart:async';
@@ -300,6 +302,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                             accepts: accepts,
                             input: (onHasWords) => ProviderScope(
                               overrides: [
+                                ...accountComposerSpeech(ref),
                                 composerDraftContextProvider.overrideWithValue(
                                   ephemeralComposerDraftContext(
                                     scope: 'thread:${widget.channelId}',

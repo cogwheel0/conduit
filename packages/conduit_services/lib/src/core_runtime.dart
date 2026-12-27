@@ -60,8 +60,6 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show textToSpeechServiceProvider;
-import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart'
-    show serverSpeechProviderProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
     show voiceModeSpeechProvider;
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
@@ -368,10 +366,6 @@ final class CoreRuntime {
         voiceModeSpeechProvider.overrideWith(
           (ref) => ref.watch(textToSpeechServiceProvider),
         ),
-        // Several chats are open at once here: each reading and call names
-        // whose server speaks it, and what names none is said on this
-        // computer, not by the server of the model selected in the app.
-        serverSpeechProviderProvider.overrideWithValue(null),
         ...window.overrides(),
         // `clipboardPortProvider` keeps the core's default: the clipboard
         // belongs to the window's process, so it crosses as RPC.

@@ -183,7 +183,6 @@
   "apiUnavailable": "API 服務不可用",
   "unableToLoadImage": "無法加載圖像",
   "notAnImageFile": "不是圖像文件：{fileName}",
-  "failedToLoadImage": "無法加載圖像：{error}",
   "invalidDataUrl": "無效的數據 URL 格式",
   "failedToDecodeImage": "無法解碼圖像",
   "invalidImageFormat": "無效的圖像格式",
@@ -227,6 +226,8 @@
   "enterChatName": "輸入對話名稱",
   "failedToRenameChat": "無法重命名對話",
   "failedToUpdateArchive": "無法更新存檔",
+  "markAllAsRead": "全部標為已讀",
+  "hermesMarkAllReadPartly": "有 {count} 個聊天未能標示為已讀。",
   "markAsRead": "標記為已讀",
   "markAsUnread": "標記為未讀",
   "failedToMarkChatUnread": "無法將對話標記為未讀",
@@ -863,15 +864,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -954,6 +946,8 @@
   "voiceInputUnavailable": "語音輸入不可用",
   "failedToStartDictation": "啟動聽寫失敗",
   "noteNotFound": "找不到筆記",
+  "noteNotOnDevice": "此筆記尚未儲存到此裝置。請連線後開啟。",
+  "madeItemCanvas": "畫布",
   "untitled": "無標題",
   "today": "今天",
   "yesterday": "昨天",
@@ -1179,6 +1173,9 @@
   "recordingFailed": "錄音失敗",
   "removeFileConfirm": "從筆記中移除此檔案？",
   "fileRemoved": "檔案已移除",
+  "noteSaveFailed": "無法儲存此筆記。你的文字仍在這裡。請讓筆記保持開啟，然後再試一次。",
+  "noteRefreshFailed": "無法重新整理筆記。",
+  "noteFileRemoveFailed": "無法移除檔案。",
   "playAudio": "播放音訊",
   "removeFile": "移除檔案",
   "audioFileType": "音訊",
@@ -4861,6 +4858,8 @@
   "libreChatInvalidAddress": "輸入伺服器位址，例如 chat.example.com。",
   "libreChatUnreachable": "無法連線到伺服器。請檢查位址和網路連線。",
   "libreChatNotLibreChat": "此伺服器不是 LibreChat。請檢查位址。",
+  "libreChatRoutingNotSavedUnreachable": "未變更：使用此設定無法連線到伺服器。請檢查網路連線。",
+  "libreChatRoutingNotSavedNotLibreChat": "未變更：使用此設定時，此位址沒有 LibreChat 伺服器回應。",
   "libreChatIsOpenWebUi": "這是 Open WebUI 伺服器。請在 Open WebUI 分頁中新增。",
   "libreChatPasswordSignInOff": "此伺服器僅允許單一登入。",
   "libreChatGoogleUnsupported": "Google 不允許在 App 內登入。請使用其他方式登入。",
@@ -6004,6 +6003,7 @@
   "commandLost": "指令連線已中斷",
   "commandNoOutput": "無輸出",
   "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
+  "queuedNeedsHttps": "此伺服器只在其 https 位址接收訊息。",
   "serverTakesHttpsOnly": "此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",

@@ -284,12 +284,6 @@ AttachmentRoute attachmentRouteForChat(
   );
 }
 
-/// Runs [send] as a message on its way ([MessagesOnTheirWay]).
-Future<T> _onItsWay<T>(
-  dynamic ref,
-  Future<T> Function() send,
-) => (ref.read(messagesOnTheirWayProvider) as MessagesOnTheirWay).during(send);
-
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -364,7 +358,7 @@ Future<void> durableSend(
 
   /// The person's yes to what this message takes to the account's server.
   EarlierMessagesYes? agreed,
-}) => _whileNewChatSettingsTaken(ref, () => _onItsWay(ref, () async {
+}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
       case final ready?) {
@@ -1421,13 +1415,13 @@ void _refuseHermesFilesOutsideHermesChats(
   if (comparison) _refuseDeviceDocuments(attachments, states);
 }
 
-/// Refuses a message to an Open WebUI server that names a file that stays on
-/// this device ([staysOnDevice]), before anything of it is stored or sent.
+/// Refuses a message to an Open WebUI server that names a document only
+/// this device has, before anything of it is stored or sent.
 void _refuseDeviceDocuments(
   List<String>? attachments,
   List<FileUploadState> states,
 ) => refuseOtherModelFiles(
   attachments,
-  taken: (id) => !staysOnDevice(id, states),
+  taken: (id) => !isDeviceDocumentId(id),
   states: states,
 );

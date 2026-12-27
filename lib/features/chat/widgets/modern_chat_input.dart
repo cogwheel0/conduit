@@ -45,6 +45,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 
 import '../../notes/providers/notes_providers.dart';
+import '../../notes/utils/note_from_chat.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
@@ -86,7 +87,6 @@ import 'package:conduit_core/models/toggle_filter.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
-import '../../../shared/services/navigation_service.dart';
 import '../../../core/services/media_upload_controller.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 
@@ -618,6 +618,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   static const double _composerControlSize = TouchTarget.minimum;
   static const double _composerPrimaryVisualSize = 32;
   static const double _composerActionRowBottomInset = 0;
+
+  /// What a text field keeps free at the end of a line for its cursor
+  /// (`RenderEditable`: the cursor's width and a gap of 1).
+  static const double _composerCursorRoom = 3;
   static const double _composerTrailingAccessoryInset =
       Spacing.xs + Spacing.xxs;
   static int _nextGeneratedInsertionTargetId = 0;
@@ -824,6 +828,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       previous,
       next,
     ) {
+      // Its files leave with the words: worked out while those are still here.
+      ref.read(attachedFilesProvider);
       if (previous != null &&
           previous != next &&
           (_isRecording || _startingVoice)) {
@@ -916,7 +922,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   VoiceInputService get _voiceInputService {
     final VoiceInputService service =
-        _voiceService ?? ref.read(voiceInputServiceProvider);
+        _voiceService ?? ref.read(composerVoiceInputServiceProvider);
     _voiceService = service;
     return service;
   }
@@ -2090,7 +2096,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       maxLines: 4,
     );
     try {
-      painter.layout(maxWidth: _compactTextFieldWidth);
+      painter.layout(
+        maxWidth: math.max(0, _compactTextFieldWidth - _composerCursorRoom),
+      );
       final lineCount = painter.didExceedMaxLines
           ? 4
           : painter.computeLineMetrics().length;
@@ -6629,7 +6637,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _controller.clear();
     _hidePromptOverlay();
     ConduitHaptics.success();
-    NavigationService.router.go('/notes/${note.id}');
+    openNoteFromChat(note.id);
   }
 }
 

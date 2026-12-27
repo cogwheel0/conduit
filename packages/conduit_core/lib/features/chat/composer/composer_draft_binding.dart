@@ -124,6 +124,12 @@ class MessageBoxes {
   /// Whether a new chat is begun in one: words are in it, or it listens.
   bool get beginNewChat => _bindings.any((binding) => binding._beginsNewChat);
 
+  /// Whether a new chat has words of the user's own, not only ones the app put
+  /// in.
+  bool get typedInNewChat => _bindings.any(
+    (binding) => binding._beginsNewChat && binding._prefill == null,
+  );
+
   /// Runs [empty] when words or listening end and no new chat is begun; the
   /// answer ends that.
   void Function() whenEmpty(void Function() empty) {

@@ -215,7 +215,7 @@ void main() {
       await settle();
       Future<void>? asked;
       if (signedIn) {
-        container.read(apiAuthTokenMirrorProvider.notifier).set('token');
+        container.read(apiAuthTokenMirrorProvider.notifier).set('token', account: 'account');
         asked = settings.refresh(firstWillDo: true);
         await settle();
         check(api.reads).isNotEmpty();

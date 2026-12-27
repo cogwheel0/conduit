@@ -340,6 +340,45 @@ fn write_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// Marks the file at `path` as downloaded, as a browser does, so that the
+/// system asks before it runs one. Linux has no such mark.
+pub fn mark_downloaded(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        // Flags, time, the app that fetched it, and no id of a record.
+        let mark = format!("0081;{now:x};Conduit;");
+        // SAFETY: both names end in NUL, and the value is `mark.len()` bytes,
+        // read only during the call.
+        let set = unsafe {
+            libc::setxattr(
+                path.as_ptr(),
+                c"com.apple.quarantine".as_ptr(),
+                mark.as_ptr().cast(),
+                mark.len(),
+                0,
+                0,
+            )
+        };
+        if set != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut zone = path.as_os_str().to_os_string();
+        zone.push(":Zone.Identifier");
+        std::fs::write(zone, "[ZoneTransfer]\r\nZoneId=3\r\n")?;
+    }
+    #[cfg(target_os = "linux")]
+    let _ = path;
+    Ok(())
+}
+
 /// Writes `bytes` (an image an answer carried inline) into the staging
 /// directory as `name`, for Share and Save…
 pub fn stage_bytes(bytes: Vec<u8>, key: &str, name: &str, cx: &App) -> Result<PathBuf, String> {
