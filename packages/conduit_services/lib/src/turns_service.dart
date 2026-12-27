@@ -2053,6 +2053,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session,
         account: account,
         refuseIfBusy: true,
+        regenerates: true,
         modelId: model.id,
         userMessageId: target.userMessage.id,
         start: (_) => regenerateHistoricalMessageById(
@@ -3401,6 +3402,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String? assistantMessageId,
     bool continues = false,
     bool refuseIfBusy = false,
+    bool regenerates = false,
     bool startsOnceTaken = false,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
@@ -3443,6 +3445,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         compare: compare,
         assistantMessageId: assistantMessageId,
         continues: continues,
+        regenerates: regenerates,
         startsOnceTaken: startsOnceTaken,
         start: start,
       );
@@ -3462,6 +3465,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required bool compare,
     required String? assistantMessageId,
     bool continues = false,
+    bool regenerates = false,
     bool startsOnceTaken = false,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -3583,7 +3587,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 : toldInAnswer(
                     _rpcErrorFor(error),
                     failures,
-                    session.scope.isDisposed ? null : session.scope.messages,
+                    // The chat is read from its stored copy, which follows the
+                    // server's: an answer Open WebUI refused to write again
+                    // isn't kept there with its reason.
+                    session.scope.isDisposed ||
+                            regenerates && error is ChatCompletionHttpException
+                        ? null
+                        : session.scope.messages,
                   ),
           );
         }
@@ -6618,7 +6628,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final detail = _describe(error);
     return RpcError(
       code: failedOrNotReachedCode(error),
-      args: <String, String>{'detail': detail},
+      args: {'detail': detail, ...answerFailureArgs(error)},
       debugMessage: detail,
     );
   }

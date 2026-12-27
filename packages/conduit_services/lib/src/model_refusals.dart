@@ -1,3 +1,7 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessageErrorFor;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerErrorCode;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -8,6 +12,7 @@ import 'package:conduit_core/services/media_upload.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
+import 'message_blocks.dart' show shownFailureName;
 import 'tailscale_refusal_error.dart';
 
 /// Why a turn has no model to run with, or its backend cannot take it, as the
@@ -70,6 +75,24 @@ RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
         code: ConduitErrorCodes.unsupported,
         debugMessage: debugMessage,
       );
+
+/// Why a request for an answer failed with [error], as its refusal's `args`:
+/// `failure` is the core's `AnswerErrorCode`, `name` the connection it is about,
+/// where it has one, and `words` what the server said, filtered. The window says
+/// that code's sentence, as an answer's error block does. Empty where nothing is
+/// known.
+Map<String, String> answerFailureArgs(Object error) {
+  final failure = chatMessageErrorFor(error).failure;
+  final code = failure?.known;
+  return code == null || code == AnswerErrorCode.unknown
+      ? const {}
+      : {
+          'reason': 'answerFailure',
+          'failure': code.name,
+          'name': ?shownFailureName(failure!),
+          'words': ?failure.words,
+        };
+}
 
 /// As a request to the connection would be refused.
 RpcError _outOfReach(TailscaleRefusalReason reason) =>

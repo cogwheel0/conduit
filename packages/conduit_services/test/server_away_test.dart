@@ -14,7 +14,8 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
-/// What a window is told of a chat while its Open WebUI server is away.
+/// What a window is told of a chat while its Open WebUI server is away, or
+/// doesn't take what it is sent.
 void main() {
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
@@ -96,5 +97,31 @@ void main() {
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.connectionFailed)
         ..has((e) => e.args['inAnswer'], 'inAnswer').equals('true'),
     );
+  });
+
+  test('a regeneration the server refused is not said to stand in the answer, '
+      'which its stored copy does not keep', () async {
+    final sent = await turns.send(
+      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
+    );
+    while ((await chats.get(sent.chatId))!.messages.last.content.isEmpty) {
+      await pumpEventQueue();
+    }
+    await turns.settled(sent.chatId);
+    owui.httpsOnly = true;
+    await check(
+      turns.regenerate(
+        RegenerateTurn(chatId: sent.chatId, messageId: sent.assistantMessageId),
+      ),
+    ).throws<RpcError>(
+      (e) => e
+        ..has((e) => e.args['failure'], 'failure').equals('httpsOnly')
+        ..has((e) => e.args['inAnswer'], 'inAnswer').isNull(),
+    );
+    await turns.settled(sent.chatId);
+    final answer = (await chats.get(sent.chatId))!.messages.singleWhere(
+      (m) => m.id == sent.assistantMessageId,
+    );
+    check(answer.content).equals('The kettle is on.');
   });
 }
