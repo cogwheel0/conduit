@@ -27,7 +27,9 @@ import '../support/on_fake_time.dart';
 /// [redirects].
 final class _Server implements HttpClientAdapter {
   bool redirects = true;
-  bool reachable = true;
+
+  /// What each request ends in instead of an answer.
+  Exception Function(RequestOptions options)? failure;
 
   /// Where it sends a request instead of on to the same address at https.
   String? signIn;
@@ -47,7 +49,7 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (!reachable) throw const SocketException('No route to host');
+    if (failure case final failure?) throw failure(options);
     if (options.data case FormData(files: [_, ...])) {
       await requestStream?.drain<void>();
       files.add(options.uri);
@@ -207,9 +209,22 @@ void main() {
   test('a file stays, to be tried again, when the server can no longer be '
       'reached', () async {
     await api.getUserPermissions();
-    server.reachable = false;
-    final error = await _failureOf(ways['a file']!);
-    check(classifyUploadFailure(error!)).equals(UploadFailureKind.offline);
+    final failures = <Exception Function(RequestOptions)>[
+      (_) => const SocketException('No route to host'),
+      (_) => const HttpException('Connection closed'),
+      (options) => DioException.receiveTimeout(
+        timeout: const Duration(seconds: 20),
+        requestOptions: options,
+      ),
+    ];
+    for (final failure in failures) {
+      server.failure = failure;
+      final error = await _failureOf(ways['a file']!);
+      check(
+        because: '$error',
+        classifyUploadFailure(error!),
+      ).equals(UploadFailureKind.offline);
+    }
     check(server.files).isEmpty();
   });
 

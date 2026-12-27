@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -166,7 +167,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     try {
       answer = await _answerWithoutFile(options);
     } on DioException catch (error) {
-      return handler.reject(error.copyWith(requestOptions: options));
+      return handler.reject(_beforeTheFile(error, options));
     }
     if (!_redirectStatusCodes.contains(answer.statusCode)) {
       return handler.next(options);
@@ -186,6 +187,27 @@ final class SameOriginRedirectInterceptor extends Interceptor {
           }),
         ),
       ),
+    );
+  }
+
+  /// [error] of the question, as one of [upload]. A wait for the answer that ran
+  /// out, or was cut off, counts as no connection: after the file itself that
+  /// would leave open whether the server has it, but nothing of it has left.
+  static DioException _beforeTheFile(
+    DioException error,
+    RequestOptions upload,
+  ) {
+    final unanswered = switch (error.type) {
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.transformTimeout => true,
+      DioExceptionType.unknown =>
+        error.error is IOException || error.error is TimeoutException,
+      _ => false,
+    };
+    return error.copyWith(
+      requestOptions: upload,
+      type: unanswered ? DioExceptionType.connectionError : null,
     );
   }
 
