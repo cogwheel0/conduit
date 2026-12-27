@@ -32,6 +32,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/file_type_utils.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
+import '../../../shared/widgets/markdown/renderer/reading_direction.dart';
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -1123,42 +1124,38 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                                       horizontal: Spacing.xs,
                                       vertical: Spacing.xxs,
                                     ),
-                                    child: AdaptiveTextField(
+                                    child: TypedTextDirection(
                                       controller: _editController,
-                                      maxLines: null,
-                                      style: AppTypography.chatMessageStyle
-                                          .copyWith(color: inlineEditTextColor),
-                                      onSubmitted: (_) => _saveInlineEdit(),
-                                      padding: EdgeInsets.zero,
-                                      cupertinoDecoration:
-                                          const BoxDecoration(),
-                                      decoration: context.conduitInputStyles
-                                          .borderless()
-                                          .copyWith(
-                                            isCollapsed: true,
-                                            contentPadding: EdgeInsets.zero,
-                                          ),
+                                      child: AdaptiveTextField(
+                                        controller: _editController,
+                                        maxLines: null,
+                                        style: AppTypography.chatMessageStyle
+                                            .copyWith(
+                                              color: inlineEditTextColor,
+                                            ),
+                                        onSubmitted: (_) => _saveInlineEdit(),
+                                        padding: EdgeInsets.zero,
+                                        cupertinoDecoration:
+                                            const BoxDecoration(),
+                                        decoration: context.conduitInputStyles
+                                            .borderless()
+                                            .copyWith(
+                                              isCollapsed: true,
+                                              contentPadding: EdgeInsets.zero,
+                                            ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               )
                             : ChatSendFlightTarget(
                                 messageId: widget.message.id?.toString() ?? '',
-                                child: Text(
+                                child: DirectedPlainText(
                                   widget.message.content,
                                   style: AppTypography.chatMessageStyle
                                       .copyWith(
                                         color: theme.chatBubbleUserText,
                                       ),
-                                  softWrap: true,
-                                  textAlign: TextAlign.left,
-                                  textWidthBasis: TextWidthBasis.longestLine,
-                                  textHeightBehavior: const TextHeightBehavior(
-                                    applyHeightToFirstAscent: false,
-                                    applyHeightToLastDescent: false,
-                                    leadingDistribution:
-                                        TextLeadingDistribution.even,
-                                  ),
                                 ),
                               ),
                       ),

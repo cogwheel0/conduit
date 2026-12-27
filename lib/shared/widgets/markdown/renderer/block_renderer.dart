@@ -9,6 +9,7 @@ import '../details_grouping.dart';
 import '../markdown_compile_service.dart';
 import '../markdown_config.dart';
 import '../streaming_markdown_widget.dart';
+import 'block_pieces.dart';
 import 'conduit_markdown_widget.dart';
 import 'details_block_widget.dart';
 import 'details_group_widget.dart';
@@ -18,6 +19,7 @@ import 'markdown_style.dart';
 import 'markdown_table_frame.dart';
 import 'markdown_text.dart';
 import 'pdf_inline_view.dart';
+import 'reading_direction.dart';
 
 export 'markdown_table_frame.dart' show MarkdownTableFrame;
 
@@ -281,8 +283,18 @@ class BlockRenderer {
   Widget? _renderTextNode(CompiledMarkdownText node) {
     final text = node.text.trim();
     if (text.isEmpty) return null;
-    return _buildInlineRichText([node]);
+    return _directed([node], _buildInlineRichText([node]));
   }
+
+  Widget _directed(
+    Iterable<CompiledMarkdownNode> nodes,
+    Widget child, {
+    bool holdsBlocks = false,
+  }) => DirectedBlock(
+    rightToLeft: nodesReadRightToLeft(nodes),
+    holdsBlocks: holdsBlocks,
+    child: child,
+  );
 
   Widget? _renderCompiledNodeBlock(CompiledMarkdownNodeBlock block) {
     final nodePath = block.node.nodeId.isEmpty
@@ -380,13 +392,13 @@ class BlockRenderer {
     if (mixedImageParagraph != null) {
       return Padding(
         padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-        child: mixedImageParagraph,
+        child: _directed(children, mixedImageParagraph),
       );
     }
 
     return Padding(
       padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-      child: _buildInlineRichText(children),
+      child: _directed(children, _buildInlineRichText(children)),
     );
   }
 
@@ -679,7 +691,7 @@ class BlockRenderer {
         top: style.headingTopSpacing,
         bottom: style.headingBottomSpacing,
       ),
-      child: MarkdownText(span),
+      child: _directed([element], MarkdownText(span)),
     );
   }
 
@@ -717,19 +729,21 @@ class BlockRenderer {
 
     final codeBlock = Padding(
       padding: EdgeInsets.only(bottom: style.codeBlockSpacing),
-      child: ConduitMarkdown.buildCodeBlock(
-        context: context,
-        code: code,
-        language: language,
-        theme: conduitTheme,
-        onPreview: previewable
-            ? () => ConduitMarkdown.showCodePreviewSheet(
-                context,
-                code: code,
-                language: language,
-              )
-            : null,
-        stateId: _scopedCodeBlockStateId(element.nodeId),
+      child: LeftToRight(
+        child: ConduitMarkdown.buildCodeBlock(
+          context: context,
+          code: code,
+          language: language,
+          theme: conduitTheme,
+          onPreview: previewable
+              ? () => ConduitMarkdown.showCodePreviewSheet(
+                  context,
+                  code: code,
+                  language: language,
+                )
+              : null,
+          stateId: _scopedCodeBlockStateId(element.nodeId),
+        ),
       ),
     );
 
@@ -827,17 +841,16 @@ class BlockRenderer {
 
     return Padding(
       padding: EdgeInsets.only(bottom: style.blockquoteSpacing),
-      child: CustomPaint(
-        painter: _QuoteBarPainter(color: style.blockquoteBorderColor),
-        child: Padding(
-          padding: const EdgeInsets.only(
-            left: _QuoteBarPainter.barWidth + Spacing.md - Spacing.xxs,
-          ),
+      child: _directed(
+        children,
+        QuoteBar(
+          color: style.blockquoteBorderColor,
           child: DefaultTextStyle.merge(
             style: style.blockquoteText,
             child: inner.renderBlocks(children),
           ),
         ),
+        holdsBlocks: true,
       ),
     );
   }
@@ -859,7 +872,7 @@ class BlockRenderer {
         items.add((child, marker, _childNodePath(nodePath, index)));
       }
     }
-    return _renderList(items, ordered: false);
+    return _renderList(element, items, ordered: false);
   }
 
   Widget _renderOrderedList(
@@ -879,12 +892,13 @@ class BlockRenderer {
         number++;
       }
     }
-    return _renderList(items, ordered: true);
+    return _renderList(element, items, ordered: true);
   }
 
   /// Lays out list items with one marker column for the whole list, so text
   /// lines up across items and a nested list starts at its parent's text.
   Widget _renderList(
+    CompiledMarkdownElement list,
     List<(CompiledMarkdownElement, String, String)> items, {
     required bool ordered,
   }) {
@@ -916,9 +930,10 @@ class BlockRenderer {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: style.paragraphSpacing),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: rows,
+      child: _directed(
+        [list],
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows),
+        holdsBlocks: true,
       ),
     );
   }
@@ -984,7 +999,7 @@ class BlockRenderer {
 
     Widget content;
     if (inlineNodes.isNotEmpty && blockNodes.isEmpty) {
-      content = _buildInlineRichText(inlineNodes);
+      content = _directed(inlineNodes, _buildInlineRichText(inlineNodes));
     } else if (blockNodes.isNotEmpty) {
       final inner = _nested(nodePath, listDepth: listDepth + 1);
       final blockContent = inner.renderBlocks(blockNodes);
@@ -999,7 +1014,7 @@ class BlockRenderer {
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildInlineRichText(inlineNodes),
+            _directed(inlineNodes, _buildInlineRichText(inlineNodes)),
             SizedBox(
               height: startsWithList
                   ? style.listItemSpacing
@@ -1010,7 +1025,9 @@ class BlockRenderer {
         );
       }
     } else {
-      content = Text(element.textContent, style: style.body);
+      content = _directed([
+        element,
+      ], Text(element.textContent, style: style.body));
     }
 
     final columnWidth = markerWidth ?? _listMarkerColumnWidth(const []);
@@ -1272,12 +1289,16 @@ class BlockRenderer {
 
     return Padding(
       padding: EdgeInsets.only(bottom: style.tableSpacing),
-      child: _ExpandableMarkdownTable(
-        header: header,
-        previewRows: previewRows,
-        remainingRows: remainingRows,
-        rowBuilder: (row) => _buildTableRow(row, header.length),
-        style: style,
+      child: _directed(
+        [element],
+        _ExpandableMarkdownTable(
+          header: header,
+          previewRows: previewRows,
+          remainingRows: remainingRows,
+          rowBuilder: (row) => _buildTableRow(row, header.length),
+          style: style,
+        ),
+        holdsBlocks: true,
       ),
     );
   }
@@ -1289,13 +1310,20 @@ class BlockRenderer {
     final cellStyle = isHeader ? style.tableHeader : style.tableCell;
     final children = cell.children;
     if (isHeader) inlineRenderer.linkColor = style.tableHeaderLinkColor;
-    final text = children.isNotEmpty
-        ? MarkdownText(inlineRenderer.render(children, parentStyle: cellStyle))
-        : Text(cell.textContent, style: cellStyle);
+    final text = DirectedBlock(
+      rightToLeft: nodesReadRightToLeft([cell]),
+      inCell: true,
+      child: children.isNotEmpty
+          ? MarkdownText(
+              inlineRenderer.render(children, parentStyle: cellStyle),
+            )
+          : Text(cell.textContent, style: cellStyle),
+    );
     inlineRenderer.linkColor = style.linkColor;
     final alignment = switch (cell.attributes['align']) {
-      'center' => AlignmentDirectional.topCenter,
-      'right' => AlignmentDirectional.topEnd,
+      'left' => Alignment.topLeft,
+      'center' => Alignment.topCenter,
+      'right' => Alignment.topRight,
       _ => null,
     };
     return alignment == null ? text : Align(alignment: alignment, child: text);
@@ -1377,30 +1405,36 @@ class BlockRenderer {
 
     return Padding(
       padding: EdgeInsets.only(bottom: style.blockquoteSpacing),
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: config.color, width: 3)),
-        ),
-        padding: const EdgeInsets.only(left: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(config.icon, color: config.color, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  titleText ?? config.label,
-                  style: style.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: config.color,
-                  ),
-                ),
-              ],
+      child: _directed(
+        contentNodes,
+        Container(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: config.color, width: 3),
             ),
-            if (contentNodes.isNotEmpty) inner.renderBlocks(contentNodes),
-          ],
+          ),
+          padding: const EdgeInsetsDirectional.only(start: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(config.icon, color: config.color, size: 18),
+                  const SizedBox(width: 6),
+                  Text(
+                    titleText ?? config.label,
+                    style: style.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: config.color,
+                    ),
+                  ),
+                ],
+              ),
+              if (contentNodes.isNotEmpty) inner.renderBlocks(contentNodes),
+            ],
+          ),
         ),
+        holdsBlocks: true,
       ),
     );
   }
@@ -1415,30 +1449,30 @@ class BlockRenderer {
     return 'note';
   }
 
-  _AlertConfig _alertConfig(String type) {
+  AlertConfig _alertConfig(String type) {
     final l10n = AppLocalizations.of(context)!;
     return switch (type) {
-      'tip' => _AlertConfig(
+      'tip' => AlertConfig(
         color: Colors.green,
         icon: Icons.lightbulb_outline,
         label: l10n.alertTip,
       ),
-      'important' => _AlertConfig(
+      'important' => AlertConfig(
         color: Colors.purple,
         icon: Icons.priority_high,
         label: l10n.alertImportant,
       ),
-      'warning' => _AlertConfig(
+      'warning' => AlertConfig(
         color: Colors.amber,
         icon: Icons.warning_amber,
         label: l10n.alertWarning,
       ),
-      'caution' => _AlertConfig(
+      'caution' => AlertConfig(
         color: Colors.red,
         icon: Icons.error_outline,
         label: l10n.alertCaution,
       ),
-      _ => _AlertConfig(
+      _ => AlertConfig(
         color: Colors.blue,
         icon: Icons.info_outline,
         label: l10n.alertNote,
@@ -1710,7 +1744,7 @@ class BlockRenderer {
     }
     final text = element.textContent.trim();
     if (text.isEmpty) return null;
-    return MarkdownText(inlineRenderer.render([element]));
+    return _directed([element], MarkdownText(inlineRenderer.render([element])));
   }
 }
 
@@ -1773,43 +1807,4 @@ class _ExpandableMarkdownTableState extends State<_ExpandableMarkdownTable> {
       ],
     );
   }
-}
-
-/// Paints a blockquote's leading bar as a slim capsule the full height of the
-/// quote: visible, but quieter than the text beside it.
-class _QuoteBarPainter extends CustomPainter {
-  const _QuoteBarPainter({required this.color});
-
-  static const double barWidth = 3;
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.height <= 0) return;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, barWidth, size.height),
-        const Radius.circular(barWidth / 2),
-      ),
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_QuoteBarPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-/// Configuration for a GitHub-style alert.
-class _AlertConfig {
-  const _AlertConfig({
-    required this.color,
-    required this.icon,
-    required this.label,
-  });
-
-  final Color color;
-  final IconData icon;
-  final String label;
 }

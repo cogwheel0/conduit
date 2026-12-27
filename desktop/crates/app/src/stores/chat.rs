@@ -1058,6 +1058,26 @@ impl EventEmitter<ChatStoreEvent> for ChatStore {}
 impl ChatStore {
     /// Opens `chat_id`: subscribes to its scope and fetches it.
     pub fn new(rpc: Rpc, subscribe: Subscribe, chat_id: String, cx: &mut Context<Self>) -> Self {
+        let mut store = Self::bare(rpc, subscribe, chat_id, cx);
+        // Edits left open when this chat was last shown come back.
+        let held = cx.default_global::<HeldEdits>();
+        store.held_epoch = held.epoch;
+        if let Some(held) = held.edits.get(&store.chat_id).cloned() {
+            store.editing_answer = held.answer;
+            store.answer_target = held.answer_target;
+            store.answer_original = held.answer_original;
+            store.answer_draft = held.answer_draft;
+            store.question_edit = held.question;
+            store.parked_questions = held.parked_questions;
+        }
+        store.resubscribe(cx);
+        store.fetch(cx);
+        store.refresh_queue(cx);
+        store
+    }
+
+    /// A store that has asked nothing yet.
+    fn bare(rpc: Rpc, subscribe: Subscribe, chat_id: String, cx: &mut Context<Self>) -> Self {
         let hermes = cx.new(|_| HermesWorkStore::new(rpc.clone(), chat_id.clone()));
         let hermes_seen = cx.observe(&hermes, |_, _, cx| cx.notify());
         let mut store = Self {
@@ -1145,20 +1165,6 @@ impl ChatStore {
             code_run_revs: HashMap::new(),
         };
         store.queue.chat_id = store.chat_id.clone();
-        // Edits left open when this chat was last shown come back.
-        let held = cx.default_global::<HeldEdits>();
-        store.held_epoch = held.epoch;
-        if let Some(held) = held.edits.get(&store.chat_id).cloned() {
-            store.editing_answer = held.answer;
-            store.answer_target = held.answer_target;
-            store.answer_original = held.answer_original;
-            store.answer_draft = held.answer_draft;
-            store.question_edit = held.question;
-            store.parked_questions = held.parked_questions;
-        }
-        store.resubscribe(cx);
-        store.fetch(cx);
-        store.refresh_queue(cx);
         store
     }
 
