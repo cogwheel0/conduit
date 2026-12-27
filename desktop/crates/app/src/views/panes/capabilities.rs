@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::IconName;
 use conduit_components::strings::ActiveStrings as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, Switch, bare_input};
@@ -17,7 +18,9 @@ use conduit_components::views::sidebar::search_pill;
 use conduit_protocol::{HermesCatalog, HermesMcpServers};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Entity, SharedString, Subscription, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, Context, ElementId, Entity, Role, SharedString, Subscription, Window, div, px,
+};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
@@ -223,14 +226,17 @@ fn plate(name: &str) -> String {
     letters.to_uppercase()
 }
 
+#[track_caller]
 fn note(text: String, cx: &App) -> AnyElement {
     let t = cx.conduit();
     div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(Role::Label)
         .px(px(12.))
         .py(px(10.))
         .text_size(px(13.))
         .text_color(t.roles.text_subtle)
-        .child(text)
+        .says(text)
         .into_any_element()
 }
 

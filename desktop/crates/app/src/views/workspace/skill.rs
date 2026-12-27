@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::views::kit::{Segment, Segmented, Switch};
 use conduit_components::views::markdown::text_view;
 use conduit_protocol::{
@@ -559,7 +560,7 @@ impl Render for SkillEditor {
                                     .role(Role::Alert)
                                     .text_size(px(t.metrics.small))
                                     .text_color(t.roles.danger)
-                                    .child(e),
+                                    .says(e),
                             )
                         })
                         .into_any_element(),

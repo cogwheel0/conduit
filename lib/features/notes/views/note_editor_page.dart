@@ -17,6 +17,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
@@ -72,6 +73,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/utils/error_kind.dart';
 
 import '../../chat/services/message_link_opener.dart';
 import '../../chat/services/voice_input_service.dart';
@@ -221,7 +223,14 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
 class NoteEditorPage extends ConsumerStatefulWidget {
   final String noteId;
 
-  const NoteEditorPage({super.key, required this.noteId});
+  const NoteEditorPage({
+    super.key,
+    required this.noteId,
+    this.fromChat = false,
+  });
+
+  /// It is a page on top of the chat it was opened from.
+  final bool fromChat;
 
   @override
   ConsumerState<NoteEditorPage> createState() => _NoteEditorPageState();
@@ -265,6 +274,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
+
+  /// The note isn't on the device, and its server was not reached for it.
+  bool _loadNotReached = false;
 
   /// The owner of a note shared read-only with this account, looked up by id
   /// when the note itself does not name them. [_ownerLookupFor] is the owner
@@ -764,9 +776,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   }
 
   Future<void> _loadNote() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadNotReached = false;
+    });
 
     try {
+      // The kept answer may be from before a change made elsewhere. A note the
+      // server doesn't know yet has none but that.
+      if (!widget.noteId.startsWith('local:')) {
+        ref.invalidate(noteByIdProvider(widget.noteId));
+      }
       final note = await _readNoteById(widget.noteId);
 
       if (mounted) {
@@ -780,7 +800,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return;
         }
         if (note == null) {
-          setState(() => _isLoading = false);
+          setState(() {
+            _isLoading = false;
+            _loadNotReached = !ref.read(isOnlineProvider);
+          });
           return;
         }
         setState(() {
@@ -809,6 +832,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() {
             _isLoading = false;
             _loadForbidden = true;
+          });
+          return;
+        }
+        if (noteServerNotReached(e)) {
+          setState(() {
+            _isLoading = false;
+            _loadNotReached = true;
           });
           return;
         }
@@ -982,13 +1012,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       if (result == NoteSaveResult.sessionChanged) {
         _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
         setState(() {});
-        _showError(e.toString());
+        _showError(AppLocalizations.of(context)!.noteSaveFailed);
       }
     }
   }
+
+  void _logFailure(String event, Object error, StackTrace stackTrace) =>
+      logErrorKind(event, error, stackTrace, scope: 'notes/editor');
 
   void _showError(String message) {
     if (!mounted) return;
@@ -1496,13 +1530,18 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     // The read-only banner names the note's owner once the account's lookup
     // exists; watching retries the lookup when it arrives.
     ref.watch(workspacePrincipalLookupProvider);
+    ref.listen(isOnlineProvider, (_, online) {
+      if (online && _loadNotReached) unawaited(_loadNote());
+    });
     final notesEnabled = ref.watch(notesFeatureEnabledProvider);
     if (!notesEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // This editor can remain mounted in an inactive navigation branch.
         if (mounted &&
             GoRouter.of(context).routeInformationProvider.value.uri.path ==
-                '/notes/${widget.noteId}') {
+                (widget.fromChat
+                    ? '${Routes.chat}/note/${widget.noteId}'
+                    : '/notes/${widget.noteId}')) {
           context.go('/chat');
         }
       });
@@ -1510,7 +1549,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       return const AdaptiveRouteShell(body: SizedBox.shrink());
     }
 
-    final goesBack = sidebarPagesGoBack(ref);
+    final goesBack = !widget.fromChat && sidebarPagesGoBack(ref);
     return PopScope(
       // Allow the back gesture/animation to proceed normally when there is
       // nothing to save. When an edit is still pending (within the auto-save
@@ -1744,6 +1783,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final title = _buildNoteEditorTitlePill(context, maxWidth: maxTitleWidth);
     final leading = SidebarPageLeadingButton(
       fallback: Routes.notes,
+      // The page's own way out saves first.
+      onBack: widget.fromChat ? () => Navigator.maybePop(context) : null,
       beforeBack: _saveBeforeLeaving,
       iconColor: tintColor,
     );
@@ -2495,9 +2536,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       DebugLogger.error(
         'note-audio-share-failed',
         scope: 'notes/audio',
-        error: error,
         stackTrace: stackTrace,
-        data: {'id': item.id},
+        data: {'id': item.id, ...errorKind(error)},
       );
       if (mounted) _showError(l10n.errorMessage);
     }
@@ -2577,8 +2617,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           type: AdaptiveSnackBarType.warning,
         );
       }
-    } catch (e) {
-      if (mounted) _showError(e.toString());
+    } catch (error, stackTrace) {
+      _logFailure('note-refresh-failed', error, stackTrace);
+      if (mounted) {
+        _showError(AppLocalizations.of(context)!.noteRefreshFailed);
+      }
     }
   }
 
@@ -2705,8 +2748,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       } on NoteWriteDeniedException {
         // Access went away: the draft stays, and is not saved again.
         if (mounted) setState(_persistence.refuseWrite);
-      } catch (e) {
-        _showError(e.toString());
+      } catch (error, stackTrace) {
+        _logFailure('note-file-remove-failed', error, stackTrace);
+        _showError(l10n.noteFileRemoveFailed);
       }
     }
   }
@@ -2883,10 +2927,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _removingFile = false);
         }
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      _logFailure('note-file-remove-failed', error, stackTrace);
       if (mounted) {
         setState(() => _removingFile = false);
-        _showError(e.toString());
+        _showError(l10n.noteFileRemoveFailed);
       }
     } finally {
       _removingFile = false;
@@ -3076,6 +3121,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         ? l10n.noteNoAccess
         : _sessionChanged
         ? l10n.noteSessionChangedNotice
+        : _loadNotReached
+        ? l10n.noteNotOnDevice
         : l10n.noteNotFound;
     return Center(
       child: Padding(

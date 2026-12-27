@@ -13,6 +13,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'html_tags.dart' show leadingDoctype;
 import 'page_scripts.dart';
@@ -27,10 +28,25 @@ const double kWebEmbedDefaultHeight = 360.0;
 /// The loading and fallback card's height.
 const double kWebEmbedFallbackHeight = 160.0;
 
-/// Reported heights are clamped into [kWebEmbedMinHeight],
-/// [kWebEmbedMaxHeight].
+/// The least height of an embed.
 const double kWebEmbedMinHeight = 48.0;
+
+/// The height a page is cut to that is higher than [kWebEmbedWholeHeight].
 const double kWebEmbedMaxHeight = 900.0;
+
+/// Up to this a page is shown whole: what a cut hides, which only scrolling
+/// inside the page brings up, is worth it then.
+const double kWebEmbedWholeHeight = kWebEmbedMaxHeight * _wholeUpTo;
+
+const double _wholeUpTo = 1.25;
+
+/// How high a page is shown that says it is [height] high. A page of another
+/// kind has its own [min] and [max], and the same rule.
+double webEmbedShownHeight(
+  double height, {
+  double min = kWebEmbedMinHeight,
+  double max = kWebEmbedMaxHeight,
+}) => height > max * _wholeUpTo ? max : math.max(height, min);
 
 // ---------------------------------------------------------------------------
 // Sources.
@@ -261,13 +277,53 @@ final String webEmbedBlockedLinksScript = _blockedLinksScript('url');
 /// hears of a mail address: it goes inside one of a page
 /// ([webEmbedWindowLink]).
 final String webEmbedBlockedLinksScriptForAndroid = _blockedLinksScript(
-  "/^mailto:/i.test(url) ? '$_mailWindow' + encodeURIComponent(url) : url",
+  _androidWindow,
 );
+
+/// For every frame of a [WebEmbedNetwork.allowed] page on Android: a tapped link
+/// that leads out of the page asks for a window ([pageLinksFunction]).
+///
+/// Its web view asks the host about the page around the frame alone. A link in
+/// the frame would load there, whatever `web_embed_policy.dart` says of it.
+///
+/// Only while the browser itself counts a tap or a key, which no script can
+/// make up. Without one the web view would refuse the window, and what a script
+/// does to go on by itself loads in the frame, as elsewhere.
+final String webEmbedLinksScriptForAndroid =
+    '''
+(() => {
+  const open = window.open.bind(window);
+  // Only a site has addresses beside its own. The app's page has none.
+  const site = /^https?:\$/.test(location.protocol);
+  const start = document.baseURI;
+  const base = () => site || document.baseURI !== start
+    ? document.baseURI : undefined;
+  const page = (address) => String(address).split('#')[0];
+  const takes = (event, link) =>
+    (navigator.userActivation?.isActive ?? event.isTrusted) &&
+    page(link.href) !== page(location.href);
+  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes);
+})();
+''';
+
+/// The script for every frame of a page that says what a tapped link does, or
+/// null where the web view asks the host. [held], for a page whose links it
+/// never gets to ask about ([WebEmbedNetwork.blocked]).
+String? webEmbedLinksScript({required bool held, required bool android}) =>
+    switch ((held, android)) {
+      (true, true) => webEmbedBlockedLinksScriptForAndroid,
+      (true, false) => webEmbedBlockedLinksScript,
+      (false, true) => webEmbedLinksScriptForAndroid,
+      (false, false) => null,
+    };
 
 const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
 
-/// Where a window at [address] leads: the mail address that
-/// [webEmbedBlockedLinksScriptForAndroid] put inside, or [address] itself.
+const String _androidWindow =
+    "/^mailto:/i.test(url) ? '$_mailWindow' + encodeURIComponent(url) : url";
+
+/// Where a window at [address] leads: the mail address that a page's script on
+/// Android put inside, or [address] itself.
 String webEmbedWindowLink(String address) {
   if (!address.startsWith(_mailWindow)) return address;
   try {
@@ -457,7 +513,7 @@ String _withFirstScript(String source, String script) {
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
-/// navigation rules by themselves.
+/// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
   final start = leadingDoctype.firstMatch(source)?.end ?? 0;
   final script = '($pageLinksFunction)(null);'.replaceAll('</', r'<\/');
@@ -558,6 +614,7 @@ $policyMeta    <style>
       (() => {
         const minHeight = $kWebEmbedMinHeight;
         const maxHeight = $kWebEmbedMaxHeight;
+        const wholeHeight = $kWebEmbedWholeHeight;
         const fillAvailableHeight = $fillAvailableHeight;
         window.addEventListener('message', (event) => {
           const data = event.data || {};
@@ -571,8 +628,9 @@ $policyMeta    <style>
 
           if (fillAvailableHeight) return;
 
-          const clamped = Math.min(Math.max(height, minHeight), maxHeight);
-          frame.style.height = `\${clamped}px`;
+          const shown = height > wholeHeight
+            ? maxHeight : Math.max(height, minHeight);
+          frame.style.height = `\${shown}px`;
           window.flutter_inappwebview?.callHandler?.('$kWebEmbedHeightHandler');
         });
       })();

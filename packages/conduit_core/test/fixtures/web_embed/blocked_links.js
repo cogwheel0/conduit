@@ -50,6 +50,9 @@ const send = async (attributes, {
 }) => {
   const link = listen({
     localName: 'a',
+    get href() {
+      try { return new URL(attributes.href, document.baseURI).href; } catch (_) { return ''; }
+    },
     getAttribute: (name) => attributes[name] ?? null,
     getAttributeNS: (_, name) => attributes[`xlink:${name}`] ?? null,
     hasAttribute: (name) => name in attributes,
@@ -94,6 +97,7 @@ const cases = {
   'no such part': [{ href: '#nowhere' }],
   outside: [{ href: ' https://harbour.example/tides ' }],
   'two slashes': [{ href: '//harbour.example/tides' }],
+  'a part, in full': [{ href: 'https://tides.example/boards/today.html#end' }],
   mail: [{ href: 'mailto:harbour@example.test?subject=Tides%20%26%20wind' }],
   drawing: [{ 'xlink:href': 'https://harbour.example/svg' }],
   middle: [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 1 }],

@@ -16,7 +16,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use conduit_components::announce::{Priority, live_text};
+use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, ClickHandler};
@@ -108,6 +108,7 @@ pub fn card(
                     div()
                         .id("live-updates-status")
                         .role(Role::Status)
+                        .aria_label(SharedString::from(status.clone()))
                         .flex()
                         .items_center()
                         .gap(px(5.))
@@ -147,7 +148,7 @@ pub fn card(
                     .role(Role::Alert)
                     .text_size(px(m.small))
                     .text_color(r.danger)
-                    .child(SharedString::from(l10n.desktop_live_updates_retry_failed()))
+                    .says(SharedString::from(l10n.desktop_live_updates_retry_failed()))
                     .child(live_text(
                         "live",
                         Some(l10n.desktop_live_updates_retry_failed().into()),

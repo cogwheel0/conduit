@@ -10,6 +10,7 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::views::kit::{Button, Segment, Segmented, grouped_section, setting_row};
 use conduit_protocol::{
     AppSettingsPatch, CalendarEventDetail, CalendarItemRef, CalendarRsvpEdit, RpcError, methods,
@@ -381,7 +382,7 @@ impl EventSheet {
                     .text_size(px(t.metrics.small + 0.5))
                     .line_height(relative(1.4))
                     .text_color(if error { r.danger } else { r.text_subtle })
-                    .child(SharedString::from(text))
+                    .says(SharedString::from(text))
                     .into_any_element(),
             );
         }
@@ -536,7 +537,7 @@ impl Render for EventSheet {
                 .py(px(24.))
                 .text_size(px(t.metrics.control))
                 .text_color(r.text_subtle)
-                .child(SharedString::from(text))
+                .says(SharedString::from(text))
                 .into_any_element();
         };
         let item = &detail.item;
@@ -601,7 +602,7 @@ impl Render for EventSheet {
                     .role(Role::Alert)
                     .text_size(px(t.metrics.small + 0.5))
                     .text_color(r.danger)
-                    .child(SharedString::from(failure))
+                    .says(SharedString::from(failure))
                     .into_any_element(),
             );
         }

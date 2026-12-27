@@ -1,0 +1,141 @@
+import 'dart:async';
+
+import 'package:conduit_core/features/web_embed/web_embed_touches.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+/// Sent up from a page as the person opens it, before it grows.
+class PageOpenedNotification extends Notification {
+  const PageOpenedNotification();
+}
+
+/// Shares the touches on a web view between its page and what scrolls around
+/// it, a chat.
+///
+/// Neither platform's web view sees a touch before Flutter has decided whose it
+/// is, so the page says ahead which [parts] of it have a use for a finger. What
+/// it holds or can scroll itself is its own, as are sideways drags, a second
+/// finger, a finger that rests (a text selection) and taps. Any other drag
+/// scrolls the chat. With nothing to scroll around it, the page has them all.
+final class PageTouches {
+  PageTouches(this._state, {bool Function()? fills}) : _fills = fills;
+
+  final State _state;
+
+  /// Whether the page fills a sheet or a screen, with no chat to scroll.
+  final bool Function()? _fills;
+
+  /// What the page said last.
+  List<WebEmbedTouchPart> parts = const [];
+
+  late final Set<Factory<OneSequenceGestureRecognizer>> recognizers = {
+    Factory<OneSequenceGestureRecognizer>(() => _PageDragRecognizer(this)),
+  };
+
+  /// Has the page say so. It goes with [listen].
+  static final script = UserScript(
+    source: webEmbedTouchesScript,
+    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+    forMainFrameOnly: false,
+    allowedOriginRules: const {'*'},
+  );
+
+  /// Reads what [script] says in [controller]'s new page.
+  void listen(InAppWebViewController controller) {
+    parts = const [];
+    controller.addJavaScriptHandler(
+      handlerName: kWebEmbedTouchesHandler,
+      callback: (List<dynamic> arguments) =>
+          parts = webEmbedTouchParts(arguments.firstOrNull),
+    );
+  }
+
+  ScrollPosition? get _around => _state.mounted
+      ? Scrollable.maybeOf(_state.context, axis: Axis.vertical)?.position
+      : null;
+
+  Iterable<WebEmbedTouchPart> _at(Offset point) => parts.where(
+    (part) => Rect.fromLTWH(
+      part.left,
+      part.top,
+      part.width,
+      part.height,
+    ).contains(point),
+  );
+
+  bool _holds(Offset point) {
+    final around = _around;
+    if (around == null || (_fills?.call() ?? false)) return true;
+    // A part as tall as the chat's viewport, such as a wrapper around the whole
+    // page, could fill the screen and leave nowhere to scroll the chat past it.
+    final limit = around.hasViewportDimension
+        ? around.viewportDimension
+        : double.infinity;
+    return _at(point).any((part) => part.holds && part.height < limit);
+  }
+
+  /// Whether a part under [point] has more to show where a finger that moves
+  /// by [dy] scrolls it. At its end, the next drag is the chat's.
+  bool _scrolls(Offset point, double dy) =>
+      _at(point).any((part) => dy < 0 ? part.down : part.up);
+}
+
+class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
+  _PageDragRecognizer(this._touches);
+
+  /// Before the web view's own long press, which starts to count only then.
+  static const _rest = Duration(milliseconds: 300);
+
+  final PageTouches _touches;
+  final _began = <int, Offset>{};
+  Timer? _resting;
+
+  void _take() {
+    _resting?.cancel();
+    resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _began[event.pointer] = event.localPosition;
+    if (_began.length > 1 || _touches._holds(event.localPosition)) {
+      _take();
+    } else {
+      _resting = Timer(_rest, _take);
+    }
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final from = _began[event.pointer];
+    if (event is PointerMoveEvent && from != null) {
+      final moved = event.localPosition - from;
+      final slop = computeHitSlop(event.kind, gestureSettings);
+      if (moved.distance > slop) _resting?.cancel();
+      if (moved.dy.abs() > slop && _touches._scrolls(from, moved.dy)) _take();
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _forget(event.pointer);
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    _forget(pointer);
+    super.rejectGesture(pointer);
+  }
+
+  void _forget(int pointer) {
+    _began.remove(pointer);
+    if (_began.isEmpty) _resting?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _resting?.cancel();
+    super.dispose();
+  }
+}
