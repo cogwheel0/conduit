@@ -219,6 +219,8 @@ pub struct ChatPane {
     /// (`/rollback`), with the window it was given in: run once they are,
     /// unless the draft changed meanwhile.
     held_command: Option<(String, gpui_kit::AnyWindowHandle)>,
+    /// The window it is in, for what an action without one has to ask.
+    window: gpui_kit::AnyWindowHandle,
     settings_key: Option<OfferKey>,
     _offer: Option<gpui_kit::Task<()>>,
     /// Whether the header offers Computer for the open chat, and what the
@@ -238,6 +240,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod earlier;
 pub mod more_items;
 mod queue;
 pub mod send_refusal;
@@ -768,6 +771,7 @@ impl ChatPane {
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
             held_command: None,
+            window: window.window_handle(),
             settings_key: None,
             _offer: None,
             computer: None,
@@ -959,6 +963,7 @@ impl ChatPane {
                         this.composer_store
                             .update(cx, |c, cx| c.select_model(&model, cx));
                     }
+                    this.handed_off(cx);
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
@@ -972,10 +977,19 @@ impl ChatPane {
                         c.outside_landed(&prompt);
                     }
                 });
+                this.handed_off(cx);
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
         })
         .detach();
+    }
+
+    /// The handoff's model is the new chat's now: it says whether the kept
+    /// chat was the user's to choose, which the model before could not.
+    fn handed_off(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_none() {
+            self.temporary_hand_chosen = !self.temporary_fixed(cx);
+        }
     }
 
     /// [`ChatComposer::start_outside`] for request `number`, apart from a first
@@ -1160,7 +1174,9 @@ impl ChatPane {
     /// The new chat's switch is the user's own from now on, and stands `on`.
     fn own_switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.temporary_by_setting = false;
-        self.temporary_hand_chosen = true;
+        // Where the server's rule holds it on, nobody chooses: once that ends,
+        // what is begun stays as it is.
+        self.temporary_hand_chosen = !self.temporary_fixed(cx);
         self.composer_store.update(cx, |c, _| c.ask_temporary(on));
         // The selection says so too.
         if self.selects_new_chat(!on, cx) {
@@ -1384,7 +1400,7 @@ impl ChatPane {
                 // A new chat starts temporary when the setting says so,
                 // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
-                self.temporary_hand_chosen = chosen;
+                self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
                 let folder = self
@@ -1938,6 +1954,10 @@ impl ChatPane {
                                 crate::views::chat::rows::queued_announcement(*state, &l10n);
                             conduit_components::announce::announce(text, priority, cx);
                         }
+                        ChatStoreEvent::EffortNotCleared => {
+                            let text = l10n.reasoning_effort_clear_incomplete();
+                            this.toast(NoticeLevel::Warning, text, cx);
+                        }
                         ChatStoreEvent::InsertText { text } => {
                             // The composition the words were given to: written
                             // into it only while it is still the one shown.
@@ -2183,13 +2203,16 @@ impl ChatPane {
             let task = chat.store.update(cx, |s, cx| {
                 s.model_hint = model;
                 s.compare_hint = compare;
-                s.send(turn, pending, cx)
+                s.send(turn.clone(), pending.clone(), cx)
             });
+            let asker = earlier::Asker::new(&self.stores, cx);
+            let store = chat.store.clone();
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |this, cx| {
-                if let Err(e) = task.await {
+                let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
+                if let Err(e) = sent {
                     // One notice: on the file's chip, else the send's own.
                     let marked = composer
                         .update_in(cx, |c, window, cx| {
@@ -2950,9 +2973,14 @@ impl ChatPane {
             .is_none()
             .then(|| navigation.new_chat_folder().map(str::to_string))
             .flatten();
-        self.stores
-            .call
-            .update(cx, |c, cx| c.start(chat_id, model, folder, temporary, cx));
+        let call = conduit_protocol::CallStart {
+            chat_id,
+            model,
+            folder_id: folder,
+            temporary,
+            earlier_messages: None,
+        };
+        self.call_asking(call, cx);
     }
 
     /// The widget's Voice Call and Shortcuts' Start Voice Call, once this
@@ -7719,8 +7747,10 @@ mod tests {
         }
 
         mod compare_refusals;
+        mod earlier_messages;
         mod files;
         mod settings;
+        mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
 

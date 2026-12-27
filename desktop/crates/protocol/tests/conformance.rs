@@ -14,7 +14,7 @@ use conduit_protocol::conformance::{TYPE_NAMES, roundtrip};
 use conduit_protocol::{
     APP_ORIGIN, EVENT_NOTIFICATION, EVENTS, ErrorCode, ErrorObject, Event, EventEnvelope, METHODS,
     Message, NoParams, Request, Response, RpcError, RpcMethod, SUBPROTOCOL, ServerReachability,
-    WindowKind, methods, routes, subprotocols,
+    WAIT_NOTIFICATION, WAIT_TOKEN, WindowKind, methods, routes, subprotocols,
 };
 use serde_json::{Value, json};
 
@@ -311,6 +311,8 @@ fn transport_constants_match_the_dart_ones() {
     assert_eq!(APP_ORIGIN, specs["appOrigin"]);
     assert_eq!(SUBPROTOCOL, specs["subprotocol"]);
     assert_eq!(EVENT_NOTIFICATION, specs["eventNotification"]);
+    assert_eq!(WAIT_NOTIFICATION, specs["waitNotification"]);
+    assert_eq!(WAIT_TOKEN, specs["waitToken"]);
 
     let example = &specs["subprotocolsExample"];
     let token = example["sessionToken"].as_str().unwrap();

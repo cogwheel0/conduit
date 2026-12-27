@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
@@ -31,6 +30,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
+import 'chat_row_extent_index.dart';
+import 'chat_timeline_sliver_list.dart';
 
 @visibleForTesting
 const int debugChatTimelineInitialPositionMaxAttempts = 12;
@@ -601,7 +602,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   final Map<String, _RenderTimelineRowLayout> _mountedRows =
       <String, _RenderTimelineRowLayout>{};
   final Map<String, double> _rowExtents = <String, double>{};
-  _RowExtentIndex? _rowExtentIndex;
+  RowExtentIndex? _rowExtentIndex;
   double? _typicalRowExtent;
   (double, TextScaler, bool)? _rowExtentLayoutInputs;
   final Map<String, ({int sourceIndex, Object? rebuildKey, Widget widget})>
@@ -792,6 +793,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       (widget.maintainVisibleAnchor || _centerRecoveryPending) &&
       !_userDragging &&
       !_programmaticNavigationActive;
+
+  /// Whether a finger or a fling moves the timeline: no other rule holds what
+  /// is on screen then.
+  bool _scrollOwnsOffset() =>
+      _initialPositionResolved &&
+      !_programmaticNavigationActive &&
+      (_userDragging ||
+          _scrollController.positions.any(
+            (position) => position.isScrollingNotifier.value,
+          ));
 
   /// Where row [id]'s top is laid out, as a scroll offset, or `null` when it
   /// is not laid out. Safe during layout.
@@ -2351,7 +2362,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   }
 
   double _extentBetween(int start, int end) {
-    final index = _rowExtentIndex ??= _RowExtentIndex([
+    final index = _rowExtentIndex ??= RowExtentIndex([
       for (final entry in _timelineEntries)
         _rowExtents[entry.id] ??
             widget.estimateRowExtent?.call(entry.sourceIndex),
@@ -2643,7 +2654,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 padding: EdgeInsets.symmetric(
                   horizontal: widget.horizontalPadding,
                 ),
-                sliver: SliverList(
+                sliver: ChatTimelineSliverList(
+                  holdsPlace: _scrollOwnsOffset,
                   delegate: _TimelineRowDelegate(
                     (context, index) =>
                         _buildRow(context, centerIndex - 1 - index),
@@ -2670,7 +2682,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                     padding: EdgeInsets.symmetric(
                       horizontal: widget.horizontalPadding,
                     ),
-                    sliver: SliverList(
+                    sliver: ChatTimelineSliverList(
+                      holdsPlace: _scrollOwnsOffset,
                       delegate: _TimelineRowDelegate(
                         (context, index) =>
                             _buildRow(context, centerIndex + index),
@@ -2901,49 +2914,6 @@ class _TimelineRowDelegate extends SliverChildBuilderDelegate {
     return !identical(rowBuilder, oldDelegate.rowBuilder) ||
         !identical(entries, oldDelegate.entries) ||
         centerIndex != oldDelegate.centerIndex;
-  }
-}
-
-/// Fenwick sums keep both measured-height updates and range queries O(log n).
-/// Recreated only when row identities or layout inputs change.
-class _RowExtentIndex {
-  _RowExtentIndex(List<double?> extents)
-    : _extents = List<double?>.of(extents),
-      _sums = Float64List(extents.length + 1),
-      _unknown = Float64List(extents.length + 1) {
-    for (var i = 1; i < _sums.length; i++) {
-      _sums[i] += extents[i - 1] ?? 0;
-      _unknown[i] += extents[i - 1] == null ? 1 : 0;
-      final parent = i + (i & -i);
-      if (parent < _sums.length) {
-        _sums[parent] += _sums[i];
-        _unknown[parent] += _unknown[i];
-      }
-    }
-  }
-
-  final List<double?> _extents;
-  final Float64List _sums;
-  final Float64List _unknown;
-
-  void update(int index, double extent) {
-    final previous = _extents[index];
-    _extents[index] = extent;
-    for (var i = index + 1; i < _sums.length; i += i & -i) {
-      _sums[i] += extent - (previous ?? 0);
-      if (previous == null) _unknown[i] -= 1;
-    }
-  }
-
-  double sum(int end) => _prefix(_sums, end);
-  double unknownBefore(int end) => _prefix(_unknown, end);
-
-  static double _prefix(Float64List tree, int end) {
-    var total = 0.0;
-    for (var i = end; i > 0; i -= i & -i) {
-      total += tree[i];
-    }
-    return total;
   }
 }
 

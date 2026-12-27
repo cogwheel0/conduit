@@ -206,7 +206,10 @@ class PullFetchMemo {
     return () => stopwatch.elapsedMilliseconds;
   }
 
-  static const int _maxEntries = 128;
+  /// Far more than are written at one moment, but for a batch from an import
+  /// or a script: with less room than the batch, none of it would ever be
+  /// confirmed.
+  static const int _maxEntries = 4096;
 
   /// Minimum monotonic spacing between the first and the confirming fetch.
   ///
@@ -225,7 +228,7 @@ class PullFetchMemo {
 
   // id -> (stamp, monotonic time of FIRST fetch at this stamp, confirmed).
   // Insertion-ordered for cheap oldest-first eviction; the overlap window
-  // realistically holds a handful of items.
+  // mostly holds a handful of items.
   final Map<String, ({int updatedAt, int firstFetchedAtMs, bool confirmed})>
   _entries =
       <String, ({int updatedAt, int firstFetchedAtMs, bool confirmed})>{};
@@ -268,6 +271,10 @@ class PullFetchMemo {
 
   /// The same for notes ([runPullFor]).
   final Map<String, int> missingNotes = {};
+
+  /// The listed chats whose body the server did not have when it was read
+  /// (`readMissingChatBodies`).
+  final Set<String> withoutBody = {};
 
   ({int server, int local})? _unsettledArchivedCounts;
 

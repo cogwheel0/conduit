@@ -145,6 +145,13 @@ final class ChatPageMenuTests: XCTestCase {
     XCTAssertEqual(
       ChatActionFailure.duplicate(RpcError(code: .serverError, debugMessage: "")), .duplicate)
   }
+
+  func testAChangeTheServerWasNotReachedForSaysThat() {
+    let away = RpcError(code: .connectionFailed, debugMessage: "")
+    XCTAssertEqual(ChatActionFailure.failed(.pin, away), .unreachable)
+    XCTAssertEqual(ChatActionFailure.duplicate(away), .unreachable)
+    XCTAssertEqual(ChatActionFailure.failed(.pin, RpcError(code: .serverError, debugMessage: "")), .pin)
+  }
 }
 
 @MainActor

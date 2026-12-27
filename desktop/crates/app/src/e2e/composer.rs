@@ -325,7 +325,9 @@ async fn queue(chat_id: &str, main: AnyWindowHandle, dir: &Path, cx: &mut AsyncA
             chat_store(cx).and_then(|s| s.read(cx).queue.drafts.first().map(|d| d.id.clone()))
         })
         .unwrap_or_default();
-    in_pane(cx, move |p, _, cx| p.send_queued_now(&first, cx));
+    in_pane(cx, move |p, window, cx| {
+        p.send_queued_now(&first, window, cx)
+    });
     let drained = wait_until(cx, Duration::from_secs(120), |cx| {
         user_messages(cx).len() >= 4
             && chat_store(cx).is_some_and(|s| {

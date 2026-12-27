@@ -34,6 +34,12 @@ use crate::l10n::L10n;
 use crate::stores::ui_requests::{ClarifyQuestion, FolderAccess, HermesCost, SandboxTarget};
 use crate::views::forms;
 
+/// `words` trimmed as the core trims them (Dart's `trim`): a byte-order mark
+/// goes too, which Rust's keeps.
+fn trimmed(words: &str) -> &str {
+    words.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+}
+
 /// One question's answer so far: the choices picked (their values), and
 /// whether it is skipped. Its own words live in its field.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -50,7 +56,7 @@ impl ClarifyDraft {
         if self.skipped {
             return None;
         }
-        let typed = typed.trim();
+        let typed = trimmed(typed);
         if question.multi {
             let mut values = self.choices.clone();
             if !typed.is_empty() {
@@ -92,7 +98,7 @@ impl ClarifyDraft {
 
     /// Own words typed on a single-choice question replace its choice.
     pub fn typed(&mut self, question: &ClarifyQuestion, typed: &str) {
-        if !question.multi && !typed.trim().is_empty() {
+        if !question.multi && !trimmed(typed).is_empty() {
             self.choices.clear();
         }
     }
@@ -707,6 +713,75 @@ mod tests {
         }
     }
 
+    /// The core's shared cases (`hermes_clarify_answers.json`, the core's
+    /// `HermesClarifyDraft`): what each open question sends, whether it
+    /// settles, and whether the form may go.
+    #[test]
+    fn the_core_shared_clarify_cases() {
+        use crate::shared_cases::{bool_at, cases, same, str_at, strings_at, verdict};
+        use serde_json::{Map, Value, json};
+
+        // A choice reaches the desktop without its label, which the services
+        // take off once (the core's `hermesClarifyBareChoice`).
+        let bare = |choice: String| {
+            let whole = trimmed(&choice);
+            let at = whole.len().saturating_sub("(Recommended)".len());
+            match whole.get(at..) {
+                Some(end) if end.eq_ignore_ascii_case("(Recommended)") => {
+                    trimmed(&whole[..at]).to_string()
+                }
+                _ => whole.to_string(),
+            }
+        };
+        let results = cases("hermes_clarify_answers.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["questions", "drafts", "expected"]);
+                let questions: Vec<ClarifyQuestion> = f["questions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|q| {
+                        let q = q.as_object().unwrap();
+                        ClarifyQuestion {
+                            locked: bool_at(q, "locked", false),
+                            ..question(
+                                str_at(q, "id").unwrap(),
+                                &[],
+                                bool_at(q, "multiSelect", false),
+                            )
+                        }
+                    })
+                    .collect();
+                let draft = |q: &ClarifyQuestion| {
+                    let Some(d) = f["drafts"].get(&q.id).and_then(Value::as_object) else {
+                        return (ClarifyDraft::default(), String::new());
+                    };
+                    let choices = strings_at(d, "choices").into_iter().map(bare).collect();
+                    let skipped = bool_at(d, "skipped", false);
+                    let typed = str_at(d, "text").unwrap().to_string();
+                    (ClarifyDraft { choices, skipped }, typed)
+                };
+                let sent: Map<String, Value> = answers(&questions, draft)
+                    .into_iter()
+                    .map(|a| (a.question_id, json!(a.answer)))
+                    .collect();
+                let settles: Map<String, Value> = questions
+                    .iter()
+                    .filter(|q| !q.locked)
+                    .map(|q| {
+                        let (d, typed) = draft(q);
+                        (q.id.clone(), json!(d.settles(q, &typed)))
+                    })
+                    .collect();
+                let ready = progress(&questions, draft).2;
+                let got = json!({ "answers": sent, "settles": settles, "ready": ready });
+                (case.name.clone(), same(got, f["expected"].clone()))
+            })
+            .collect();
+        verdict("hermes_clarify_answers.json", results, &[]);
+    }
+
     #[test]
     fn a_single_choice_is_a_choice_or_own_words_never_both() {
         let q = question("q0", &["Teal", "Amber"], false);
@@ -714,6 +789,8 @@ mod tests {
         assert!(!d.settles(&q, ""));
         assert!(d.pick(&q, "Teal"), "picking clears the own words");
         assert_eq!(d.answer(&q, ""), Some("Teal".into()));
+        d.typed(&q, "\u{feff}");
+        assert_eq!(d.answer(&q, "\u{feff}"), Some("Teal".into()), "no words");
         d.typed(&q, "Coral");
         assert_eq!(d.answer(&q, "Coral"), Some("Coral".into()));
         // Picking the chosen one again unpicks it.

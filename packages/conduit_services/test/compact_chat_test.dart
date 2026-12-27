@@ -60,8 +60,12 @@ void main() {
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    chats = ChatsService(runtime.container, events: events, pause: (_) async {})
-      ..turns = turns;
+    chats = ChatsService(
+      runtime.container,
+      events: events,
+      temporary: turns.temporary,
+      pause: (_) async {},
+    )..turns = turns;
     addTearDown(chats.dispose);
   });
 
@@ -166,6 +170,52 @@ void main() {
     check(answer['contextSummary']).equals(summary);
     check((serverMessages()['glaze-q'] as Map).containsKey('contextSummary'))
         .isFalse();
+  });
+
+  test('a temporary chat the server shortened by itself shows it, and tells the '
+      'server with the next message', () async {
+    final done = StreamController<void>.broadcast();
+    addTearDown(done.close);
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnFinished) done.add(null);
+    });
+    await signIn();
+    final held = owui.chats.holdFirstWord = Completer<void>();
+    final sent = await turns.send(
+      const SendTurn(
+        model: 'kiln-model',
+        text: 'How long should the glaze dry?',
+        temporary: true,
+      ),
+    );
+    subscribeWindow(events, turns, 'probe', <String>[sent.chatId]);
+    final request = owui.chats.completions.single;
+    final question = (request['messages'] as List).last as Map;
+    check(question['id']).equals(sent.userMessageId);
+    owui.chats.tell(sent.chatId, request['id'] as String, {
+      'type': 'context_compaction',
+      'data': {
+        'checkpoint_message_id': question['id'],
+        'context_summary': summary,
+      },
+    });
+    var completed = done.stream.first;
+    held.complete();
+    await completed;
+
+    final shown = (await chats.get(sent.chatId))!.messages;
+    check(shown.map((message) => message.contextSummary))
+        .deepEquals([summary, null]);
+
+    completed = done.stream.first;
+    await turns.send(
+      SendTurn(chatId: sent.chatId, model: 'kiln-model', text: 'And then?'),
+    );
+    await completed;
+    check([
+      for (final message in owui.chats.completions.last['messages'] as List)
+        (message as Map)['contextSummary'],
+    ]).deepEquals([summary, null, null]);
   });
 
   test('a message sent while Compact is out gets its answer at once, and '

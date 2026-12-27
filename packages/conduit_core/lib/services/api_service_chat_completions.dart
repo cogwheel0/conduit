@@ -95,6 +95,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   // Transport-aware sendMessageSession
   // -----------------------------------------------------------------------
 
+  /// Told which answers a completion request is for, right before each one
+  /// goes out: again when it is made a second time.
+  void Function(Iterable<String> answerIds)? onAnswersRequested;
+
   /// Posts a chat completion request and classifies the server's response
   /// into a typed [ChatCompletionSession].
   ///
@@ -207,6 +211,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // finished. The wait for its headers is then the whole reply, so it gets
     // the reply's time rather than the client's 30 seconds.
     final savedChatId = conversationId?.trim() ?? '';
+    if (savedChatId.isNotEmpty && (userMessage?['id'] ?? '') == '') {
+      // The server answers such a request, but never shortens its chat.
+      DebugLogger.warning('question-not-named', scope: 'api/chat');
+    }
     final heldUntilReplyEnds =
         sessionId == null &&
         savedChatId.isNotEmpty &&
@@ -355,6 +363,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       final cancelToken = CancelToken();
       activeCancelToken = cancelToken;
 
+      onAnswersRequested?.call(answerIds);
       return _dio.post<ResponseBody>(
         '/api/chat/completions',
         data: data,

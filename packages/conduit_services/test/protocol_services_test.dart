@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart'
     show DeviceSpeechEngine, NoDeviceSpeech;
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
@@ -717,6 +718,7 @@ void main() {
     // The phone's preferences are its own, not the desktop's file.
     PreferencesStore.debugReset();
     addTearDown(PreferencesStore.debugReset);
+    OpenWebUiServerVersions.debugReset();
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     Hive.init('${temporary.path}/hive');
     Future<Box<dynamic>> box(String name) =>

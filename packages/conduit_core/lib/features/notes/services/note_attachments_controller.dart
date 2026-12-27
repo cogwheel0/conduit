@@ -131,6 +131,10 @@ class NoteAttachmentsController {
   bool _isUploading = false;
   bool _disposed = false;
   CancelToken? _activeCancelToken;
+
+  /// The recording [_activeCancelToken] is for, and the client it is sent
+  /// over.
+  ({String id, ApiService api})? _active;
   ProviderSubscription<ConnectivityStatus>? _connectivitySubscription;
   ProviderSubscription<Object>? _authEpochSubscription;
 
@@ -360,9 +364,13 @@ class NoteAttachmentsController {
 
   /// Reads the recordings this note (and the ids it was remapped from) still
   /// has on disk, and retries them when online.
-  Future<void> loadPending() => _admit<void>(_loadPending, null);
+  /// Those that failed too, unless [retryFailed] is false. Not one that is on
+  /// its way: how that ends is not known yet. One that goes over a client
+  /// replaced since, or was called off, comes to nothing here and is retried.
+  Future<void> loadPending({bool retryFailed = true}) =>
+      _admit<void>(() => _loadPending(retryFailed: retryFailed), null);
 
-  Future<void> _loadPending() async {
+  Future<void> _loadPending({required bool retryFailed}) async {
     final Note? note = _currentNote();
     final scope = _scope();
     final ApiService? api = _container.read(apiServiceProvider);
@@ -410,7 +418,13 @@ class NoteAttachmentsController {
           final String resolvedId = await db.notesDao.noteOfRecording(
             item.noteId,
           );
-          if (currentIds.contains(resolvedId)) matchingById[item.id] = item;
+          // The note may have got the server's id since the ids were read.
+          if (currentIds.contains(resolvedId) ||
+              !_leftBehind.contains(resolvedId) &&
+                  resolvedId ==
+                      await db.notesDao.resolveNoteRemapTarget(note.id)) {
+            matchingById[item.id] = item;
+          }
         }
       }
       if (!_isCurrent(api: api, db: db, authEpoch: authEpoch)) return;
@@ -438,7 +452,18 @@ class NoteAttachmentsController {
       _notify();
       if (_container.read(connectivityStatusProvider) ==
           ConnectivityStatus.online) {
-        _track(retry());
+        final active = _active;
+        final onItsWay =
+            _activeCancelToken != null && identical(active?.api, api)
+            ? active?.id
+            : null;
+        final waiting = [
+          for (final item in _pending)
+            if (item.id != onItsWay &&
+                (retryFailed || item.status != NoteAudioUploadStatus.failed))
+              item.id,
+        ];
+        if (waiting.isNotEmpty) _track(retry(ids: waiting));
       }
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -560,6 +585,7 @@ class NoteAttachmentsController {
     final ApiAuthSnapshot authSnapshot = api.captureAuthSnapshot();
     final CancelToken cancelToken = CancelToken();
     _activeCancelToken = cancelToken;
+    _active = (id: id, api: api);
 
     // Whether the recording is known to be with the note when it ends.
     var attached = NoteAudioUploadCoordinator.isTrying(pendingItem);
@@ -654,8 +680,16 @@ class NoteAttachmentsController {
             _isCurrent(api: api, db: db, authEpoch: authEpoch)) {
           _onNotice(NoteAudioNotice.recordingSaved);
         }
-      } else if (showFeedback) {
-        _onNotice(NoteAudioNotice.uploadFailed);
+      } else {
+        // Its note may have been deleted elsewhere since the attempt began.
+        final bool kept = await _staysInCopy(id);
+        if (_isCurrent(api: api, db: db, authEpoch: authEpoch)) {
+          if (kept && (showFeedback || _toRemove.contains(id))) {
+            _onNotice(NoteAudioNotice.recordingSaved);
+          } else if (showFeedback) {
+            _onNotice(NoteAudioNotice.uploadFailed);
+          }
+        }
       }
     } catch (error, stackTrace) {
       DebugLogger.error(

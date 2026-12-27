@@ -1793,9 +1793,14 @@ impl ComposerStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 let newest = s.options_set.end(number);
-                // Another draft, account or model since: not its answer.
-                if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
-                    s.effort_for_aside(&asked, pick, result, cx);
+                // Another draft, account or model since: not its answer. A new
+                // chat's is told by the pick, also after another was shown.
+                let shown = match new_chat {
+                    true => s.new_chat.has(pick) && s.asked_of_shown(&asked),
+                    false => s.still_asking(&asked),
+                };
+                if !shown {
+                    s.effort_for_waiting(&asked, pick, result, cx);
                     return;
                 }
                 match result {
@@ -1814,6 +1819,9 @@ impl ComposerStore {
                     }
                     Err(e) => {
                         log::warn!("models.setReasoningEffort: {e}");
+                        if s.new_chat.overtaken(pick) {
+                            return;
+                        }
                         // Read meanwhile, but not shown.
                         s.refresh_model_options(cx);
                         cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
@@ -4474,7 +4482,7 @@ impl ComposerStore {
     /// it, so the next new chat does not take them too.
     pub fn forget_sent_params(&mut self, sent: Turn, cx: &mut Context<Self>) {
         self.new_chat.taken(sent);
-        self.aside_taken(sent);
+        self.waiting_taken(sent);
         // What the model menu shows may have gone with it.
         self.follow_model_options(cx);
         cx.notify();
@@ -5508,19 +5516,20 @@ pub fn beyond_account_rights(model: &ModelSummary) -> bool {
 /// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
 /// offers it); else by the name the answer kept when it was written
 /// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is.
+/// as the phone's header falls back to it); else as it is. A Hermes agent's
+/// id is the same on every connection: there the kept name comes first, unless
+/// it is only the id.
 pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
+    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
+    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
+        return kept.to_string();
+    }
     list.and_then(|list| {
         find_model(list, id)
             .map(|m| m.name.clone())
             .or_else(|| list.agent_names.get(id).cloned())
     })
-    .or_else(|| {
-        fallback
-            .map(str::trim)
-            .filter(|f| !f.is_empty())
-            .map(str::to_string)
-    })
+    .or_else(|| kept.map(str::to_string))
     .unwrap_or_else(|| id.to_string())
 }
 

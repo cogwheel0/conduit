@@ -17,6 +17,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/widgets.dart' show State, StatefulWidget, VoidCallback;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -74,6 +75,18 @@ final class WebViewProxySync<T> {
   static Object? _ruleOf(Object? state) =>
       state is TailscaleRouter ? _webViewRule(state) : state;
 
+  /// Whether a rule may be in force: one was applied, or tried, and has not
+  /// been taken back for sure since.
+  bool get mayHoldRule => _mayHoldRule;
+  bool _mayHoldRule = false;
+
+  static bool _namesHosts(Object? state) =>
+      state is! TailscaleRouter || _webViewRuleNamesHosts(state);
+
+  /// Each time the newest state is in force.
+  Stream<void> get taken => _taken.stream;
+  final _taken = StreamController<void>.broadcast();
+
   void request(T state) {
     _version++;
     _next = state;
@@ -102,12 +115,17 @@ final class WebViewProxySync<T> {
         // finish while still the newest, it says what is in force.
         final version = _version;
         _made = _ruleOf(state);
+        final namesHosts = _namesHosts(state);
+        if (namesHosts) _mayHoldRule = true;
         final applying = _apply(state, () => _version == version);
         unawaited(
           applying.then((inForce) {
             if (_version != version) return;
             _installed = inForce;
             _answered = version;
+            if (!inForce) return;
+            if (!namesHosts) _mayHoldRule = false;
+            _taken.add(null);
           }, onError: (_) {}),
         );
         var stalled = false;
@@ -218,15 +236,18 @@ final class TailscaleWebViewGate {
   /// still refuses every host, or doesn't know the tailnet. With no rule in
   /// force, [page], as it will be loaded, loads only if it needs none.
   /// Without one it is a page of the app's own, which may ask for any host:
-  /// it loads only where the system takes no such rule at all, as nothing
-  /// could ever open it there.
+  /// it loads only where the system can't take that rule, as nothing could
+  /// ever open it there. A rule it could take and didn't keeps it shut.
+  ///
+  /// Where no server asks for a rule and none may still be in force, there is
+  /// nothing to wait for, nor to keep shut.
   static Future<bool> embedReady([Uri? page]) async {
     final proxy = debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) return true;
     final router = debugEmbedRule?.router ?? TailscaleRouter.instance;
-    bool? takesRules;
-    final told = (debugEmbedRule?.takesRules ?? _systemTakesRules()).then(
-      (takes) => takesRules = takes,
+    WebViewRules? takes;
+    final told = (debugEmbedRule?.takes ?? _systemTakes()).then(
+      (told) => takes = told,
     );
     final limit = Completer<bool>();
     final timer = Timer(kTailscaleNodeWait, () => limit.complete(false));
@@ -239,10 +260,11 @@ final class TailscaleWebViewGate {
       ask();
       await router.waitForWebViewRule();
       ask();
+      if (!proxy.mayHoldRule && !_webViewRuleNamesHosts(router)) return true;
       if (await Future.any([proxy.applied, limit.future])) return true;
       if (page == null) {
         await Future.any([told, limit.future]);
-        return takesRules == false;
+        return takes != null && !takes!.canTake(router);
       }
     } finally {
       timer.cancel();
@@ -257,29 +279,32 @@ final class TailscaleWebViewGate {
         !_ruleCovers(router, tailscaleHostKey(page.host));
   }
 
+  /// Each time the web views' rule is in force: an embed that was not
+  /// [embedReady] may be by then ([OpensLater]).
+  static Stream<void> get _ruleTaken =>
+      (debugEmbedRule?.sync ?? _platformSync)?.taken ?? const Stream.empty();
+
   /// Stands in for the platform's, for embeds and for a page's own gate.
   @visibleForTesting
   static ({
     TailscaleRouter router,
     WebViewProxySync<TailscaleRouter> sync,
-    Future<bool> takesRules,
+    Future<WebViewRules> takes,
   })?
   debugEmbedRule;
 
-  /// Whether this system's web views take the rules [_syncWebViewProxy] sets:
-  /// from iOS 17, and on Android with a web view that can proxy only some
-  /// hosts. True when it can't be told.
-  static Future<bool> _systemTakesRules() async {
-    if (Platform.isIOS) return PlatformInfo.iOSVersion >= 17;
+  /// The rules this system's web views take: from iOS 17, and on Android by
+  /// its web view. The most when it can't be told.
+  static Future<WebViewRules> _systemTakes() async {
+    if (Platform.isIOS) {
+      return PlatformInfo.iOSVersion >= 17
+          ? WebViewRules.someHosts
+          : WebViewRules.none;
+    }
     try {
-      return await WebViewFeature.isFeatureSupported(
-            WebViewFeature.PROXY_OVERRIDE,
-          ) &&
-          await WebViewFeature.isFeatureSupported(
-            WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
-          );
+      return await _androidTakes();
     } catch (_) {
-      return true;
+      return WebViewRules.someHosts;
     }
   }
 
@@ -368,6 +393,33 @@ final class TailscaleWebViewGate {
     release?.call();
   }
 }
+
+/// An embed that [TailscaleWebViewGate.embedReady] kept shut, and that opens
+/// by itself once the rule is in force.
+mixin OpensLater<T extends StatefulWidget> on State<T> {
+  StreamSubscription<void>? _ruleTaken;
+
+  /// Calls [open] once, when the rule is next in force. The embed may have
+  /// been opened or changed by then: [open] looks.
+  void openOnceRuleTaken(VoidCallback open) {
+    unawaited(_ruleTaken?.cancel());
+    _ruleTaken = TailscaleWebViewGate._ruleTaken.listen((_) {
+      unawaited(_ruleTaken?.cancel());
+      _ruleTaken = null;
+      open();
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_ruleTaken?.cancel());
+    super.dispose();
+  }
+}
+
+/// Whether the web view rule for [router] is for any host at all.
+bool _webViewRuleNamesHosts(TailscaleRouter router) =>
+    router.webViewsHeldBack || webViewRuleDomains(router).match.isNotEmpty;
 
 /// Whether the web view rule for [router] names [host]: what it refuses
 /// while the node is not ready, or sends through the node once it is, less
@@ -566,13 +618,9 @@ Future<bool> _setProxy(
     return _ownStoresFollow(current);
   }
   if (!Platform.isAndroid) return false;
-  final supportsOverride = await WebViewFeature.isFeatureSupported(
-    WebViewFeature.PROXY_OVERRIDE,
-  );
-  if (!supportsOverride) return false;
-  final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
-    WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
-  );
+  final takes = await _androidTakes();
+  if (takes == WebViewRules.none) return false;
+  final supportsReverseBypass = takes == WebViewRules.someHosts;
   if (!current()) return false;
   final everyHost = androidProxiedDomains == null;
   if (!supportsReverseBypass && refusing && !everyHost) {
@@ -588,6 +636,37 @@ Future<bool> _setProxy(
     ),
   );
   return true;
+}
+
+/// The rules a system's web views take: none, one for every host less some, or
+/// one that names its hosts.
+enum WebViewRules {
+  none,
+  everyHost,
+  someHosts;
+
+  /// Whether they can take the rule for [router], as [_setProxy] sets it: a
+  /// web view with rules for every host only is left without one while that
+  /// would refuse every site.
+  bool canTake(TailscaleRouter router) => switch (this) {
+    none => false,
+    someHosts => true,
+    everyHost =>
+      router.config.enabled && router.status.hasProxyReady ||
+          router.webViewsHeldBack ||
+          webViewRuleDomains(router).match.isEmpty,
+  };
+}
+
+Future<WebViewRules> _androidTakes() async {
+  if (!await WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+    return WebViewRules.none;
+  }
+  return await WebViewFeature.isFeatureSupported(
+        WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
+      )
+      ? WebViewRules.someHosts
+      : WebViewRules.everyHost;
 }
 
 /// Android's proxy settings for a rule: the hosts [androidProxiedDomains]

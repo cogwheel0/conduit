@@ -197,3 +197,20 @@ final class NativeModelPicturesTests: XCTestCase {
     XCTAssertFalse(other)
   }
 }
+
+final class NativeMoreModelsTests: XCTestCase {
+  func testASearchUnderMoreModelsFindsTheFeaturedOnesToo() throws {
+    let all = try ["step": "Step by step", "tide": "Tide tables", "heron": "Heron"]
+      .sorted { $0.key > $1.key }
+      .map { try XCTUnwrap(NativeModelSelectorOption(["id": $0.key, "name": $0.value])) }
+    let more = all.filter { $0.id != "step" }
+    func listed(_ query: String) -> [String] {
+      nativeMoreModels(more, all: all, query: query).map(\.id)
+    }
+
+    XCTAssertEqual(listed("step BY"), ["step"])
+    XCTAssertEqual(listed("t"), ["tide", "step"])
+    XCTAssertEqual(listed("gull"), [])
+    XCTAssertEqual(listed(""), ["tide", "heron"])
+  }
+}

@@ -167,6 +167,12 @@ extension _ChatsServiceOnServer on ChatsService {
         code: ConduitErrorCodes.connectionFailed,
         debugMessage: 'the account had no connection before $before',
       );
+    } on Object catch (error) {
+      if (!gotNoAnswer(error)) rethrow;
+      throw RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: 'the server gave no answer before $before',
+      );
     }
   }
 }
