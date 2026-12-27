@@ -128,6 +128,8 @@ pub struct HermesAdminStore {
     pub catalog: Option<Loaded<HermesCatalog>>,
     pub mcp: Option<Loaded<HermesMcpServers>>,
     pub jobs: Option<Loaded<HermesJobs>>,
+    /// The last read of the jobs failed: a list it had stays in `jobs`.
+    jobs_unread: bool,
     /// Each job's run history, read when its disclosure opens.
     pub runs: HashMap<String, Loaded<Vec<HermesSessionDto>>>,
     /// The jobs whose run history is open.
@@ -350,7 +352,7 @@ impl HermesAdminStore {
         (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;
         self.mcp = None;
-        self.jobs = None;
+        (self.jobs, self.jobs_unread) = (None, false);
         self.runs.clear();
         self.runs_open.clear();
         self.busy.clear();
@@ -567,7 +569,6 @@ impl HermesAdminStore {
         let status = (failed(&self.status) || unreachable) && out.status == 0;
         let catalog = failed(&self.catalog) && out.catalog == 0;
         let mcp = failed(&self.mcp) && out.mcp == 0;
-        let jobs = failed(&self.jobs) && out.jobs == 0;
         if connections {
             self.refresh_connections(cx);
         }
@@ -580,27 +581,7 @@ impl HermesAdminStore {
         if mcp {
             self.refresh_mcp(cx);
         }
-        if jobs {
-            self.refresh_jobs(cx);
-        }
-    }
-
-    /// The daemon said Hermes changed (another window's action, a run that
-    /// ended): what is shown, or being read, is read again.
-    pub fn hermes_changed(&mut self, cx: &mut Context<Self>) {
-        self.refresh_connections(cx);
-        // Shown, or still being read (a read from before the change could
-        // answer last otherwise): read again, the newer read taken.
-        if matches!(self.mcp, Some(Loaded::Ready(_) | Loaded::Loading)) {
-            self.refresh_mcp(cx);
-        }
-        // The sidebar says how many are on, also while their page is closed.
-        if self.jobs.is_some() {
-            self.refresh_jobs(cx);
-        }
-        if self.agent.section.is_some() {
-            self.refresh_agent_settings(cx);
-        }
+        self.read_failed_jobs_again(cx);
     }
 
     /// A connections-list read or action about to be asked.
@@ -711,7 +692,7 @@ impl HermesAdminStore {
             self.forget_catalog();
             self.mcp_installing.clear();
             self.install_poll = None;
-            self.jobs = None;
+            (self.jobs, self.jobs_unread) = (None, false);
             self.runs.clear();
             self.runs_open.clear();
             self.pending_notices.clear();
@@ -1566,6 +1547,8 @@ impl HermesAdminStore {
                     // The next poll reads one that failed again.
                     Ok(jobs) => _ = s.take_answer(ticket, jobs, cx),
                     Err(e) => {
+                        // Not after one asked later was read.
+                        s.jobs_unread |= ticket.seq > s.jobs_order.taken;
                         // A failed poll keeps the list, not knowing if a stopped run
                         // goes on; a first read says so.
                         if let Some(Loaded::Ready(list)) = &mut s.jobs {
@@ -1622,6 +1605,7 @@ impl HermesAdminStore {
         }
         // With no rows the ones shown stay.
         let unread = std::mem::take(&mut jobs.list_failed);
+        self.jobs_unread = unread;
         if !unread || !jobs.jobs.is_empty() {
             self.take_jobs(jobs, !unread, cx);
             return true;
@@ -1816,8 +1800,9 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             });
         }
         ConnectionEvent::Daemon(event) => {
-            if matches!(event.as_ref(), Event::HermesChanged(_)) {
-                s.hermes_admin.update(cx, |a, cx| a.hermes_changed(cx));
+            if let Event::HermesChanged(now) = event.as_ref() {
+                let now = now.connection.as_deref();
+                s.hermes_admin.update(cx, |a, cx| a.hermes_changed(now, cx));
             }
         }
         _ => {}
@@ -2025,6 +2010,7 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
     );
 }
 
+mod follow;
 #[cfg(test)]
 mod runs_tests;
 
@@ -2482,7 +2468,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.adopt_connections(list("a"), cx);
             s.refresh_mcp(cx);
-            s.hermes_changed(cx);
+            s.hermes_changed(None, cx);
         });
         cx.run_until_parked();
         drop(first);

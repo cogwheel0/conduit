@@ -51,7 +51,7 @@ fn the_row_says_how_many_schedules_are_on(cx: &mut TestAppContext) {
     daemon.returns::<methods::HermesJobs>(jobs(&[false]));
     stores
         .hermes_admin
-        .update(vcx, |a, cx| a.hermes_changed(cx));
+        .update(vcx, |a, cx| a.hermes_changed(None, cx));
     vcx.run_until_parked();
     assert_eq!(line(vcx), "0 active · 1 schedule");
 }
