@@ -124,9 +124,21 @@ Future<void> signOutOfAllAccounts(BuildContext context, WidgetRef ref) async {
   }
 }
 
+/// Opens chat for the account that took over, from the page at [from] the
+/// change began on. A page opened since, as by a tapped notification, stays.
+///
+/// Routing alone does not: it leaves Accounts only when it sees the account
+/// loading, and a quick change is over before it looks.
+void _openChatFrom(GoRouter router, String from) {
+  final now = router.state.matchedLocation;
+  // The router goes to choosing a backend when it finds no account while the
+  // one picked is restored.
+  if (now == from || now == Routes.backendChooser) router.go(Routes.chat);
+}
+
 /// Makes [accountId] the active account, asking first when that would stop
-/// a reply that is still being written, and opens its sign-in when it needs
-/// one.
+/// a reply that is still being written, and opens chat, or its sign-in when
+/// it needs one.
 Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
   BuildContext context,
   WidgetRef ref,
@@ -135,6 +147,7 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
   final l10n = AppLocalizations.of(context)!;
   // The page this began on may not outlast the switch.
   final router = GoRouter.of(context);
+  final from = router.state.matchedLocation;
   if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     // Open WebUI takes the Chats tab back from LibreChat; routing opens the
     // account's sign-in when its saved session is gone. Chat is opened
@@ -170,12 +183,10 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
     );
     if (result == OpenWebUiAccountChangeResult.needsSignIn) {
       openActiveAccountSignIn(router);
-    } else if (result != null &&
-        router.routerDelegate.currentConfiguration.uri.path ==
-            Routes.backendChooser) {
-      // The pick waited for a switch to LibreChat: while the account was
-      // restored, the router found none, as above.
-      router.go(Routes.chat);
+    } else if (result == OpenWebUiAccountChangeResult.done ||
+        (result != null &&
+            router.state.matchedLocation == Routes.backendChooser)) {
+      _openChatFrom(router, from);
     }
     return result;
   } on AccountChangeSuperseded {
@@ -342,9 +353,10 @@ Future<bool> _confirmSignOutStopsReply(
 }
 
 /// Signs out of [entry] after confirming, and again when that would stop a
-/// reply that is still being written. When the account that takes over
-/// needs a sign-in, opens it. The questions appear over [anchorContext], the
-/// row or button the sign-out came from, when there is one.
+/// reply that is still being written. When another account takes over, opens
+/// chat, or its sign-in when it needs one. The questions appear over
+/// [anchorContext], the row or button the sign-out came from, when there is
+/// one.
 Future<void> signOutOfSavedAccount(
   BuildContext context,
   WidgetRef ref,
@@ -366,6 +378,8 @@ Future<void> signOutOfSavedAccount(
   final router = GoRouter.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
   final switcher = ref.read(primaryAccountSwitcherProvider);
+  final from = router.state.matchedLocation;
+  final wasActive = container.read(activeServerProvider).value?.id == entry.id;
   try {
     var result = await switcher.signOutOfOpenWebUi(entry.id);
     if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
@@ -383,6 +397,8 @@ Future<void> signOutOfSavedAccount(
     if (result == OpenWebUiAccountChangeResult.needsSignIn &&
         await container.read(activeServerProvider.future) != null) {
       openActiveAccountSignIn(router);
+    } else if (result == OpenWebUiAccountChangeResult.done && wasActive) {
+      _openChatFrom(router, from);
     }
   } catch (error, stackTrace) {
     DebugLogger.error(

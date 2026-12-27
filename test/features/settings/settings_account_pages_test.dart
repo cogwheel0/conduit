@@ -16,7 +16,14 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show appLanguageTagProvider;
 
@@ -194,6 +201,12 @@ final class _Rig {
     for (final section in page(id)!.sections) ...section.items,
   ];
 
+  /// The accounts ticked on Accounts.
+  List<String> ticked() => [
+    for (final row in rows(nativeAccountsDetailId))
+      if (row.checked) row.title,
+  ];
+
   void signIn(User? user) => container.read(signedIn.notifier).use(user);
 
   /// A row change from a Settings page, waited on until it is handled.
@@ -260,6 +273,43 @@ Future<_Rig> _pump(
   return _Rig(tester, container, signedIn, profile);
 }
 
+OpenWebUiAccountEntry _savedAccount(String id, {required bool isActive}) =>
+    OpenWebUiAccountEntry(
+      account: OpenWebUiAccount(id: id, serverId: 'server', userId: id),
+      server: OpenWebUiServer(
+        id: 'server',
+        name: 'Server',
+        endpoints: [OpenWebUiEndpoint(id: 'lan', url: 'https://example.com')],
+      ),
+      summary: OpenWebUiAccountSummary(name: 'Account $id'),
+      isActive: isActive,
+      hasSession: true,
+    );
+
+/// LibreChat accounts 'one' and 'two', the first in charge.
+final class _LibreChat extends LibreChatRegistryController {
+  static final _accounts = [
+    for (final name in ['one', 'two'])
+      LibreChatAccount.forUser(
+        const LibreChatServer(baseUrl: 'https://chat.example.com'),
+        LibreChatUser(id: name, name: name),
+      ),
+  ];
+
+  @override
+  Future<LibreChatRegistry> build() async =>
+      LibreChatRegistry(accounts: _accounts, activeId: _accounts.first.id);
+
+  void useSecond() => state = AsyncData(
+    LibreChatRegistry(accounts: _accounts, activeId: _accounts.last.id),
+  );
+}
+
+final class _NoLibreChatSession extends LibreChatSessionController {
+  @override
+  Future<LibreChatSessionState> build() async => const LibreChatNoAccount();
+}
+
 /// The models listed, the same for every account.
 final class _Listed extends Models {
   @override
@@ -313,6 +363,65 @@ void main() {
     // Back on its loading row, until it is filled in for the new account.
     check(find.text('Chats of a').evaluate()).isEmpty();
     check(rig.page(NativeSheetRoutes.chats)).isNotNull();
+  });
+
+  testWidgets('Accounts left open ticks the account that took over, once the '
+      'accounts are read again', (tester) async {
+    var active = 'a';
+    Completer<void>? reading;
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsDetailId),
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        openWebUiAccountsProvider.overrideWith((ref) async {
+          await reading?.future;
+          return [
+            for (final id in ['a', 'b'])
+              _savedAccount(id, isActive: id == active),
+          ];
+        }),
+      ],
+    );
+    await rig.container.read(openWebUiAccountsProvider.future);
+    await rig.container
+        .read(nativeSheetHydrationServiceProvider)
+        .openDetail(nativeAccountsDetailId);
+    check(rig.ticked()).deepEquals(['Account a']);
+
+    active = 'b';
+    final read = reading = Completer<void>();
+    rig.container.invalidate(openWebUiAccountsProvider);
+    rig.signIn(_user('b'));
+    await tester.pumpAndSettle();
+    read.complete();
+    await tester.pumpAndSettle();
+    check(rig.ticked()).deepEquals(['Account b']);
+  });
+
+  testWidgets('Accounts left open ticks the LibreChat account that took over', (
+    tester,
+  ) async {
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsDetailId),
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        openWebUiAccountsProvider.overrideWith((ref) async => const []),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        libreChatRegistryProvider.overrideWith(_LibreChat.new),
+        libreChatSessionProvider.overrideWith(_NoLibreChatSession.new),
+      ],
+    );
+    check(rig.ticked()).deepEquals(['one']);
+
+    (rig.container.read(libreChatRegistryProvider.notifier) as _LibreChat)
+        .useSecond();
+    await tester.pumpAndSettle();
+
+    check(rig.ticked()).deepEquals(['two']);
   });
 
   group("after the device's language changes", () {

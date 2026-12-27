@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -13,6 +15,7 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/route_redirect.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
@@ -75,13 +78,22 @@ void main() {
     required ServerConfig? next,
     bool replyInProgress = false,
     void Function()? restoring,
+    String from = Routes.profile,
+    ServerConfig inUse = _home,
+    OpenWebUiAccountChangeResult restored = OpenWebUiAccountChangeResult.done,
   }) async {
-    active = _home;
+    active = inUse;
     auth = AuthNavigationState.authenticated;
     late final ProviderContainer container;
     final accounts = _SignedOutHandover(
       replyInProgress: replyInProgress,
-      restoring: restoring,
+      restoring: restoring == null
+          ? null
+          : () {
+              restoring();
+              container.invalidate(activeServerProvider);
+            },
+      restored: restored,
       leave: () {
         active = next;
         auth = AuthNavigationState.needsLogin;
@@ -98,6 +110,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
     T read<T>(ProviderListenable<T> provider) {
       final seen = <ProviderListenable<Object?>, Object?>{
         reviewerModeProvider: false,
@@ -119,26 +132,32 @@ void main() {
     }
 
     router = GoRouter(
-      initialLocation: Routes.profile,
+      initialLocation: from,
       redirect: (context, state) => resolveRouteRedirect(state.uri.path, read),
       routes: [
-        GoRoute(
-          path: Routes.profile,
-          builder: (context, state) => Consumer(
-            builder: (context, ref, _) => Column(
-              children: [
-                TextButton(
-                  onPressed: () => switchToSavedAccount(context, ref, _work.id),
-                  child: const Text('switch'),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      signOutOfSavedAccount(context, ref, _homeEntry),
-                  child: const Text('sign out'),
-                ),
-              ],
+        for (final path in [Routes.profile, Routes.accounts])
+          GoRoute(
+            path: path,
+            builder: (context, state) => Consumer(
+              builder: (context, ref, _) => Column(
+                children: [
+                  TextButton(
+                    onPressed: () =>
+                        switchToSavedAccount(context, ref, _work.id),
+                    child: const Text('switch'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        signOutOfSavedAccount(context, ref, _homeEntry),
+                    child: const Text('sign out'),
+                  ),
+                ],
+              ),
             ),
           ),
+        GoRoute(
+          path: Routes.about,
+          builder: (context, state) => const Text('about'),
         ),
         GoRoute(
           path: Routes.authentication,
@@ -210,6 +229,109 @@ void main() {
     check(location()).equals(Routes.chat);
   });
 
+  group('from Accounts, with the app never seen loading,', () {
+    Future<void> signOut(WidgetTester tester) async {
+      await tester.tap(find.text('sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a switch that is done opens chat', (tester) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () => active = _work,
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      check(location()).equals(Routes.chat);
+    });
+
+    testWidgets('a switch leaves a page opened meanwhile, over Accounts too, '
+        'as it is', (tester) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () {
+          active = _work;
+          unawaited(router.push(Routes.about));
+        },
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('about'), findsOneWidget);
+    });
+
+    testWidgets('the account already in use stays on Accounts', (tester) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () {},
+        restored: OpenWebUiAccountChangeResult.alreadyActive,
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      check(location()).equals(Routes.accounts);
+    });
+
+    testWidgets('a switch another change overtook leaves the page to it', (
+      tester,
+    ) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () => throw const AccountChangeSuperseded(),
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      check(location()).equals(Routes.accounts);
+    });
+
+    testWidgets('a sign-out another account takes over from opens chat', (
+      tester,
+    ) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () => active = _work,
+      );
+
+      await signOut(tester);
+
+      check(location()).equals(Routes.chat);
+    });
+
+    testWidgets('a sign-out of an account not in use stays on Accounts', (
+      tester,
+    ) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        inUse: _work,
+        restoring: () {},
+      );
+
+      await signOut(tester);
+
+      check(location()).equals(Routes.accounts);
+    });
+  });
+
   testWidgets('signing out into an account that needs sign-in opens it', (
     tester,
   ) async {
@@ -244,8 +366,12 @@ class _SignedOutHandover extends Fake implements OpenWebUiAccountsController {
   _SignedOutHandover({
     required this.replyInProgress,
     required this.leave,
+    required this.restored,
     this.restoring,
   });
+
+  /// What a change that ran [restoring] answers.
+  final OpenWebUiAccountChangeResult restored;
 
   /// Runs while the account is restored, signed in.
   final void Function()? restoring;
@@ -259,7 +385,7 @@ class _SignedOutHandover extends Fake implements OpenWebUiAccountsController {
     }
     if (restoring != null) {
       restoring!();
-      return OpenWebUiAccountChangeResult.done;
+      return restored;
     }
     leave();
     return OpenWebUiAccountChangeResult.needsSignIn;
