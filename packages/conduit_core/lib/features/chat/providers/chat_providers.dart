@@ -141,6 +141,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         asToldBefore,
         asToldTo,
         asToldToHermes,
+        chatOwnerOf,
         connectionTold,
         hermesTold,
         isAskedNext,
