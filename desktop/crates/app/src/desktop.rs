@@ -1448,9 +1448,26 @@ fn route_via(
     let call = rpc.call::<methods::NotificationsRoute>(&params);
     cx.spawn(async move |cx| match call.await {
         Ok(route) => cx.update(|cx| {
-            if still_in_charge(&accounts, &asked, cx) {
-                present(route, n, level, open, (accounts, asked), cx)
+            if !still_in_charge(&accounts, &asked, cx) {
+                return;
             }
+            // A new chat opens with the answer to its send, which a turn that
+            // ends at once overtakes: seen by now, the core is asked again.
+            if params.kind == NotifyKind::Answer
+                && !params.viewing
+                && let OpenRequest::Chat { id } = &open
+            {
+                let on_screen = on_screen(cx);
+                if on_screen.shows(id) {
+                    let params = NotificationRouteParams {
+                        foreground: on_screen.in_front(true),
+                        viewing: true,
+                        ..params
+                    };
+                    return route_via(rpc, (accounts, asked), params, n, level, open, cx);
+                }
+            }
+            present(route, n, level, open, (accounts, asked), cx)
         }),
         Err(e) => log::warn!("notifications.route: {e}"),
     })
