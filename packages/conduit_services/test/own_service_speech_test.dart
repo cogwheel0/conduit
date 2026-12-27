@@ -38,6 +38,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -110,6 +112,7 @@ void main() {
       folder,
       overrides: [
         hermesApiServiceProvider.overrideWithValue(hermes),
+        primaryAccountKindProvider.overrideWith((ref) => ref.watch(_kind)),
         activeLibreChatAccountProvider.overrideWith(
           (ref) => LibreChatAccount(
             id: ref.watch(_libreChat),
@@ -225,6 +228,13 @@ void main() {
   });
 
   tearDown(() => speech.stop());
+
+  /// LibreChat has the chats until the test is over.
+  void libreChatInCharge() {
+    final kind = runtime.container.read(_kind.notifier)
+      ..put(PrimaryAccountKind.libreChat);
+    addTearDown(() => kind.put(PrimaryAccountKind.openWebUi));
+  }
 
   final sound = pcm16Wav(Uint8List(3200));
 
@@ -381,6 +391,7 @@ void main() {
   test('an answer of one LibreChat account is given to no other that takes '
       'charge before it is read, nor by Try Again', () async {
     const chatId = 'local:ada';
+    libreChatInCharge();
     temporary.replace(
       chatId,
       [
@@ -490,6 +501,7 @@ void main() {
             metadata: {if (model == 'direct') 'transport': 'direct'},
           ),
         );
+      if (service == 'LibreChat') libreChatInCharge();
       select('openWebUi');
       asked();
       window.spoken.clear();
@@ -512,6 +524,14 @@ void main() {
 }
 
 /// The LibreChat account in charge.
+final _kind = NotifierProvider<_Kind, PrimaryAccountKind>(_Kind.new);
+
+class _Kind extends Notifier<PrimaryAccountKind> {
+  @override
+  PrimaryAccountKind build() => PrimaryAccountKind.openWebUi;
+  void put(PrimaryAccountKind kind) => state = kind;
+}
+
 final _libreChat = NotifierProvider<_InCharge, String>(_InCharge.new);
 
 class _InCharge extends Notifier<String> {

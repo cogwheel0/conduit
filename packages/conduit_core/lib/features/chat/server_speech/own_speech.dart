@@ -34,13 +34,16 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/utils/read_settled.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'server_speech.dart';
 import 'server_speech_providers.dart';
 
-/// The accounts in charge at one moment.
+/// The accounts in charge at one moment: a LibreChat one only while it has the
+/// chats.
 typedef SpeechAccounts = ({
   Object openWebUi,
   String? libreChat,
@@ -49,9 +52,19 @@ typedef SpeechAccounts = ({
 
 SpeechAccounts speechAccounts(ServerSpeechRead read) => (
   openWebUi: read(openWebUiAuthSessionEpochProvider),
-  libreChat: read(activeLibreChatAccountProvider)?.id,
+  libreChat: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? read(activeLibreChatAccountProvider)?.id
+      : null,
   hermes: read(hermesActiveConnectionIdProvider),
 );
+
+/// Whether the account that has the chats, and its session, are in [now] what
+/// they were in [then]. A Hermes connection is none of its own.
+bool sameSpeechAccount(SpeechAccounts then, SpeechAccounts now) =>
+    identical(then.openWebUi, now.openWebUi) && then.libreChat == now.libreChat;
+
+bool _sameLibreChat(SpeechAccounts then, SpeechAccounts now) =>
+    now.libreChat != null && then.libreChat == now.libreChat;
 
 /// Whose an answer to read aloud is, as it was when Read Aloud was pressed:
 /// the chat it is in (null for a Hermes session and a shared link), the model
@@ -93,41 +106,64 @@ class AnswerOwner {
       return false;
     }
     if (keeper == ChatStorageKind.libreChat || service.isLibreChat) {
-      return now.libreChat == accounts.libreChat;
+      return _sameLibreChat(accounts, now);
     }
     return session || identical(now.openWebUi, accounts.openWebUi);
   }
 
   /// The speech of the backend that wrote it: its words are given to no other.
   /// Only while it [isCurrent].
-  Future<ServerSpeechProvider?> speech(ProviderContainer container) async {
+  Future<ServerSpeechProvider?> speech(ProviderContainer container) async =>
+      _ofAccounts(container.read, accounts, await _writer(container));
+
+  Future<ServerSpeechProvider?> _writer(ProviderContainer container) async {
     if (chatId.startsWith(kHermesSessionConversationIdPrefix)) {
       return _hermesSpeech(container.read, chat);
     }
     // A shared link's chat came from the Open WebUI server, which has its
     // words.
     if (isSharedLinkChatId(chatId) && (model?.trim() ?? '').isEmpty) {
-      return openWebUiSpeech(container.read);
+      return accountSpeech(container.read);
     }
     return speechOfSavedModel(container, model, chat);
   }
 }
 
 /// The Open WebUI server's speech: its own chats', a note's, a channel's.
-ServerSpeechProvider? openWebUiSpeech(ServerSpeechRead read) =>
-    serverSpeechProviderFor(read, null);
+ServerSpeechProvider? accountSpeech(ServerSpeechRead read) =>
+    _ofAccounts(read, speechAccounts(read), serverSpeechProviderFor(read, null));
 
-/// [openWebUiSpeech] for what is said into a note or a channel of the account
-/// in charge now: once another is, it takes nothing more
-/// ([SpeechAccountChangedException]).
-ServerSpeechProvider? accountSpeech(ServerSpeechRead read) {
-  final speech = openWebUiSpeech(read);
-  if (speech == null) return null;
-  final session = read(openWebUiAuthSessionEpochProvider);
-  return _AccountSpeech(
-    speech,
-    () => identical(session, read(openWebUiAuthSessionEpochProvider)),
-  );
+/// [speech] for as long as its account is in charge, as it was in [accounts]:
+/// asked right before anything is given to it, which otherwise throws
+/// [SpeechAccountChangedException]. A server's client can be the next account's
+/// by then: Open WebUI's stays the same for whoever signs in there.
+ServerSpeechProvider? _ofAccounts(
+  ServerSpeechRead read,
+  SpeechAccounts accounts,
+  ServerSpeechProvider? speech,
+) => speech == null
+    ? null
+    : _AccountSpeech(speech, () {
+        final now = speechAccounts(read);
+        return switch (speech.source) {
+          ServerSpeechSource.openWebUi => identical(
+            now.openWebUi,
+            accounts.openWebUi,
+          ),
+          ServerSpeechSource.libreChat => _sameLibreChat(accounts, now),
+          ServerSpeechSource.hermes => now.hermes == accounts.hermes,
+          ServerSpeechSource.direct => true,
+        };
+      });
+
+/// What [find] finds, for the accounts as they are before it waits: another's
+/// speech, found once that one is in charge, is given nothing.
+Future<ServerSpeechProvider?> _whileInCharge(
+  ProviderContainer container,
+  Future<ServerSpeechProvider?> Function() find,
+) async {
+  final accounts = speechAccounts(container.read);
+  return _ofAccounts(container.read, accounts, await find());
 }
 
 /// What was said is another account's than the one in charge by now: it was
@@ -194,7 +230,10 @@ final class _AccountSpeech implements ServerSpeechProvider {
 /// for this device's own connections alone, though a default model may stand in
 /// for its own; a LibreChat server's takes its own. In any other the model
 /// decides, and with that gone, only Open WebUI hears a chat of its own.
-ServerSpeechProvider? openChatSpeech(ChatModelRead read) {
+ServerSpeechProvider? openChatSpeech(ChatModelRead read) =>
+    _ofAccounts(read, speechAccounts(read), _openChatSpeech(read));
+
+ServerSpeechProvider? _openChatSpeech(ChatModelRead read) {
   final chat = read(activeConversationProvider);
   if (isHermesSessionConversation(chat)) return _hermesSpeech(read, chat);
   final keeper = chatStorageKindOf(chat);
@@ -219,14 +258,17 @@ ServerSpeechProvider? openChatSpeech(ChatModelRead read) {
   if (chat == null) return null;
   final named = chat.model?.trim() ?? '';
   return _isOpenWebUis(ModelService.saved(named, chat), named, chat)
-      ? openWebUiSpeech(read)
+      ? accountSpeech(read)
       : null;
 }
 
 /// [openChatSpeech] for a reply that model [modelId] writes in the open chat,
 /// whichever is chosen by now. One no list has says by its id whose it is; a
 /// Direct one has nobody then.
-ServerSpeechProvider? speechOfReply(ChatModelRead read, String modelId) {
+ServerSpeechProvider? speechOfReply(ChatModelRead read, String modelId) =>
+    _ofAccounts(read, speechAccounts(read), _speechOfReply(read, modelId));
+
+ServerSpeechProvider? _speechOfReply(ChatModelRead read, String modelId) {
   final chat = read(activeConversationProvider);
   final keeper = chatStorageKindOf(chat);
   if (isHermesSessionConversation(chat) ||
@@ -248,7 +290,7 @@ ServerSpeechProvider? speechOfReply(ChatModelRead read, String modelId) {
   if (service.isHermes) return _hermesSpeech(read, chat);
   if (model != null) return serverSpeechProviderFor(read, model);
   return _unlisted(modelId) != null && _isOpenWebUis(service, modelId, chat)
-      ? openWebUiSpeech(read)
+      ? accountSpeech(read)
       : null;
 }
 
@@ -268,6 +310,11 @@ final composerSpeechProvider = Provider<ServerSpeechProvider? Function()>(
 Future<ServerSpeechProvider?> speechOfModel(
   ProviderContainer container,
   Model? model,
+) => _whileInCharge(container, () => _speechOfModel(container, model));
+
+Future<ServerSpeechProvider?> _speechOfModel(
+  ProviderContainer container,
+  Model? model,
 ) async {
   if (model == null) return null;
   return isLibreChatModel(model)
@@ -279,12 +326,24 @@ Future<ServerSpeechProvider?> speechOfModel(
 Future<ServerSpeechProvider?> speechOfModelId(
   ProviderContainer container,
   String id,
-) async => speechOfModel(container, await _model(container, id));
+) => _whileInCharge(
+  container,
+  () async => _speechOfModel(container, await _model(container, id)),
+);
 
 /// The speech of the service [chat] was saved with model [id] on. None once
 /// that service no longer offers it, but for a server that keeps the chat. What
 /// names no model is Open WebUI's only in a chat known to be kept there.
 Future<ServerSpeechProvider?> speechOfSavedModel(
+  ProviderContainer container,
+  String? id,
+  Conversation? chat,
+) => _whileInCharge(
+  container,
+  () => _speechOfSavedModel(container, id, chat),
+);
+
+Future<ServerSpeechProvider?> _speechOfSavedModel(
   ProviderContainer container,
   String? id,
   Conversation? chat,
@@ -297,14 +356,14 @@ Future<ServerSpeechProvider?> speechOfSavedModel(
   if (_isLibreChats(service, chat)) return _libreChatSpeech(container);
   if (service.isOpenWebUi && !_isOpenWebUis(service, named, chat)) return null;
   if (named.isEmpty) {
-    return service.isOpenWebUi ? openWebUiSpeech(container.read) : null;
+    return service.isOpenWebUi ? accountSpeech(container.read) : null;
   }
   if (service.isHermes && hermesChatIsElsewhere(container.read, chat)) {
     return null;
   }
   final model = await _model(container, named, of: service);
   return model != null && ModelService.of(model) == service
-      ? speechOfModel(container, model)
+      ? _speechOfModel(container, model)
       : null;
 }
 

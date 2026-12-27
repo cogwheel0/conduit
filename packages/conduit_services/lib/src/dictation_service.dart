@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart'
     show currentPreferenceAccountId;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -64,24 +66,33 @@ final class DictationService {
     );
   }
 
-  /// The signed-in session and the account in use, read when a
-  /// transcription's request begins: its audio can take a while to arrive,
-  /// and the chat's model to be read.
+  /// The account in charge and its session, read when a transcription's
+  /// request begins: its audio can take a while to arrive, and the chat's model
+  /// to be read.
   Object session() => (
-    epoch: _container.read(openWebUiAuthSessionEpochProvider),
+    accounts: speechAccounts(_container.read),
     account: currentPreferenceAccountId(),
   );
 
-  /// Whether a note's audio sent now goes to the server of [account].
+  /// Whether audio sent now goes to the server of [account]: a chat's to the
+  /// account that has the chats, a note's to the Open WebUI one.
   bool goesTo(String account) =>
+      _container.read(primaryAccountProvider).id == account ||
       _container.read(apiServiceProvider)?.serverConfig.id == account;
 
   bool _stillSession(Object began) {
-    final now = session() as ({Object epoch, String? account});
-    return began is ({Object epoch, String? account}) &&
-        identical(began.epoch, now.epoch) &&
+    final now = session() as ({SpeechAccounts accounts, String? account});
+    return began is ({SpeechAccounts accounts, String? account}) &&
+        sameSpeechAccount(began.accounts, now.accounts) &&
         began.account == now.account;
   }
+
+  static const _accountChanged = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the account changed during the transcription',
+    // The recording stays: Try Again sends it under its account.
+    retryable: true,
+  );
 
   /// [bytes] as text, in the saved language.
   ///
@@ -106,6 +117,7 @@ final class DictationService {
         debugMessage: 'an empty recording',
       );
     }
+    final began = session ?? this.session();
     final type = (contentType ?? 'audio/wav').split(';').first.trim();
     final chosen = engine ?? _voice.sttEngine;
     if (chosen != 'server' && chosen != 'local') {
@@ -115,7 +127,9 @@ final class DictationService {
       );
     }
     if (chosen == 'local' && (engine != null || _voice.localReady)) {
-      return _voice.transcribeHere(bytes, type);
+      final here = await _voice.transcribeHere(bytes, type);
+      if (!_stillSession(began)) throw _accountChanged;
+      return here;
     }
     final speech = await _speechOf(
       note: forNote,
@@ -128,16 +142,9 @@ final class DictationService {
         debugMessage: 'no server of its own transcribes it',
       );
     }
-    // Another account signed in since the request began: its audio goes to
+    // Another account has the chats since the request began: its audio goes to
     // no backend of that account's. No await between this and the send.
-    if (session != null && !_stillSession(session)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed during the transcription',
-        // The recording stays: Try Again sends it under the account now.
-        retryable: true,
-      );
-    }
+    if (!_stillSession(began)) throw _accountChanged;
     final language = SettingsService.normalizeSttLanguageCode(
       _container.read(appSettingsProvider).sttLanguageCode,
     );
@@ -148,12 +155,19 @@ final class DictationService {
         mimeType: type,
         language: language,
       );
+      // Nor is what was said read by that account.
+      if (!_stillSession(began)) throw _accountChanged;
       return VoiceTranscript(text: text.trim());
+    } on SpeechAccountChangedException {
+      throw _accountChanged;
     } on DioException catch (error) {
+      if (!_stillSession(began)) throw _accountChanged;
       throw VoiceService.rpcErrorFromDio(error);
     } on RpcError {
       rethrow;
     } on Object catch (error) {
+      // An account that is left closes its client under the request.
+      if (!_stillSession(began)) throw _accountChanged;
       DebugLogger.warning(
         'transcription-failed',
         scope: 'daemon/dictation',
@@ -185,7 +199,7 @@ final class DictationService {
     String? modelId,
     String? chatId,
   }) async {
-    if (note) return openWebUiSpeech(_container.read);
+    if (note) return accountSpeech(_container.read);
     final named = modelId?.trim() ?? '';
     if (named.isNotEmpty) return speechOfModelId(_container, named);
     return chatId == null ? null : speechOfStoredChat(_container, chatId);
