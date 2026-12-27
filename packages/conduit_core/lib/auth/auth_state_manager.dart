@@ -1147,8 +1147,11 @@ class AuthStateManager extends _$AuthStateManager {
         if (formatOk) {
           // The client gets the token the auth state keeps.
           final kept = _retainedSessionToken(token);
-          final account = await _accountInUse(storage);
-          if (_authAttemptSuperseded(attemptRevision)) return;
+          var account = storage.accountOfLiveToken(token);
+          if (account == null) {
+            account = await _accountInUse(storage);
+            if (_authAttemptSuperseded(attemptRevision)) return;
+          }
           _updateApiServiceToken(kept, account: account);
           final activated = await _activateCachedTokenSession(
             storage: storage,

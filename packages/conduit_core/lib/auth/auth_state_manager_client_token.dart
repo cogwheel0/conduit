@@ -23,9 +23,9 @@ extension _ClientToken on AuthStateManager {
     );
   }
 
-  /// The account in use, whose session storage gives out. The one chosen can
-  /// have been removed since, so it counts only when the accounts can't be
-  /// read.
+  /// The account in use, for a storage that didn't say whose session it gave
+  /// out. The one chosen can have been removed since, so it counts only when
+  /// the accounts can't be read.
   Future<String?> _accountInUse(OptimizedStorageService storage) async {
     try {
       return await storage.getEffectiveActiveServerId();

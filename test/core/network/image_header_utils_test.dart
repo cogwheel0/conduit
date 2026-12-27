@@ -157,7 +157,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(api),
-          authTokenProvider3.overrideWithValue(token),
+          // Another account's, as in the moment of a switch.
+          authTokenProvider3.overrideWithValue('another-account'),
         ],
       );
       addTearDown(container.dispose);
