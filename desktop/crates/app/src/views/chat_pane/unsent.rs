@@ -158,7 +158,7 @@ impl ChatPane {
     /// Says what failed in the open chat: not what a change of the account ends
     /// with it.
     pub(super) fn tell_failure(&mut self, text: String, cx: &mut Context<Self>) {
-        if self.stores.accounts.read(cx).busy.is_none() {
+        if !self.stores.accounts.read(cx).changing() {
             return self.toast(NoticeLevel::Warning, text, cx);
         }
         let account = self.account.clone();
@@ -259,6 +259,7 @@ impl ChatPane {
     /// nowhere. One whose `queue.add` is out is told of with its answer.
     pub(super) fn unsent_of_last_account(&mut self, cx: &mut Context<Self>) {
         self.first = None;
+        self.first_over.clear();
         let behind = std::mem::take(&mut self.behind_first).into_iter();
         let mut unsent: Vec<OneShot> = (behind.flat_map(|next| next.take()))
             .map(|message| message.used)
