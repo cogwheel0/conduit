@@ -24,10 +24,14 @@ final class HermesConnectionKey {
     _watch = _container.listen<Object?>(hermesApiServiceProvider, (_, _) {
       _sync();
     });
+    _savedWatch = _container.listen<Object?>(hermesConnectionsProvider, (_, _) {
+      transcripts.connectionsSaved();
+    });
   }
 
   final ProviderContainer _container;
   late final ProviderSubscription<Object?> _watch;
+  late final ProviderSubscription<Object?> _savedWatch;
   Object? _last;
   int _number = 1;
 
@@ -178,5 +182,8 @@ final class HermesConnectionKey {
         'the Hermes connection changed (asked under $asked, now $now)',
   );
 
-  void dispose() => _watch.close();
+  void dispose() {
+    _watch.close();
+    _savedWatch.close();
+  }
 }

@@ -71,8 +71,6 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
         transcriptRowIsSkipped,
         chatModelLookup,
         assistantContentLooksLikeError;
-import 'package:conduit_core/features/hermes/models/hermes_model.dart'
-    show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -3341,6 +3339,7 @@ final class ChatsService {
       lookup: _lookup(catalog),
       botTitle:
           hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title,
+      answeredBy: answeredBy,
       readOnly: readOnly || (hermes?.readOnly ?? false),
       temporary: temporary,
       includesLatest: includesLatest,
@@ -3361,7 +3360,6 @@ final class ChatsService {
           answers: answers,
           parent: byId[messages[i].metadata?['parentId']?.toString()],
           conversation: conversation,
-          answeredBy: answeredBy,
           models: models,
           queued: queued[messages[i].id],
           states: states,
