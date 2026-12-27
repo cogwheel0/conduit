@@ -119,8 +119,8 @@ abstract class _ApiServiceBase {
   // Whether the server calls a reply still running a run
   // ([ServerVersionCompat.runsVersion]): null until its version says.
   bool? _servesRuns;
-  bool _keepsAnswersLeftOut = false;
-  bool _mergesMessageFields = false;
+  // As the server said last.
+  String? _saidVersion;
   // What memory is for an account with no Memory setting of its own: null
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
@@ -450,9 +450,8 @@ abstract class _ApiServiceBase {
       Response<dynamic>? response;
       final hopCancelToken = _linkedPublicHealthCancelToken(cancelToken);
       try {
-        // Health checks only need status and headers. Keep the body as a
-        // stream so an off-origin endpoint cannot force an arbitrarily large
-        // response into memory before the per-hop client is closed.
+        // Only status and headers are needed: as a stream, an off-origin
+        // endpoint cannot force an arbitrarily large body into memory.
         response = await redirectDio
             .getUri<dynamic>(
               current,
@@ -460,6 +459,7 @@ abstract class _ApiServiceBase {
               cancelToken: hopCancelToken,
             )
             .timeout(deadline.remaining());
+        HttpsOnlyOrigins.note(response);
         if (response.statusCode == HttpStatus.ok) return true;
         if (!publicHealthRedirectStatusCodes.contains(response.statusCode)) {
           return false;
@@ -1368,12 +1368,7 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.runsVersion,
     );
     if (servesRuns != null) _setServesRuns(servesRuns);
-    _keepsAnswersLeftOut = ServerVersionCompat.keepsAnswersLeftOut(
-      rawVersion?.toString(),
-    );
-    _mergesMessageFields = ServerVersionCompat.mergesMessageFields(
-      rawVersion?.toString(),
-    );
+    _saidVersion = rawVersion?.toString();
   }
 
   void _setServesRuns(bool servesRuns) {
@@ -1760,7 +1755,6 @@ abstract class _ApiServiceBase {
     final processedMessages = messages.map((message) {
       final role = message['role'] as String;
       final content = message['content'];
-      final output = message['output'];
       final rawFiles = message['files'];
       final files = rawFiles is List
           ? rawFiles.whereType<Map<String, dynamic>>().toList()
@@ -1768,10 +1762,11 @@ abstract class _ApiServiceBase {
 
       final isContentArray = content is List;
       final hasImages = files.isNotEmpty && files.any(isImageFile);
-      final messageBase = <String, dynamic>{'role': role, 'output': ?output};
+      final messageBase = {...message}
+        ..removeWhere((key, _) => key == 'content' || key == 'files');
 
-      if (isContentArray) {
-        return {...messageBase, 'content': content};
+      if (isContentArray || !message.containsKey('content')) {
+        return {...messageBase, 'content': ?content};
       } else if (hasImages && role == 'user') {
         final imageFiles = files.where(isImageFile).toList();
         final contentText = content is String ? content : '';

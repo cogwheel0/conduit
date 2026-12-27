@@ -839,6 +839,8 @@
   "@recordingCaptureInterrupted": {"description": "Details explaining that a capture failure may have left only part of a saved recording."},
   "transcribeOnDeviceNeedsNewerIos": "Needs iOS 26 or later",
   "@transcribeOnDeviceNeedsNewerIos": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later."},
+  "transcribeOnDeviceNeedsNewerAndroid": "Needs Android 12 or later",
+  "@transcribeOnDeviceNeedsNewerAndroid": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on an Android phone needs Android 12 or later."},
   "transcribeOnDeviceLanguageNotSupported": "Not available for this language",
   "@transcribeOnDeviceLanguageNotSupported": {"description": "Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language."},
   "transcribeOnDeviceNotAvailable": "Not available on this device",
@@ -1312,11 +1314,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Chinese (Simplified)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Chinese (Traditional)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1336,7 +1338,7 @@
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "Polish",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -1424,6 +1426,23 @@
   "sharedLinkOtherAccountMessage": "This chat is on {server}, where you use another account. Switch to it in Settings › Accounts to open the chat here, or open it in your browser.",
   "@sharedLinkOtherAccountMessage": {
     "description": "Message of that question, beside Open in Browser. {server} is the link's server.",
+    "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
+  },
+  "openLink": "Open Link",
+  "@openLink": {
+    "description": "In the text menu of a note being edited, where a link is selected: opens it."
+  },
+  "chatLinkUnavailable": "This chat can't be opened. It may have been deleted, or your account can't see it.",
+  "@chatLinkUnavailable": {
+    "description": "Message when the server refuses the link to a chat (not a shared one): deleted, or not this account's to read."
+  },
+  "chatLinkOtherAccountTitle": "Chat on Another Account",
+  "@chatLinkOtherAccountTitle": {
+    "description": "Title of the question shown when a link to a chat is on a server the user has another account on, not the one in use. The message is sharedLinkOtherAccountMessage."
+  },
+  "chatLinkNotOnDevice": "This chat isn't on this device, and {server} couldn't be reached. Check your connection, then try again.",
+  "@chatLinkNotOnDevice": {
+    "description": "Message when the link to a chat was opened without a connection and the chat is not stored on the device. {server} is the link's server.",
     "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
   },
   "sharedBadge": "Shared",
@@ -1555,6 +1574,10 @@
   "usageLoadDuration": "Model Load Time",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Hermes Speed (Last Model Calls)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "Some steps did not report usage, so these figures may be low.",
   "@usageIncomplete": {
@@ -4025,6 +4048,19 @@
   "channelMessageReply": "Reply",
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
+  },
+  "channelReplies": "{count, plural, =1{1 reply} other{{count} replies}}",
+  "@channelReplies": {
+    "description": "Link under a channel message that opens its thread, with how many replies it has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelNoReplies": "No replies yet",
+  "@channelNoReplies": {
+    "description": "Shown in a channel message's thread while nobody has replied."
   },
   "channelMessageReact": "React",
   "@channelMessageReact": {
@@ -8627,8 +8663,8 @@
   "@codeInterpreter": {"description": "Label for the composer action that lets the server run code to answer the next messages."},
   "codeInterpreterDescription": "Run code on the server to analyze data and make files.",
   "@codeInterpreterDescription": {"description": "Subtitle for the Code interpreter composer action explaining that code runs on the server."},
-  "codeInterpreterBrowserEngine": "This server runs code in the browser, which Conduit can't do.",
-  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server asks the client to run code in a browser, which the app cannot do."},
+  "codeInterpreterBrowserEngine": "This server runs code in the web browser, which Conduit can't do yet.",
+  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server leaves running code to the web browser, which the app cannot do yet. Plain words, with no engine's name."},
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
@@ -11205,7 +11241,7 @@
   },
   "hermesClarifySkip": "Skip",
   "@hermesClarifySkip": {
-    "description": "Toggle on one question of a Hermes question form that sends no answer for it."
+    "description": "Toggle on one question of a Hermes question form that sends no answer for it; also the button on a card asking for a sudo password or a secret that goes on without one."
   },
   "hermesClarifySkipped": "Skipped",
   "@hermesClarifySkipped": {
@@ -13274,6 +13310,16 @@
       }
     }
   },
+  "messageHintTextForFolder": "Message {folderName}",
+  "@messageHintTextForFolder": {
+    "description": "Hint in the empty message box on a folder's page: a message starts a chat in the folder.",
+    "placeholders": {
+      "folderName": {
+        "type": "String",
+        "example": "Garden"
+      }
+    }
+  },
   "showModelNameInComposer": "Show Model Name in Message Box",
   "@showModelNameInComposer": {
     "description": "Switch in Settings > Chat, with the message box settings: whether the empty message box names the selected model instead of Conduit."
@@ -13815,9 +13861,9 @@
       }
     }
   },
-  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page.",
+  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. A model can read it too, when someone uses the page in a chat. Your answer is good until you close the page.",
   "@artifactSaveMessage": {
-    "description": "The text under the question artifactSaveTitle."
+    "description": "The text under the question artifactSaveTitle. Open WebUI hands what is saved to the model of a chat that somebody attaches the page to, or whose model looks at the page with a tool: say no more than that."
   },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {
@@ -14009,6 +14055,10 @@
       }
     }
   },
+  "answerErrorProvider": "the provider",
+  "@answerErrorProvider": {
+    "description": "Takes the place of {name} in the answerError… sentences for a model provider of no known kind whose connection has no name. It has to read right in each of them, as the subject and after a preposition, without changing: in a language that declines nouns, put it in quotation marks like a name. Starts with a small letter where the language allows it; the app capitalizes the start of a line."
+  },
   "labsTitle": "Labs",
   "@labsTitle": {
     "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."
@@ -14055,15 +14105,15 @@
   },
   "contextCompacted": "Context compacted",
   "@contextCompacted": {
-    "description": "Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
+    "description": "Line in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
   },
   "compactingContext": "Compacting context…",
   "@compactingContext": {
-    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
+    "description": "Line inside an answer of an Open WebUI chat while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
   },
   "contextCompactionFailed": "Context compaction failed",
   "@contextCompactionFailed": {
-    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
+    "description": "Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
   },
   "nativeChatPageSources": "{count, plural, one{{count} Source} other{{count} Sources}}",
   "@nativeChatPageSources": {
@@ -14470,6 +14520,18 @@
   "webPageServersUnread": "This page can't be shown because Conduit couldn't read your list of saved servers. Restart Conduit.",
   "@webPageServersUnread": {
     "description": "In place of a sign-in page in a web view (single sign-on, a sign-in proxy, a tool, LibreChat, the Hermes dashboard): a list of saved servers could not be read, so no web page may load, as one of the servers may be set to always use Tailscale. Restarting is the only way out: Direct only, which savedServersUnread names, does not help a web page. The words of desktopEmbedServersUnread."
+  },
+  "tailscaleAlwaysNotSavedNotConnected": "Not changed: Always needs Tailscale, and Tailscale isn't connected.",
+  "@tailscaleAlwaysNotSavedNotConnected": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as inbuilt Tailscale is not connected (off, starting, needing a login, or in error). The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
+  },
+  "tailscaleAlwaysNotSavedNotInBuild": "Not changed: Always needs Tailscale, which isn't included in this build.",
+  "@tailscaleAlwaysNotSavedNotInBuild": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as this build has no Tailscale library. The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
+  },
+  "tailscaleAlwaysNotSavedNoRoute": "Not changed: Always needs Tailscale, but Tailscale has no route to this server.",
+  "@tailscaleAlwaysNotSavedNoRoute": {
+    "description": "Shown on a server's page after the user picked Always for its Tailscale routing and the change was not saved, as inbuilt Tailscale is connected but the tailnet has no route to the server's address. The setting under it shows the old value again, so the sentence is about the change, not the server. Use the locale's own words for tailscaleServerRoutingAlways."
   },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all. Some live video in web pages from it doesn't work.",
   "@tailscaleAlwaysNote": {

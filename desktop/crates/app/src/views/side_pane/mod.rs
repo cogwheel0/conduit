@@ -17,6 +17,10 @@
 //! version shown moves it on. The page reloads only when its document
 //! changes (a block completed, another artifact chosen, the theme).
 //!
+//! A page the model made with Open WebUI's `manage_artifact` (`view/made.rs`) takes
+//! the pane while it is open, until an arrow, a block's Preview, another chat
+//! or another account takes its place.
+//!
 //! The web view lives while the pane is drawn: closing the pane, a narrow
 //! window and another area's page all drop it (it stops, not hides). While
 //! the palette is open, or the edge is dragged, the page gives way to the

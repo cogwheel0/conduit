@@ -790,6 +790,7 @@
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
   "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceNeedsNewerAndroid": "Wymaga systemu Android 12 lub nowszego",
   "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
   "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
@@ -1247,11 +1248,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Chiński (uproszczony)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Chiński (tradycyjny)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1342,6 +1343,14 @@
   "sharedLinkUnavailable": "Nie można otworzyć tego udostępnionego czatu. Mógł zostać usunięty lub nie został Ci udostępniony.",
   "sharedLinkOtherAccountTitle": "Udostępniony czat na innym koncie",
   "sharedLinkOtherAccountMessage": "Ten czat jest na {server}, gdzie używasz innego konta. Przełącz się na nie w Ustawienia › Konta, aby otworzyć czat tutaj, albo otwórz go w przeglądarce.",
+  "openLink": "Otwórz link",
+  "chatLinkUnavailable": "Nie można otworzyć tego czatu. Mógł zostać usunięty lub Twoje konto nie ma do niego dostępu.",
+  "chatLinkOtherAccountTitle": "Czat na innym koncie",
+  "chatLinkNotOnDevice": "Tego czatu nie ma na tym urządzeniu, a z {server} nie można się połączyć. Sprawdź połączenie i spróbuj ponownie.",
+  "@chatLinkNotOnDevice": {
+    "description": "Message when the link to a chat was opened without a connection and the chat is not stored on the device. {server} is the link's server.",
+    "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
+  },
   "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Udostępniony",
   "@sharedBadge": {
@@ -1470,6 +1479,10 @@
   "usageLoadDuration": "Czas wczytywania modelu",
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
+  },
+  "usageHermesRecentSpeed": "Szybkość według Hermesa (ostatnie wywołania modelu)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
   },
   "usageIncomplete": "Niektóre kroki nie zgłosiły użycia, więc te wartości mogą być zaniżone.",
   "@usageIncomplete": {
@@ -3613,6 +3626,19 @@
   "channelMessageReply": "Odpowiedz",
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
+  },
+  "channelReplies": "{count, plural, =1{1 odpowiedź} few{{count} odpowiedzi} many{{count} odpowiedzi} other{{count} odpowiedzi}}",
+  "@channelReplies": {
+    "description": "Link under a channel message that opens its thread, with how many replies it has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelNoReplies": "Brak odpowiedzi",
+  "@channelNoReplies": {
+    "description": "Shown in a channel message's thread while nobody has replied."
   },
   "channelMessageReact": "Zareaguj",
   "@channelMessageReact": {
@@ -7840,7 +7866,7 @@
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
-  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce, czego Conduit nie potrafi.",
+  "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia projektu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
@@ -10333,6 +10359,16 @@
       }
     }
   },
+  "messageHintTextForFolder": "Wiadomość w folderze {folderName}",
+  "@messageHintTextForFolder": {
+    "description": "Hint in the empty message box on a folder's page: a message starts a chat in the folder.",
+    "placeholders": {
+      "folderName": {
+        "type": "String",
+        "example": "Garden"
+      }
+    }
+  },
   "showModelNameInComposer": "Pokazuj nazwę modelu w polu wiadomości",
   "@showModelNameInComposer": {
     "description": "Switch in Settings > Chat, with the message box settings: whether the empty message box names the selected model instead of Conduit."
@@ -10768,7 +10804,7 @@
       }
     }
   },
-  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Może to też odczytać model, gdy ktoś użyje strony w czacie. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -10908,6 +10944,7 @@
   "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
   "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
+  "answerErrorProvider": "„Dostawca”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
     "placeholders": {
@@ -11065,6 +11102,9 @@
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
+  "tailscaleAlwaysNotSavedNotConnected": "Nie zmieniono: opcja Zawsze wymaga Tailscale, a Tailscale nie jest połączony.",
+  "tailscaleAlwaysNotSavedNotInBuild": "Nie zmieniono: opcja Zawsze wymaga Tailscale, który nie jest dołączony do tej kompilacji.",
+  "tailscaleAlwaysNotSavedNoRoute": "Nie zmieniono: opcja Zawsze wymaga Tailscale, ale Tailscale nie ma trasy do tego serwera.",
   "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale. Niektóre transmisje wideo na żywo na jego stronach internetowych nie działają.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart' show asNs;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -16,7 +17,10 @@ import 'package:conduit_core/sync/deletion_reconcile.dart'
         kReconcileMaxPurgeFraction,
         kReconcileMinCandidatesForValve,
         reconcileValveSample;
+import 'package:conduit_core/sync/missing_chat_bodies.dart'
+    show isFailureOfAll, kMostUnreadable;
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
 /// §7.5 deletion reconcile for NOTES — the flat-document analogue of
 /// [DeletionReconcile]. Absence from the (single, unpaginated) note list is not
@@ -24,6 +28,11 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// confirms it is gone (null). Shares the chat reconcile's throttle interval,
 /// safety valve, and session-liveness guard, but under its OWN sync_meta gate
 /// key and over the note list/probe endpoints.
+///
+/// A listed note this device lacks, or holds an older copy of, is read and
+/// stored, and one it kept from this account is shown again. Open WebUI shares a
+/// note without changing its date, so one shared with this account can be older
+/// than the watermark, and no pull reads it.
 ///
 /// Reuses [ReconcileReason]/[ReconcileResult] from the chat reconcile.
 class NoteDeletionReconcile {
@@ -34,17 +43,29 @@ class NoteDeletionReconcile {
     required SyncClock clock,
     String? Function()? readerAccountId,
     Future<bool> Function(Set<String> noteIds)? recordingWaits,
+    SyncEntityAdapter? adapter,
+    required Set<String> goneOnce,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _readerAccountId = readerAccountId,
-       _recordingWaits = recordingWaits;
+       _recordingWaits = recordingWaits,
+       _adapter = adapter,
+       _goneOnce = goneOnce;
 
   final SyncApiClient _client;
   final AppDatabase _db;
   final NoteLocks _locks;
   final SyncClock _clock;
+
+  /// Reads and stores the notes this device lacks; without one none is.
+  final SyncEntityAdapter? _adapter;
+
+  /// The notes a 404 was the answer for since the last full list, which begins
+  /// the count anew: one listed again may have changed. The caller passes the
+  /// same set to each run of a session; a new one only asks once more.
+  final Set<String> _goneOnce;
 
   /// The signed-in account this reconcile was built for, or null once that
   /// session has ended (or when it was built for no account). A refusal is
@@ -87,6 +108,7 @@ class NoteDeletionReconcile {
           scope: 'sync/reconcile',
           data: {'last': last, 'now': now},
         );
+        await _readAgain(reader);
         return const ReconcileResult(ran: false);
       }
     }
@@ -97,15 +119,15 @@ class NoteDeletionReconcile {
     //    never false-delete; feature-disabled is a completed no-op and advances
     //    the gate so background cycles do not keep probing servers with notes
     //    disabled.
-    final Set<String> serverIds;
+    final Map<String, int?> listed;
     final bool featureEnabled;
     try {
       final (items, enabled) = await _client.getNoteListRaw();
       featureEnabled = enabled;
-      serverIds = {
+      listed = {
         for (final item in items)
-          if (item['id'] is String && (item['id'] as String).isNotEmpty)
-            item['id'] as String,
+          if (item['id'] case final String id when id.isNotEmpty)
+            id: asNs(item['updated_at']),
       };
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -118,8 +140,7 @@ class NoteDeletionReconcile {
     }
     if (!featureEnabled) {
       // Notes feature off is not a deletion of everything. Verify the broader
-      // session is alive before advancing the throttle because the notes list
-      // endpoint also reports auth loss as featureEnabled=false.
+      // session is alive before advancing the throttle.
       try {
         await _client.getChatListPage(1);
       } catch (error, stackTrace) {
@@ -138,8 +159,16 @@ class NoteDeletionReconcile {
     final localServerIds = await _db.notesDao.allServerNoteIds();
     final candidates = [
       for (final id in localServerIds)
-        if (!serverIds.contains(id)) id,
+        if (!listed.containsKey(id)) id,
     ];
+    await _showListed(listed, reader);
+    // One that could not be read is asked for with the next sync, without the
+    // list.
+    _goneOnce.clear();
+    final unread = await _read(await _missing(listed));
+    if (_readerAccountId?.call() == reader) {
+      await _db.syncMetaDao.setNotesStillToRead(reader, unread);
+    }
     if (candidates.isEmpty) {
       await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
       return const ReconcileResult(ran: true);
@@ -269,13 +298,95 @@ class NoteDeletionReconcile {
 
     // A note left for want of an answer is asked about with the next sync, not
     // a day later.
-    if (!unknown) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+    if (!unknown) {
+      await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+    }
     return ReconcileResult(
       ran: true,
       candidates: candidates.length,
       purged: purged,
       skipped: skipped,
     );
+  }
+
+  /// The list is the server's answer to which notes [reader] may read, as a
+  /// pull takes it: those of it held here and kept from them are shown.
+  Future<void> _showListed(Map<String, int?> listed, String? reader) async {
+    if (reader == null || reader.isEmpty) return;
+    for (final id in await _db.notesDao.noteIdsHiddenFrom(reader)) {
+      if (!listed.containsKey(id)) continue;
+      await _locks.runExclusive(id, () async {
+        if (_readerAccountId?.call() != reader) return;
+        await _db.notesDao.storeNoteAccessProjection(id, readerId: reader);
+      });
+    }
+  }
+
+  /// The notes of [listed] that are not here, and not deleted here either, or
+  /// that are newer than the copy held here.
+  Future<List<String>> _missing(Map<String, int?> listed) async {
+    final held = await _db.notesDao.heldNoteDates();
+    bool older(int? here, int? there) =>
+        here != null && there != null && here < there;
+    return [
+      for (final MapEntry(key: id, value: date) in listed.entries)
+        if (!held.containsKey(id) || older(held[id], date)) id,
+    ];
+  }
+
+  /// Asks for the notes the last full list named and nobody could read yet.
+  Future<void> _readAgain(String? reader) async {
+    final ids = await _db.syncMetaDao.getNotesStillToRead(reader);
+    if (ids.isEmpty) return;
+    final unread = await _read(ids);
+    if (_readerAccountId?.call() != reader) return;
+    await _db.syncMetaDao.setNotesStillToRead(reader, unread);
+  }
+
+  /// Reads and stores [ids], and returns those still to be read, the ones that
+  /// failed last. A failure that is not the note's own ends it, and so do
+  /// [kMostUnreadable] that are. The server's 403 is an answer. Its 404, for a
+  /// note it has just listed, can be a proxy's: the second one is an answer.
+  Future<List<String>> _read(List<String> ids) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    var next = 0;
+    var goesOn = true;
+    var unreadable = 0;
+    final failed = <String>[];
+    Future<void> worker() async {
+      while (goesOn && unreadable < kMostUnreadable && next < ids.length) {
+        final id = ids[next++];
+        try {
+          final raw = await adapter.fetchRaw(id);
+          if (raw != null) {
+            await adapter.mergeServer(raw);
+          } else {
+            unreadable++;
+            if (_goneOnce.add(id)) failed.add(id);
+          }
+        } catch (error, stackTrace) {
+          if (error is SyncTerminalException && error.statusCode == 403) {
+            continue;
+          }
+          failed.add(id);
+          unreadable++;
+          if (isFailureOfAll(error)) goesOn = false;
+          DebugLogger.error(
+            'note-reconcile-missing-unread',
+            scope: 'sync/reconcile',
+            error: error,
+            stackTrace: stackTrace,
+            data: {'noteId': id},
+          );
+        }
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
+    ]);
+    return [...ids.skip(next), ...failed];
   }
 
   /// Whether every probe in [reconcileValveSample] of [candidates] answers

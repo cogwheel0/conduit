@@ -81,6 +81,48 @@ fn a_chat_that_shows_no_model_offers_its_settings(cx: &mut TestAppContext) {
     assert!(asked["modelId"].is_null());
 }
 
+/// An open chat offers its settings while its models are still read, and when
+/// they can't be; a new chat waits for them.
+#[gpui_kit::test]
+fn an_open_chat_offers_its_settings_before_its_models_are_known(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon
+        .on::<methods::ModelsList>(|_| Err(conduit_daemon::protocol::error("rpc.timeout", "slow")));
+    daemon.returns::<methods::ComposerOptions>(Default::default());
+    daemon.returns::<methods::ChatSettingsGet>(
+        serde_json::from_value(serde_json::json!({
+            "entry": "editor",
+            "systemPrompt": {"key": "system", "kind": "text"}
+        }))
+        .unwrap(),
+    );
+    daemon.returns::<methods::ValvesTargets>(Default::default());
+    // Whether a model is known, and what is offered.
+    let offered = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            let known = p.composer_store.read(cx).selected_model().is_some();
+            (known, p.settings_offer.chat_settings)
+        })
+    };
+    let listing = daemon.hold::<methods::ModelsList>();
+    // No list was read yet, as after a start: the last one named a model.
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reset(cx))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let editor = (false, conduit_protocol::ChatSettingsEntry::Editor);
+    assert_eq!(offered(vcx), editor, "while they are read");
+    listing.release();
+    vcx.run_until_parked();
+    assert_eq!(offered(vcx), editor, "once they could not be");
+
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    let none = (false, conduit_protocol::ChatSettingsEntry::None);
+    assert_eq!(offered(vcx), none, "in a new chat");
+}
+
 #[gpui_kit::test]
 fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -106,7 +148,7 @@ fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestApp
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the next new chat takes the made one's settings"
     );
@@ -173,7 +215,7 @@ fn a_temporary_chats_settings_saved_after_it_was_made_reach_no_next_chat(cx: &mu
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the made chat's settings went out with the next new chat"
     );
@@ -241,7 +283,7 @@ fn chat_settings_saved_after_the_chat_was_made_land_on_no_other_draft(cx: &mut T
         pane.read_with(vcx, |p, cx| p
             .composer_store
             .read(cx)
-            .draft_params
+            .draft_params()
             .is_null()),
         "the settings went out with the next, unrelated new chat"
     );

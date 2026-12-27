@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own. `httpsOnlyCases` are those the desktop and ConduitScreens still owe (docs/parity), and only the core runs them: httpsOnly is the wire's errorType too.",
+  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own. `httpsOnlyCases` are cases like the others: httpsOnly is the wire's errorType too. Their `button` is what the card offers beside Cancel, `retry` or `useHttps`; elsewhere it is Retry, and nothing once the message is gone. The desktop and ConduitScreens don't look at it yet (docs/parity).",
   "cases": [
     {
       "name": "waits its turn",
@@ -86,17 +86,17 @@
     {
       "name": "its server takes messages at its https address only",
       "waits": {"httpsOnly": true},
-      "expected": {"title": "pending", "line": "httpsOnly"}
+      "expected": {"title": "pending", "line": "httpsOnly", "button": "useHttps"}
     },
     {
       "name": "without a connection, that is what it waits for, not https",
       "waits": {"offline": true, "httpsOnly": true},
-      "expected": {"title": "offline", "line": "offline"}
+      "expected": {"title": "offline", "line": "offline", "button": "retry"}
     },
     {
       "name": "Tailscale's refusal is said over https",
       "waits": {"alwaysRefused": "off", "httpsOnly": true},
-      "expected": {"title": "pending", "line": "tailscaleNotConnected"}
+      "expected": {"title": "pending", "line": "tailscaleNotConnected", "button": "retry"}
     }
   ]
 }

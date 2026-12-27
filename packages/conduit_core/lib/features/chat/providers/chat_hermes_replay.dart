@@ -768,3 +768,29 @@ bool usesHermesTransportForRegeneration({
   if (activeConversation == null) return isHermesModel(selectedModel);
   return isNativeHermesConversation(activeConversation);
 }
+
+/// The texts the session may store the replayed turn [replayed] with, for
+/// [hermesDesktopRewindTarget]. An edit passes both its own. Otherwise (a
+/// regenerate) the text before an edit comes from the turn's metadata,
+/// which an edit may not have cleared yet: the text shown is then tried
+/// too. A text the chat no longer shows counts only at the turn's place, so
+/// a later turn another app sent with the old text is never the one cut.
+@visibleForTesting
+({String? originalText, String? previousText}) hermesRewindCandidateTexts({
+  required ChatMessage? replayed,
+  String? originalUserContent,
+  String? previousUserContent,
+}) {
+  final stored = switch (replayed?.metadata?[kHermesStoredUserContentKey]) {
+    final String text => text,
+    _ => null,
+  };
+  return (
+    originalText: originalUserContent ?? stored,
+    previousText:
+        previousUserContent ??
+        (originalUserContent == null && stored != null
+            ? replayed?.content
+            : null),
+  );
+}

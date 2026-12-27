@@ -51,6 +51,20 @@ pub struct FileBytes {
     pub content_type: String,
 }
 
+/// Whose recording `POST /transcribe` is given: its backend alone hears it,
+/// and none hears one of a chat that names neither.
+#[derive(Clone, Copy, Debug)]
+pub enum TranscribeFor<'a> {
+    /// A chat's: `model`'s backend, or that of the model it was saved with.
+    Chat {
+        model: Option<&'a str>,
+        chat_id: Option<&'a str>,
+    },
+    /// A note's: the Open WebUI server of `account`, whose note it is; refused
+    /// once another account is in use.
+    Note { account: Option<&'a str> },
+}
+
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
@@ -412,34 +426,47 @@ impl HttpClient {
     }
 
     /// `POST /transcribe`: `wav` (16 kHz mono) as text, by `engine`
-    /// (`server`, `local`; the saved one when None) for `model`'s backend.
+    /// (`server`, `local`; the saved one when None) for the backend of whom it
+    /// is `for_`.
     /// Answers the daemon's `VoiceTranscript` JSON.
     pub async fn transcribe(
         &self,
         wav: Bytes,
         engine: Option<&str>,
-        model: Option<&str>,
+        for_: TranscribeFor<'_>,
     ) -> Result<Value, RpcError> {
         let mut url = format!("{}/transcribe", self.base);
         let mut query = vec![];
+        let mut headers = vec![];
         if let Some(engine) = engine {
             query.push(format!("engine={}", encode_component(engine)));
         }
-        if let Some(model) = model {
-            query.push(format!("model={}", encode_component(model)));
+        match for_ {
+            TranscribeFor::Chat { model, chat_id } => {
+                if let Some(model) = model {
+                    query.push(format!("model={}", encode_component(model)));
+                }
+                if let Some(chat_id) = chat_id {
+                    query.push(format!("chatId={}", encode_component(chat_id)));
+                }
+            }
+            TranscribeFor::Note { account } => {
+                query.push("note=true".into());
+                headers = named(account);
+            }
         }
         if !query.is_empty() {
             url = format!("{url}?{}", query.join("&"));
         }
-        let response = self
+        let mut request = self
             .client
             .post(url)
             .header("authorization", self.bearer())
-            .header("content-type", "audio/wav")
-            .body(wav)
-            .send()
-            .await
-            .map_err(transport)?;
+            .header("content-type", "audio/wav");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request.body(wav).send().await.map_err(transport)?;
         let status = response.status();
         let text = response.text().await.map_err(transport)?;
         if !status.is_success() {

@@ -6,7 +6,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart'
-    show CoveredDraft, coverDraft, joinDrafts, uncoverDraft;
+    show ComposerDraftStore, CoveredDraft, coverDraft, joinDrafts, uncoverDraft;
 
 /// An editor owns the rendering and serialization of mentions. The binding
 /// compares its opaque snapshots and decides which changes may be applied.
@@ -150,6 +150,7 @@ class ComposerDraftBinding {
     this.boxes,
     this.listening,
     this.onFailureOver,
+    this.storeOf,
   }) {
     boxes?._bindings.add(this);
     _observed = _controller.snapshotDraft();
@@ -190,6 +191,9 @@ class ComposerDraftBinding {
   /// What [onFailure] told last no longer holds: the draft is saved now, or
   /// the input moved on.
   final void Function()? onFailureOver;
+
+  /// The store that a draft left before there was one belongs in by now.
+  final ComposerDraftStore? Function(ComposerDraftContext draft)? storeOf;
 
   final _drafts = <_Draft>[];
   _Draft? _draft;
@@ -329,6 +333,23 @@ class ComposerDraftBinding {
       remapped: remapped,
     ));
     if (_current(next, version) && _context == next) onBound?.call();
+    saveLeft();
+  }
+
+  /// Saves what was left in other chats before there was a store, where there
+  /// is one by now. For the host to call when one opens, too: the chat on
+  /// screen need not change then.
+  void saveLeft() {
+    if (_disposed) return;
+    for (final draft in _drafts) {
+      if (draft == _draft ||
+          draft.context.store != null ||
+          draft.context.temporary ||
+          draft.content.isEmpty) {
+        continue;
+      }
+      unawaited(_write(draft));
+    }
   }
 
   Future<void> _bind(
@@ -525,6 +546,17 @@ class ComposerDraftBinding {
   }
 
   Future<void> _write(_Draft draft) async {
+    if (draft.context case final left when left.store == null) {
+      final store = left.temporary ? null : storeOf?.call(left);
+      if (store == null) return;
+      draft.context = (
+        owner: left.owner,
+        scope: left.scope,
+        chatId: left.chatId,
+        store: store,
+        temporary: false,
+      );
+    }
     final context = draft.context;
     final write = ++_writes;
     draft.queued = draft.content;

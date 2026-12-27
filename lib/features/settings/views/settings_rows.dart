@@ -670,6 +670,7 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final item = widget.item;
     final secure = item.kind == NativeSheetItemKind.secureTextField;
@@ -765,15 +766,19 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
                 ? TextInputAction.newline
                 : TextInputAction.done,
             suffixIcon: secure
-                ? GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _obscured = !_obscured),
-                    child: Icon(
-                      _obscured
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off,
-                      color: theme.iconSecondary,
-                      size: IconSize.medium,
+                ? Semantics(
+                    button: true,
+                    label: _obscured ? l10n.showPassword : l10n.hidePassword,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _obscured = !_obscured),
+                      child: Icon(
+                        _obscured
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off,
+                        color: theme.iconSecondary,
+                        size: IconSize.medium,
+                      ),
                     ),
                   )
                 : null,

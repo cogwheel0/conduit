@@ -563,7 +563,7 @@ void main() {
         final spec = (await models.list()).models.firstWhere(
           (m) => m.name == 'Quick Notes',
         );
-        final speech = await SpeechService.speechForModel(
+        final speech = await speechOfModelId(
           runtime.container,
           spec.id,
         );

@@ -611,6 +611,8 @@ class SheetCloseButton extends StatelessWidget {
   Widget _button(BuildContext context) {
     final theme = context.conduitTheme;
     final iconColor = color ?? theme.textSecondary;
+    final name =
+        tooltip ?? MaterialLocalizations.of(context).closeButtonTooltip;
     final icon = Icon(
       Platform.isIOS ? CupertinoIcons.xmark : Icons.close,
       size: iconSize,
@@ -621,7 +623,7 @@ class SheetCloseButton extends StatelessWidget {
       return SizedBox.square(
         dimension: buttonSize,
         child: IconButton(
-          tooltip: tooltip,
+          tooltip: name,
           onPressed: onPressed,
           icon: icon,
           padding: EdgeInsets.zero,
@@ -651,8 +653,7 @@ class SheetCloseButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(buttonSize),
       useSmoothRectangleBorder: false,
       sfSymbol: SFSymbol('xmark', size: iconSize, color: iconColor),
-      semanticLabel:
-          tooltip ?? MaterialLocalizations.of(context).closeButtonTooltip,
+      semanticLabel: name,
     );
     if (tooltip == null) {
       return button;

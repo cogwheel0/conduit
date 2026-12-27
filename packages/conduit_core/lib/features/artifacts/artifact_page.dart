@@ -498,7 +498,7 @@ ArtifactPage artifactPage(
   required String notSaved,
   ArtifactBridge? bridge,
 }) {
-  final folder = _under(server, path);
+  final folder = webClientAddress(server, path);
   final loadsOtherSites =
       closed && htmlPageLoadsOtherSites(html, folder: folder);
   return ArtifactPage(
@@ -535,10 +535,11 @@ ArtifactPage artifactPage(
 /// Artifact [id] in the web client of [server], which asks for a sign-in: the
 /// one address to open elsewhere or to share.
 Uri artifactWebAddress(Uri server, String id) =>
-    _under(server, '/artifacts/$id');
+    webClientAddress(server, '/artifacts/$id');
 
-/// [path] on [server], which can be under a path of its own.
-Uri _under(Uri server, String path) => Uri(
+/// [path] on [server], which can be under a path of its own, with nothing else
+/// of the saved address.
+Uri webClientAddress(Uri server, String path) => Uri(
   scheme: server.scheme,
   host: server.host,
   port: server.hasPort ? server.port : null,

@@ -41,6 +41,62 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('a native glass button already on screen takes its new name', (
+    tester,
+  ) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
+    PlatformUiCapabilities.debugNativeIOS26Override = true;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var made = 0;
+    String? name;
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        null,
+      ),
+    );
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method != 'create') return null;
+      made++;
+      final arguments = call.arguments as Map;
+      name =
+          (const StandardMessageCodec().decodeMessage(
+                ByteData.sublistView(arguments['params'] as Uint8List),
+              ) as Map)['semanticLabel']
+              as String?;
+      final button = MethodChannel('CupertinoNativeButton_${arguments['id']}');
+      addTearDown(() => messenger.setMockMethodCallHandler(button, null));
+      messenger.setMockMethodCallHandler(button, (call) async {
+        if (call.method == 'setSemanticLabel') {
+          name = (call.arguments as Map)['label'] as String?;
+        }
+        return null;
+      });
+      return null;
+    });
+
+    for (final label in ['Scroll to Bottom', 'Nach unten scrollen', null]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: NativeGlassIconButton(
+              onPressed: () {},
+              symbol: const SFSymbol('chevron.down'),
+              dimension: 44,
+              semanticLabel: label,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(name, label);
+    }
+    expect(made, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   // The native button holds a title sent with a width until it has that
   // width, or 0.3 s; a later title sent without one is shown at once.
   testWidgets(

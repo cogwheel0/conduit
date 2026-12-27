@@ -1,0 +1,245 @@
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../auth/views/support/in_memory_http.dart';
+
+class _NoSpeech extends TextToSpeechController {
+  @override
+  TextToSpeechState build() => const TextToSpeechState();
+}
+
+class _Storage extends Mock implements OptimizedStorageService {}
+
+/// The card of a message whose server takes messages at https only.
+void main() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+
+  Future<void> pumpCard(
+    WidgetTester tester,
+    ServerConfig server,
+    OptimizedStorageService storage,
+  ) async {
+    final message = ChatMessage(
+      id: 'waiting',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime(2024),
+      isStreaming: true,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          textToSpeechControllerProvider.overrideWith(_NoSpeech.new),
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          activeServerProvider.overrideWith((_) async => server),
+          queuedCompletionInfoForMessageProvider('waiting').overrideWith(
+            (ref) => Stream<QueuedCompletionInfo?>.value(
+              const QueuedCompletionInfo(
+                databaseOwner: Object(),
+                seq: 42,
+                chatId: 'chat-1',
+                scopedChatId: 'chat-1',
+                assistantMessageId: 'waiting',
+                phase: QueuedCompletionPhase.pending,
+                isOffline: false,
+                lastError: kHttpsOnlyError,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.conduit),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AssistantMessageWidget(
+              message: message,
+              isStreaming: true,
+              showFollowUps: false,
+              animateOnMount: false,
+              onCopy: () {},
+              onRegenerate: () {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('it offers Use https in place of Retry, and says why the '
+      'address stayed', (tester) async {
+    const server = ServerConfig(
+      id: 'account-1',
+      name: 'Harbour',
+      url: 'http://chat.example',
+    );
+    final storage = _Storage();
+    when(() => storage.endpointSelection).thenReturn(const {});
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    var asked = 0;
+    when(storage.getOpenWebUiRegistryStrict).thenAnswer((_) async {
+      asked++;
+      // The account's server is gone from the saved ones.
+      return OpenWebUiRegistry.empty.mergeServerConfigs([
+        server.copyWith(url: 'http://other.example'),
+      ]);
+    });
+    await pumpCard(tester, server, storage);
+
+    expect(find.text(l10n.serverTakesHttpsOnly), findsOne);
+    expect(find.text(l10n.retry), findsNothing);
+    expect(find.text(l10n.cancel), findsOne);
+
+    await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    check(asked).isGreaterThan(0);
+    expect(find.text(l10n.errorMessage), findsOne);
+    // It can be tried again.
+    expect(find.text(l10n.serverHttpsOfferAccept), findsOne);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final (what, server) in [
+    ('address saved beside it', _server),
+    ('headers', _server.copyWith(customHeaders: const {'X-Gate': 'synthetic'})),
+    (
+      'client certificate',
+      _server.copyWith(
+        mtlsCertificateChainPem: '-----BEGIN CERTIFICATE-----',
+        mtlsPrivateKeyPem: '-----BEGIN PRIVATE KEY-----',
+      ),
+    ),
+  ]) {
+    final beside = what == 'address saved beside it';
+    testWidgets(
+      beside
+          ? 'the https address on another port saved beside it is used '
+                'without asking http'
+          : "with the server's $what, a port that http names is asked about "
+                'before anything goes there',
+      (tester) async {
+        final network = _OtherPort();
+        final before = HttpOverrides.current;
+        HttpOverrides.global = network;
+        addTearDown(() => HttpOverrides.global = before);
+        final storage = _Storage();
+        when(() => storage.endpointSelection).thenReturn(const {});
+        when(() => storage.sessionRevocationRevision).thenReturn(0);
+        when(storage.getReviewerMode).thenAnswer((_) async => false);
+        when(storage.getEffectiveActiveServerId)
+            .thenAnswer((_) async => server.id);
+        final one = OpenWebUiRegistry.empty.mergeServerConfigs([server]);
+        final saved = one.servers.single;
+        final registry = OpenWebUiRegistry(
+          accounts: one.accounts,
+          servers: [
+            OpenWebUiServer(
+              id: saved.id,
+              name: saved.name,
+              endpoints: [
+                ...saved.endpoints,
+                if (beside)
+                  OpenWebUiEndpoint(
+                    id: 'far',
+                    url: 'https://chat.example:8443',
+                  ),
+              ],
+            ),
+          ],
+        );
+        when(storage.getOpenWebUiRegistryStrict)
+            .thenAnswer((_) async => registry);
+        await pumpCard(tester, server, storage);
+        Future<void> tap(String text) async {
+          await tester.tap(find.text(text).last);
+          for (var i = 0; i < 10; i++) {
+            // Closing an answer unread ends outside of fake time.
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        final question = find.text(
+          l10n.accountsAddressConfirmMessage('chat.example:8443'),
+        );
+        await tap(l10n.serverHttpsOfferAccept);
+        if (beside) {
+          expect(question, findsNothing);
+          check(network.asked.toSet())
+              .deepEquals({('chat.example:8443', false)});
+          await tester.pump(const Duration(seconds: 10));
+          return;
+        }
+        expect(question, findsOne);
+        check(network.asked).deepEquals([('chat.example:8080', false)]);
+        check(network.certificates).equals(0);
+
+        await tap(l10n.cancel);
+        expect(question, findsNothing);
+        check(network.asked).length.equals(1);
+        check(network.certificates).equals(0);
+
+        if (what != 'headers') return;
+        // A yes to a server that is no Open WebUI: it says so.
+        await tap(l10n.serverHttpsOfferAccept);
+        await tap(l10n.accountsAddressConfirmAction);
+        check(network.asked.last).equals(('chat.example:8443', true));
+        expect(find.text(l10n.serverNotOpenWebUI), findsOne);
+        await tester.pump(const Duration(seconds: 10));
+      },
+    );
+  }
+}
+
+const _server = ServerConfig(
+  id: 'account-1',
+  name: 'Harbour',
+  url: 'http://chat.example:8080',
+);
+
+/// Sends http on to https at another port, where something else answers.
+final class _OtherPort extends InMemoryHttp {
+  /// Where each request went, and whether the server's header was in it.
+  final asked = <(String, bool)>[];
+
+  /// The clients made with a client certificate to show.
+  var certificates = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    if (context != null) certificates++;
+    return super.createHttpClient(context);
+  }
+
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
+    asked.add((url.authority, headers.value('X-Gate') != null));
+    return (status: 404, type: 'text/plain', body: 'Not Found');
+  }
+
+  @override
+  String? redirectOf(Uri url) =>
+      url.isScheme('http') ? 'https://chat.example:8443${url.path}' : null;
+}

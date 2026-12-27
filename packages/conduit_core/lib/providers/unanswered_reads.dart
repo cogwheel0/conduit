@@ -1,14 +1,10 @@
 import 'dart:async';
-import 'dart:io' show IOException;
 
 import 'package:clock/clock.dart' show clock;
-import 'package:dio/dio.dart';
-import 'package:riverpod/misc.dart' show ProviderBase, ProviderException;
+import 'package:riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/error/api_error.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
-import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 
 typedef _Read = ({ProviderContainer container, ProviderBase<Object?> provider});
@@ -84,7 +80,7 @@ final class UnansweredReads extends ProviderObserver {
       (container: context.container, provider: context.provider);
 
   void _failed(_Read read, Object error) {
-    if (_unansweredBy(error) case (:final asked)) {
+    if (unansweredBy(error) case (:final asked)) {
       _unanswered[read] = asked;
     } else {
       _unanswered.remove(read);
@@ -128,38 +124,4 @@ bool _isAt(Uri server, Uri asked) {
   return ConnectivityService.originKey(asked) ==
           ConnectivityService.originKey(server) &&
       '${asked.path}/'.startsWith('$path/');
-}
-
-/// The address that gave [error]'s request no answer, null inside where it
-/// isn't known; null for any other error. A proxy that says it can't reach
-/// the server behind it answers for itself alone.
-({Uri? asked})? _unansweredBy(Object error) {
-  if (error is ProviderException) return _unansweredBy(error.exception);
-  if (tailscaleRefusalIn(error) != null) return null;
-  switch (error) {
-    case DioException(:final type, :final response, :final requestOptions):
-      final cause = error.error;
-      final unanswered = switch (type) {
-        DioExceptionType.connectionError ||
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.sendTimeout ||
-        DioExceptionType.receiveTimeout => true,
-        // A connection cut off half way.
-        DioExceptionType.unknown when response == null =>
-          cause is IOException ||
-              cause is ApiError && _unansweredBy(cause) != null,
-        _ => const {502, 503, 504}.contains(response?.statusCode),
-      };
-      // The server's saved address, also where that sends on to HTTPS.
-      return unanswered
-          ? (asked: sameOriginRedirectStart(requestOptions))
-          : null;
-    case ApiError(:final DioException originalError):
-      return _unansweredBy(originalError);
-    case ApiError(type: ApiErrorType.network || ApiErrorType.timeout) ||
-        ApiError(statusCode: 502 || 503 || 504):
-      return (asked: null);
-    default:
-      return null;
-  }
 }

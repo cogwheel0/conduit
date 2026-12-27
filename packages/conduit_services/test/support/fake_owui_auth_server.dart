@@ -9,6 +9,8 @@ import 'fake_owui_envelope_routes.dart';
 import 'fake_owui_note_routes.dart';
 
 part 'fake_owui_chats.dart';
+part 'fake_owui_held_answers.dart';
+part 'fake_owui_sessions.dart';
 
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
@@ -35,6 +37,8 @@ final class FakeOwuiAuthServer {
   _Sessions _sessions = _Sessions();
   Map<String, String> get _tokens => _sessions.tokens;
   final Map<String, String> _challenges = <String, String>{};
+
+  final sessionRoutes = FakeOwuiSessionRoutes();
 
   /// What this listener has issued (sessions and challenges).
   var _issued = 0;
@@ -78,6 +82,9 @@ final class FakeOwuiAuthServer {
 
   /// While set, a read of `/api/config` waits for it.
   Completer<void>? holdConfig;
+
+  /// While set, a read of the account's machines waits for it.
+  Completer<void>? holdMachines;
 
   /// While set, a read of the user's permissions waits for it;
   /// [permissionsAsked] completes as one reaches it.
@@ -268,6 +275,8 @@ final class FakeOwuiAuthServer {
     if (models != null && !models.isCompleted) models.complete();
     final config = holdConfig;
     if (config != null && !config.isCompleted) config.complete();
+    final machines = holdMachines;
+    if (machines != null && !machines.isCompleted) machines.complete();
     final permissionsHold = holdPermissions;
     if (permissionsHold != null && !permissionsHold.isCompleted) {
       permissionsHold.complete();
@@ -372,6 +381,7 @@ final class FakeOwuiAuthServer {
     if (path == '/api/version') {
       return json(<String, dynamic>{'version': version});
     }
+    if (path == '/api/v1/machines/') await holdMachines?.future;
     if (path == '/api/config') {
       await holdConfig?.future;
       return json(<String, dynamic>{
@@ -436,7 +446,9 @@ final class FakeOwuiAuthServer {
           'expires_in': 300,
         });
       }
-      final token = _issue('fake-token');
+      final token = sessionRoutes.enabled
+          ? sessionRoutes._signIn(this, email)
+          : _issue('fake-token');
       _tokens[token] = email;
       lastIssued = token;
       return json(<String, dynamic>{
@@ -485,6 +497,14 @@ final class FakeOwuiAuthServer {
         ? bearer.substring(7)
         : null;
     final email = token == null ? null : _tokens[token];
+    if (sessionRoutes.enabled &&
+        request.method == 'POST' &&
+        path.startsWith('/api/v1/auths/sessions')) {
+      final body =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      final answer = sessionRoutes._answer(this, path, email: email, body: body);
+      return json(answer ?? {'detail': 'Invalid refresh token.'}, answer == null ? 401 : 200);
+    }
     if (email == null) {
       await request.drain<void>();
       // `utils/auth.py`: no token, or one it no longer takes.

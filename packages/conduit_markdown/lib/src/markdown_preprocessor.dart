@@ -1,5 +1,6 @@
 import 'package:html_unescape/html_unescape.dart';
 
+import 'next_in_text.dart';
 import 'semantic_details.dart';
 
 /// Content preprocessing, sanitization, and transformation for Markdown.
@@ -855,6 +856,42 @@ class ConduitMarkdownPreprocessor {
     return input.replaceAll(_emoji, '');
   }
 
+  /// [input] with every link and image, `[text](address)` or `[text][label]`,
+  /// as its text. As a pattern this ran to the end of the text at each `[`
+  /// that nothing closes.
+  static String _linksAsTheirText(String input) {
+    final opening = NextInText(input, '[');
+    final bracket = NextInText(input, ']');
+    final parenthesis = NextInText(input, ')');
+    final buffer = StringBuffer();
+    var copied = 0;
+    var open = opening.from(0);
+    while (open < input.length) {
+      final textEnd = bracket.from(open + 1);
+      final target = textEnd + 1;
+      if (target >= input.length) break;
+      final close = switch (input[target]) {
+        '(' => parenthesis.from(target + 1),
+        '[' => bracket.from(target + 1),
+        _ => input.length,
+      };
+      final emptyAddress = input[target] == '(' && close == target + 1;
+      if (close == input.length || emptyAddress) {
+        open = opening.from(open + 1);
+        continue;
+      }
+      final isImage = open > copied && input[open - 1] == '!';
+      buffer
+        ..write(input.substring(copied, isImage ? open - 1 : open))
+        ..write(input.substring(open + 1, textEnd));
+      copied = close + 1;
+      open = opening.from(copied);
+    }
+    if (copied == 0) return input;
+    buffer.write(input.substring(copied));
+    return buffer.toString();
+  }
+
   static String _openWebUiRemoveFormattings(String input) {
     return input
         .replaceAll(_codeBlock, '')
@@ -867,10 +904,7 @@ class ConduitMarkdownPreprocessor {
         })
         .replaceAllMapped(_strikethrough, (m) => m[1] ?? '')
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '')
-        .replaceAllMapped(
-          RegExp(r'!?\[([^\]]*)\](?:\([^)]+\)|\[[^\]]*\])'),
-          (m) => m[1] ?? '',
-        )
+        .transform(_linksAsTheirText)
         .replaceAll(RegExp(r'^\[[^\]]+\]:\s*.*$', multiLine: true), '')
         .replaceAll(_heading, '')
         .replaceAll(_listMarker, '')

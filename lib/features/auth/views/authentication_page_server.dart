@@ -113,6 +113,20 @@ extension _SignInServer on _AuthenticationPageState {
     }
   }
 
+  Future<void> _keepServerSettings(BackendConfig settings, String id) async {
+    try {
+      await ref
+          .read(backendConfigProvider.notifier)
+          .cacheBeforeSignIn(settings, id);
+    } catch (error) {
+      DebugLogger.warning(
+        'sign-in-server-config-not-kept',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   Future<void> _saveServerConfig(ServerConfig config) async {
     // Saved for an added account, the server is that addition's. Left while
     // the save is slow -- Back is then only Back, with the account it was
@@ -137,19 +151,8 @@ extension _SignInServer on _AuthenticationPageState {
       // The config was already verified for this server before sign-in. Keep it
       // associated with the newly active server so capability warnings and
       // transport options do not wait for another fetch after authentication.
-      // Only a head start: the sign-in goes on without it.
-      try {
-        await ref.read(backendConfigProvider.future);
-        await ref
-            .read(backendConfigProvider.notifier)
-            .cacheForServer(backendConfig, config.id);
-      } catch (error) {
-        DebugLogger.warning(
-          'sign-in-server-config-not-kept',
-          scope: 'auth/page',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      }
+      // Only a head start: the sign-in neither needs it nor waits for it.
+      unawaited(_keepServerSettings(backendConfig, config.id));
     }
 
     // Browser sign-in chosen for the server being added: saved on it now that

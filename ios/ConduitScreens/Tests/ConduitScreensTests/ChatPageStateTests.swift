@@ -404,7 +404,7 @@ final class ChatComposerRulesTests: XCTestCase {
       (.directChatOtherModel, .unsupported, ["reason": "directChatOtherModel"],
         polish.chatStaysOnDeviceNeedsDirectModel, false),
       (.modelCannotAnswer, .unsupported, ["reason": "modelCannotAnswer"], polish.chatModelCannotAnswer, false),
-      (.modelsUnread, .serverError, ["reason": "modelsUnread"], polish.errorMessage, false),
+      (.modelsUnread, .serverError, ["reason": "modelsUnread"], polish.unableToLoadModels, false),
       (.modelGone, .notFound, ["model": "retired"], polish.chatBackendModelUnavailable, false),
     ]
     XCTAssertEqual(cases.map(\.0), BackendRefusal.allCases)

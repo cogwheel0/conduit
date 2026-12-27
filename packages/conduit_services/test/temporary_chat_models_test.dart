@@ -301,6 +301,34 @@ void main() {
     }
   }
 
+  test('read by the id it had, a temporary chat is the one that took its '
+      'place, and one that is gone is nothing: no server is asked', () async {
+    final asked = <String>[];
+    owui.onRequest = asked.add;
+    addTearDown(() => owui.onRequest = null);
+    List<String> askedByLocalId() => [
+      for (final request in asked)
+        if (Uri.decodeComponent(request).contains('chats/local:')) request,
+    ];
+    final first = await begunWith(_By.direct);
+    final sent = await ask(_By.openWebUi, 'Egrets?', first);
+    check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+    await turns.settled(sent.chatId);
+    final read = await chats.get(first);
+    check(read?.summary.id).equals(sent.chatId);
+    check(read!.temporary).isTrue();
+
+    await chats.delete(sent.chatId);
+    check(await chats.get(first)).isNull();
+    check(await chats.get(sent.chatId)).isNull();
+    check(askedByLocalId()).isEmpty();
+
+    final kept = await begunWith(_By.direct);
+    final saved = (await turns.saveTemporary(kept)).chatId;
+    check((await chats.get(kept))?.summary.id).equals(saved);
+    check(askedByLocalId()).isEmpty();
+  });
+
   test('a yes counts for the chat as it was asked about', () async {
     final chatId = await begunWith(_By.direct);
     SendTurn turn(String text, [String? agreement]) => SendTurn(
@@ -840,6 +868,13 @@ void main() {
       ..holdSpeech = true;
     final chatId = await begunWith(_By.direct);
     final moved = remapWaits[chatId] = Completer<String>();
+    // What is read aloud goes on while it is asked, and stops for the call.
+    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    await check(
+      calls.start(CallStart(chatId: chatId, model: models[_By.openWebUi])),
+    ).throws<RpcError>();
+    check(window.speechStops).equals(0);
     await calls.start(
       CallStart(
         chatId: chatId,
@@ -847,6 +882,8 @@ void main() {
         earlierMessages: await yesFor(chatId),
       ),
     );
+    check(window.speechStops).equals(1);
+    window.spoken.clear();
     await window.reaches(() => window.listens.isNotEmpty);
     check(window.listens).length.equals(1);
     final next = await moved.future;
@@ -857,6 +894,37 @@ void main() {
     check(_wordsOf(owui.chats.completions.last['messages']))
         .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
     await calls.end();
+  });
+
+  test('a comparison is offered the server\'s own models, and refused by the '
+      'name of any other', () async {
+    final listed = (await ModelsService(runtime.container).list()).models;
+    check([
+      for (final model in listed)
+        if (model.comparable) model.id,
+    ]).deepEquals([models[_By.openWebUi]!]);
+
+    final own = models[_By.openWebUi]!;
+    for (final others in [
+      [models[_By.direct]!],
+      [models[_By.apple]!, 'hermes:agent:gone'],
+      ['sloe-model'],
+    ]) {
+      final before = asked();
+      for (final compared in [
+        [own, ...others],
+        [...others, own],
+      ]) {
+        await check(
+          turns.send(SendTurn(text: 'Which rope?', compareModels: compared)),
+        ).throws<RpcError>(
+          (it) => it.has((e) => e.args, 'args')
+            ..['reason'].equals('modelUnavailable')
+            ..['models'].equals(jsonEncode(others)),
+        );
+      }
+      check(asked()).deepEquals(before);
+    }
   });
 }
 

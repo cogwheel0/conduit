@@ -1268,7 +1268,7 @@ async fn hidden_model_reopened(chat: &str, cx: &mut AsyncApp) -> bool {
         };
         let composer = pane.read(cx).composer_store.read(cx);
         composer.models.as_ref().is_some_and(|list| {
-            picker_rows(list, "", true, "Agents")
+            picker_rows(list, "", true, "Agents", &crate::l10n::L10n::new("en"))
                 .iter()
                 .any(|r| matches!(r, PickerRow::Model(m) if m.id == HIDDEN_MODEL))
         })

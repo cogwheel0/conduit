@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/sync/kept_replies.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'fake_open_webui_server.dart';
@@ -109,6 +110,9 @@ class FakeSyncApiClient implements SyncApiClient {
       server.getChatList(page: page, includePinned: true, includeFolders: true),
     );
   }
+
+  @override
+  bool pagesChatsAsKnown = true;
 
   @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) async {
@@ -352,7 +356,19 @@ class FakeSyncApiClient implements SyncApiClient {
   Future<void> deleteChatMessages(
     String chatId,
     List<String> messageIds,
-  ) async {
+  ) => deleteKeepingReplies(
+    messageIds,
+    read: () => getChatRaw(chatId),
+    write: (chat) => updateChat(chatId, chat),
+    delete: (id) => deleteEach(chatId, [id]),
+    // One that doesn't keep them doesn't say its version either.
+    keepsMessages: () async =>
+        await keepsAnswersLeftOut(again: true) ? true : null,
+    mergesFields: mergesMessageFields,
+  );
+
+  /// The server's own delete of each of [messageIds].
+  Future<void> deleteEach(String chatId, List<String> messageIds) async {
     for (final messageId in messageIds) {
       await Future<void>.delayed(Duration.zero);
       _maybeThrow(chatId);

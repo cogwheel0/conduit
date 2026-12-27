@@ -8,7 +8,10 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider;
+import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart'
+    show TtsManager;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show
         ChatDraftQueue,
@@ -231,6 +234,24 @@ void main() {
       expect(turns.temporary.contains(made!), isTrue);
     },
   );
+
+  test('a call whose service does not speak is said here, not by the server '
+      'an answer was read aloud with before', () async {
+    final settings = runtime.container.read(appSettingsProvider.notifier);
+    await settings.setTtsEngine(TtsEngine.server);
+    addTearDown(() => settings.setTtsEngine(TtsEngine.device));
+    final another = _AnotherServer();
+    TtsManager.instance.setServerSpeech(another);
+    addTearDown(() => TtsManager.instance.setServerSpeech(null));
+
+    await calls.start(CallStart(model: model));
+    await window.until(() => window.listens.isNotEmpty);
+    window.say(window.listens.single.listen, 'is the soil warm yet');
+    await window.until(
+      () => window.spoken.isNotEmpty || another.given.isNotEmpty,
+    );
+    expect(another.given, isEmpty);
+  });
 
   /// Every send's turn starts, in order, each with its own answer, and the
   /// chat is left with nothing running once they are done. (The scope then
@@ -927,6 +948,20 @@ void main() {
     });
   }
 
+  test('a call ended while it stops a reading does not start', () async {
+    window.holdSpeech = true;
+    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    late final Future<CallState> ending;
+    window.onSpeechStop = () => ending = calls.end();
+    final started = await calls.start(CallStart(model: model));
+    expect(started.phase, CallPhase.ended);
+    expect((await ending).phase, CallPhase.ended);
+    await pumpEventQueue();
+    expect(window.commands, isEmpty);
+    expect(calls.get().phase, CallPhase.ended);
+  });
+
   test('a second call is refused while one is on', () async {
     await calls.start(CallStart(model: model));
     await window.until(() => window.listens.isNotEmpty);
@@ -941,4 +976,36 @@ void main() {
       ),
     );
   });
+}
+
+/// The server of another chat, and what it was given to say.
+final class _AnotherServer implements ServerSpeechProvider {
+  final given = <String>[];
+
+  @override
+  ServerSpeechSource get source => ServerSpeechSource.openWebUi;
+  @override
+  bool get canTranscribe => true;
+  @override
+  bool get canSynthesize => true;
+  @override
+  bool get offersVoiceChoice => false;
+
+  @override
+  Future<String> transcribe(
+    Uint8List audio, {
+    required String fileName,
+    required String mimeType,
+    String? language,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<SynthesizedSpeech> synthesize(
+    String text, {
+    String? preferredVoice,
+    double? speed,
+  }) async {
+    given.add(text);
+    return (bytes: Uint8List(3), mimeType: 'audio/mpeg');
+  }
 }

@@ -5,6 +5,7 @@ import 'package:conduit/features/auth/services/proxy_sign_in_again.dart';
 import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/chat/widgets/live_connection_button.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart'
@@ -493,20 +494,32 @@ void main() {
     );
   });
 
-  testWidgets('a renewal that fails once another account is in use says '
-      'nothing there', (tester) async {
-    final container = await openChat(tester);
-    var asked = 0;
-    final failure = await renewProxySignIn(
-      container,
-      _server,
-      const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
-      AppLocalizations.of(NavigationService.context!)!,
-      inUse: () => asked++ == 0,
-    );
-    expect(failure, isNull);
-    expect(asked, 2);
-  });
+  // The host's own guard speaks of the session its window was opened for,
+  // which a renewal can have replaced itself: a failure after that is said.
+  for (final other in [false, true]) {
+    test('a renewal that fails says so '
+        '${other ? 'nowhere once another account is in use' : 'though the '
+            'session is another by now'}', () async {
+      final container = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith(
+            (ref) async => other ? _other : _server,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(activeServerProvider.future);
+      var asked = 0;
+      final failure = await renewProxySignIn(
+        container,
+        _server,
+        const ProxyAuthResult.success(cookies: {'proxy_session': 'signed'}),
+        AppLocalizationsEn(),
+        inUse: () => asked++ == 0,
+      );
+      expect(failure, other ? isNull : isNotNull);
+    });
+  }
 
   test('said in Flutter only where its chat page is the one shown', () {
     for (final native in [false, true]) {

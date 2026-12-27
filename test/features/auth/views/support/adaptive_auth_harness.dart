@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/features/direct_connections/providers/apple_pcc_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 
 class AdaptiveAuthHarness {
   AdaptiveAuthHarness({
@@ -71,9 +72,10 @@ class AdaptiveAuthHarness {
     this.chosenBrowserSignIn,
     this.authState,
     this.activeServer,
+    this.noServerInUse = false,
     this.savedAccounts = const [],
     this.libreChatAccounts = const [],
-    this.serverSettingsKept = true,
+    this.saveServerSettings,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
       await savedSignInHeld?.future;
@@ -102,11 +104,10 @@ class AdaptiveAuthHarness {
     when(
       () => _storage.sweepOrphanBrowserSignInSessions(),
     ).thenAnswer((_) async => const []);
-    if (savedServersError case final error?) {
-      when(
-        () => _storage.getOpenWebUiRegistryStrict(),
-      ).thenAnswer((_) async => throw error);
-    }
+    when(() => _storage.getOpenWebUiRegistryStrict()).thenAnswer((_) async {
+      if (savedServersError case final error?) throw error;
+      return OpenWebUiRegistry.empty;
+    });
     if (authActions != null) {
       // A sign-in attempt first saves the server it was opened for.
       registerFallbackValue(server);
@@ -123,9 +124,8 @@ class AdaptiveAuthHarness {
       registerFallbackValue(const BackendConfig());
       when(() => _storage.getLocalBackendConfig())
           .thenAnswer((_) async => null);
-      when(() => _storage.saveLocalBackendConfig(any())).thenAnswer((_) async {
-        if (!serverSettingsKept) throw StateError('nothing can be saved');
-      });
+      when(() => _storage.saveLocalBackendConfig(any()))
+          .thenAnswer((_) async => saveServerSettings?.call());
       when(() => _storage.saveLocalTransportOptions(any()))
           .thenAnswer((_) async {});
     }
@@ -133,8 +133,8 @@ class AdaptiveAuthHarness {
 
   final ServerConfig server;
 
-  /// Whether what the server offers can be saved as a sign-in begins.
-  final bool serverSettingsKept;
+  /// How saving what the server offers goes, as a sign-in begins; null: well.
+  final Future<void> Function()? saveServerSettings;
   final TargetPlatform platform;
   final BackendConfig? backendConfig;
   final bool disableAnimations;
@@ -217,6 +217,9 @@ class AdaptiveAuthHarness {
 
   /// The account in use, when it is not the one [server] adds.
   final ServerConfig? activeServer;
+
+  /// Whether no Open WebUI account is in use, as while LibreChat has the chats.
+  final bool noServerInUse;
 
   /// The saved Open WebUI accounts, the one in use among them.
   final List<ServerConfig> savedAccounts;
@@ -428,7 +431,9 @@ class AdaptiveAuthHarness {
           ),
         activeServerProvider.overrideWith((_) async {
           await activeServerHeld?.future;
-          return _switchedTo ?? activeServer ?? server;
+          return _switchedTo ??
+              activeServer ??
+              (noServerInUse ? null : server);
         }),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
@@ -468,7 +473,7 @@ class AdaptiveAuthHarness {
     when(
       () => api.httpsOfPassword(ldap: true),
     ).thenAnswer((_) => httpsOfLdap);
-    when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
+    when(() => api.serverConfig).thenAnswer((_) => _switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
       return serverSays;
@@ -561,7 +566,7 @@ final class _AddingAccountFrom extends AccountAdditionOrigin {
   final String accountId;
 
   @override
-  String? build() => accountId;
+  PrimaryAccountRef? build() => PrimaryAccountRef.openWebUi(accountId);
 }
 
 PlatformPccStatus _unavailableAppleStatus() => PlatformPccStatus(

@@ -10,7 +10,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show SharedChatLink;
+    show ChatLink;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +25,7 @@ class _Selection extends ConversationSelection {
   final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) async {
+  Future<SharedLinkOpening> selectLink(ChatLink link) async {
     asked.add('${link.url}');
     return openings.removeAt(0);
   }
@@ -38,7 +38,7 @@ class _Slow extends _Selection {
   final answer = Completer<SharedLinkOpening>();
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) => answer.future;
+  Future<SharedLinkOpening> selectLink(ChatLink link) => answer.future;
 
   @override
   void cancelShared() {
@@ -47,20 +47,26 @@ class _Slow extends _Selection {
 }
 
 const _link = 'https://home.example.invalid/s/share-1';
+const _own = 'https://home.example.invalid/c/chat-1';
 
 void main() {
   final l10n = AppLocalizationsEn();
   late _Selection selection;
   late BuildContext page;
 
-  Future<bool> open(WidgetTester tester, List<SharedLinkOpening> openings) =>
+  /// Null while it asks something.
+  Future<bool?> open(
+    WidgetTester tester,
+    List<SharedLinkOpening> openings, {
+    String link = _link,
+  }) =>
       _pump(tester, selection = _Selection(openings), (context) {
         page = context;
       }).then((_) async {
-        late bool handled;
-        openTappedSharedLink(
+        bool? handled;
+        openTappedChatLink(
           page,
-          _link,
+          link,
           scope: 'test',
         ).then((value) => handled = value);
         await tester.pump();
@@ -72,7 +78,7 @@ void main() {
       'left to the caller', (tester) async {
     expect(await open(tester, [SharedLinkOpening.noAccount]), isFalse);
     expect(
-      await openTappedSharedLink(
+      await openTappedChatLink(
         page,
         'https://home.example.invalid/channels/c1',
         scope: 'test',
@@ -82,19 +88,34 @@ void main() {
     expect(selection.asked, [_link]);
   });
 
-  for (final (opening, words) in [
-    (SharedLinkOpening.unavailable, l10n.sharedLinkUnavailable),
+  for (final (link, opening, words) in [
+    (_own, SharedLinkOpening.unavailable, l10n.chatLinkUnavailable),
     (
+      _own,
+      SharedLinkOpening.offline,
+      l10n.chatLinkNotOnDevice('home.example.invalid'),
+    ),
+    (_own, SharedLinkOpening.otherAccount, l10n.chatLinkOtherAccountTitle),
+    (_link, SharedLinkOpening.otherAccount, l10n.sharedLinkOtherAccountTitle),
+    (_link, SharedLinkOpening.unavailable, l10n.sharedLinkUnavailable),
+    (
+      _link,
       SharedLinkOpening.signedOut,
       l10n.answerErrorSignedOut('home.example.invalid'),
     ),
     (
+      _link,
       SharedLinkOpening.offline,
       l10n.answerErrorUnreachable('home.example.invalid'),
     ),
   ]) {
-    testWidgets('says why it does not open: ${opening.name}', (tester) async {
-      expect(await open(tester, [opening]), isTrue);
+    testWidgets('says why it does not open: ${opening.name} $link', (
+      tester,
+    ) async {
+      expect(
+        await open(tester, [opening], link: link),
+        opening == SharedLinkOpening.otherAccount ? isNull : isTrue,
+      );
       expect(find.text(words), findsOneWidget);
     });
   }
@@ -122,7 +143,7 @@ void main() {
       final slow = _Slow();
       await _pump(tester, slow, (context) => tapped = context, router: router);
       await tester.pumpAndSettle();
-      final opening = openTappedSharedLink(tapped, _link, scope: 'test');
+      final opening = openTappedChatLink(tapped, _link, scope: 'test');
       if (meanwhile != null) {
         pushed ? unawaited(router.push(meanwhile)) : router.go(meanwhile);
         await tester.pumpAndSettle();

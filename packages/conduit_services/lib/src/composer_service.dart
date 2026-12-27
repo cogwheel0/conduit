@@ -239,10 +239,6 @@ final class ComposerService {
         ? null
         : await _shownModel(query.modelId);
     final read = _container.read;
-    // The interpreter as the + menu offers it with nothing chosen yet (the
-    // core's offer); why it would not run, for a choice the window holds.
-    final offer = _container.read(codeInterpreterOfferProvider);
-    final block = _container.read(codeInterpreterBlockProvider);
     final kinds = composerAttachmentKinds(read, model);
     // A Hermes chat's files go to its gateway (`/hermes-files`), never
     // through the uploads to Open WebUI: offered only where the gateway
@@ -258,6 +254,9 @@ final class ComposerService {
     // A window that shows no model is answered for the app's selection, which
     // a call without a model starts with.
     final answersFor = model ?? _container.read(selectedModelProvider);
+    // The interpreter as the + menu offers it with nothing chosen yet; why it
+    // would not run, for a choice the window holds.
+    final block = codeInterpreterBlockFor(read, answersFor);
     final webSearch = webSearchAvailableFor(read, answersFor);
     final imageGeneration = imageGenerationAvailableFor(read, answersFor);
     // Quick pills are an Open WebUI composer's, as on mobile: chosen in
@@ -356,7 +355,7 @@ final class ComposerService {
           ),
       ],
       filterDefaults: defaultFilterIdsForModel(model),
-      codeInterpreter: offer != null,
+      codeInterpreter: offersCodeInterpreter(block),
       codeInterpreterBlock:
           block == null || block == CodeInterpreterBlock.notOpenWebUi
           ? null
@@ -400,8 +399,12 @@ final class ComposerService {
               documentExtensions: directLimits.documentExtensions,
             ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
-      compareModels:
-          !agentChat && _container.read(comparisonCommandAvailableProvider),
+      compareModels: comparisonCommandAvailableFor(
+        read,
+        model: answersFor,
+        chat: conversation,
+        temporary: query.temporary,
+      ),
       quickPills: <QuickPillOption>[
         for (final pill in quickPills)
           QuickPillOption(
@@ -670,6 +673,7 @@ final class ComposerService {
     final q = query.trim().toLowerCase();
     var users = const <MentionTarget>[];
     var channels = const <MentionTarget>[];
+    final failures = ComposerSearchFailures(api);
     await Future.wait<void>(<Future<void>>[
       () async {
         try {
@@ -678,7 +682,8 @@ final class ComposerService {
             for (final user in page.items.take(_mentionsPerKind))
               MentionTarget(id: user.id, name: user.name, detail: user.email),
           ];
-        } on Object catch (error) {
+        } on Object catch (error, stack) {
+          await failures.add(error, stack);
           DebugLogger.error(
             'users-failed',
             scope: 'daemon/composer',
@@ -699,7 +704,8 @@ final class ComposerService {
                   detail: _text(row['description']),
                 ),
           ].take(_mentionsPerKind).toList();
-        } on Object catch (error) {
+        } on Object catch (error, stack) {
+          await failures.add(error, stack);
           DebugLogger.error(
             'channels-failed',
             scope: 'daemon/composer',
@@ -709,6 +715,7 @@ final class ComposerService {
       }(),
     ]);
     account.require('the mentions are answered');
+    failures.throwUnless(found: users.isNotEmpty || channels.isNotEmpty);
     return MentionList(users: users, channels: channels);
   }
 

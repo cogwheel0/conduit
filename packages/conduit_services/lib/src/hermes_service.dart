@@ -58,14 +58,6 @@ String? hermesSessionOf(String chatId) =>
     ? chatId.substring('local:hermes_'.length)
     : null;
 
-/// A chat of another connection than the one in use, as it was last here.
-typedef HermesChatElsewhere = ({
-  String connection,
-  List<ChatMessage> messages,
-  String title,
-  Map<String, Object> metadata,
-});
-
 /// Implements `hermes.*` over the core's Hermes providers.
 ///
 /// The connection, its secrets and every session action go through the
@@ -81,7 +73,10 @@ final class HermesService {
     _connectionWatch = _container.listen<HermesBackendService?>(
       hermesApiServiceProvider,
       (previous, next) {
-        if (!identical(previous, next)) _forgetServer();
+        if (identical(previous, next)) return;
+        _forgetServer();
+        // What names the client in use names another now.
+        _announce();
       },
     );
     _serverWatch = _container.listen<String?>(
@@ -487,10 +482,10 @@ final class HermesService {
       }
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
-      final generation = _serverGeneration;
+      final generation = _generationNow;
       final began = _listBegins();
       final read = await _readLists();
-      if (generation == _serverGeneration) return _listed(read, began);
+      if (generation == _generationNow) return _listed(read, began);
       if (attempt == 2) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
@@ -613,6 +608,7 @@ final class HermesService {
         unread: session.unread == null
             ? null
             : session.unread! && !_readOnScreen(session),
+        connection: connection.row,
       );
 
   // ---------------------------------------------------------------------------
@@ -891,25 +887,6 @@ final class HermesService {
     _announce();
     return _sessionsAfterChange(generation);
   }
-
-  /// The sessions hidden from every list, newest first: Hidden Chats.
-  Future<HermesSessions> hidden() => _guard(() async {
-    if (_container.read(hermesApiServiceProvider) == null) {
-      return const HermesSessions();
-    }
-    _container.invalidate(hermesHiddenSessionsProvider);
-    final hidden = await readSettled(
-      _container,
-      hermesHiddenSessionsProvider.future,
-    );
-    return HermesSessions(
-      sessions: <HermesSessionDto>[
-        for (final session in hidden)
-          if (!_deleted.contains(session.id))
-            _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
-      ],
-    );
-  });
 
   /// Refuses what was asked under [generation] once another connection or
   /// server is in use: nothing it read is kept for the new one.
@@ -1303,7 +1280,11 @@ final class HermesService {
     final all = await _sessionsAfterChange(generation);
     return all.sessions.firstWhere(
       (s) => s.id == forked,
-      orElse: () => HermesSessionDto(id: forked, chatId: hermesChatId(forked)),
+      orElse: () => HermesSessionDto(
+        id: forked,
+        chatId: hermesChatId(forked),
+        connection: connection.row,
+      ),
     );
   });
 
@@ -1342,6 +1323,9 @@ final class HermesService {
     if (messages == null) throw HermesConnectionKey.otherGateway();
     return (
       connection: other.connection,
+      connectionName:
+          connection.nameOf(other.connection) ??
+          other.transcript.connectionName,
       messages: List<ChatMessage>.of(messages),
       title: transcript.title,
       metadata: transcript.metadata,
@@ -1437,7 +1421,7 @@ final class HermesService {
               connectionIdentity: identity,
               sessionId: sessionId,
             ),
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     // Hermes's rows carry no ids of their own, so each read names them
     // anew: what a window or a chat's scope already calls a message keeps
@@ -1574,7 +1558,7 @@ final class HermesService {
           paging.loadedRaw,
           modelId: kHermesDefaultModelId,
           trustedLocalDocumentKeys: trustedKeys,
-          sensitiveValues: service.config.sensitiveValues,
+          sensitiveValues: hermesSentSecrets(service),
         ),
       );
       return (
@@ -1638,7 +1622,7 @@ final class HermesService {
       prepended.raw,
       modelId: kHermesDefaultModelId,
       trustedLocalDocumentKeys: trustedKeys,
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
     );
     if (prepended.reset || !prepended.hasOlder) {
       // Nothing older remains (or the server reset its rows): the answer is
@@ -1891,18 +1875,24 @@ final class HermesService {
         debugMessage: error.message,
       );
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      throw RpcError(
-        code: switch (status) {
-          401 || 403 => ConduitErrorCodes.unauthorized,
-          404 => ConduitErrorCodes.notFound,
-          null => ConduitErrorCodes.connectionFailed,
-          _ => ConduitErrorCodes.serverError,
-        },
-        args: <String, String>{'status': '${status ?? ''}'},
-        debugMessage: 'Hermes request failed ($status)',
-        retryable: status == null || status >= 500,
-      );
+      throw _failed(error.response?.statusCode);
+    } on HermesDesktopHttpException catch (error) {
+      throw _failed(error.status);
     }
   }
+
+  /// A request answered with [status], or with nothing.
+  static RpcError _failed(int? status) => RpcError(
+    code: switch (status) {
+      401 || 403 => ConduitErrorCodes.unauthorized,
+      404 => ConduitErrorCodes.notFound,
+      // The last three: a proxy that can't reach the server behind it, or a
+      // gateway that is starting.
+      null || 502 || 503 || 504 => ConduitErrorCodes.connectionFailed,
+      _ => ConduitErrorCodes.serverError,
+    },
+    args: <String, String>{'status': '${status ?? ''}'},
+    debugMessage: 'Hermes request failed ($status)',
+    retryable: status == null || status >= 500,
+  );
 }

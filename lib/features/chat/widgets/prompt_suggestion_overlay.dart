@@ -13,6 +13,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
+import 'skill_suggestion_overlay.dart' show SuggestionSearchFailed;
+
 /// Autocomplete overlay that appears when the user types `/` commands.
 ///
 /// Displays a filtered list of available prompts and allows selection
@@ -178,19 +180,13 @@ class PromptSuggestionOverlay extends ConsumerWidget {
             ),
           ),
         ),
-        error: (error, stackTrace) => _PromptOverlayPlaceholder(
-          leading: Icon(
-            Icons.error_outline,
-            size: IconSize.medium,
-            color: context.conduitTheme.error,
-          ),
-        ),
+        error: (_, _) => const SuggestionSearchFailed(),
       ),
     );
   }
 }
 
-/// Placeholder shown when the prompt list is loading, empty, or errored.
+/// Placeholder shown when the prompt list is loading or empty.
 class _PromptOverlayPlaceholder extends StatelessWidget {
   const _PromptOverlayPlaceholder({required this.leading, this.message});
 

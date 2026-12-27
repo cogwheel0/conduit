@@ -395,6 +395,42 @@ void main() {
       check((await api.currentUser()).id).equals(session.user.id);
     });
 
+    for (final another in [false, true]) {
+      test('an account signed out of and in again while nothing shows it, '
+          '${another ? 'with another saved' : 'the only one'}, is signed in '
+          'once it is used', () async {
+        const elsewhere = LibreChatServer(baseUrl: 'https://other.example.com');
+        final accounts = container.read(libreChatAccountsProvider);
+        if (another) {
+          await accounts.saveSignedIn(
+            server: elsewhere,
+            session: await signIn(elsewhere),
+          );
+        }
+        final account = await accounts.saveSignedIn(
+          server: server,
+          session: await signIn(),
+        );
+        await container.read(libreChatSessionProvider.future);
+        await accounts.signOut(account.id);
+
+        final again = await accounts.saveSignedIn(
+          server: server,
+          session: await signIn(),
+          activate: false,
+        );
+        check(again.id).equals(account.id);
+        await container
+            .read(libreChatRegistryProvider.notifier)
+            .setActive(again.id);
+
+        check(await container.read(libreChatSessionProvider.future))
+            .isA<LibreChatSignedInState>()
+            .has((it) => it.handle.current, 'session')
+            .isNotNull();
+      });
+    }
+
     test('a saved session waits for the accounts to load', () async {
       await container
           .read(libreChatAccountsProvider)
@@ -963,6 +999,41 @@ void main() {
       await container.read(libreChatApiServiceProvider)!.currentUser();
       await container.read(libreChatCapabilitiesProvider.future);
       check(roles).deepEquals(['USER', 'ADMIN']);
+    });
+
+    test('a renewal that changes the role shares no read from before it',
+        () async {
+      final user = fake.addUser(email: 'demoted@example.com', role: 'ADMIN');
+      final auth = LibreChatAuthService(server, adapter: fake);
+      addTearDown(auth.close);
+      final signedIn =
+          await auth.signIn(email: user.email, password: user.password)
+              as LibreChatSignedIn;
+      await container
+          .read(libreChatAccountsProvider)
+          .saveSignedIn(server: server, session: signedIn.session);
+      await container.read(libreChatSessionProvider.future);
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      fake.on('GET', '/api/endpoints', (request, match) async {
+        final role = user.role;
+        if (role == 'ADMIN') {
+          asked.complete();
+          await answer.future;
+        }
+        return FakeLibreChatResponse.json({role: <String, dynamic>{}});
+      });
+      final api = container.read(libreChatApiServiceProvider)!;
+      final before = api.endpoints();
+      await asked.future;
+
+      user.role = 'USER';
+      fake.expireAccessTokens();
+      await api.currentUser();
+      final after = api.endpoints();
+      answer.complete();
+      check((await before).keys).deepEquals(['ADMIN']);
+      check((await after).keys).deepEquals(['USER']);
     });
 
     test('a renewal that renames the user updates the account labels',

@@ -41,7 +41,11 @@ Future<void> _sendMessageInternal(
       ref,
       ref.read(activeConversationProvider),
     );
-    final preparing = prepareChatTurnBackend(ref, temporary: asked.temporary);
+    final preparing = prepareChatTurnBackend(
+      ref,
+      temporary: asked.temporary,
+      question: asked.question,
+    );
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
@@ -699,6 +703,8 @@ Future<void> _sendMessageInternal(
         assistantSeed: assistantPlaceholder,
         input: message,
         existingMessages: existingMessages,
+        question: asked.question,
+        turnMessages: optimisticTurnMessages,
         responseInput: useResponses ? preparedHermesTurn!.input : null,
         localDocumentPromptText: useResponses
             ? preparedHermesTurn!.localDocumentPromptText
@@ -1350,8 +1356,7 @@ Future<void> _sendMessageInternal(
 
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
-  final List<Map<String, dynamic>> conversationMessages =
-      <Map<String, dynamic>>[];
+  final history = <(ChatMessage, Map<String, dynamic>)>[];
 
   for (final msg in messages) {
     // Skip in-progress assistant placeholders, but include assistant replies
@@ -1384,7 +1389,7 @@ Future<void> _sendMessageInternal(
         if (msg.output != null && msg.output!.isNotEmpty) {
           messageMap['output'] = msg.output;
         }
-        conversationMessages.add(messageMap);
+        history.add((msg, messageMap));
       } else {
         // Regular text-only message
         final Map<String, dynamic> messageMap = {
@@ -1395,7 +1400,7 @@ Future<void> _sendMessageInternal(
         if (msg.files != null && msg.files!.isNotEmpty) {
           messageMap['files'] = msg.files;
         }
-        conversationMessages.add(messageMap);
+        history.add((msg, messageMap));
       }
     }
   }
@@ -1466,14 +1471,13 @@ Future<void> _sendMessageInternal(
             pickerReasoningEffort: pickerReasoningEffort,
           );
     requireOpenWebUiPreflightOwner();
-    _insertOpenWebUiSystemMessage(
-      conversationMessages,
+    final legacySystem = activeConversation?.systemPrompt;
+    List<Map<String, dynamic>> requestMessages() => _requestMessagesNow(
+      ref,
+      history,
       chatParams: turnSettings.chatParams,
-      legacyChatSystem: activeConversation?.systemPrompt,
+      legacyChatSystem: legacySystem,
       globalSystem: userSystemPrompt,
-    );
-    final requestMessages = _buildChatCompletionMessages(
-      conversationMessages: conversationMessages,
       isTemporary: isTemporary,
     );
 
@@ -1539,9 +1543,8 @@ Future<void> _sendMessageInternal(
     if (!isTemporary) {
       try {
         final conv = ref.read(activeConversationProvider);
-        // Use the outbound conversationMessages we just built (excludes streaming placeholders)
-        final nonSystemCount = conversationMessages
-            .where((m) => (m['role']?.toString() ?? '') != 'system')
+        final nonSystemCount = history
+            .where((sent) => sent.$1.role != 'system')
             .length;
         shouldGenerateTitle =
             (conv == null) ||
@@ -1578,7 +1581,7 @@ Future<void> _sendMessageInternal(
         now: DateTime.now(),
         turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
-          requestMessages,
+          requestMessages(),
           models: <Model?>[selectedModel],
         ),
       );
@@ -1645,7 +1648,7 @@ Future<void> _sendMessageInternal(
       sendHandle._beginStoring();
       try {
         session = await api.sendMessageSession(
-          messages: requestMessages,
+          messages: requestMessages(),
           model: serverModelId,
           conversationId: submittedOwner?.chatId,
           folderId: folderId,

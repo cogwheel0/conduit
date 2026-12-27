@@ -16,6 +16,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValue;
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -116,8 +117,25 @@ void main() {
           }),
         );
         check(await cookies()).deepEquals(untouched);
+        // What a request goes out with, from the moment it shows signed in.
+        final sent = <String?>[];
+        final shows = process.container.listen<AsyncValue<AuthState>>(
+          authStateManagerProvider,
+          (_, next) {
+            if (next.value?.isAuthenticated != true) return;
+            sent.add(
+              process.container
+                  .read(apiServiceProvider)
+                  ?.serverConfig
+                  .customHeaders['Cookie'],
+            );
+          },
+        );
+        addTearDown(shows.close);
         check(await process.auth.completeOpenWebUiWebSignIn(approved()))
             .isTrue();
+        check(sent).isNotEmpty();
+        check(sent).every((it) => it.equals('proxy_session=second'));
 
         check(await cookies())
             .deepEquals({'a': 'proxy_session=second', 'b': untouched['b']});

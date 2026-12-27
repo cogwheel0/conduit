@@ -2,7 +2,7 @@
 //! their keys, built from the store's messages.
 //!
 //! * A **day** row heads each day's first message ("Today", "Yesterday",
-//!   the weekday, then the date), as Messages and Slack date a log.
+//!   then the date), by the core's rule ([`timeline_days`]).
 //! * Messages from one sender **group** under one name and avatar while
 //!   they follow each other within [`GROUP_WINDOW_MS`]; a day, another
 //!   sender, a gap or an app's private answer starts a new group (the
@@ -11,10 +11,11 @@
 //! * An app's **private answer** follows its message.
 //! * **Older** heads the list while earlier messages are left to load.
 
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::{DateTime, NaiveDate, TimeZone};
 use conduit_protocol::{ChannelAppReplyEvent, ChannelMessageDto};
 
 use crate::l10n::L10n;
+use crate::views::timeline_days::timeline_days;
 
 /// Within this, a sender's messages share one heading.
 pub const GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
@@ -59,22 +60,14 @@ impl TimelineRow {
     }
 }
 
-/// The local day of `ms`.
-pub fn day_of(ms: i64) -> NaiveDate {
-    Local
-        .timestamp_millis_opt(ms)
-        .earliest()
-        .map(|t| t.date_naive())
-        .unwrap_or_default()
-}
-
 /// A channel's rows: `messages` oldest first, `replies` the app answers on
 /// show, `has_older` whether earlier messages are left.
-pub fn channel_rows(
+pub fn channel_rows<Tz: TimeZone>(
     messages: &[ChannelMessageDto],
     replies: &[ChannelAppReplyEvent],
     has_older: bool,
     loaded: bool,
+    now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
     let mut rows = Vec::with_capacity(messages.len() + 8);
     if has_older {
@@ -86,16 +79,17 @@ pub fn channel_rows(
         }
         return rows;
     }
-    push_messages(&mut rows, messages, replies, true);
+    push_messages(&mut rows, messages, replies, true, now);
     rows
 }
 
 /// A thread's rows: its parent, how many replies, then the replies.
-pub fn thread_rows(
+pub fn thread_rows<Tz: TimeZone>(
     parent: Option<&ChannelMessageDto>,
     replies: &[ChannelMessageDto],
     app_replies: &[ChannelAppReplyEvent],
     has_older: bool,
+    now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
     let mut rows = Vec::with_capacity(replies.len() + 4);
     if let Some(parent) = parent {
@@ -111,30 +105,29 @@ pub fn thread_rows(
     if has_older {
         rows.push(TimelineRow::Older);
     }
-    push_messages(&mut rows, replies, app_replies, false);
+    push_messages(&mut rows, replies, app_replies, false, now);
     rows
 }
 
-fn push_messages(
+fn push_messages<Tz: TimeZone>(
     rows: &mut Vec<TimelineRow>,
     messages: &[ChannelMessageDto],
     replies: &[ChannelAppReplyEvent],
     days: bool,
+    now: &DateTime<Tz>,
 ) {
+    let times: Vec<Option<i64>> = messages.iter().map(|m| Some(m.created_at_ms)).collect();
     let mut previous: Option<&ChannelMessageDto> = None;
-    let mut previous_day: Option<NaiveDate> = None;
-    for message in messages {
-        let day = day_of(message.created_at_ms);
-        let new_day = previous_day != Some(day);
-        if days && new_day {
-            rows.push(TimelineRow::Day(day));
+    for (message, place) in messages.iter().zip(timeline_days(&times, now)) {
+        let new_day = place.filter(|p| p.starts);
+        if let Some(place) = new_day.filter(|_| days) {
+            rows.push(TimelineRow::Day(place.day));
         }
-        previous_day = Some(day);
         let had_replies = previous.is_some_and(|p| replies.iter().any(|r| r.message_id == p.id));
         let group_start = match previous {
             None => true,
             Some(p) => {
-                new_day
+                new_day.is_some()
                     || had_replies
                     || p.sender_key != message.sender_key
                     || p.sender_key.is_empty()
@@ -194,47 +187,73 @@ pub fn typing_text(names: &[String], l: &L10n) -> Option<String> {
     })
 }
 
-/// `content` with mention markup as `@Name` (Copy Text).
+/// The first `sign` in `text` at or after `from`, or its length. `found` keeps
+/// the last answer, for one rule that asks further and further on: the text is
+/// read once, however often it asks.
+fn next(text: &str, sign: char, from: usize, found: &mut usize) -> usize {
+    if *found < from {
+        *found = text[from..].find(sign).map_or(text.len(), |i| from + i);
+    }
+    *found
+}
+
+/// `content` with mention markup as `@Name` (Copy Text). The core's rule
+/// (`stripMentions`): `channel_mentions.json` holds both to it.
 pub fn strip_mentions(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(start) = rest.find("<@") {
-        out.push_str(&rest[..start]);
-        let tail = &rest[start..];
-        let parsed = tail.find('>').and_then(|end| {
-            let inner = &tail[2..end];
-            let (kind_id, label) = inner.split_once('|')?;
-            let kind = kind_id.split_once(':')?.0;
-            (kind.len() == 1 && kind.chars().all(|c| c.is_ascii_uppercase()))
-                .then(|| (end, label.to_string()))
-        });
-        match parsed {
-            Some((end, label)) => {
-                out.push('@');
-                out.push_str(&label);
-                rest = &tail[end + 1..];
-            }
-            None => {
-                out.push_str("<@");
-                rest = &tail[2..];
-            }
+    let (mut bar, mut close) = (0, 0);
+    let (mut copied, mut from) = (0, 0);
+    while let Some(start) = content[from..].find("<@").map(|i| from + i) {
+        from = start + 1;
+        let [_, _, b'A'..=b'Z', b':', ..] = content.as_bytes()[start..] else {
+            continue;
+        };
+        let id = start + 4;
+        let end = next(content, '>', id, &mut close);
+        if end == content.len() {
+            break;
         }
+        let label = next(content, '|', id, &mut bar) + 1;
+        // Neither the id nor the label is empty.
+        if label - 1 == id || label >= end {
+            continue;
+        }
+        out.push_str(&content[copied..start]);
+        out.push('@');
+        out.push_str(&content[label..end]);
+        copied = end + 1;
+        from = copied;
     }
-    out.push_str(rest);
+    out.push_str(&content[copied..]);
     out
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::Local;
+
     use super::*;
 
     #[test]
-    fn mentions_copy_as_names() {
-        assert_eq!(
-            strip_mentions("Ask <@U:u2|Juniper> and <@M:fake|Kestrel 8B> <@nope"),
-            "Ask @Juniper and @Kestrel 8B <@nope"
-        );
-        assert_eq!(strip_mentions("plain"), "plain");
+    fn the_core_shared_mention_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "channel_mentions.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["text", "shown", "mentions", "alerts"]);
+                let got = strip_mentions(str_at(f, "text").unwrap());
+                let want = str_at(f, "shown").unwrap().to_string();
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+
+        // Read once, not once from each opening.
+        for opening in ["<@", "<@U:u2|", "<@U:u2>"] {
+            let long = opening.repeat(200_000);
+            assert!(strip_mentions(&long) == long, "{opening}");
+        }
     }
 
     #[test]
@@ -288,7 +307,7 @@ mod tests {
             message("d", "u2", t + 120_000 + GROUP_WINDOW_MS + 1),
             message("e", "u2", t + 120_000 + GROUP_WINDOW_MS + 2),
         ];
-        let rows = channel_rows(&messages, &[reply("d")], true, true);
+        let rows = channel_rows(&messages, &[reply("d")], true, true, &noon);
         assert_eq!(rows[0], TimelineRow::Older);
         assert_eq!(rows[1], TimelineRow::Day(noon.date_naive()));
         assert_eq!(
@@ -317,19 +336,29 @@ mod tests {
             &[],
             false,
             true,
+            &two,
         );
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         assert_eq!(keys, ["day-2026-11-09", "m-a", "day-2026-11-10", "m-b"]);
         assert_eq!(starts(&rows), [("a".into(), true), ("b".into(), true)]);
-        assert_eq!(channel_rows(&[], &[], false, true), [TimelineRow::Empty]);
-        assert!(channel_rows(&[], &[], false, false).is_empty());
+        assert_eq!(
+            channel_rows(&[], &[], false, true, &two),
+            [TimelineRow::Empty]
+        );
+        assert!(channel_rows(&[], &[], false, false, &two).is_empty());
     }
 
     #[test]
     fn a_thread_starts_with_its_parent() {
         let t = 1_790_000_000_000;
         let parent = message("p", "u1", t);
-        let rows = thread_rows(Some(&parent), &[message("r1", "u2", t + 1)], &[], false);
+        let rows = thread_rows(
+            Some(&parent),
+            &[message("r1", "u2", t + 1)],
+            &[],
+            false,
+            &Local::now(),
+        );
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         assert_eq!(keys, ["p-p", "replies", "m-r1"]);
     }

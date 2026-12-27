@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/auth_types.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -16,9 +17,9 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import '../support/cookie_proxy.dart';
 import '../support/fake_openwebui_sessions.dart';
 import '../support/openwebui_session_tokens.dart';
 import '../support/sign_out_device.dart';
@@ -97,7 +98,7 @@ void main() {
           ),
           canCommit: sessionStillInUse(process.container),
         );
-        check(renewed).isTrue();
+        check(renewed).equals(ProxyRenewalOutcome.renewed);
         check((await device.secure.readAll())['auth_token_v2'])
             .equals(adopted ? captured : kept);
         check(
@@ -150,6 +151,50 @@ void main() {
         ),
       ),
     ).throws<Object>();
+
+    final saved = await device.storage.getServerConfigsStrict();
+    check(saved.firstWhere((c) => c.id == local.id).customHeaders)
+        .deepEquals(local.customHeaders);
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.error);
+    check(after.token).equals(kept);
+  });
+
+  test('an adoption whose host has another account by then says so, and puts '
+      'the earlier proxy cookie back', () async {
+    final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxied.close(force: true));
+    proxied.listen((request) async {
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'id': 'user-a',
+            'email': 'a@example.test',
+            'name': 'a',
+            'role': 'user',
+          }),
+        );
+      await request.response.close();
+    });
+    final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+    OpenWebUiServerVersions.heard(local.url, '0.14.1');
+    await device.twoAccounts(a: kept, aServer: local);
+    final process = await device.start();
+    process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+    var asked = 0;
+
+    final outcome = await renewProxySessionInPlace(
+      process.container,
+      activeServer: local,
+      capture: ProxyAuthCapture(
+        cookies: const {'proxy_session': 'renewed'},
+        token: captured,
+      ),
+      // Right before the cookie, and as the session's commit begins.
+      canCommit: () => asked++ == 0,
+    );
+    check(outcome).equals(ProxyRenewalOutcome.overtaken);
 
     final saved = await device.storage.getServerConfigsStrict();
     check(saved.firstWhere((c) => c.id == local.id).customHeaders)
@@ -315,7 +360,7 @@ void main() {
             .not((it) => it.equals('proxy_session=renewed'));
       }
       // Reported renewed, and its route's refusals forgotten, only when kept.
-      check(reported).equals(kept);
+      check(reported == ProxyRenewalOutcome.renewed).equals(kept);
     });
   }
 
@@ -327,7 +372,7 @@ void main() {
   group('on 0.14.3, behind a proxy that signs in by its header', () {
     const email = 'a@example.test';
     late FakeOpenWebUiSessions server;
-    late _CookieProxy proxy;
+    late CookieProxy proxy;
     late SignOutProcess process;
     late String began;
 
@@ -349,7 +394,7 @@ void main() {
       server = FakeOpenWebUiSessions(version: '0.14.3')
         ..users[email] = (id: 'user-a', password: 'invented-password-a')
         ..users['b@example.test'] = (id: 'user-b', password: 'invented-b');
-      proxy = await _CookieProxy.start(server);
+      proxy = await CookieProxy.start(server);
       addTearDown(proxy.close);
       final account = ServerConfig(
         id: 'a',
@@ -359,7 +404,7 @@ void main() {
       );
       await device.storage.saveServerConfigs([account]);
       await device.storage.setActiveServerId(account.id);
-      process = await device.start(openWebUi: _Loopback());
+      process = await device.start(openWebUi: Loopback());
       check(
         await process.auth.login(
           email,
@@ -438,17 +483,20 @@ void main() {
     // the renewed token there ("User mismatch. Please sign in again."). The
     // earlier cookie goes back, and the account signs in again, as the
     // server asks; nothing of the other person's session stays on it.
+    for (final stuck in [false, true]) {
     test('with the access token run out, another person\'s proxy session '
-        'is not kept, and the account signs in again', () async {
+        'is not kept, and the account keeps its session'
+        '${stuck ? ', though its saved sign-in can\'t be cleared' : ''}', () async {
       server.expireAccessTokens();
+      if (stuck) device.secure.alwaysRefusedDeleteKey = 'user_credentials_v2';
 
       await check(renew('other')).throws<Object>();
 
       check(await storedCookies()).deepEquals(['proxy_session=old']);
-      check(process.current.status)
-          .not((it) => it.equals(AuthStatus.authenticated));
-      check(process.current.token).isNull();
+      check(process.current.status).equals(AuthStatus.error);
+      check(process.current.token).equals(began);
     });
+    }
 
     // The session renews, then the proxy turns the last question away. The
     // rotated token is the only one the server still takes: it stays, behind
@@ -559,6 +607,7 @@ void main() {
     for (final moment in [
       'before its route is read',
       'before its install',
+      'before its session is renewed',
       'between its install and its confirming write',
       'between its install and its rollback',
     ]) {
@@ -601,14 +650,16 @@ void main() {
             }
           }
 
-          final runOut = moment.startsWith('between');
+          final runOut =
+              moment.startsWith('between') ||
+              moment == 'before its session is renewed';
           final cookie = moment.endsWith('rollback') ? 'other' : 'renewed';
           if (runOut) server.expireAccessTokens();
           bool Function()? stillWanted;
           switch (moment) {
             case 'before its route is read':
               proxy.hooks['GET /api/v1/auths/'] = interfere;
-            case 'before its install':
+            case 'before its install' || 'before its session is renewed':
               stillWanted = () {
                 unawaited(interfere());
                 return true;
@@ -634,7 +685,8 @@ void main() {
           // A sign-out's own timing decides whether the renewal finished
           // first; where its cookies end up is checked below either way.
           if (other != 'a sign-out') {
-            check(outcome).not((it) => it.equals(true));
+            check(outcome)
+                .not((it) => it.equals(ProxyRenewalOutcome.renewed));
           }
           final after = await storage.getOpenWebUiRegistryStrict();
           final account = after.account('a');
@@ -660,117 +712,223 @@ void main() {
       }
     }
 
-    test('a session the server ended keeps no new cookie', () async {
-      server
-        ..expireAccessTokens()
-        ..revoke(jwtClaims(began)!['sid'] as String);
+    // The version is known only once a client has heard it, or from the config
+    // kept of the account in use. The kept token says it too.
+    test('with the access token run out, the session renews on a server whose '
+        'version is not known', () async {
+      server.expireAccessTokens();
+      OpenWebUiServerVersions.debugReset();
+
+      await renew('renewed');
+
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.authenticated);
+      check(sameOpenWebUiSession(after.token, began)).isTrue();
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+    });
+
+    // Open WebUI itself answers through the new cookies, and wants its own
+    // sign-in: without them, the app would ask for the proxy's again, for ever.
+    for (final runOut in [true, false]) {
+      test('a session the server ended${runOut ? ', its token run out,' : ''} '
+          'keeps the new cookie, and the account signs in to Open WebUI',
+          () async {
+        if (runOut) server.expireAccessTokens();
+        server.revoke(jwtClaims(began)!['sid'] as String);
+
+        await renew('renewed');
+
+        check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+        check(process.current.status).equals(AuthStatus.credentialError);
+        check(process.current.token).isNull();
+        check(
+          await process.auth.login(
+            email,
+            'invented-password-a',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+      });
+    }
+
+    // A password sign-in from before the app kept such sessions, or a token
+    // pasted in: nothing renews it, and the server has refused it.
+    test('a session nothing renews ends once its token has run out, and the '
+        'new cookie stays', () async {
+      await device.storage.deleteSavedCredentials();
+      server.expireAccessTokens();
+
+      await renew('renewed');
+
+      check(process.current.token).isNull();
+      check(process.current.status)
+          .not((it) => it.equals(AuthStatus.authenticated));
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+    });
+
+    // The password is sent through the new cookies, and only there.
+    for (final (cookie, changed, stuck, stored) in [
+      ('renewed', false, false, 'proxy_session=renewed'),
+      ('renewed', true, false, 'proxy_session=renewed'),
+      ('renewed', true, true, 'proxy_session=renewed'),
+      ('other', false, false, 'proxy_session=old'),
+      ('other', false, true, 'proxy_session=old'),
+    ]) {
+      test('a session with a saved password signs in again with it: '
+          'the cookie "$cookie"${changed ? ', the password changed since' : ''}'
+          '${stuck ? ', and it can\'t be cleared' : ''}', () async {
+        await device.storage.saveCredentials(
+          serverId: 'a',
+          username: email,
+          password: 'invented-password-a',
+        );
+        server.expireAccessTokens();
+        if (stuck) device.secure.alwaysRefusedDeleteKey = 'user_credentials_v2';
+        if (changed) {
+          server.users[email] = (id: 'user-a', password: 'invented-other');
+        }
+
+        await (cookie == 'other'
+            ? check(renew(cookie)).throws<Object>()
+            : renew(cookie));
+
+        check(await storedCookies()).deepEquals([stored]);
+        if (cookie == 'other') {
+          check(process.current.status).equals(AuthStatus.error);
+          check(process.current.token).equals(began);
+          return;
+        }
+        if (changed) {
+          check(process.current.token).isNull();
+          check(process.current.status)
+              .not((it) => it.equals(AuthStatus.authenticated));
+          return;
+        }
+        final after = await process.settled();
+        check(after.status).equals(AuthStatus.authenticated);
+        check(after.user?.id).equals('user-a');
+      });
+    }
+
+    // A password that never reached Open WebUI, or a proxy's error in its
+    // place, says nothing of the session: all stays for the next try.
+    test('a saved password that finds no network keeps the session and the '
+        'earlier cookie, and the next renewal signs in with it', () async {
+      await device.storage.saveCredentials(
+        serverId: 'a',
+        username: email,
+        password: 'invented-password-a',
+      );
+      final saved = await device.storage.getSavedCredentialsStrict();
+      server.expireAccessTokens();
+      proxy.unanswered = '/api/v1/auths/signin';
 
       await check(renew('renewed')).throws<Object>();
 
+      check(process.current.status).equals(AuthStatus.error);
+      check(process.current.token).equals(began);
+      check(process.current.user?.id).equals('user-a');
+      check(await storedCookies()).deepEquals(['proxy_session=old']);
+      check(await device.storage.getSavedCredentialsStrict())
+          .isNotNull()
+          .deepEquals(saved!);
+
+      proxy.unanswered = null;
+      await renew('renewed');
+      check((await process.settled()).status).equals(AuthStatus.authenticated);
+      check(await storedCookies()).deepEquals(['proxy_session=renewed']);
+    });
+
+    // The identity provider's refresh token renews a browser sign-in: refused
+    // for good it ended, as a session Open WebUI refuses does.
+    for (final failure in [
+      BrowserSignInFailure.refreshExpired,
+      BrowserSignInFailure.network,
+      BrowserSignInFailure.userMismatch,
+    ]) {
+      final ended = failure == BrowserSignInFailure.refreshExpired;
+      test('a browser sign-in whose renewal fails (${failure.name}) '
+          '${ended ? 'ends, and the new cookie stays' : 'stays, with the '
+              'earlier cookie'}', () async {
+        await device.storage.saveCredentials(
+          serverId: 'a',
+          username: 'jwt_user',
+          password: began,
+          authType: AuthTypes.ssoBrowser,
+        );
+        device.browserRenewalFails = failure;
+        server.expireAccessTokens();
+
+        await (ended
+            ? renew('renewed')
+            : check(renew('renewed')).throws<Object>());
+
+        check(process.current.token).equals(ended ? null : began);
+        check(process.current.status)
+            .equals(ended ? AuthStatus.credentialError : AuthStatus.error);
+        check(await storedCookies())
+            .deepEquals(['proxy_session=${ended ? 'renewed' : 'old'}']);
+      });
+    }
+
+    // On an http address, what renews the session is held back as a password
+    // is: asked first, with nothing of the user's.
+    for (final leadsToHttps in [false, true]) {
+      test('at an http address that ${leadsToHttps ? 'only leads to https, '
+          'nothing is renewed: the session and the earlier cookie stay' : 'is '
+          'served there, the session renews'}', () async {
+        final before = HttpOverrides.current;
+        HttpOverrides.global = AtPort80(proxy);
+        addTearDown(() => HttpOverrides.global = before);
+        final [account] = await device.storage.getServerConfigsStrict();
+        await device.storage.saveServerConfigs([
+          account.copyWith(url: 'http://chat.example'),
+        ]);
+        process.container.invalidate(serverConfigsProvider);
+        process.container.invalidate(activeServerProvider);
+        await process.container.read(activeServerProvider.future);
+        proxy.people['proxy_session=old'] = email;
+        check(
+          await process.auth.login(
+            email,
+            'invented-password-a',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        final began = process.current.token!;
+        proxy.people.remove('proxy_session=old');
+        process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+        server.expireAccessTokens();
+        proxy.refreshLeadsToHttps = leadsToHttps;
+
+        await (leadsToHttps
+            ? check(renew('renewed')).throws<Object>()
+            : renew('renewed'));
+
+        check(proxy.askedBeforeRenewal).isGreaterThan(0);
+        check(server.refreshes.length).equals(leadsToHttps ? 0 : 1);
+        check(await storedCookies())
+            .deepEquals(['proxy_session=${leadsToHttps ? 'old' : 'renewed'}']);
+        check(sameOpenWebUiSession(process.current.token, began)).isTrue();
+        check(process.current.status).equals(
+          leadsToHttps ? AuthStatus.error : AuthStatus.authenticated,
+        );
+      });
+    }
+
+    // Nobody said that the session ended: it stays, and so does the issue.
+    test('a renewal that finds no network keeps the session and the earlier '
+        'cookie', () async {
+      server
+        ..expireAccessTokens()
+        ..refreshOffline = true;
+
+      await check(renew('renewed')).throws<Object>();
+
+      check(process.current.status).equals(AuthStatus.error);
+      check(process.current.token).equals(began);
       check(await storedCookies()).deepEquals(['proxy_session=old']);
     });
   });
-}
-
-/// A sign-in proxy on loopback in front of [server]. Each cookie it takes
-/// is one person's session ([people]), whose address it sends as a trusted
-/// header; a request without one is sent to its sign-in page. Open WebUI
-/// refuses a token of another user than that header names, word for word
-/// as 0.14.3 does.
-final class _CookieProxy {
-  _CookieProxy._(this._http, this.server);
-
-  final HttpServer _http;
-  final FakeOpenWebUiSessions server;
-  final people = <String, String>{'proxy_session=old': 'a@example.test'};
-
-  /// Run, and waited for, when the next request for that path arrives,
-  /// before it is answered: something else happening at that moment.
-  final hooks = <String, Future<void> Function()>{};
-
-  String get url => 'http://127.0.0.1:${_http.port}';
-
-  static Future<_CookieProxy> start(FakeOpenWebUiSessions server) async {
-    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final proxy = _CookieProxy._(http, server);
-    http.listen(proxy._answer);
-    return proxy;
-  }
-
-  Future<void> _answer(HttpRequest request) async {
-    await hooks.remove('${request.method} ${request.uri.path}')?.call();
-    final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
-    final person = cookie
-        .split(';')
-        .map((c) => people[c.trim()])
-        .nonNulls
-        .firstOrNull;
-    if (person == null) {
-      request.response
-        ..statusCode = HttpStatus.found
-        ..headers.set(HttpHeaders.locationHeader, 'https://proxy.invalid/');
-      await request.response.close();
-      return;
-    }
-    final headers = <String, dynamic>{};
-    request.headers.forEach((name, values) => headers[name] = values.join(','));
-    if (headers['authorization'] case final String auth) {
-      headers['Authorization'] = auth;
-    }
-    if (headers['cookie'] case final String cookies) {
-      headers['Cookie'] = cookies;
-    }
-    final body = await request.fold<List<int>>(
-      [],
-      (all, part) => all..addAll(part),
-    );
-    var answer = await server.fetch(
-      RequestOptions(
-        method: request.method,
-        path: request.uri.toString(),
-        baseUrl: url,
-        headers: headers,
-      ),
-      Stream.value(Uint8List.fromList(body)),
-      null,
-    );
-    var bytes = await answer.stream.fold<List<int>>(
-      [],
-      (all, part) => all..addAll(part),
-    );
-    if (request.method == 'GET' &&
-        request.uri.path == '/api/v1/auths/' &&
-        answer.statusCode == 200 &&
-        (jsonDecode(utf8.decode(bytes)) as Map)['email'] != person) {
-      answer = ResponseBody.fromString('', 401);
-      bytes = utf8.encode(
-        jsonEncode({'detail': 'User mismatch. Please sign in again.'}),
-      );
-    }
-    request.response
-      ..statusCode = answer.statusCode
-      ..headers.contentType = ContentType.json
-      ..add(bytes);
-    await request.response.close();
-  }
-
-  Future<void> close() => _http.close(force: true);
-}
-
-/// Every client's own connection to loopback.
-final class _Loopback implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) {
-    final adapter = HttpClientAdapter();
-    return adapter
-        .fetch(options, requestStream, cancelFuture)
-        .whenComplete(adapter.close);
-  }
-
-  @override
-  void close({bool force = false}) {}
 }

@@ -12,6 +12,9 @@ pub enum QueuedState {
     /// Its last try failed as the account's settings could not be read; the
     /// next follows.
     SettingsUnread,
+    /// Its server takes messages at its `https` address only, and is saved
+    /// with `http`.
+    HttpsOnly,
     /// Waiting, offline or not, for its server, set to always use Tailscale
     /// while Tailscale can't reach it; or because the saved servers couldn't
     /// be read.
@@ -43,6 +46,8 @@ impl QueuedState {
             }
         } else if queued.offline {
             Self::Offline
+        } else if queued.error_type.as_deref() == Some("httpsOnly") {
+            Self::HttpsOnly
         } else if queued.error_type.as_deref() == Some("settingsUnread") {
             Self::SettingsUnread
         } else {

@@ -1,11 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/automations/providers/automation_terminal_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show agentTerminalGone;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart' show DioException;
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -135,6 +143,206 @@ void main() {
     });
   }
 
+  group('the list of terminals, asked for while it is being read', () {
+    late _MachineServer server;
+    late ApiService api;
+    late TerminalService service;
+
+    setUp(() async {
+      server = await _MachineServer.start();
+      addTearDown(server.close);
+      api = ApiService(
+        serverConfig: ServerConfig(
+          id: 'owui',
+          name: 'Synthetic',
+          url: server.url,
+        ),
+        authToken: 'token-ada',
+        workerManager: WorkerManager(),
+      );
+      service = TerminalService(api);
+    });
+
+    Future<List<String>> ask() async => [
+      for (final terminal in await service.getAvailableServers())
+        terminal.systemServerId!,
+    ];
+
+    test('is read once more, for all who asked, after that read', () async {
+      final first = server.holdNext();
+      final before = ask();
+      await first.reached;
+      // The list the first read is about to answer with is the old one.
+      server.machines = ['box', 'dock'];
+      final after = [ask(), ask(), ask()];
+      await pumpEventQueue();
+      expect(server.reads, 1);
+
+      first.answerWith(['box']);
+      expect(await before, ['box']);
+      expect(await Future.wait(after), everyElement(['box', 'dock']));
+      expect(server.reads, 2);
+
+      // Nothing is kept: a later ask reads anew.
+      server.machines = [];
+      expect(await ask(), isEmpty);
+      expect(server.reads, 3);
+    });
+
+    test('is read once for one who asks as a read ends, and who waited for it',
+        () async {
+      final first = server.holdNext();
+      late Future<List<String>> atItsEnd;
+      final before = service.getAvailableServers().then((_) {
+        atItsEnd = ask();
+      });
+      await first.reached;
+      final waited = ask();
+      first.answerWith(['box']);
+      await before;
+      expect(await Future.wait([waited, atItsEnd]), everyElement(['box']));
+      expect(server.reads, 2);
+    });
+
+    test('is never another account\'s, when one signs in while the server is '
+        'asked for its version', () async {
+      final version = server.holdNextConfig();
+      final asked = expectLater(ask(), throwsA(isA<DioException>()));
+      await version.reached;
+      api.updateAuthToken('token-bea');
+      version.answerWith([]);
+      await asked;
+      expect(server.askedAs, isEmpty);
+    });
+
+    group('never tells one account of another\'s terminals, when that signs in '
+        'while the server is asked for its version:', () {
+      /// What [ask] gives where [server] lists nothing to the next account.
+      Future<T> switchedDuring<T>(Future<T> Function() ask) async {
+        final version = server.holdNextConfig();
+        final asked = ask()..ignore();
+        await version.reached;
+        api.updateAuthToken('token-bea');
+        server.machines = [];
+        version.answerWith([]);
+        return asked;
+      }
+
+      late ProviderContainer container;
+      setUp(() {
+        container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+      });
+
+      test('a scheduled task\'s are not known', () async {
+        container.listen(automationTerminalsProvider, (_, _) {});
+        expect(
+          await switchedDuring(
+            () => container.read(automationTerminalsProvider.future),
+          ),
+          isNull,
+        );
+        expect(server.askedAs, isEmpty);
+      });
+
+      test('a coding agent\'s is not gone', () async {
+        const agent = Model(id: 'agent:box:codex:gpt-5.1', name: 'Codex');
+        expect(
+          await switchedDuring(
+            () => agentTerminalGone(
+              agent,
+              listed: const AsyncData([]),
+              service: service,
+            ),
+          ),
+          isFalse,
+        );
+        expect(server.askedAs, isEmpty);
+      });
+
+      test('a saved chat\'s could not be read', () async {
+        await expectLater(
+          switchedDuring(
+            () => container.read(terminalSystemServersForChatProvider)('reef'),
+          ),
+          throwsA(isA<DioException>()),
+        );
+        expect(server.askedAs, isEmpty);
+      });
+    });
+
+    test('is not read beside a read whose settings failed', () async {
+      final machines = server.holdNext();
+      server.settingsFail = true;
+      final before = expectLater(ask(), throwsA(isA<DioException>()));
+      await machines.reached;
+      await server.settingsAnswered.future;
+      await pumpEventQueue();
+      server.settingsFail = false;
+      final after = ask();
+      await pumpEventQueue();
+      expect(server.reads, 1);
+      machines.answerWith(['box']);
+      await before;
+      expect(await after, ['box']);
+      expect(server.reads, 2);
+    });
+
+    test('fails for all who share a read that fails, without another try, '
+        'and not for those before', () async {
+      final first = server.holdNext();
+      final before = ask();
+      await first.reached;
+      final after = [ask(), ask()];
+      server.settingsFail = true;
+      final failed = Future.wait([
+        for (final asked in after)
+          expectLater(asked, throwsA(isA<DioException>())),
+      ]);
+      first.answerWith(['box']);
+      expect(await before, ['box']);
+      await failed;
+      expect(server.settingsReads, 2);
+
+      server.settingsFail = false;
+      expect(await ask(), ['box']);
+    });
+
+    test('is read after one that failed, for those who asked meanwhile',
+        () async {
+      final first = server.holdNextSettings();
+      final before = expectLater(ask(), throwsA(isA<DioException>()));
+      await first.reached;
+      final after = ask();
+      first.fail();
+      await before;
+      expect(await after, ['box']);
+    });
+
+    test('is read for another session at once, and never given to the one '
+        'before', () async {
+      final first = server.holdNext();
+      final before = ask();
+      await first.reached;
+      final waiting = expectLater(ask(), throwsA(isA<DioException>()));
+
+      api.updateAuthToken('token-bea');
+      server.machines = ["bea's box"];
+      expect(await Future.wait([ask()]), [
+        ["bea's box"],
+      ]);
+      expect(server.askedAs, ['Bearer token-ada', 'Bearer token-bea']);
+
+      first.answerWith(["ada's box"]);
+      expect(await before, ["ada's box"]);
+      await waiting;
+      expect(server.reads, 2);
+    });
+  });
+
   test('parses chat context availability and saved-chat scoping', () {
     expect(parseTerminalChatContextForTest(null), (
       available: true,
@@ -173,4 +381,93 @@ void main() {
     expect(scoped.isAvailableForChatScope('channel:team'), isFalse);
     expect(scoped.isAvailableForChatScope('saved-chat'), isTrue);
   });
+}
+
+/// A server that lists [machines], but for the reads a test holds.
+final class _MachineServer {
+  _MachineServer._(this._http);
+
+  final HttpServer _http;
+  List<String> machines = ['box'];
+  bool settingsFail = false;
+  int settingsReads = 0;
+
+  /// Completed once a read of the settings was answered.
+  final settingsAnswered = Completer<void>();
+
+  /// The `Authorization` of each read of the machines.
+  final askedAs = <String?>[];
+  int get reads => askedAs.length;
+  _HeldRead? _held;
+  _HeldRead? _heldSettings;
+  _HeldRead? _heldConfig;
+
+  String get url => 'http://127.0.0.1:${_http.port}';
+
+  _HeldRead holdNext() => _held = _HeldRead();
+  _HeldRead holdNextSettings() => _heldSettings = _HeldRead();
+  _HeldRead holdNextConfig() => _heldConfig = _HeldRead();
+
+  static Future<_MachineServer> start() async {
+    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final server = _MachineServer._(http);
+    http.listen((request) => unawaited(server._answer(request)));
+    return server;
+  }
+
+  Future<void> close() => _http.close(force: true);
+
+  Future<void> _answer(HttpRequest request) async {
+    var status = HttpStatus.ok;
+    Object? body;
+    switch (request.uri.path) {
+      case '/api/config':
+        final held = _heldConfig;
+        _heldConfig = null;
+        await held?.answer;
+        body = {'version': '0.14.3'};
+      case '/api/v1/users/user/settings':
+        settingsReads++;
+        final held = _heldSettings;
+        _heldSettings = null;
+        if (held != null) await held.answer;
+        if (settingsFail || held != null) {
+          status = HttpStatus.internalServerError;
+        }
+        body = {'ui': <String, Object?>{}};
+      case '/api/v1/machines/':
+        askedAs.add(request.headers.value('authorization'));
+        final held = _held;
+        _held = null;
+        body = [
+          for (final id in await held?.answer ?? machines)
+            {'id': id, 'name': id},
+        ];
+    }
+    request.response
+      ..statusCode = status
+      ..headers.contentType = ContentType.json
+      ..write(jsonEncode(body));
+    await request.response.close();
+    if (request.uri.path.endsWith('/settings') &&
+        !settingsAnswered.isCompleted) {
+      settingsAnswered.complete();
+    }
+  }
+}
+
+/// A read a test answers itself.
+final class _HeldRead {
+  final _reached = Completer<void>();
+  final _answer = Completer<List<String>?>();
+
+  Future<void> get reached => _reached.future;
+
+  Future<List<String>?> get answer {
+    _reached.complete();
+    return _answer.future;
+  }
+
+  void answerWith(List<String> machines) => _answer.complete(machines);
+  void fail() => _answer.complete(null);
 }

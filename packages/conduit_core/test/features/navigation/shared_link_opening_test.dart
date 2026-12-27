@@ -20,9 +20,8 @@ void main() {
   late SharedLinkBench bench;
   setUp(() async => bench = await SharedLinkBench.start());
 
-  Future<SharedLinkOpening> open([SharedChatLink? link]) => bench.container
-      .read(_selection.notifier)
-      .selectShared(link ?? sharedLink);
+  Future<SharedLinkOpening> open([ChatLink? link]) =>
+      bench.container.read(_selection.notifier).selectLink(link ?? sharedLink);
 
   test('shows the shared chat, and who shared it', () async {
     check(await open()).equals(SharedLinkOpening.opened);
@@ -72,6 +71,10 @@ void main() {
       check(
         because: url,
         await open(parseSharedChatLink(url)!),
+      ).equals(opening);
+      check(
+        because: '/c/ $url',
+        await open(parseChatLink(url.replaceFirst('/s/', '/c/'))!),
       ).equals(opening);
     }
     check(bench.server.asked).isEmpty();
@@ -164,13 +167,83 @@ void main() {
     check(bench.shown!.id).equals('shared:share-1');
   });
 
+  group("a link to a chat of the account's own", () {
+    final link = parseChatLink('$sharedLinkHome/c/chat-1')!;
+
+    /// The chat as the server answers it, of [owner]'s.
+    void answer({String owner = 'riley'}) => bench.server.share = (
+      status: 200,
+      body: sharedChat(id: 'chat-1', owner: owner, write: owner == 'riley'),
+    );
+
+    test('opens it from the server, and then without one', () async {
+      answer();
+      check(await open(link)).equals(SharedLinkOpening.opened);
+      check(bench.shown!.id).equals('chat-1');
+      check(bench.shown!.title).equals('Kite repairs');
+      check(bench.askedOfChats)
+          .contains('GET $sharedLinkHome/api/v1/chats/chat-1');
+      check(bench.container.read(activeConversationReadOnlyProvider)).isFalse();
+
+      // Another chat comes in between; the server is away.
+      check(await open()).equals(SharedLinkOpening.opened);
+      bench.server.unreachable = true;
+      check(await open(link)).equals(SharedLinkOpening.opened);
+      check(bench.shown!.id).equals('chat-1');
+    });
+
+    test("leaves the chat already on screen as it is", () async {
+      answer();
+      await open(link);
+      final shown = bench.shown;
+      final asked = bench.askedOfChats.length;
+      check(await open(link)).equals(SharedLinkOpening.opened);
+      check(bench.shown).identicalTo(shown);
+      check(bench.askedOfChats.length).equals(asked);
+    });
+
+    test("another person's chat the account may read is read-only", () async {
+      answer(owner: 'avery');
+      check(await open(link)).equals(SharedLinkOpening.opened);
+      check(bench.container.read(activeConversationReadOnlyProvider)).isTrue();
+      check(await bench.stored()).equals(0);
+    });
+
+    test('says why it does not open, and leaves the page', () async {
+      await open();
+      final before = bench.shown;
+      for (final (status, detail, opening) in [
+        (
+          401,
+          "We could not find what you're looking for :/",
+          SharedLinkOpening.unavailable,
+        ),
+        (
+          401,
+          'Your session has expired or the token is invalid. '
+              'Please sign in again.',
+          SharedLinkOpening.signedOut,
+        ),
+        (500, 'Internal Server Error', SharedLinkOpening.failed),
+      ]) {
+        bench.server.share = (status: status, body: {'detail': detail});
+        check(because: detail, await open(link)).equals(opening);
+        check(bench.shown).identicalTo(before);
+      }
+      bench.server.unreachable = true;
+      check(await open(link)).equals(SharedLinkOpening.offline);
+      check(bench.shown).identicalTo(before);
+      check(bench.container.read(isLoadingConversationProvider)).isFalse();
+    });
+  });
+
   test('a share that is a link needs no model until it is text', () {
     final imports = bench.container.read(shareImportProvider);
     const link = IncomingShare(text: '$sharedLinkHome/s/share-1');
     const words = IncomingShare(text: 'Kite repairs');
     bool taken(IncomingShare share, {bool chat = true, bool model = false}) =>
         imports.canTake(share, chatReady: chat, hasModel: model);
-    check(imports.linkToOpen(link)?.shareId).equals('share-1');
+    check(imports.linkToOpen(link)?.chatId).equals('shared:share-1');
     check(taken(link)).isTrue();
     check(taken(link, chat: false)).isFalse();
     check(taken(words)).isFalse();
@@ -184,14 +257,16 @@ void main() {
   });
 
   test('a share is a link only when it is nothing else', () {
-    SharedChatLink? link(String text, [List<String> files = const []]) =>
-        sharedChatLinkIn(IncomingShare(text: text, filePaths: files));
-    check(link(' $sharedLinkHome/s/share-1\n')?.shareId).equals('share-1');
+    ChatLink? link(String text, [List<String> files = const []]) =>
+        chatLinkIn(IncomingShare(text: text, filePaths: files));
+    check(link(' $sharedLinkHome/s/share-1\n')?.chatId)
+        .equals('shared:share-1');
+    check(link('$sharedLinkHome/c/chat-1')?.chatId).equals('chat-1');
     for (final text in [
       'Look: $sharedLinkHome/s/share-1',
       '$sharedLinkHome/s/share-1 this one',
       'Kite repairs\n$sharedLinkHome/s/share-1',
-      '$sharedLinkHome/c/chat-1',
+      '$sharedLinkHome/c/chat-1 and more',
       '',
     ]) {
       check(because: text, link(text)).isNull();

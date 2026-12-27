@@ -471,7 +471,7 @@ final class VoiceService {
       final text = await local.transcribe(
         model.id,
         bytes,
-        language: language ?? (model.englishOnly ? 'en' : null),
+        language: localLanguage(language),
       );
       return VoiceTranscript(text: text);
     } on FormatException catch (error) {
@@ -499,6 +499,11 @@ final class VoiceService {
 
   /// Whether whisper can transcribe now: the library and the chosen model.
   bool get localReady => _readyModel != null;
+
+  /// The language the local engine listens in when [chosen] is the saved one:
+  /// a model that hears only English takes no other. Null: it finds it itself.
+  String? localLanguage(String? chosen) =>
+      _readyModel?.englishOnly ?? false ? 'en' : chosen;
 
   /// Why the local engine cannot transcribe [language] here now; null when
   /// it can.

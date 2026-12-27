@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:conduit/features/terminal/widgets/html_file_preview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -89,7 +91,7 @@ class _Surface extends StatefulWidget {
 }
 
 class _SurfaceState extends State<_Surface> {
-  final page = _Page();
+  late final page = _Page(widget.params);
 
   @override
   void initState() {
@@ -116,12 +118,35 @@ class _SurfaceState extends State<_Surface> {
 }
 
 final class _Page extends PlatformInAppWebViewController {
-  _Page()
+  _Page(this._view)
     : super.implementation(
         const PlatformInAppWebViewControllerCreationParams(id: 'file'),
       );
 
+  final PlatformInAppWebViewWidgetCreationParams _view;
   String? document;
+  Map<String, String>? headers;
+
+  /// Asks the app for the page first, as Android's web view does.
+  @override
+  Future<void> loadUrl({
+    required URLRequest urlRequest,
+    @Deprecated('Use `allowingReadAccessTo` instead')
+    Uri? iosAllowingReadAccessTo,
+    WebUri? allowingReadAccessTo,
+  }) async {
+    final answer = await answerTo(urlRequest.url!, isForMainFrame: true);
+    document = utf8.decode(answer!.data!);
+    headers = answer.headers;
+  }
+
+  Future<WebResourceResponse?> answerTo(
+    WebUri url, {
+    required bool isForMainFrame,
+  }) async => _view.shouldInterceptRequest?.call(
+    InAppWebViewController.fromPlatform(platform: this),
+    WebResourceRequest(url: url, isForMainFrame: isForMainFrame),
+  );
 
   @override
   Future<void> loadData({
@@ -211,6 +236,23 @@ void main() {
           ),
           policy,
         );
+      }
+
+      // Android's web view asks the app for the page alone, and is answered
+      // with a header that lets it connect to nothing.
+      check(view.page.headers).isNotNull()['Connection-Allowlist'].equals('()');
+      for (final (url, isForMainFrame) in [
+        (kWebEmbedBaseUrl, false),
+        ('${kWebEmbedBaseUrl}tides.png', true),
+        ('https://harbour.example/', true),
+      ]) {
+        check(
+          because: url,
+          await view.page.answerTo(
+            WebUri(url),
+            isForMainFrame: isForMainFrame,
+          ),
+        ).isNull();
       }
 
       // A window Android names no address for.
@@ -322,7 +364,7 @@ void main() {
 
   testWidgets('a page is drawn whatever becomes of the Tailscale rule, which an '
       'embed waits for', (tester) async {
-    final read = holdEmbedsAsAtStart(fails: true);
+    final read = holdEmbedsAsAtStart(fails: () => true);
     await show(tester, preview('<h1>Tides</h1>'));
     expect(webViews.shown.single.page.document, contains('Tides'));
 

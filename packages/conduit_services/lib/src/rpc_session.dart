@@ -11,6 +11,7 @@ import 'chat_prompts_service.dart';
 import 'chats_service.dart';
 import 'composer_service.dart';
 import 'drafts_service.dart';
+import 'files_service.dart';
 import 'librechat_files_service.dart';
 import 'direct_service.dart';
 import 'web_search_service.dart';
@@ -453,6 +454,18 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.serversAddressesReorder,
       (r) => _requireServers().reorder(r),
+    );
+    _on(
+      ConduitMethodSpecs.serversHttpsOffer,
+      (r) => _requireServers().httpsOffer(r),
+    );
+    _on(
+      ConduitMethodSpecs.serversSignInHttps,
+      (r) => _requireServers().signInHttps(r),
+    );
+    _on(
+      ConduitMethodSpecs.serversUseHttps,
+      (r) => _requireServers().useHttps(r),
     );
     _on(ConduitMethodSpecs.serversStatus, (_) => _requireServers().status());
     _on(
@@ -1284,6 +1297,15 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.filesList,
       (r) => _requireComposer().serverFiles(r.query),
+    );
+    _on(
+      ConduitMethodSpecs.filesResolveLink,
+      (link) =>
+          _services().files?.resolveLink(link) ??
+          (throw const RpcError(
+            code: ConduitErrorCodes.daemonUnavailable,
+            debugMessage: 'the core is not up yet',
+          )),
     );
     _on(ConduitMethodSpecs.filesReleaseHeld, (r) {
       final turns = _turns;

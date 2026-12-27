@@ -7,6 +7,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -90,14 +92,6 @@ ComposerDraftContext resolveComposerDraftContext(
   required String? pendingFolderId,
   required bool temporaryEnabled,
 }) {
-  // Two LibreChat accounts share the rest of the owner: without its own id,
-  // one's unsent text would stay in the other's composer.
-  final libreChat =
-      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
-  final account = libreChat
-      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
-      : read(activeServerProvider).value?.id ?? 'local';
-  final userId = read(currentUserProvider2)?.id ?? '';
   final hermes = active != null
       ? isNativeHermesConversation(active)
       : selected != null && isHermesModel(selected);
@@ -117,12 +111,8 @@ ComposerDraftContext resolveComposerDraftContext(
           principal: hermesIdentity ?? '',
           session: null,
         )
-      : (
-          backend: 'account',
-          account: account,
-          principal: userId,
-          session: read(openWebUiAuthSessionEpochProvider),
-        );
+      : _accountDraftOwner(read);
+  final userId = _userId(read);
   final temporary = temporaryEnabled || isUnstoredChat(active);
   final readOnly =
       active != null &&
@@ -147,19 +137,12 @@ ComposerDraftContext resolveComposerDraftContext(
       } else if (active.userId == null || active.userId == userId) {
         database = read(appDatabaseProvider);
       }
-    } else if (libreChat && !hermes) {
-      // The account's, whatever model is picked, or none yet (offline after
-      // a restart, none may be listed).
-      database = read(libreChatDatabaseProvider);
     } else {
-      database = read(appDatabaseProvider);
-      if (database == null &&
-          !read(openWebUiAccountAvailableProvider) &&
-          selected != null &&
-          (hermes ||
-              read(directModelRegistryProvider).resolve(selected) != null)) {
-        database = read(directLocalDatabaseProvider);
-      }
+      database = _newChatDatabase(
+        read,
+        hermes: hermes,
+        onDevice: () => hermes || _isDirect(read, selected),
+      );
     }
   }
   return (
@@ -171,4 +154,139 @@ ComposerDraftContext resolveComposerDraftContext(
         : read(_composerDraftStoreProvider(database)),
     temporary: temporary,
   );
+}
+
+/// Where a host whose windows each show a model of their own keeps a new chat's
+/// draft in [folderId]: in one place, whatever model that is.
+ComposerDraftContext newChatDraftOfAnyModel(
+  ComposerDraftRead read, {
+  required String? folderId,
+}) {
+  final database = _newChatDatabase(
+    read,
+    hermes: false,
+    onDevice: () => _accountsSettled(read),
+  );
+  return (
+    owner: _accountDraftOwner(read),
+    scope: 'new:${folderId ?? ''}',
+    chatId: '',
+    store: database == null
+        ? null
+        : read(_composerDraftStoreProvider(database)),
+    temporary: false,
+  );
+}
+
+/// Moves what was kept apart for new chats of Hermes models into [draft]
+/// ([newChatDraftOfAnyModel]), below what is there: what its own database has,
+/// and only while [atWrite] doesn't throw. Another database's stays there, as
+/// its other new chats' drafts do.
+Future<void> bringHermesNewChatDrafts(
+  ComposerDraftContext draft, {
+  required void Function() atWrite,
+}) async {
+  final folder = draft.scope.substring('new'.length);
+  await draft.store?.bring(
+    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    to: draft.scope,
+    atWrite: atWrite,
+  );
+}
+
+String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';
+
+bool _isDirect(ComposerDraftRead read, Model? model) =>
+    model != null && read(directModelRegistryProvider).resolve(model) != null;
+
+/// The account that has the chats, as the owner of what is no Hermes draft.
+ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
+  backend: 'account',
+  // Two LibreChat accounts share the rest of the owner: without its own id,
+  // one's unsent text would stay in the other's composer.
+  account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
+      : read(activeServerProvider).value?.id ?? 'local',
+  principal: _userId(read),
+  session: read(openWebUiAuthSessionEpochProvider),
+);
+
+/// Where a new chat's draft is kept: with the account that has the chats,
+/// or [onDevice], where no Open WebUI account can keep it.
+AppDatabase? _newChatDatabase(
+  ComposerDraftRead read, {
+  required bool hermes,
+  required bool Function() onDevice,
+}) {
+  if (!hermes &&
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    // The account's, whatever model is picked, or none yet (offline after a
+    // restart, none may be listed).
+    return read(libreChatDatabaseProvider);
+  }
+  return read(appDatabaseProvider) ??
+      (!read(openWebUiAccountAvailableProvider) && onDevice()
+          ? read(directLocalDatabaseProvider)
+          : null);
+}
+
+/// The store of [draft], a new chat's, when there is one by now: its owner's,
+/// whatever chat and model are on screen. An open chat's is known only while
+/// that chat is shown.
+ComposerDraftStore? newChatDraftStore(
+  ComposerDraftRead read,
+  ComposerDraftContext draft,
+) {
+  if (draft.temporary || draft.chatId.isNotEmpty) return null;
+  final owner = draft.owner;
+  final hermes = owner.backend == 'hermes';
+  final stands = hermes
+      ? read(hermesConnectionsProvider).any(
+          (profile) =>
+              profile.id == owner.account &&
+              HermesConfigController.connectionIdentityFor(profile) ==
+                  owner.principal,
+        )
+      : owner == _accountDraftOwner(read);
+  if (!stands) return null;
+  final database = _newChatDatabase(
+    read,
+    hermes: hermes,
+    // Not before it is known whether an account is there to keep it.
+    onDevice: () =>
+        _accountsSettled(read) &&
+        (hermes ||
+            owner.account == 'local' ||
+            _isDirect(read, read(selectedModelProvider))),
+  );
+  return database == null ? null : read(_composerDraftStoreProvider(database));
+}
+
+bool _accountsSettled(ComposerDraftRead read) {
+  final server = read(activeServerProvider);
+  return !server.isLoading &&
+      (server.value == null ||
+          read(authNavigationStateProvider) != AuthNavigationState.loading);
+}
+
+/// Another value whenever a draft left before its owner's storage was open may
+/// find it there ([newChatDraftStore]).
+final newChatDraftStoresProvider = Provider<Object>(
+  (ref) => (
+    ref.watch(appDatabaseProvider),
+    ref.watch(libreChatDatabaseProvider),
+    ref.watch(openWebUiAccountAvailableProvider),
+    _accountsSettled(ref.watch),
+    _accountDraftOwner(ref.watch),
+    ref.watch(hermesConnectionsProvider),
+    _directIsSelected(ref),
+  ),
+);
+
+bool _directIsSelected(Ref ref) {
+  final model = ref.watch(selectedModelProvider);
+  if (model == null || !isLocallyMintedDirectModel(model)) return false;
+  // The registry of Direct models changes without a word: discovery tells.
+  ref.watch(directModelDiscoveryProvider);
+  return _isDirect(ref.watch, model);
 }

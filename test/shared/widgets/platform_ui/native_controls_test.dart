@@ -768,7 +768,7 @@ void main() {
       // These content actions have no glass surface and create no platform views.
       expect(find.byType(CupertinoButton), findsNWidgets(3));
       button.onPressed!();
-      await tester.tap(find.byTooltip('Share sketch'));
+      await tester.tap(find.bySemanticsLabel('Share sketch'));
       expect(taps, 2);
       await tester.pump(const Duration(milliseconds: 500));
     },
@@ -817,6 +817,57 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  // Active is a look, as of Send once there is something to send: said, it
+  // would be "Send, selected".
+  testWidgets('an icon button is one stop, with its name and state', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    for (final (enabled, active) in [
+      (true, false),
+      (true, true),
+      (false, false),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: ConduitIconButton(
+              icon: Icons.edit,
+              tooltip: 'Edit sketch',
+              isActive: active,
+              onPressed: enabled ? () {} : null,
+            ),
+          ),
+        ),
+      );
+      final stops = find.semantics.byPredicate(
+        (node) =>
+            !node.isMergedIntoParent &&
+            (node.label.isNotEmpty ||
+                node.tooltip.isNotEmpty ||
+                node.getSemanticsData().flagsCollection.isButton),
+      );
+      expect(stops, findsOne);
+      expect(
+        stops,
+        isSemantics(
+          label: 'Edit sketch',
+          tooltip: '',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: enabled,
+          hasSelectedState: false,
+          hasTapAction: enabled,
+        ),
+        reason: 'enabled $enabled, active $active',
+      );
+    }
+    semantics.dispose();
+  }, variant: const TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+  }));
 
   for (final (name, iosMajorVersion, reduceMotion) in <(String, int?, bool)>[
     ('iOS 26', 26, false),

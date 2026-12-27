@@ -35,14 +35,17 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/temporary_chat_summaries.dart';
+import 'package:conduit_core/sync/kept_replies.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
 /// Every message id that deleting [messageIds] from [messages] removes
-/// (Open WebUI deletes a message with its direct children and reparents the
-/// grandchildren). Hosts show its length in the confirmation prompt: it is
-/// what [deleteChatMessageGroup] removes, by the same plan.
+/// (a question goes with its answers, an answer alone). Hosts show its length in
+/// the confirmation prompt: it is what [deleteChatMessageGroup] removes, by the
+/// same plan.
 Set<String> chatMessageIdsRemovedByDelete(
   List<ChatMessage> messages,
   List<String> messageIds,
@@ -138,11 +141,15 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     growable: false,
   );
   final orderedIds = messageIds.reversed.toList(growable: false);
-  final (removed: removedIds, left: updatedMessages) = _deletePlan(
-    latestMessages,
-    messageIds,
-  );
+  final (removed: removedIds, :left) = _deletePlan(latestMessages, messageIds);
   if (removedIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
+  // A saved chat's summaries are its server's to keep.
+  final updatedMessages =
+      isTemporaryChat(
+        (ref.read(activeConversationProvider) as Conversation?)?.id,
+      )
+      ? withoutSummariesOfDeleted(latestMessages, left)
+      : left;
 
   final removedStreaming = [
     for (final candidate in latestMessages)
@@ -181,7 +188,8 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   if (!mayBeStored && (api == null || isTemporary)) {
     return ChatMessageDeleteOutcome.deleted;
   }
-  final deletedOnServer = <String>[];
+  final goneOnServer = <String>{};
+  final movedOnServer = <String, String?>{};
   var chatId = updatedConversation.id;
   try {
     final here = mayBeStored
@@ -195,10 +203,17 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     if (here != null) {
       chatId = here;
     } else if (!isTemporary) {
-      for (final id in orderedIds) {
-        await api.deleteConversationMessage(chatId, id);
-        deletedOnServer.add(id);
-      }
+      final ApiService server = api;
+      await deleteKeepingRepliesWith(
+        server,
+        chatId,
+        orderedIds,
+        delete: (id) => server.deleteConversationMessage(chatId, id),
+        onChanged: (gone, moved) {
+          goneOnServer.addAll(gone);
+          movedOnServer.addAll(moved);
+        },
+      );
     }
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -210,15 +225,14 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     if (isStillCurrent != null && !isStillCurrent()) {
       return ChatMessageDeleteOutcome.persistFailed;
     }
-    // Put back only what the server still has: replay the confirmed deletes
-    // onto the transcript captured before this call.
-    var restoredMessages = latestMessages;
-    for (final id in deletedOnServer) {
-      restoredMessages = message_tree.deleteOpenWebUiMessageFromChatMessages(
-        restoredMessages,
-        id,
-      );
-    }
+    // Put back only what the server still has, where it has it now: a message's
+    // delete there can leave tool rows that the plan here takes along, and what
+    // is to stay was moved first.
+    var restoredMessages = message_tree.chatMessagesWithout(
+      latestMessages,
+      goneOnServer,
+      parents: movedOnServer,
+    );
     // The answers this delete stopped come back stopped: nothing streams them.
     final stoppedIds = {for (final message in removedStreaming) message.id};
     if (stoppedIds.isNotEmpty) {
@@ -236,7 +250,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
     final before = moved ? open! : activeConversation;
     final restoredConversation =
-        deletedOnServer.isEmpty && stoppedIds.isEmpty && !moved
+        identical(restoredMessages, latestMessages) && !moved
         ? before
         : inheritNativeHermesConversationProvenance(
             before,
@@ -370,7 +384,11 @@ Future<bool> resendEditedUserMessage(
 
   var asked = captureChatSendOwner(ref);
   Future<void>? prepare() {
-    final prepared = prepareChatTurnBackend(ref, agreed: agreed);
+    final prepared = prepareChatTurnBackend(
+      ref,
+      agreed: agreed,
+      question: asked.question,
+    );
     return prepared == null
         ? readyToTakeEarlierMessages(ref, agreed)
         : prepared.then((_) => readyToTakeEarlierMessages(ref, agreed));
@@ -423,6 +441,7 @@ Future<bool> resendEditedUserMessage(
         content: text,
         // Once more before its answer shows: finding the cut can wait.
         requireWanted: requireWanted,
+        question: asked.question,
       );
       taken();
       return true;
@@ -460,7 +479,7 @@ Future<bool> resendEditedUserMessage(
     if (takesContext) {
       refuseOtherModelFiles(
         messageFileIds(original),
-        taken: (id) => !isDeviceDocumentId(id),
+        taken: (id) => !staysOnDevice(id, states),
         states: states,
         files: original.files ?? const [],
         reason: FileRefusalReason.notSentWithEdit,
@@ -472,7 +491,7 @@ Future<bool> resendEditedUserMessage(
       includeTarget: false,
     );
     if (takeAgreedEarlierMessages(ref, agreed)) {
-      asked = captureChatSendOwner(ref);
+      asked = captureChatSendOwner(ref, question: asked.question);
     }
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);

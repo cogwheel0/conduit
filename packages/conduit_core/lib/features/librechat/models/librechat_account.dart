@@ -205,6 +205,20 @@ final class LibreChatRegistry {
       .firstOrNull
       ?.server;
 
+  /// The routing saved for the server a sign-in at [baseUrl] goes to: the one
+  /// at that address, else, for an http address on the default port, the one at
+  /// https on the same host, where it is sent on to (`probeLibreChatServer`).
+  /// Null when neither is saved.
+  ServerTailscaleRouting? savedRoutingAt(String baseUrl) {
+    final address = Uri.parse(baseUrl);
+    final server =
+        savedServerAt(baseUrl) ??
+        (address.isScheme('http') && !address.hasPort
+            ? savedServerAt(address.replace(scheme: 'https').toString())
+            : null);
+    return server?.tailscaleRouting;
+  }
+
   /// [account] added, or replacing the saved one with its id.
   LibreChatRegistry upsert(LibreChatAccount account, {bool activate = false}) {
     final index = accounts.indexWhere((saved) => saved.id == account.id);
@@ -223,9 +237,14 @@ final class LibreChatRegistry {
   /// The server a sign-in at [asked] goes to: the one saved at that address,
   /// with every setting its accounts reach it by, else [asked] itself. Read
   /// for each step, so a step goes by what is saved then; only the server's
-  /// own page changes that.
+  /// own page changes that. One saved at https is reached by its routing at
+  /// http as well ([savedRoutingAt]), before it sends the sign-in on.
   LibreChatServer asSaved(LibreChatServer asked) =>
-      savedServerAt(asked.baseUrl) ?? asked;
+      savedServerAt(asked.baseUrl) ??
+      switch (savedRoutingAt(asked.baseUrl)) {
+        final routing? => asked.withRouting(routing),
+        null => asked,
+      };
 
   /// With every account on the server at [baseUrl] reaching it by [routing].
   /// The accounts of one server share it: one left at Always would keep the

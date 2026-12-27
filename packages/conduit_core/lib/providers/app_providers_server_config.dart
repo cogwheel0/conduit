@@ -9,8 +9,55 @@ Future<List<ServerConfig>> serverConfigs(Ref ref) async {
   return storage.getServerConfigsStrict();
 }
 
+/// Shows session headers just saved for the active server at once.
+final savedSessionHeadersProvider = Provider<SavedSessionHeaders>(
+  SavedSessionHeaders._,
+);
+
+final class SavedSessionHeaders {
+  SavedSessionHeaders._(this._ref);
+
+  final Ref _ref;
+
+  /// What the next build of [activeServerProvider] shows without reading it.
+  ServerConfig? _server;
+
+  /// [server] was saved with [headers] in place of its session headers: every
+  /// new request goes out with them from here on. Where the active server is
+  /// being read again, or is another by now, that reading says what it is.
+  void saved(ServerConfig server, Map<String, String> headers) {
+    final container = _ref.container;
+    final now = container.read(activeServerProvider);
+    final shown = now.value;
+    if (!now.isLoading &&
+        shown != null &&
+        shown.id == server.id &&
+        OpenWebUiEndpoint.fromConfig(
+          shown,
+        ).sameConnection(OpenWebUiEndpoint.fromConfig(server))) {
+      _server = withSessionHeaders(shown, headers);
+    }
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider)
+      // Built here and now: a later build is for another reason.
+      ..read(activeServerProvider);
+    _server = null;
+  }
+}
+
 @Riverpod(keepAlive: true)
-Future<ServerConfig?> activeServer(Ref ref) async {
+FutureOr<ServerConfig?> activeServer(Ref ref) {
+  final saved = ref.read(savedSessionHeadersProvider)._server;
+  if (saved == null) return _readActiveServer(ref);
+  // Built again when reading it would be.
+  ref
+    ..watch(optimizedStorageServiceProvider)
+    ..watch(serverConfigsProvider.future);
+  return saved;
+}
+
+Future<ServerConfig?> _readActiveServer(Ref ref) async {
   final storage = ref.watch(optimizedStorageServiceProvider);
   final configs = await ref.watch(serverConfigsProvider.future);
   // A trusted-proxy login stages its validated config before committing the
@@ -409,7 +456,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       (_, _) => _readForRenewedSession(),
     );
     final cached = await _storage.getLocalBackendConfig();
-    final held = api == null ? null : await _heldFor(api);
+    final held = api == null || !ref.mounted ? null : await _heldFor(api);
     if (ref.mounted) {
       // The saved answer tells a send the server's memory default before
       // the refresh below answers, or when it fails.
@@ -511,11 +558,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   /// The answer shown, if it is one to [api]'s session and not as to nobody.
   Future<BackendConfig?> _heldFor(ApiService api) async {
-    if (!_answered(api)) return null;
-    final said = await _shown?.answer;
-    return ref.mounted && _answered(api) && _answersSession(said)
-        ? said?.copyWith(serverId: api.serverConfig.id)
-        : null;
+    while (_answered(api)) {
+      final shown = _shown;
+      final said = await shown?.answer;
+      if (!ref.mounted) return null;
+      if (!identical(_shown, shown)) continue;
+      return _answered(api) && _answersSession(said)
+          ? said?.copyWith(serverId: api.serverConfig.id)
+          : null;
+    }
+    return null;
   }
 
   /// A new read for [api]'s session. With [join] its first answer will do: that
@@ -579,10 +631,12 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   /// Stores a configuration that was just verified while connecting to
   /// [serverId]. This avoids a stale global cache hiding server-specific
-  /// capability state during the first authenticated frame.
+  /// capability state during the first authenticated frame. The check was made
+  /// before the sign-in began: an answer shown to this session since is newer.
   Future<void> cacheForServer(BackendConfig config, String serverId) async {
     final api = ref.read(apiServiceProvider);
     if (api == null || api.serverConfig.id != serverId) return;
+    if (_answered(api)) return;
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
       api: api,
@@ -596,6 +650,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     _newest = checked;
     OpenWebUiServerVersions.kept(api.serverConfig.url, config.version);
     await _publish(checked, tagged, ownership);
+  }
+
+  /// [cacheForServer] for a check made before a sign-in that begins now, once
+  /// what is saved was read. A session begun by then has an answer of its own
+  /// on the way, which the check must not take the place of.
+  Future<void> cacheBeforeSignIn(BackendConfig config, String serverId) async {
+    final before = _session;
+    await future;
+    if (!ref.mounted || _session != before) return;
+    await cacheForServer(config, serverId);
   }
 
   Future<void> _refreshBackendConfig({required bool join}) async {

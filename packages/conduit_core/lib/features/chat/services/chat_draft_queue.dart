@@ -250,6 +250,7 @@ typedef ChatDraftQueueSend = Future<void> Function(
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
+  ChatSendOwner? askedBy,
 });
 
 /// The send a queue's batch goes through. [durableSend] everywhere mobile
@@ -289,6 +290,7 @@ Future<void> _durableQueueSend(
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
   EarlierMessagesYes? agreed,
+  ChatSendOwner? askedBy,
 }) => durableSend(
   ref,
   text,
@@ -299,14 +301,21 @@ Future<void> _durableQueueSend(
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
   onCommitted: onCommitted,
   agreed: agreed,
+  askedBy: askedBy,
 );
+
+/// What the user was asked before a batch goes, and answered.
+typedef _BatchAnswers = ({
+  EarlierMessagesYes? agreed,
+  HermesHistoryQuestion? question,
+});
 
 class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   bool _drainScheduled = false;
 
-  /// The yes given with [retryAdmission], by the queue whose next batch it is
-  /// for.
-  final Map<String, EarlierMessagesYes> _agreed = {};
+  /// What was answered before [retryAdmission], by the queue whose next batch
+  /// it is for.
+  final Map<String, _BatchAnswers> _answered = {};
 
   /// The one draft the next batch is, by its queue: [retryAdmission] of a
   /// refused Send Now.
@@ -646,7 +655,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// Lets a queue whose last batch was refused try again, or one held after
   /// a failed answer go (the user's Send). [agreed] is the person's yes to what
-  /// the batch takes along, for its own send.
+  /// the batch takes along, and [question] what was asked about its Hermes chat,
+  /// both for its own send.
   ///
   /// With [draftId], a refused Send Now ([sendNow]) goes on: that draft alone is
   /// the batch, and the others wait for its answer. Gone by now, nothing goes.
@@ -655,6 +665,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// another chat's is open by now.
   void retryAdmission({
     EarlierMessagesYes? agreed,
+    HermesHistoryQuestion? question,
     String? draftId,
     String? queueId,
   }) {
@@ -662,11 +673,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
     if (queueId != null && queue.id != queueId) return;
     if (draftId != null && queue.draftById(draftId) == null) return;
-    if (agreed == null) {
-      _agreed.remove(queue.id);
-    } else {
-      _agreed[queue.id] = agreed;
-    }
+    _answered[queue.id] = (agreed: agreed, question: question);
     if (draftId == null) {
       _alone.remove(queue.id);
     } else {
@@ -804,7 +811,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ];
     refuseOtherModelFiles(
       [for (final state in states) state.fileId!],
-      taken: (id) => !isDeviceDocumentId(id),
+      taken: (id) => !staysOnDevice(id, states),
       states: states,
     );
   }
@@ -938,7 +945,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         if (!dropped.contains(queue)) queue,
     ];
     for (final queue in dropped) {
-      _agreed.remove(queue.id);
+      _answered.remove(queue.id);
       _alone.remove(queue.id);
       _releaseAttachments(queue.id, [
         for (final draft in queue.drafts) ...draft.attachmentIds,
@@ -1058,11 +1065,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ) async {
     if (!_admitting.add(queueId)) return ChatDraftSendNowOutcome.changed;
     try {
-      final agreed = _agreed.remove(queueId);
-      // A yes for one draft is for no other.
+      final answers = _answered.remove(queueId);
+      // An answer for one draft is for no other.
       final alone = _alone.remove(queueId);
       final mayUse = alone == null || draftIds.every((id) => id == alone);
-      return await _admitClaimed(queueId, draftIds, mayUse ? agreed : null);
+      return await _admitClaimed(queueId, draftIds, mayUse ? answers : null);
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
@@ -1081,7 +1088,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   Future<ChatDraftSendNowOutcome> _admitClaimed(
     String queueId,
     List<String> draftIds,
-    EarlierMessagesYes? agreed,
+    _BatchAnswers? answers,
   ) async {
     // A Stop settles the visible answer before the server has answered, so the
     // response being idle says nothing about its cancellation: a turn is not
@@ -1223,7 +1230,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         attachmentStates: fileStates,
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
-        agreed: agreed,
+        agreed: answers?.agreed,
+        // The chat is the queue's own by now, checked above.
+        askedBy: answers?.question == null
+            ? null
+            : captureChatSendOwner(ref, question: answers!.question),
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,
         onCommitted: () {
           if (committed) return;

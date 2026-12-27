@@ -158,6 +158,47 @@ void main() {
     },
   );
 
+  testWidgets('the back button that takes the tap has the name', (
+    tester,
+  ) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    final semantics = tester.ensureSemantics();
+    final navigator = GlobalKey<NavigatorState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: AppTheme.light(TweakcnThemes.t3Chat)
+            .copyWith(platform: TargetPlatform.android),
+        home: const SizedBox.shrink(),
+      ),
+    );
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => UtilityPageScaffold.settings(
+          title: 'Settings',
+          children: const <Widget>[SizedBox(height: 100)],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // One stop: the name and the tap on the same node.
+    expect(
+      find.semantics.byPredicate(
+        (node) =>
+            !node.isMergedIntoParent &&
+            node.getSemanticsData().flagsCollection.isButton,
+      ),
+      findsOne,
+    );
+    expect(
+      find.semantics.byLabel('Back'),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
+    semantics.dispose();
+  });
+
   testWidgets('Material utility routes retain their trailing action', (
     tester,
   ) async {

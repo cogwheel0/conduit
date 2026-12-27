@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
@@ -14,6 +15,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_remote_mo
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -29,6 +31,8 @@ import 'package:conduit_core/testing/fake_user_settings_server.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 /// Read again as for another route, which leaves it loading.
 final _serverReads = NotifierProvider<_ServerReads, int>(_ServerReads.new);
@@ -239,6 +243,7 @@ void main() {
       Model? fallback,
       bool configured = true,
       HttpClientAdapter? adapter,
+      Duration? Function(int retryCount, Object error)? retry,
     }) {
       final workers = WorkerManager();
       addTearDown(workers.dispose);
@@ -253,7 +258,7 @@ void main() {
         authToken: 'token',
       )..dio.httpClientAdapter = adapter ?? server;
       final container = ProviderContainer(
-        retry: (_, _) => null,
+        retry: retry ?? (_, _) => null,
         overrides: [
           selectedModelProvider.overrideWithValue(model),
           activeConversationProvider.overrideWithBuild((_, _) => chat),
@@ -348,6 +353,47 @@ void main() {
       await pumpEventQueue();
       check(on(container)).isFalse();
       defaults.complete();
+    });
+
+    test("a switch the account took isn't called failed when it can't be read "
+        "back, and isn't waited for until it can", () {
+      onFakeTime(() async {
+        final offline = _OfflineOnceSaved(server);
+        final container = open(
+          adapter: offline,
+          retry: retryUnlessTailscaleRefused,
+        );
+        await turnedOn(container);
+        bool? shown() => container.read(dictationAutoSendSwitchProvider).on;
+
+        final began = clock.now();
+        await set(container, false, account: true);
+        check(clock.now().difference(began)).equals(Duration.zero);
+        check(server.settings['ui'] as Map)
+            .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
+        check(shown()).isNull();
+        check(on(container)).isFalse();
+
+        // The app reads it again by itself.
+        offline.ended = true;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(shown()).equals(false);
+      });
+    });
+
+    test('a switch that could not be stored on the device stays as it was, '
+        'also when the settings are read again', () async {
+      final store = _Full();
+      PreferencesStore.debugOverride(store);
+      final container = open(model: rig);
+      await set(container, true, account: false);
+      store.full = true;
+
+      await check(set(container, false, account: false)).throws<StateError>();
+      check(on(container)).isTrue();
+      container.invalidate(appSettingsProvider);
+      await pumpEventQueue();
+      check(on(container)).isTrue();
     });
 
     test('a tap sets the switch that was shown, or none', () async {
@@ -639,6 +685,36 @@ final class _Flaky implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// [server], which can't be reached once it has saved something, until that has
+/// [ended].
+final class _OfflineOnceSaved implements HttpClientAdapter {
+  _OfflineOnceSaved(this.server);
+
+  final HttpClientAdapter server;
+  bool _saved = false;
+  bool ended = false;
+
+  @override
+  Future<ResponseBody> fetch(options, stream, cancel) async {
+    if (_saved && !ended) throw const SocketException('offline');
+    if (options.method == 'POST') _saved = true;
+    return server.fetch(options, stream, cancel);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// A device whose storage takes nothing more once it is [full], while what was
+/// written is read back until the app is closed, as SharedPreferences has it.
+final class _Full extends InMemoryKeyValueStore {
+  bool full = false;
+
+  @override
+  Future<bool> setBool(String key, bool value) async =>
+      await super.setBool(key, value) && !full;
 }
 
 final class _Down implements HttpClientAdapter {

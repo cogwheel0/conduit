@@ -239,7 +239,8 @@ void main() {
       ];
       List<String> titles(List<MessageBlockDto> blocks) => [
         for (final block in blocks)
-          for (final artifact in block.madeArtifacts ?? const []) artifact.title,
+          for (final artifact in block.madeArtifacts ?? const [])
+            artifact.title,
       ];
 
       final blocks = MessageBlocks();
@@ -1135,10 +1136,7 @@ void main() {
         ],
       );
       expect(modelOf(blocks.forMessage(again)), 'otter');
-      expect(
-        modelOf(blocks.forVersion(again, again.versions.single)),
-        'nova',
-      );
+      expect(modelOf(blocks.forVersion(again, again.versions.single)), 'nova');
 
       expect(modelOf(blocks.forMessage(answer('left', 'nova'))), 'nova');
       expect(modelOf(blocks.forMessage(answer('right', 'heron'))), 'heron');

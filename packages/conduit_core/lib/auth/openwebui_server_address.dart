@@ -7,7 +7,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../features/auth/providers/unified_auth_providers.dart'
-    show authTokenProvider3;
+    show authTokenProvider3, currentUserProvider2;
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways, whenAlwaysRefused;
@@ -20,7 +20,12 @@ import '../providers/openwebui_route_resolver.dart'
         openWebUiRouteResolverProvider,
         reloadAfterRoutesEdited;
 import '../services/api_service.dart';
-import '../services/optimized_storage_service.dart' show ServerConnectionTaken;
+import '../services/optimized_storage_service.dart'
+    show
+        AddressAtStart,
+        AddressMoveOutcome,
+        SavedAddressMove,
+        ServerConnectionTaken;
 import '../utils/debug_logger.dart';
 import '../utils/sensitive_value_utils.dart';
 import '../utils/unicode_prefix.dart';
@@ -306,6 +311,9 @@ checkSavedServerAddress(
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
   final activeAccountId = await storage.getEffectiveActiveServerId();
+  final recorded =
+      activeAccountId != null &&
+      registry.account(activeAccountId)?.userId != null;
   final found = await checkOpenWebUiAddress(
     registry: registry,
     serverId: serverId,
@@ -313,6 +321,7 @@ checkSavedServerAddress(
     activeAccountId: activeAccountId,
     onlyAccountId: onlyAccountId,
     liveToken: container.read(authTokenProvider3),
+    liveUserId: recorded ? null : container.read(currentUserProvider2)?.id,
     keptTokenFor: storage.vaultedTokenFor,
     accountsWithSession: await storage.accountIdsWithSession(),
     confirmSendingSession: confirmSendingSession,
@@ -483,6 +492,9 @@ OpenWebUiEndpoint _savedEdit(
 /// rethrown for the editor to report. Returns false when there is no
 /// [cookieOwner] to keep the cookie for, or storage declined it, a sign-out
 /// having revoked cookies since [sessionRevision].
+///
+/// With [start], nothing is saved either once that no longer holds: that is an
+/// [_AddressGone] too.
 Future<bool> saveCheckedAddress(
   ProviderContainer container, {
   required String serverId,
@@ -492,6 +504,7 @@ Future<bool> saveCheckedAddress(
   required Map<String, String> headers,
   required int sessionRevision,
   OpenWebUiEndpoint? editedFrom,
+  AddressAtStart? start,
   void Function(
     List<OpenWebUiEndpoint> stored,
     OpenWebUiEndpoint saving,
@@ -527,7 +540,24 @@ Future<bool> saveCheckedAddress(
   }
 
   final bool saved;
-  if (keepsSession) {
+  if (start != null) {
+    if (keepsSession && cookieOwner == null) return false;
+    final outcome = await storage.moveServerAddress(
+      start,
+      edit: edit,
+      session: cookieOwner == null || !keepsSession
+          ? null
+          : (
+              accountId: cookieOwner,
+              routeId: route.id,
+              headers: headers,
+              revision: sessionRevision,
+            ),
+      atWrite: beforeWrite == null ? null : atWrite,
+    );
+    if (outcome == AddressMoveOutcome.changed) throw const _AddressGone();
+    saved = outcome == AddressMoveOutcome.moved;
+  } else if (keepsSession) {
     saved =
         cookieOwner != null &&
         await storage.editServerEndpointsWithSession(
@@ -1217,6 +1247,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() stillWanted,
   bool Function()? replyArrives,
+  AddressAtStart? start,
   bool servesRedirect = false,
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
@@ -1437,6 +1468,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
       editedFrom: editedFrom,
       // Asked again inside the write, about the address as stored then: a
       // reply that started since the question is never cut off unasked.
+      start: start,
       beforeWrite: replyArrives == null
           ? null
           : (stored, saving, accounts, activeId) {

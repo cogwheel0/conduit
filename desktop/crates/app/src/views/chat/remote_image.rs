@@ -179,13 +179,18 @@ impl MarkdownPlugin for MediaBlockPlugin {
             })
             .collect();
         // Each at its own width (a picture's frame hugs it), not stretched.
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_start()
+        let column = || div().w_full().flex().flex_col().items_start();
+        // The same one can come twice, here or further down: each by its place.
+        let at = node.source_range().map_or(0, |r| r.start);
+        column()
+            .id(ElementId::NamedInteger("media".into(), at as u64))
             .gap(px(4.))
-            .children(children)
+            .children(
+                children
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, child)| column().id(n).child(child)),
+            )
     }
 }
 

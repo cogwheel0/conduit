@@ -47,6 +47,7 @@ import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
 import 'earlier_messages_question.dart';
 import 'hermes_files_refused_notice.dart';
+import 'context_compaction_line.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
@@ -1015,9 +1016,13 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return _buildUserMessage();
-  }
+  Widget build(BuildContext context) => switch (widget.message) {
+    final ChatMessage message => ContextCompactionLine.above(
+      message,
+      _buildUserMessage(),
+    ),
+    _ => _buildUserMessage(),
+  };
 
   Widget _buildUserMessage() {
     final theme = context.conduitTheme;
