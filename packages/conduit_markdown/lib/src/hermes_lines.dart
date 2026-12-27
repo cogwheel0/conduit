@@ -66,7 +66,10 @@ String _readable(String text, {required bool open}) {
     for (final match in _line.allMatches(text))
       if (_words(match[1]!, match[2]!) case final words?) (match, words),
   ]);
-  final begun = open ? _beginsLine(text) : null;
+  final begun = switch (open ? _beginsLine(text) : null) {
+    final at? when !_insideAnother(text, at) => at,
+    _ => null,
+  };
   if (lines.isEmpty && begun == null) return text;
   final inCode = offsetsInCode(text, [
     for (final (match, _) in lines) match.start,
@@ -146,6 +149,12 @@ List<(RegExpMatch, List<String>)> _outermost(
         line,
   ];
 }
+
+/// Whether what begins at [at] stands in a line of [text] that began before.
+bool _insideAnother(String text, int at) => _opens
+    .allMatches(text)
+    .takeWhile((line) => line.start < at)
+    .any((line) => _endOf(text, line.end) > at);
 
 /// Where the line of [text] whose braces open at [at] ends.
 int _endOf(String text, int at) {

@@ -92,9 +92,15 @@ void main() {
       check(now).startsWith(shown.trimRight());
       shown = now;
     }
-    check(shown).equals(
-      'Two things: a::b first.\n\n$_read\n\nThen `::confirm{` too.',
-    );
+    check(shown)
+        .equals('Two things: a::b first.\n\n$_read\n\nThen `::confirm{` too.');
+
+    // One that begins inside another line is a part of that line's words.
+    const form = '''So:\n\n::form{description="Read ::confirm{title='Go?'}"}''';
+    for (var end = form.indexOf('{'); end <= form.length; end++) {
+      final half = form.substring(0, end);
+      check(readableHermesLines(half, streaming: true)).equals(half);
+    }
   });
 
   test('a line that never closes shows as written once it is too long', () {
