@@ -61,6 +61,11 @@ void main() {
     return told.future;
   }
 
+  /// Holds the waits before a turn, while set, but for the first
+  /// [pausesFree].
+  Completer<void>? holdPauses;
+  var pausesFree = 0;
+
   /// The chats that go on under another id.
   final remaps = <(String, String)>[];
   final remapWaits = <String, Completer<String>>{};
@@ -172,7 +177,8 @@ void main() {
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
-        return Future<void>(() {});
+        final held = pausesFree-- > 0 ? null : holdPauses?.future;
+        return held ?? Future<void>(() {});
       },
     );
     chats = ChatsService(container, events: events, temporary: turns.temporary)
@@ -969,6 +975,58 @@ void main() {
         .equals((saved, models[_By.openWebUi]));
     check(turns.openMessages(saved)!.map(_words)).contains('Rails tonight?');
   });
+
+  // The core's gate before the batch, the daemon's own after it.
+  for (final free in [0, 5, 12, 15, 20]) {
+    test('a batch already on its way as its chat is saved, $free waits along, '
+        'goes once the saved chat is stored here', () async {
+      final chatId = await begunWith(_By.direct);
+      final running = await turns.send(
+        SendTurn(
+          model: models[_By.direct],
+          text: 'hold:wigeon$free Two',
+          chatId: chatId,
+        ),
+      );
+      turns.queueAdd(QueueAdd(chatId: chatId, text: 'Wigeon tonight?'));
+      pausesFree = free;
+      final pauses = holdPauses = Completer<void>();
+      final reads = Completer<void>();
+      addTearDown(() {
+        holdPauses = owui.chats.holdChatReads = null;
+        for (final held in [pauses, reads]) {
+          if (!held.isCompleted) held.complete();
+        }
+      });
+      provider.release('wigeon$free');
+      await endOf(running.assistantMessageId).future;
+      await queueOf(chatId, (queue) => queue.phase == QueuePhase.admitting);
+      await pumpEventQueue(times: 100);
+      final before = provider.requests.length;
+
+      final saving = turns.saveTemporary(chatId);
+      await pumpEventQueue();
+      owui.chats
+        ..holdChatReads = reads
+        ..chatReadAsked = Completer<void>();
+      holdPauses = null;
+      pauses.complete();
+      final saved = (await saving).chatId;
+      await owui.chats.chatReadAsked.future;
+      await pumpEventQueue(times: 500);
+      check(provider.requests).length.equals(before);
+      final waiting = turns.queueGet(saved);
+      check(waiting.drafts.single.text).equals('Wigeon tonight?');
+      check(waiting.phase).equals(QueuePhase.idle);
+      check(waiting.admissionFailed).isFalse();
+
+      reads.complete();
+      await queueOf(saved, (queue) => queue.drafts.isEmpty);
+      await endOf(turns.openMessages(saved)!.last.id).future;
+      await turns.settled(saved);
+      check(provider.requests).length.equals(before + 1);
+    });
+  }
 
   test('is saved with the model picked in it, not the one that answered '
       'last', () async {

@@ -31,6 +31,8 @@ import 'package:conduit_core/services/conversation_parsing.dart'
     show storedMessagesById;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/sync_api_client.dart'
+    show SyncApiClient, syncApiClientProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
@@ -298,7 +300,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     ref.read(activeConversationProvider.notifier).set(saved);
     if (picked) pick.set(true);
     _list(ref, saved);
-    _waitForFirstCopy(ref, api, account.database, saved.id);
+    _waitForFirstCopy(ref, account.database, saved.id);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -341,51 +343,81 @@ void temporaryChatSavedAside(
 
 /// Where a message waits in the chat just saved as [chatId], it waits until the
 /// server's copy is stored here ([chatsAwaitingCopyProvider]).
-void _waitForFirstCopy(
-  dynamic ref,
-  ApiService api,
-  AppDatabase? database,
-  String chatId,
-) {
+void _waitForFirstCopy(dynamic ref, AppDatabase? database, String chatId) {
   if (ref.read(activeChatDraftQueueProvider) == null) return;
-  final SyncEngine engine = ref.read(syncEngineProvider.notifier);
   final ChatsAwaitingCopy awaiting = ref.read(
     chatsAwaitingCopyProvider.notifier,
   );
-  unawaited(awaiting.until(chatId, _firstCopy(engine, api, database, chatId)));
+  unawaited(awaiting.until(chatId, _firstCopy(ref, database, chatId)));
 }
 
 /// Ends once chat [chatId] is stored in [database], by its pull now or by a
 /// later sync, or is known to be gone, here or on the server.
 Future<void> _firstCopy(
-  SyncEngine engine,
-  ApiService api,
+  dynamic ref,
   AppDatabase? database,
   String chatId,
 ) async {
-  try {
-    if (await engine.pullChatNow(chatId) == null &&
-        await api.getChatRaw(chatId) == null) {
-      return;
+  final ProviderContainer container = ref is ProviderContainer
+      ? ref
+      : ref.container;
+  final SyncApiClient? client = ref.read(syncApiClientProvider);
+  // Not here yet reads as gone does: the database knows what it deleted since.
+  final chats = database?.chatsDao;
+  final since = chats?.beginServerRead() ?? 0;
+  final over = Completer<void>();
+  void end() {
+    if (!over.isCompleted) over.complete();
+  }
+
+  /// Open WebUI answers 401 for a missing chat, and for an ended session too.
+  Future<void> askWhetherGone() async {
+    try {
+      if (client == null || await client.probeChatExists(chatId)) return;
+      await client.getChatListPage(1);
+      end();
+    } catch (_) {
+      // Not known.
     }
+  }
+
+  try {
+    final copy = await container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    if (copy == null) await askWhetherGone();
   } catch (error) {
     DebugLogger.warning(
       'saved-chat-first-copy-failed',
       scope: 'chat/save',
       data: {'errorType': error.runtimeType.toString()},
     );
+    await askWhetherGone();
   }
-  // Nothing is stored here that could take the transcript's place.
-  if (database == null) return;
-  try {
-    final row = database.select(database.chats)
-      ..where((chat) => chat.id.equals(chatId));
-    await row.watchSingleOrNull().firstWhere(
-      (chat) => chat != null && (chat.bodySynced || chat.deleted),
-    );
-  } catch (_) {
+  // Without one nothing is stored here that could take the transcript's place.
+  if (database == null || over.isCompleted) return;
+  // A sync that did not bring it may know why.
+  final synced = container.listen(syncEngineProvider, (before, now) {
+    if (before?.phase == SyncPhase.running && now.phase == SyncPhase.idle) {
+      unawaited(askWhetherGone());
+    }
+  });
+  final row = database.select(database.chats)
+    ..where((chat) => chat.id.equals(chatId));
+  final stored = row.watchSingleOrNull().listen(
+    (chat) {
+      final settled = chat == null
+          ? chats!.deletedAfterRead(chatId, since)
+          : chat.bodySynced || chat.deleted;
+      if (settled) end();
+    },
     // Closed, with its account.
-  }
+    onError: (_) => end(),
+    onDone: end,
+  );
+  await over.future;
+  synced.close();
+  await stored.cancel();
 }
 
 /// The messages of the chat being saved, as they are while it is open and as

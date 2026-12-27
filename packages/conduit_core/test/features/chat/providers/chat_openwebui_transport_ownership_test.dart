@@ -575,9 +575,7 @@ class _GatedCompletionApi extends ApiService
     String? folderId,
     Map<String, dynamic>? chatParams,
   }) async {
-    createdChatParams = chatParams == null
-        ? null
-        : Map<String, dynamic>.of(chatParams);
+    createdChatParams = chatParams == null ? null : {...chatParams};
     return Conversation(
       id: 'server-new-chat',
       title: title,

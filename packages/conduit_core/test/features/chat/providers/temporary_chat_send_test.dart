@@ -903,22 +903,7 @@ void main() {
       name: 'Home',
       url: 'https://first.example.test',
     );
-    final asked = [
-      ChatMessage(
-        id: 'q1',
-        role: 'user',
-        content: 'Any herons?',
-        timestamp: DateTime.utc(2026),
-      ),
-      ChatMessage(
-        id: 'a1',
-        role: 'assistant',
-        content: 'Two.',
-        model: 'direct:reef:reef',
-        timestamp: DateTime.utc(2026),
-        metadata: const {'transport': 'direct', 'parentId': 'q1'},
-      ),
-    ];
+    final asked = _askedOfDirect;
 
     Future<ProviderContainer> opened(
       _Server server, {

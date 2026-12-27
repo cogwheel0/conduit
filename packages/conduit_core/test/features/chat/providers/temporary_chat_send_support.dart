@@ -1,5 +1,23 @@
 part of 'temporary_chat_send_test.dart';
 
+/// A question a Direct model answered.
+final _askedOfDirect = [
+  ChatMessage(
+    id: 'q1',
+    role: 'user',
+    content: 'Any herons?',
+    timestamp: DateTime.utc(2026),
+  ),
+  ChatMessage(
+    id: 'a1',
+    role: 'assistant',
+    content: 'Two.',
+    model: 'direct:reef:reef',
+    timestamp: DateTime.utc(2026),
+    metadata: const {'transport': 'direct', 'parentId': 'q1'},
+  ),
+];
+
 /// What a send waits for before it goes out.
 enum _Wait { settings, model, file }
 
@@ -14,6 +32,9 @@ final class _Server implements HttpClientAdapter {
 
   /// How it answers a read of the chat it made.
   (int, Map<String, Object?>) chat = (404, const {});
+
+  /// Whether it lists the account's chats, as it does while its session lasts.
+  bool listsChats = false;
 
   /// Run as a chat is to be made.
   Future<void> Function()? onChats;
@@ -66,6 +87,8 @@ final class _Server implements HttpClientAdapter {
           'features': <String, dynamic>{},
         };
       case final path when path.startsWith('/api/v1/folders'):
+        body = const <Object>[];
+      case '/api/v1/chats/' when listsChats:
         body = const <Object>[];
       case '/api/v1/chats/server-chat':
         final (code, read) = chat;
@@ -1091,55 +1114,103 @@ void _saveChatCases(
     });
   }
 
-  for (final (what, first) in [
-    ('can\'t be read', 500),
-    ('is not there any more', 404),
-  ]) {
-    test(
-      'a message that waits in a chat just saved, whose copy $what, goes '
-      '${first == 404 ? 'at once' : 'once a later sync has stored it'}',
-      () async {
-        final server = _Server()
-          ..chat = (first, const {'detail': 'We could not find it.'});
-        final container = await opened(server, more: queueOverrides);
-        check(await savedAsItsAnswerEnds(container))
-            .equals(TemporaryChatSaveOutcome.saved);
-        await pumpEventQueue();
-        if (first == 404) {
-          check(sent).deepEquals(['Any egrets?']);
-          return;
-        }
-        check(sent).isEmpty();
-        // It waits as any other does, and the next message behind it.
-        final queue = container.read(activeChatDraftQueueProvider)!;
-        check(queue.phase).equals(ChatDraftQueuePhase.idle);
-        check(queue.admissionFailed || queue.held).isFalse();
-        check(composerBusyFacts(container.read))
-          ..has((facts) => facts.queue, 'queue').isTrue()
-          ..has((facts) => facts.answering, 'answering').isTrue();
-        container.read(chatDraftQueueProvider.notifier).enqueue('And rails?');
+  // As Open WebUI says it of a chat that is not there.
+  const notFound = {
+    'detail': "We could not find what you're looking for :/",
+  };
 
-        server.chat = (
-          200,
-          {
-            'id': 'server-chat',
-            'title': 'Herons',
-            'chat': {
-              'title': 'Herons',
-              'history': {'messages': <String, Object?>{}, 'currentId': null},
-            },
-            'created_at': 1782000000,
-            'updated_at': 1782000001,
-          },
-        );
-        await container
-            .read(syncEngineProvider.notifier)
-            .pullChatNow('server-chat');
-        await pumpEventQueue();
-        check(sent).deepEquals(['Any egrets?\n\nAnd rails?']);
-        check(composerBusyFacts(container.read).queue).isFalse();
+  test('a message that waits in a chat just saved, whose copy can\'t be read, '
+      'goes once a later sync has stored it', () async {
+    final server = _Server()..chat = (500, notFound);
+    final container = await opened(server, more: queueOverrides);
+    check(await savedAsItsAnswerEnds(container))
+        .equals(TemporaryChatSaveOutcome.saved);
+    await pumpEventQueue();
+    check(sent).isEmpty();
+    // It waits as any other does, and the next message behind it.
+    final queue = container.read(activeChatDraftQueueProvider)!;
+    check(queue.phase).equals(ChatDraftQueuePhase.idle);
+    check(queue.admissionFailed || queue.held).isFalse();
+    check(composerBusyFacts(container.read))
+      ..has((facts) => facts.queue, 'queue').isTrue()
+      ..has((facts) => facts.answering, 'answering').isTrue();
+    container.read(chatDraftQueueProvider.notifier).enqueue('And rails?');
+
+    server.chat = (
+      200,
+      {
+        'id': 'server-chat',
+        'title': 'Herons',
+        'chat': {
+          'title': 'Herons',
+          'history': {'messages': <String, Object?>{}, 'currentId': null},
+        },
+        'created_at': 1782000000,
+        'updated_at': 1782000001,
       },
     );
+    await container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow('server-chat');
+    await pumpEventQueue();
+    check(sent).deepEquals(['Any egrets?\n\nAnd rails?']);
+    check(composerBusyFacts(container.read).queue).isFalse();
+  });
+
+  for (final status in [401, 404]) {
+    test('a message does not wait for the copy of a saved chat the server says '
+        'is gone ($status)', () async {
+      final server = _Server()
+        ..chat = (status, notFound)
+        ..listsChats = true;
+      final container = await opened(server, more: queueOverrides);
+      await savedAsItsAnswerEnds(container);
+      await pumpEventQueue();
+      check(container.read(chatsAwaitingCopyProvider)).isEmpty();
+      check(sent).deepEquals(['Any egrets?']);
+    });
+  }
+
+  test('nor for one a later sync does not find', () async {
+    final server = _Server()..chat = (500, notFound);
+    final container = await opened(server, more: queueOverrides);
+    await savedAsItsAnswerEnds(container);
+    await pumpEventQueue();
+    check(sent).isEmpty();
+    server
+      ..chat = (401, notFound)
+      ..listsChats = true;
+    await container
+        .read(syncEngineProvider.notifier)
+        .requestPull(reason: 'test');
+    await pumpEventQueue();
+    check(sent).deepEquals(['Any egrets?']);
+  });
+
+  for (final stored in [false, true]) {
+    test('nor for one deleted here meanwhile, ${stored ? 'after' : 'before'} it '
+        'was seen', () async {
+      // An ended session refuses the chat as if it were gone.
+      final server = _Server()..chat = (401, notFound);
+      final container = await opened(server, more: queueOverrides);
+      await savedAsItsAnswerEnds(container);
+      await pumpEventQueue();
+      check(container.read(chatsAwaitingCopyProvider))
+          .deepEquals({'server-chat'});
+      final chats = container.read(appDatabaseProvider)!.chatsDao;
+      await chats.upsertEnvelopeStub(
+        id: 'server-chat',
+        title: 'Herons',
+        createdAt: 1782000000,
+        updatedAt: 1782000001,
+      );
+      if (stored) await pumpEventQueue();
+      check(sent).isEmpty();
+      await chats.purgeReconciledChat('server-chat');
+      await pumpEventQueue();
+      check(container.read(chatsAwaitingCopyProvider)).isEmpty();
+      check(sent).deepEquals(['Any egrets?']);
+    });
   }
 }
 

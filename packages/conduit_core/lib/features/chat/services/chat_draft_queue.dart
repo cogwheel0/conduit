@@ -383,9 +383,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   ChatDraftQueue? get _active => _queueForActive(ref.read, state);
 
-  bool get _waits =>
-      _queueWaits(ref.read) ||
-      ref.read(chatsAwaitingCopyProvider).contains(_active?.chatId);
+  bool get _waits => _queueWaits(ref.read) || _awaitsCopy;
 
   int _indexOf(String queueId) =>
       state.indexWhere((queue) => queue.id == queueId);
@@ -866,14 +864,18 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     _settleHold(queue);
   }
 
-  /// Whether the open chat's queue holds now, for the user's Send. A host
-  /// whose send waits before it commits a batch asks this once it may send:
-  /// an answer that failed meanwhile holds the batch, and the host then
-  /// returns having sent nothing.
+  /// Whether the open chat's queue holds now, for the user's Send or until the
+  /// chat, saved meanwhile, is stored here. A host whose send waits before it
+  /// commits a batch asks this once it may send: an answer that failed
+  /// meanwhile holds the batch too, and the host then returns having sent
+  /// nothing.
   bool holdsNow() {
     final queue = _active;
-    return queue != null && _holds(queue);
+    return queue != null && (_awaitsCopy || _holds(queue));
   }
+
+  bool get _awaitsCopy =>
+      ref.read(chatsAwaitingCopyProvider).contains(_active?.chatId);
 
   /// Whether [queue] holds now, settled first from the chat's last answer
   /// when that answer's end was not seen.
@@ -1292,7 +1294,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       // connection that changed on the way, or a host that found the queue
       // held once it could send): the drafts stay.
       if (!committed) {
-        if (ref.mounted && _active?.id == queueId && _holds(_active!)) {
+        if (ref.mounted && _active?.id == queueId && holdsNow()) {
           return _unfreeze(queueId);
         }
         throw ChatSendNotSent('the batch was not sent');
