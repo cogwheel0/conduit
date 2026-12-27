@@ -5856,7 +5856,7 @@
   "artifactSaveDeclined": "Änderungen werden nicht gespeichert, wie du es gewählt hast. Um es zu erlauben, schließe diese Seite und öffne sie erneut.",
   "artifactSaveFailed": "Eine Änderung wurde nicht gespeichert.",
   "artifactSaveTitle": "Darf „{title}“ Änderungen speichern?",
-  "artifactSaveMessage": "Was du auf dieser Seite änderst, wird auf deinem Server gespeichert. Alle, die die Seite öffnen können, sehen es. Deine Antwort gilt, bis du die Seite schließt.",
+  "artifactSaveMessage": "Was du auf dieser Seite änderst, wird auf deinem Server gespeichert. Alle, die die Seite öffnen können, sehen es. Auch ein Modell kann es lesen, wenn jemand die Seite in einem Chat verwendet. Deine Antwort gilt, bis du die Seite schließt.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
   "answerErrorCutOff": "Die Antwort ist abgebrochen, bevor sie fertig war. Versuche es erneut.",

@@ -11,6 +11,8 @@
 //! started from (`accounts.cancelAdd`); a first account can go back to a
 //! different server (the unfinished account is removed).
 
+mod https;
+
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -101,6 +103,8 @@ pub struct SignInView {
     libre_chat: bool,
     /// This account's sign-in, left behind by a switch.
     attempt: Attempt,
+    /// Where a password has to go, by the way of signing in.
+    https: https::HttpsNeeded,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -179,6 +183,7 @@ impl SignInView {
             note: None,
             touched: false,
             attempt: Attempt::default(),
+            https: Default::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -215,7 +220,8 @@ impl SignInView {
         !self.busy
             && match self.method {
                 Method::Password | Method::Ldap => {
-                    forms::filled(&[&self.email, &self.password], cx)
+                    self.https_needed(cx).is_none()
+                        && forms::filled(&[&self.email, &self.password], cx)
                 }
                 Method::Token => forms::filled(&[&self.token], cx),
             }
@@ -363,10 +369,12 @@ impl SignInView {
                 self.stores
                     .session
                     .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
+                self.learn_https(true, cx);
                 self.focus_secret(window, cx);
             }
             Err(e) => {
                 self.error = Some(words::sign_in_rpc_error(&e, &l10n));
+                self.learn_https(true, cx);
                 self.focus_secret(window, cx);
             }
         }
@@ -699,6 +707,8 @@ impl SignInView {
             })
         });
         let ldap = self.method == Method::Ldap;
+        self.learn_https(false, cx);
+        let https = self.https_needed(cx);
         let fields = form_group(
             match self.method {
                 Method::Password | Method::Ldap => vec![
@@ -748,7 +758,32 @@ impl SignInView {
             // The server's chip is above the title: no "below".
             l10n.desktop_sign_in_subtitle()
         };
-        let error = self.error.clone().or_else(|| self.why_opened(cx));
+        // The notice in place of the fields explains the redirect.
+        let error = self
+            .error
+            .clone()
+            .or_else(|| self.why_opened(cx))
+            .filter(|e| https.is_none() || *e != l10n.server_redirecting_https());
+        let primary = if https.is_some() {
+            Button::new("use-https", l10n.server_https_offer_accept())
+                .primary()
+                .disabled(self.busy)
+                .on_click(handler(|s, window, cx| s.use_https(window, cx)))
+        } else {
+            Button::new(
+                "sign-in",
+                if self.busy && !self.sso {
+                    l10n.desktop_signing_in()
+                } else if ldap {
+                    l10n.desktop_sign_in_with_ldap()
+                } else {
+                    l10n.desktop_sign_in()
+                },
+            )
+            .primary()
+            .disabled(!self.ready(cx))
+            .on_click(handler(|s, window, cx| s.submit(window, cx)))
+        };
         div()
             .id("sign-in")
             .role(Role::Form)
@@ -769,7 +804,15 @@ impl SignInView {
                     .child(title_block(&l10n.desktop_sign_in(), &subtitle, false, cx)),
             )
             .child(div().flex().justify_center().child(methods))
-            .child(fields)
+            .child(match https {
+                Some(address) => form_note(
+                    l10n.sign_in_https_needed(&privacy::host(&address, cx)),
+                    false,
+                    cx,
+                )
+                .into_any_element(),
+                None => fields.into_any_element(),
+            })
             // Where a token comes from, and that an API key won't do.
             .when(self.method == Method::Token, |d| {
                 d.child(group_footer(l10n.token_hint(), cx))
@@ -798,20 +841,7 @@ impl SignInView {
                 .disabled(self.busy)
                 .on_click(handler(|s, window, cx| s.start_sso(window, cx)))
                 .into_any_element(),
-                Button::new(
-                    "sign-in",
-                    if self.busy && !self.sso {
-                        l10n.desktop_signing_in()
-                    } else if ldap {
-                        l10n.desktop_sign_in_with_ldap()
-                    } else {
-                        l10n.desktop_sign_in()
-                    },
-                )
-                .primary()
-                .disabled(!self.ready(cx))
-                .on_click(handler(|s, window, cx| s.submit(window, cx)))
-                .into_any_element(),
+                primary.into_any_element(),
             ]))
             .when(others, |d| d.child(manage_accounts(cx)))
     }

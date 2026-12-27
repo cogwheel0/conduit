@@ -5628,7 +5628,7 @@
   "artifactSaveDeclined": "선택한 대로 변경 내용이 저장되지 않습니다. 허용하려면 이 페이지를 닫고 다시 여세요.",
   "artifactSaveFailed": "저장되지 않은 변경 내용이 있습니다.",
   "artifactSaveTitle": "“{title}”에서 변경 내용을 저장하도록 허용할까요?",
-  "artifactSaveMessage": "이 페이지에서 변경한 내용은 서버에 저장되며 페이지를 열 수 있는 모든 사람에게 표시됩니다. 선택한 내용은 페이지를 닫을 때까지 유지됩니다.",
+  "artifactSaveMessage": "이 페이지에서 변경한 내용은 서버에 저장되며 페이지를 열 수 있는 모든 사람에게 표시됩니다. 누군가 채팅에서 이 페이지를 사용하면 모델도 그 내용을 읽을 수 있습니다. 선택한 내용은 페이지를 닫을 때까지 유지됩니다.",
   "answerErrorUnreachable": "{name}에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "answerErrorTimedOut": "{name}의 응답이 너무 오래 걸렸습니다. 다시 시도하세요.",
   "answerErrorCutOff": "답변이 완료되기 전에 중단되었습니다. 다시 시도하세요.",
