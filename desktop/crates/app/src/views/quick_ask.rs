@@ -1406,6 +1406,7 @@ mod tests {
     mod new_chat_settings;
     mod notices;
     mod requests;
+    mod sent_once;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.
