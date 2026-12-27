@@ -82,8 +82,10 @@ final class PageTouches {
     parts = const [];
     controller.addJavaScriptHandler(
       handlerName: kWebEmbedTouchesHandler,
-      callback: (List<dynamic> arguments) =>
-          parts = webEmbedTouchParts(arguments.firstOrNull),
+      // Nothing to answer: the plugin sends the page what this returns.
+      callback: (List<dynamic> arguments) {
+        parts = webEmbedTouchParts(arguments.firstOrNull);
+      },
     );
   }
 
@@ -148,6 +150,11 @@ class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
+    // A platform view gives its recognizers none, and the chat's would take a
+    // finger that moves slowly first, by Android's smaller slop.
+    gestureSettings = MediaQuery.maybeGestureSettingsOf(
+      _touches._state.context,
+    );
     super.addAllowedPointer(event);
     _began[event.pointer] = event.localPosition;
     if (_began.length > 1 || _touches._holds(event.localPosition)) {
@@ -164,7 +171,11 @@ class _PageDragRecognizer extends HorizontalDragGestureRecognizer {
       final moved = event.localPosition - from;
       final slop = computeHitSlop(event.kind, gestureSettings);
       if (moved.distance > slop) _resting?.cancel();
-      if (moved.dy.abs() > slop && _touches._scrolls(from, moved.dy)) _take();
+      if (moved.dy.abs() > slop && _touches._scrolls(from, moved.dy)) {
+        _take();
+        // The platform view has won for its team, and this one is done.
+        if (!_began.containsKey(event.pointer)) return;
+      }
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       _forget(event.pointer);
     }
