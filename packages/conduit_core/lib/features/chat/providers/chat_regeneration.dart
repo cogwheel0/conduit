@@ -761,10 +761,10 @@ Future<void> _regenerateDirectMessage(
     );
     rethrow;
   } finally {
-    if (told.isUnsent) takeBackMark?.call();
     await databaseLease?.release();
     stopIndex.untrack(initialRunKey);
     registry.releaseReservation(reservation);
+    if (takeBackMark != null && told.isUnsent) takeBackMark();
   }
 }
 

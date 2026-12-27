@@ -552,10 +552,11 @@ final class _ToldMark {
     return open != null && isAskedNext(open, turn: _turn) ? open : null;
   }
 
-  /// Whether the open chat still waits for this turn's request to leave.
-  bool get isUnsent => _unsent != null;
-
   bool _left = false;
+
+  /// Whether the open chat still waits for this turn's request to leave. Of a
+  /// turn that left, the chat is not read: its scope can close with the answer.
+  bool get isUnsent => !_left && _unsent != null;
 
   /// The request leaves this device, or proved to have.
   void left() {
