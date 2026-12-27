@@ -949,6 +949,7 @@
   "failedToStartDictation": "Error al iniciar el dictado",
   "noteNotFound": "Nota no encontrada",
   "noteNotOnDevice": "Esta nota aún no está en este dispositivo. Conéctate para abrirla.",
+  "noteRecovered": "Esta nota se eliminó en otro dispositivo. Tus cambios se guardaron como una nota nueva.",
   "madeItemCanvas": "Lienzo",
   "untitled": "Sin título",
   "today": "Hoy",

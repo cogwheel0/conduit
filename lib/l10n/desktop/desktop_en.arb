@@ -633,10 +633,6 @@
   "@desktopNoteOpenCopy": {
     "description": "Button beside desktopNoteCopyKept: opens the conflict copy. Title Case."
   },
-  "desktopNoteRecovered": "This note was deleted on another device. Your changes were kept as a new note.",
-  "@desktopNoteRecovered": {
-    "description": "Notice in a note's pane: the note was deleted elsewhere while it had changes here, which were kept as a new note."
-  },
   "desktopNoteUnsavedTitle": "Keep your changes to “{title}”?",
   "@desktopNoteUnsavedTitle": {
     "description": "Title of the alert when a note whose changes could not be saved is left; title is the note's title.",

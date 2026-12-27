@@ -41,6 +41,17 @@ extension _Reconcile on SyncEngine {
     );
   }
 
+  /// What was written in a note that is gone is a new note, to be sent: every
+  /// drain of a cycle is over by then.
+  Future<ReconcileResult?> _reconcileNotes(
+    Ref ref,
+    ReconcileReason reason,
+  ) async {
+    final result = await _buildNoteReconcile(ref)?.run(reason);
+    if (result != null && result.purged > 0) _drainOutbox().ignore();
+    return result;
+  }
+
   void _tellRefused(Ref ref, ChatRefusal refusal, String title) {
     // An open folder's page reads no change of the database.
     ref.read(conversationsProvider.notifier).refreshFolderConversations();
@@ -50,7 +61,7 @@ extension _Reconcile on SyncEngine {
   Future<void> _letGoneNotesGo(Ref ref) async {
     if (!_refreshBoundDependencies() || _inert) return;
     try {
-      await _buildNoteReconcile(ref)?.run(ReconcileReason.manualRefresh);
+      await _reconcileNotes(ref, ReconcileReason.manualRefresh);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'gone-notes-failed',
@@ -149,8 +160,10 @@ extension _Reconcile on SyncEngine {
     try {
       final notHeld = lacking.difference(memo.notesGoneOnce);
       final seen = memo.asksForPass(notHeld);
-      final pass = await _buildNoteReconcile(ref)
-          ?.run(seen ? ReconcileReason.lacksSome : ReconcileReason.background);
+      final pass = await _reconcileNotes(
+        ref,
+        seen ? ReconcileReason.lacksSome : ReconcileReason.background,
+      );
       if (seen) memo.notePass(notHeld, ran: pass?.ran ?? false);
     } catch (error, stackTrace) {
       DebugLogger.error(

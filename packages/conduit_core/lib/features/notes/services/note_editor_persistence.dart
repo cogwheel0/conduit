@@ -256,6 +256,14 @@ final class NoteEditorPersistence {
     null => markdown,
   };
 
+  /// Nothing is left to save, though the title shown, [title], is stored
+  /// nowhere: its note is gone.
+  void settle(String title) {
+    cancel();
+    _savedTitle = title;
+    dirty = false;
+  }
+
   /// The stored title may be one given to the note elsewhere since, which the
   /// editor doesn't show and has nothing to save against.
   bool changed(NoteDraftSnapshot draft, String storedTitle) =>

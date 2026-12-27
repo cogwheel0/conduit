@@ -949,6 +949,7 @@
   "failedToStartDictation": "启动听写失败",
   "noteNotFound": "未找到笔记",
   "noteNotOnDevice": "此笔记尚未保存到此设备。请连接后打开。",
+  "noteRecovered": "此笔记已在其他设备上删除。你的更改已保留为一条新笔记。",
   "madeItemCanvas": "画布",
   "untitled": "无标题",
   "today": "今天",

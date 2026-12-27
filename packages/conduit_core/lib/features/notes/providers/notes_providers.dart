@@ -875,7 +875,7 @@ Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
 
 /// Provider for a single note by ID.
 @Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)
-Future<Note?> noteById(Ref ref, String id) async {
+Future<Note?> noteById(Ref ref, String asked) async {
   if (!ref.watch(isAuthenticatedProvider2)) {
     return null;
   }
@@ -889,6 +889,9 @@ Future<Note?> noteById(Ref ref, String id) async {
   final isOnline = ref.watch(isOnlineProvider);
   final authEpoch = ref.read(openWebUiAuthSessionEpochProvider);
 
+  // One made here may have the server's id by now.
+  final id = await db?.notesDao.resolveNoteRemapTarget(asked) ?? asked;
+  if (!ref.mounted) return null;
   Note? cachedNote;
   if (db != null) {
     final row = userId == null || userId.isEmpty
@@ -899,6 +902,8 @@ Future<Note?> noteById(Ref ref, String id) async {
       if (ref.mounted) sendOpenedCopy(ref, row);
     }
   }
+  // A note made here is the stored one: no server knows that id.
+  if (id.startsWith('local:')) return cachedNote;
 
   if (api == null) return cachedNote;
   if (!isOnline) return cachedNote;
