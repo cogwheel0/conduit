@@ -123,10 +123,12 @@ Future<void> _dragUntil(
       because: 'at $offset, ${last.keys} then ${now.keys}',
       kept,
     ).isNotEmpty();
-    check(
-      because: 'at $offset, ${kept.first}',
-      now[kept.first]! - last[kept.first]!,
-    ).isCloseTo(25, 1);
+    for (final text in kept) {
+      check(
+        because: 'at $offset, $text',
+        now[text]! - last[text]!,
+      ).isCloseTo(25, 1);
+    }
     last = now;
   }
   await finger.up();
