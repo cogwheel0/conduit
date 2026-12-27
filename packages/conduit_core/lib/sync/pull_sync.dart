@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
+import 'package:conduit_core/database/daos/missing_chats.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
@@ -286,6 +287,19 @@ class PullFetchMemo {
   /// The listed notes the deletion reconcile got one 404 for.
   final Set<String> notesGoneOnce = {};
 
+  final Map<String, int> _passes = {};
+
+  /// Whether one of [ids], chats or notes the server lists and this device
+  /// lacks, asks for a full pass. One that a pass left missing asks for no
+  /// other, and one whose pass did not get through once more.
+  bool asksForPass(Set<String> ids) => ids.any((id) => (_passes[id] ?? 0) < 2);
+
+  void notePass(Set<String> ids, {required bool ran}) {
+    for (final id in ids) {
+      _passes[id] = ran ? 2 : (_passes[id] ?? 0) + 1;
+    }
+  }
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's
@@ -329,6 +343,7 @@ class PullResult {
     this.listFailed = false,
     required this.watermarkAdvanced,
     this.foldersFeatureEnabled,
+    this.notHeld = const {},
   });
 
   /// No fetch failures anywhere in the cycle.
@@ -342,6 +357,10 @@ class PullResult {
 
   /// Null when the folders fetch errored (feature state unknown).
   final bool? foldersFeatureEnabled;
+
+  /// The chats on the pages read that are neither newer than the last pull nor
+  /// held here: this pull did not bring them.
+  final Set<String> notHeld;
 }
 
 /// One changed list item (raw `ChatTitleIdResponse` projection) plus the
@@ -575,6 +594,9 @@ class PullSync {
     // Every row on the fetched pages, changed or not: a chat read or marked
     // unread elsewhere keeps its updatedAt, so only its list row says so.
     final listedReadStates = <String, int>{};
+    // Those the watermark says are here already.
+    final listedOlder = <String>{};
+    final readAt = _db.chatsDao.beginServerRead();
 
     // 1+2. Main list loop. Any list-page fetch error aborts the whole cycle
     // before any chat fetch.
@@ -591,6 +613,7 @@ class PullSync {
           if (parsed.lastReadAt case final lastReadAt?) {
             listedReadStates.putIfAbsent(parsed.id, () => lastReadAt);
           }
+          if (parsed.updatedAt <= threshold) listedOlder.add(parsed.id);
           if (stop) continue;
           if (parsed.updatedAt > threshold) {
             changed.putIfAbsent(parsed.id, () => parsed);
@@ -882,6 +905,7 @@ class PullSync {
       listFailed: archivedListFailed,
       watermarkAdvanced: watermarkAdvanced,
       foldersFeatureEnabled: foldersFeatureEnabled,
+      notHeld: await _db.chatsDao.notHeld(listedOlder, readAt: readAt),
     );
   }
 

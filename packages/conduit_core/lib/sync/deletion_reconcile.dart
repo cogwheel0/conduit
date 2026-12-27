@@ -23,6 +23,9 @@ enum ReconcileReason {
   /// User pulled-to-refresh: always runs, bypassing the 24h throttle.
   manualRefresh,
 
+  /// The server is known to list what this device lacks: always runs.
+  lacksSome,
+
   /// Background/engine trigger: runs at most once per [kReconcileMinIntervalSeconds].
   background,
 }
