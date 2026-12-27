@@ -300,6 +300,10 @@ abstract class TurnStarted with _$TurnStarted {
     /// The answers of these already over, told to a window that comes while
     /// the others are still written: it did not wait for them.
     @Default(<String>[]) List<String> over,
+
+    /// The name each of its answers shows, by id, as
+    /// `AnswerPresentationDto.displayName`: once stored, it is the same.
+    @Default(<String, String>{}) Map<String, String> displayNames,
   }) = _TurnStarted;
 
   factory TurnStarted.fromJson(Map<String, dynamic> json) =>

@@ -4,6 +4,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/color_tokens.dart' show accentTextOf;
 import 'adaptive_controls.dart';
 import 'adaptive_floating_action_button.dart';
 import 'adaptive_glass_controls.dart';
@@ -271,7 +272,7 @@ class AdaptiveFloatingTabBar extends StatelessWidget {
   Widget _buildPill(BuildContext context) {
     final borderRadius = BorderRadius.circular(controlExtent / 2);
     final selectedColor =
-        selectedItemColor ?? Theme.of(context).colorScheme.primary;
+        selectedItemColor ?? accentTextOf(context, onTint: true);
     final unselectedColor =
         unselectedItemColor ?? Theme.of(context).colorScheme.onSurfaceVariant;
     return SizedBox(
@@ -311,7 +312,8 @@ class AdaptiveFloatingTabBar extends StatelessWidget {
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 elevation: 0,
-                indicatorColor: selectedColor.withValues(alpha: 0.12),
+                indicatorColor: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: 0.12),
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                 destinations: [
                   for (final tab in tabs)

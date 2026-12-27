@@ -4504,6 +4504,20 @@ impl ComposerStore {
         }
     }
 
+    /// The options of a message that is not the composer's own, as a suggested
+    /// follow-up is: the chat's model, tools and switches, with nothing of what
+    /// the composer holds for its next message.
+    pub fn words_alone(&self) -> TurnOptions {
+        TurnOptions {
+            model: self.selected_model().map(|m| m.id.clone()),
+            knowledge: vec![],
+            context: vec![],
+            file_ids: vec![],
+            compare_models: vec![],
+            ..self.turn_options(vec![])
+        }
+    }
+
     /// Compare Models: the models the next message goes to, the one it goes
     /// to first, each once; none unless at least two answer. Never beside a
     /// coding agent, which answers alone.
@@ -5598,27 +5612,6 @@ pub fn beyond_account_rights(model: &ModelSummary) -> bool {
     model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
 }
 
-/// An answer's model, `id`, as its header names it: as the picker names it
-/// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
-/// offers it); else by the name the answer kept when it was written
-/// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is. A Hermes agent's
-/// id is the same on every connection: there the kept name comes first, unless
-/// it is only the id.
-pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
-    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
-    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
-        return kept.to_string();
-    }
-    list.and_then(|list| {
-        find_model(list, id)
-            .map(|m| m.name.clone())
-            .or_else(|| list.agent_names.get(id).cloned())
-    })
-    .or_else(|| kept.map(str::to_string))
-    .unwrap_or_else(|| id.to_string())
-}
-
 /// How a model is named on screen: with its direct connection, when it
 /// comes from one.
 pub fn model_label(model: &ModelSummary) -> String {
@@ -6095,34 +6088,6 @@ mod tests {
                 .any(|r| matches!(r, PickerRow::Model(m) if m.id == "hidden")),
             "{rows:?}"
         );
-    }
-
-    #[test]
-    fn an_answer_falls_back_to_the_name_it_kept_for_a_model_not_on_offer() {
-        let mut list = laid_out();
-        list.models[1].name = "Basil 7B".into();
-        // On offer: as the picker names it, whatever the answer kept.
-        assert_eq!(
-            answer_model_name(Some(&list), "b", Some("Older Name")),
-            "Basil 7B"
-        );
-        // Not on offer (a Hermes agent id after a confirmed switch): the
-        // name the answer kept.
-        let agent_id = "hermes:agent:desktop:7f3a9c";
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some(" Demo Model Large ")),
-            "Demo Model Large"
-        );
-        assert_eq!(
-            answer_model_name(None, agent_id, Some("Demo Model Large")),
-            "Demo Model Large"
-        );
-        // Nothing kept: the id as it is.
-        assert_eq!(
-            answer_model_name(Some(&list), agent_id, Some("  ")),
-            agent_id
-        );
-        assert_eq!(answer_model_name(Some(&list), agent_id, None), agent_id);
     }
 
     #[test]

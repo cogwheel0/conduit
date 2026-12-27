@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tweakcn_themes.dart';
 import 'color_tokens.dart';
+export 'accent_colors.dart';
 
 /// Orders a palette's page and card colors for grouped settings surfaces: the darker
 /// (tinted) color becomes the page and the lighter one the cards.
@@ -178,7 +179,6 @@ class ConduitThemeExtension extends ThemeExtension<ConduitThemeExtension> {
       isDark ? tokens.neutralTone40 : tokens.neutralTone20;
   Color get navigationBackground =>
       isDark ? tokens.neutralTone10 : tokens.neutralTone00;
-  Color get navigationSelected => variant.primary;
   Color get navigationUnselected => tokens.textSecondaryTone;
   Color get navigationSelectedBackground =>
       _overlay(tokens.overlayMedium, surface: navigationBackground);
@@ -188,7 +188,7 @@ class ConduitThemeExtension extends ThemeExtension<ConduitThemeExtension> {
   Color get shimmerHighlight => isDark
       ? _overlay(tokens.overlayMedium, surface: tokens.neutralTone20)
       : tokens.neutralTone00;
-  Color get loadingIndicator => variant.primary;
+  Color get loadingIndicator => tokens.accentGraphic;
 
   Color get codeBackground => tokens.codeBackground;
   Color get codeBorder => tokens.codeBorder;

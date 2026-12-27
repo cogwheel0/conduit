@@ -1160,9 +1160,9 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
- "ratex-gpui",
  "ratex-layout",
  "ratex-parser",
+ "ratex-render",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -4457,7 +4457,6 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
- "rgb",
  "tiff",
  "zune-core 0.5.3",
  "zune-jpeg 0.5.15",
@@ -7059,20 +7058,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ratex-gpui"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6c77adea70179bc9f7619dba84302f4da3870b142cf435d9c2c67f077c18757"
-dependencies = [
- "gpui-pre",
- "image",
- "ratex-layout",
- "ratex-parser",
- "ratex-render",
- "ratex-svg",
-]
-
-[[package]]
 name = "ratex-katex-fonts"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7140,21 +7125,6 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "ttf-parser",
-]
-
-[[package]]
-name = "ratex-svg"
-version = "0.1.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c973fd0f91efc8588780c3ab0596295a9ae26932fd9a70561d5403d626c2f6"
-dependencies = [
- "ab_glyph",
- "base64 0.22.1",
- "ratex-font",
- "ratex-font-loader",
- "ratex-katex-fonts",
- "ratex-types",
- "ratex-unicode-font",
 ]
 
 [[package]]

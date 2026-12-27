@@ -13,9 +13,9 @@ abstract final class LatexRenderer {
   /// broader LaTeX coverage. The [formulaWidgetBuilder] callback
   /// parses the `ex`-unit height from the MathJax SVG output and
   /// converts it to logical pixels so the expression scales with
-  /// the surrounding text. A [ColorFiltered] layer applies the
-  /// current text color for light/dark theme support. Block math
-  /// is wrapped in a horizontal [SingleChildScrollView].
+  /// the surrounding text. What names no color of its own is in the
+  /// current text color. A formula MathJax can't draw shows its source.
+  /// Block math is wrapped in a horizontal [SingleChildScrollView].
   static Widget buildLatexWidget(
     String tex, {
     required TextStyle textStyle,
@@ -36,17 +36,20 @@ abstract final class LatexRenderer {
         loadingWidgetBuilder: (_) => _buildLatexFallback(tex, textStyle),
         errorWidgetBuilder: (_, _) => _buildLatexFallback(tex, textStyle),
         formulaWidgetBuilder: (context, svg) {
+          // MathJax draws its complaint, on a box in the text's colour.
+          if (svg.contains('data-mml-node="merror"')) {
+            return _buildLatexFallback(tex, textStyle);
+          }
           final scaledFontSize = MediaQuery.textScalerOf(context)
               .scale(baseFontSize);
           final height = _svgExToPixels(svg, scaledFontSize);
-          return ColorFiltered(
-            colorFilter: ColorFilter.mode(color, BlendMode.srcATop),
-            child: SvgPicture.string(
-              svg,
-              height: height,
-              fit: BoxFit.contain,
-              alignment: Alignment.center,
-            ),
+          return SvgPicture.string(
+            svg,
+            height: height,
+            fit: BoxFit.contain,
+            alignment: Alignment.center,
+            // For what names no colour of its own.
+            theme: SvgTheme(currentColor: color),
           );
         },
       );
@@ -84,7 +87,7 @@ abstract final class LatexRenderer {
   }
 
   static Widget _buildLatexFallback(String tex, TextStyle textStyle) =>
-      Text(tex, style: textStyle);
+      Text(tex, style: textStyle, textDirection: TextDirection.ltr);
 
   /// Converts MathJax's SVG `ex`-unit height to logical pixels.
   ///

@@ -387,30 +387,6 @@
   "@desktopIntentSentText": {
     "description": "Shortcuts output of Send to Conduit when the new chat opened with the text (mobile's wording)."
   },
-  "desktopIntentSentPage": "Webpage attached in Conduit",
-  "@desktopIntentSentPage": {
-    "description": "Shortcuts output of Send Link to Conduit when the page's text was attached (mobile's wording)."
-  },
-  "desktopIntentSentVideo": "YouTube video attached in Conduit",
-  "@desktopIntentSentVideo": {
-    "description": "Shortcuts output of Send Link to Conduit when a YouTube transcript was attached (mobile's wording)."
-  },
-  "desktopIntentSentLinkUnread": "Opening Conduit with the link (its content couldn't be read)",
-  "@desktopIntentSentLinkUnread": {
-    "description": "Shortcuts output of Send Link to Conduit when the server could not read the link: the chat opens with the link in the message box."
-  },
-  "desktopIntentSentImage": "Image attached in Conduit",
-  "@desktopIntentSentImage": {
-    "description": "Shortcuts output of Send Image to Conduit when the image was attached (mobile's wording)."
-  },
-  "desktopIntentSendTextEmpty": "No text provided.",
-  "@desktopIntentSendTextEmpty": {
-    "description": "Send to Conduit fails with this when it was given no text (mobile's wording)."
-  },
-  "desktopIntentSendLinkEmpty": "No link provided.",
-  "@desktopIntentSendLinkEmpty": {
-    "description": "Send Link to Conduit fails with this when it was given no link."
-  },
   "desktopIntentSendImageNotImage": "Only image files are supported.",
   "@desktopIntentSendImageNotImage": {
     "description": "Send Image to Conduit fails with this for a file that is not an image (mobile's wording)."
@@ -422,14 +398,6 @@
   "desktopIntentSendImageFailed": "Unable to send the image. Please try again.",
   "@desktopIntentSendImageFailed": {
     "description": "Send Image to Conduit fails with this when the image could not be taken (mobile's wording)."
-  },
-  "desktopIntentLinkPromptPage": "Please summarize or analyze this page:",
-  "@desktopIntentLinkPromptPage": {
-    "description": "Put in the message box of the new chat Send Link to Conduit opens for a web page (mobile's wording); the page's text is attached."
-  },
-  "desktopIntentLinkPromptVideo": "Please summarize or analyze this video:",
-  "@desktopIntentLinkPromptVideo": {
-    "description": "Put in the message box of the new chat Send Link to Conduit opens for a YouTube video (mobile's wording); its transcript is attached."
   },
   "desktopAddLinkEllipsis": "Add Link…",
   "@desktopAddLinkEllipsis": {

@@ -16,6 +16,27 @@ LaunchMode defaultLaunchModeForAllowedExternalLink(Uri uri) {
   };
 }
 
+/// The in-app browser opened last on iOS.
+ChromeSafariBrowser? _inAppBrowser;
+
+/// Closes the in-app browser on iOS, whichever opened it, for what opens in
+/// the app under it. Android's gives way by itself: a link brings the app's
+/// one activity forward, and what lay over it goes.
+Future<void> closeInAppBrowser() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+  final browser = _inAppBrowser;
+  _inAppBrowser = null;
+  try {
+    if (browser?.isOpened() ?? false) await browser!.close();
+    await closeInAppWebView();
+  } catch (error) {
+    DebugLogger.log(
+      'Unable to close the in-app browser: ${error.runtimeType}',
+      scope: 'links',
+    );
+  }
+}
+
 /// Launches [url] if its scheme is allowlisted.
 ///
 /// Web links open in the platform in-app browser by default
@@ -47,7 +68,7 @@ Future<bool> launchExternalLink(
         defaultTargetPlatform == TargetPlatform.iOS &&
         launchMode == LaunchMode.inAppBrowserView &&
         (uri.scheme == 'http' || uri.scheme == 'https')) {
-      browser = ChromeSafariBrowser();
+      browser = _inAppBrowser = ChromeSafariBrowser();
       await browser.open(
         url: WebUri.uri(uri),
         settings: ChromeSafariBrowserSettings(

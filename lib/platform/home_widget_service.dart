@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:riverpod/riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
@@ -14,12 +13,9 @@ import 'package:conduit_core/services/share_staging_cleanup.dart'
     show takePickedFile;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
-import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/services/conduit_link.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
-import '../features/chat/services/shared_link_opener.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
 import '../features/chat/voice_mode/voice_mode_error_text.dart';
 
@@ -31,9 +27,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import 'app_intents_service.dart';
+import 'conduit_links.dart';
 import '../core/services/media_upload_controller.dart';
-import '../core/services/native_sheet_bridge.dart';
-import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 
 part 'home_widget_service.g.dart';
@@ -60,21 +55,13 @@ const String _qualifiedAndroidWidgetName =
 /// iOS widget kind identifier.
 const String _iOSWidgetKind = 'ConduitWidget';
 
-/// Brings the links iOS opens the app with (`ConduitLinkBridge.swift`). On
-/// Android they come as the widget's do (`ConduitLinkIntent.kt`).
-const MethodChannel _iosLinks = MethodChannel('conduit/links');
-
-/// Handles home screen widget interactions and `conduit://` links for Android
-/// and iOS.
+/// Handles home screen widget interactions for Android and iOS.
 ///
 /// The widget provides quick actions:
 /// - New Chat: Start a fresh conversation
 /// - Camera: Take a photo and attach to chat
 /// - Photos: Pick from gallery and attach to chat
 /// - Clipboard: Paste clipboard content as prompt
-///
-/// Any page or app can open a link ([ConduitLink]): it opens a chat, or a new
-/// one with text in the message box, and sends nothing.
 @Riverpod(keepAlive: true)
 class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   StreamSubscription<Uri?>? _widgetClickSubscription;
@@ -85,42 +72,11 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     if (kIsWeb) return;
     if (!Platform.isIOS && !Platform.isAndroid) return;
 
-    if (Platform.isIOS) await _listenForLinks();
     await _initialize();
 
     ref.onDispose(() {
       _widgetClickSubscription?.cancel();
-      if (Platform.isIOS) _iosLinks.setMethodCallHandler(null);
     });
-  }
-
-  Future<void> _listenForLinks() async {
-    _iosLinks.setMethodCallHandler((call) async {
-      if (call.method == 'linkWaiting') await _takeLink();
-    });
-    await _takeLink();
-  }
-
-  Future<void> _takeLink() async {
-    try {
-      final link = await _iosLinks.invokeMethod<String>('takeLink');
-      if (link == null) return;
-      // The widget's own actions, a voice call among them, come from the
-      // widget alone.
-      final uri = parseConduitLink(link) == null ? null : Uri.tryParse(link);
-      if (uri == null) {
-        DebugLogger.log('Unknown link', scope: 'widget');
-        return;
-      }
-      unawaited(openOnceReady(uri));
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'conduit-link',
-        scope: 'widget',
-        error: error.runtimeType,
-        stackTrace: stackTrace,
-      );
-    }
   }
 
   Future<void> _initialize() async {
@@ -249,7 +205,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     _pendingWidgetAction = null;
   }
 
-  /// Does what [uri], the widget's or a link's, asks for.
+  /// Does what [uri], the widget's, asks for.
   Future<void> open(Uri? uri) async {
     if (uri == null) return;
 
@@ -263,21 +219,6 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       return;
     }
 
-    switch (parseConduitLink('$uri')) {
-      // What such a link names or brings needs the account's chats.
-      case ConduitChatLink() || ConduitNewChatLink(text: _?)
-          when !ref.read(chatEntryReadyProvider):
-        unawaited(openOnceReady(uri));
-        return;
-      case ConduitChatLink(:final chatId):
-        await _openChat(chatId);
-        return;
-      case ConduitNewChatLink(:final text):
-        await _handleNewChat(text);
-        return;
-      case null:
-    }
-
     final action = homeWidgetActionOf(uri);
     if (action == null || action.isEmpty) {
       // Default action: open new chat
@@ -286,6 +227,9 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
 
     switch (action) {
+      case WidgetActions.newChat:
+        await _handleNewChat();
+        break;
       case WidgetActions.mic:
         await _handleMic();
         break;
@@ -299,38 +243,20 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         await _handleClipboard();
         break;
       default:
-        // It names something this app does not open: a new chat would not be
-        // it.
-        DebugLogger.log('Unknown widget action', scope: 'widget');
+        // A link that names the widget as its sender, or nothing this app
+        // opens, for which a new chat would be wrong.
+        ref.read(conduitLinksProvider).open('$uri');
     }
   }
 
-  Future<void> _openChat(String chatId) async {
-    await _waitForNavigation();
-    if (!ref.mounted) return;
-    ref.read(launchHoldProvider).end();
-    // Settings is a native sheet over the chat on iOS, and opens from the
-    // sidebar, which is no page either.
-    await NativeSheetBridge.instance.dismiss();
-    if (!ref.mounted) return;
-    ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
-    final context = NavigationService.context;
-    if (context == null || !context.mounted) return;
-    await openChatById(context, chatId);
-  }
-
-  Future<void> _handleNewChat([String? text]) async {
+  Future<void> _handleNewChat() async {
     DebugLogger.log('Widget: Starting new chat', scope: 'widget');
     await _waitForNavigation();
-    await NativeSheetBridge.instance.dismiss();
+    await uncoverApp();
     if (!ref.mounted) return;
     await ref
         .read(appIntentCoordinatorProvider.notifier)
-        .openChatFromExternal(
-          prompt: text,
-          focusComposer: true,
-          resetChat: true,
-        );
+        .openChatFromExternal(focusComposer: true, resetChat: true);
   }
 
   Future<void> _handleMic() async {
@@ -575,12 +501,3 @@ bool homeWidgetVoiceActionCanDispatch(
 }) {
   return homeWidgetActionOf(uri) == WidgetActions.mic && canBypassOpenWebUiAuth;
 }
-
-/// Provider to trigger home widget initialization at app startup.
-final homeWidgetInitializerProvider = Provider<void>((ref) {
-  if (kIsWeb) return;
-  if (!Platform.isIOS && !Platform.isAndroid) return;
-
-  // Initialize the coordinator which sets up widget click handling
-  ref.watch(homeWidgetCoordinatorProvider);
-});

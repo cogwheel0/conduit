@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/models/chat_message.dart';
+
 import '../compiled_markdown_document.dart';
 import '../markdown_compile_service.dart';
 import '../markdown_document_controller.dart';
@@ -16,6 +17,7 @@ import 'inline_renderer.dart';
 import 'latex_preprocessor.dart';
 import 'latex_rendering_server.dart';
 import 'markdown_style.dart';
+import 'reading_direction.dart';
 
 @visibleForTesting
 const int debugMaxLatexStartupRetryCount = 5;
@@ -381,7 +383,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
           boldText: boldText,
         );
       }
-      return _cachedView!;
+      return DirectedDocument(child: _cachedView!);
     } finally {
       if (taskKey != null) {
         profiler.finishTask(
@@ -658,10 +660,13 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     final rendered = inlineRenderer.renderWithRanges([
       CompiledMarkdownText(text),
     ]);
-    return FadableRichText(
-      rendered: rendered,
-      style: style,
-      fade: _fadeSourceOrNull(),
+    return DirectedBlock(
+      rightToLeft: nodesReadRightToLeft(widget.document.nodes),
+      child: FadableRichText(
+        rendered: rendered,
+        style: style,
+        fade: _fadeSourceOrNull(),
+      ),
     );
   }
 
@@ -674,10 +679,13 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
       return _buildPlainText(inlineRenderer, style);
     }
     final rendered = inlineRenderer.renderWithRanges(inlineNodes);
-    return FadableRichText(
-      rendered: rendered,
-      style: style,
-      fade: _fadeSourceOrNull(),
+    return DirectedBlock(
+      rightToLeft: nodesReadRightToLeft(inlineNodes),
+      child: FadableRichText(
+        rendered: rendered,
+        style: style,
+        fade: _fadeSourceOrNull(),
+      ),
     );
   }
 

@@ -517,6 +517,9 @@ extension _UploadExecution on MediaUploadCoordinator {
     // is memory-bounded for large iOS photos/documents and lets restore-time
     // cleanup reject a pathname that was replaced while the app was dead.
     final int queuedFileSize;
+    // Failed, a file is what it was before it was converted, as the attachment
+    // still points at that: another try converts it again.
+    final ({String name, int size}) source;
     final String queuedChecksum;
     final String id;
     final bool insertedQueueRow;
@@ -526,6 +529,9 @@ extension _UploadExecution on MediaUploadCoordinator {
       final identity = await _streamUploadFileIdentity(File(uploadPath));
       queuedFileSize = identity.fileSize;
       queuedChecksum = identity.checksum;
+      source = convertedTempPath == null
+          ? (name: uploadFileName, size: queuedFileSize)
+          : (name: fileName, size: await File(filePath).length());
       _throwIfOperationNotActive(filePath, inflight);
       if (checksum != null && checksum != queuedChecksum) {
         DebugLogger.warning(
@@ -756,14 +762,20 @@ extension _UploadExecution on MediaUploadCoordinator {
 
           final newState = FileUploadState(
             file: File(filePath),
-            fileName: displayFileName,
-            fileSize: queuedFileSize,
+            fileName: status == FileUploadStatus.failed
+                ? source.name
+                : displayFileName,
+            fileSize: status == FileUploadStatus.failed
+                ? source.size
+                : queuedFileSize,
             progress: status == FileUploadStatus.completed
                 ? 1.0
                 : existing.progress,
             status: status,
             fileId: entry.fileId ?? existing.fileId,
             error: entry.lastError,
+            refusedForGood: uploader.wasRefused(id),
+            serverReason: uploader.serverReason(id),
             isImage: isImage,
           );
           _updateAttachmentIfOwned(filePath, inflight, newState);

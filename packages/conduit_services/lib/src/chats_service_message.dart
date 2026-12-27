@@ -66,6 +66,7 @@ extension _ChatsServiceMessage on ChatsService {
             timestampMs: version.timestamp.millisecondsSinceEpoch,
             model: version.model,
             modelName: _nonEmpty(version.modelName),
+            displayName: assistant ? answers.versionNameOf(version) : null,
             sources: chatSourceDtos([
               ...version.sources,
               ...versionsCarried[index],

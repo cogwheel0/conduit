@@ -15,10 +15,12 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_reading_direction.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -140,6 +142,7 @@ void main() {
     Map<String, List<String>> siblings = const {},
     bool signedIn = false,
     List<List<String>>? kept,
+    ChatTextDirection direction = ChatTextDirection.auto,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -160,6 +163,7 @@ void main() {
     );
     final container = ProviderContainer(
       overrides: [
+          chatReadingDirectionProvider.overrideWithValue(direction),
         appSettingsProvider.overrideWith(_Settings.new),
         apiServiceProvider.overrideWithValue(_api()),
         appDatabaseProvider.overrideWith((ref) => null),
@@ -326,6 +330,27 @@ void main() {
     expect(find.text('2/2'), findsOneWidget);
   });
 
+  testWidgets('messages and the message box read as the account\'s setting '
+      'says', (tester) async {
+    await mountPage(
+      tester,
+      messages: transcript,
+      direction: ChatTextDirection.rightToLeft,
+    );
+    expect(
+      tester.widget<Text>(find.text('question u1')).textDirection,
+      TextDirection.rtl,
+    );
+    expect(
+      Directionality.of(tester.element(find.byType(EditableText).last)),
+      TextDirection.rtl,
+    );
+    // The page itself stays as it is.
+    expect(
+      Directionality.of(tester.element(find.byType(ChatTimelineViewport))),
+      TextDirection.ltr,
+    );
+  });
   testWidgets('a message with nothing to choose between offers nothing', (
     tester,
   ) async {

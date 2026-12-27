@@ -75,6 +75,7 @@ pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
 mod earlier;
 mod message_actions;
+mod names;
 mod queue_read;
 mod queued_state;
 mod sending;
@@ -102,6 +103,8 @@ pub const CHAT_EVENTS: &[&str] = &[
     events::COMPOSER_INSERT_TEXT,
     // A model's terminal tool showing a file (the chat pane opens it).
     events::TERMINAL_DISPLAY_FILE,
+    // Its answers' names, asked for anew.
+    events::MODELS_RENAMED,
 ];
 
 /// How many of the newest messages show at first, and how many more each
@@ -137,6 +140,8 @@ pub enum LivePhase {
 pub struct LiveTurn {
     pub message_id: String,
     pub model: Option<String>,
+    /// As [`RowItem::model_name`], once the turn has started.
+    pub model_name: Option<String>,
     /// The raw text so far (for copying).
     pub text: String,
     /// The last `turn.blocks` snapshot, unknown kinds removed.
@@ -183,6 +188,7 @@ impl LiveTurn {
         Self {
             message_id: message_id.into(),
             model: None,
+            model_name: None,
             text: String::new(),
             blocks: vec![],
             open_web_ui_links: false,
@@ -321,10 +327,9 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps
-        | MessageBlockKind::MadeItems
-        | MessageBlockKind::Unknown => false,
+        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+            false
+        }
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -344,12 +349,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
 pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
     blocks
         .iter()
-        .filter(|b| {
-            !matches!(
-                b.kind,
-                MessageBlockKind::MadeItems | MessageBlockKind::Unknown
-            )
-        })
+        .filter(|b| b.kind != MessageBlockKind::Unknown)
         .cloned()
         .collect()
 }
@@ -416,8 +416,8 @@ pub struct RowItem {
     /// answer shown.
     pub open_web_ui_links: bool,
     pub model: Option<String>,
-    /// The name the answer's model went by when it answered, as the stored
-    /// copy keeps it: the header's fallback for a model not on offer.
+    /// The name the answer's header shows, by the core's rule
+    /// (`transcriptRowModelPresentation`). None until a turn has started.
     pub model_name: Option<String>,
     pub timestamp_ms: Option<i64>,
     pub streaming: bool,
@@ -504,6 +504,8 @@ pub type RatingSave = futures::future::Shared<futures::channel::oneshot::Receive
 pub struct CompareColumn {
     pub answer_id: String,
     pub model: Option<String>,
+    /// As [`RowItem::model_name`].
+    pub model_name: Option<String>,
     pub text: String,
     pub blocks: Vec<MessageBlockDto>,
     /// As [`RowItem::open_web_ui_links`].
@@ -1033,6 +1035,9 @@ pub struct ChatStore {
     _prompt: Option<Task<()>>,
     _fetch: Option<Task<()>>,
     _older_fetch: Option<Task<()>>,
+    /// How often other names were told of (`models.renamed`), and their read.
+    names_told: u64,
+    _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
     _hermes: Subscription,
@@ -1129,6 +1134,8 @@ impl ChatStore {
             _prompt: None,
             _fetch: None,
             _older_fetch: None,
+            names_told: 0,
+            _names: None,
             _refetch: None,
             _queue: None,
             _hermes: hermes_seen,
@@ -1552,10 +1559,13 @@ impl ChatStore {
         self.loading_older = false;
         self._older_fetch = None;
         self.loading = self.detail.is_none();
+        let told = self.names_told;
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| s.fetched(generation, result, cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.fetched(generation, told, result, cx);
+                });
             }),
         );
     }
@@ -1563,6 +1573,7 @@ impl ChatStore {
     fn fetched(
         &mut self,
         generation: u64,
+        told: u64,
         result: Result<conduit_protocol::ChatResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
@@ -1581,7 +1592,7 @@ impl ChatStore {
                         self.hermes.update(cx, |h, cx| h.watch(cx));
                     }
                     self.remote_has_older = detail.has_older;
-                    self.detail = Some(detail);
+                    self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
                     let ends = self.missed_ends();
@@ -2005,6 +2016,7 @@ impl ChatStore {
                 live.heard = true;
                 live.missed = false;
                 live.model = Some(e.model.clone());
+                live.model_name = e.display_names.get(&e.message_id).cloned();
                 live.phase = LivePhase::Streaming;
                 // Under the keys the answers now go by ([`Self::live_for`]
                 // may have named a regenerate's placeholder).
@@ -2024,6 +2036,7 @@ impl ChatStore {
                     .enumerate()
                     .map(|(i, id)| LiveTurn {
                         model: hints.get(i + 1).cloned(),
+                        model_name: e.display_names.get(id).cloned(),
                         since: generation,
                         ..LiveTurn::new(id.clone())
                     })
@@ -2173,6 +2186,10 @@ impl ChatStore {
                 if e.chat_id.is_none() || e.chat_id.as_deref() == Some(&self.chat_id) =>
             {
                 self.fetch(cx);
+            }
+            Event::ModelsRenamed => {
+                self.names_told += 1;
+                self.ask_names(cx);
             }
             Event::QueueChanged(queue) => self.set_queue(queue.clone(), cx),
             Event::ComposerInsertText(e) if e.chat_id == self.chat_id => {
@@ -2622,10 +2639,14 @@ impl ChatStore {
             id: self.chat_id.clone(),
         });
         cx.notify();
+        let told = self.names_told;
         self._older_fetch = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| s.loaded_older(generation, result, cx));
+                let _ = this.update(cx, |s, cx| {
+                    s.loaded_older(generation, result, cx);
+                    s.names_read(told, cx);
+                });
             },
         ));
         0
@@ -2839,10 +2860,10 @@ impl ChatStore {
                         // A version with a model of its own goes by its own
                         // name; one without, by the message's.
                         match &v.model {
-                            Some(own) => (Some(own.clone()), v.model_name.clone()),
+                            Some(own) => (Some(own.clone()), version_name(v)),
                             None => (
                                 m.model.clone(),
-                                v.model_name.clone().or(m.model_name.clone()),
+                                v.display_name.clone().or_else(|| answer_name(m)),
                             ),
                         },
                         v.usage.clone(),
@@ -2856,7 +2877,7 @@ impl ChatStore {
                             vec![]
                         },
                         m.sources.clone(),
-                        (m.model.clone(), m.model_name.clone()),
+                        (m.model.clone(), answer_name(m)),
                         m.usage.clone(),
                         m.merged.clone(),
                     ),
@@ -2991,6 +3012,10 @@ impl ChatStore {
                         sources: vec![],
                         open_web_ui_links: old.open_web_ui_links,
                         model: l.model.clone().or_else(|| old.model.clone()),
+                        model_name: match &l.model {
+                            Some(_) => l.model_name.clone(),
+                            None => answer_name(old),
+                        },
                         timestamp_ms: None,
                         streaming: true,
                         rating: None,
@@ -3048,6 +3073,7 @@ impl ChatStore {
                     std::iter::once(CompareColumn {
                         answer_id: l.message_id.clone(),
                         model,
+                        model_name: l.model_name.clone(),
                         text: l.text.clone(),
                         blocks: blocks.clone(),
                         open_web_ui_links: l.open_web_ui_links,
@@ -3058,6 +3084,7 @@ impl ChatStore {
                     .chain(self.companions.iter().map(|c| CompareColumn {
                         answer_id: c.message_id.clone(),
                         model: c.model.clone(),
+                        model_name: c.model_name.clone(),
                         text: c.text.clone(),
                         blocks: c.display_blocks(),
                         open_web_ui_links: c.open_web_ui_links,
@@ -3076,6 +3103,7 @@ impl ChatStore {
                     sources,
                     open_web_ui_links: l.open_web_ui_links,
                     model: l.model.clone().or_else(|| self.model_hint.clone()),
+                    model_name: l.model_name.clone(),
                     timestamp_ms: None,
                     streaming: l.streaming() || self.companions.iter().any(LiveTurn::streaming),
                     rating: self.ratings.get(&l.message_id).copied().flatten(),
@@ -3302,7 +3330,7 @@ impl ChatStore {
         alternative_to: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        let asked = self.chat_id.clone();
+        let (asked, told) = (self.chat_id.clone(), self.names_told);
         let call = self.rpc.call::<methods::ChatsSetCurrent>(&ChatCurrent {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),
@@ -3327,7 +3355,7 @@ impl ChatStore {
                 let ok = match result {
                     Ok(result) => {
                         if let Some(chat) = result.chat {
-                            s.detail = Some(chat);
+                            s.take_detail(chat, told, cx);
                         }
                         true
                     }
@@ -3669,6 +3697,7 @@ impl ChatStore {
             open_web_ui_links: answer.open_web_ui_links,
             artifacts: answer.artifacts.clone(),
             model: answer.model.clone(),
+            model_name: answer_name(&answer),
             replaces: Some(id.clone()),
             // The stored copy keeps these words until the longer answer
             // is synced.
@@ -3991,7 +4020,7 @@ impl ChatStore {
         let editing = self.editing_answer.clone();
         self.answer_draft = Some(saved_text);
         let saved = (editing, self.answer_draft.clone());
-        let asked = self.chat_id.clone();
+        let asked = (self.chat_id.clone(), self.names_told);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await.map(|r| r.chat);
             let _ = this.update(cx, |s, cx| {
@@ -4045,7 +4074,7 @@ impl ChatStore {
             model,
         });
         self.adding_pair = true;
-        let asked = self.chat_id.clone();
+        let asked = (self.chat_id.clone(), self.names_told);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
@@ -4094,12 +4123,12 @@ impl ChatStore {
 
     fn adopt_result(
         &mut self,
-        asked: &str,
+        (asked, told): &(String, u64),
         result: Result<Option<ChatDetail>, RpcError>,
         cx: &mut Context<Self>,
     ) -> Adoption {
         // Saved under a new id meanwhile: its own fetch shows it.
-        if self.chat_id != asked {
+        if self.chat_id != *asked {
             return if result.is_ok() {
                 Adoption::Accepted
             } else {
@@ -4114,7 +4143,7 @@ impl ChatStore {
         }
         let adoption = match result {
             Ok(Some(chat)) => {
-                self.detail = Some(chat);
+                self.take_detail(chat, *told, cx);
                 Adoption::Adopted
             }
             Ok(None) => Adoption::Accepted,
@@ -4358,6 +4387,17 @@ pub fn stored_merged(messages: &[ChatMessageDto], id: &str) -> Option<String> {
     })
 }
 
+/// The name the core gives stored answer `m`.
+fn answer_name(m: &ChatMessageDto) -> Option<String> {
+    m.answer.as_ref().and_then(|a| a.display_name.clone())
+}
+
+/// The name the core gives version `v`, else the one it was stored with (an
+/// older daemon gives none).
+fn version_name(v: &conduit_protocol::ChatMessageVersionDto) -> Option<String> {
+    v.display_name.clone().or_else(|| v.model_name.clone())
+}
+
 /// A stored Compare Models answer's columns: in the column of the answer
 /// the chat goes on from, that answer; in each other, the model's newest
 /// answer, from the message's versions. Each pages its answers oldest
@@ -4385,6 +4425,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                 return Some(CompareColumn {
                     answer_id: m.id.clone(),
                     model: m.model.clone().or(slot.model.clone()),
+                    model_name: answer_name(m),
                     text: m.content.clone(),
                     blocks: known_blocks(&m.blocks),
                     open_web_ui_links: m.open_web_ui_links,
@@ -4398,6 +4439,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
             Some(CompareColumn {
                 answer_id: v.id.clone(),
                 model: v.model.clone().or(slot.model.clone()),
+                model_name: version_name(v),
                 text: v.content.clone(),
                 blocks: known_blocks(&v.blocks),
                 open_web_ui_links: v.open_web_ui_links,
@@ -4429,6 +4471,7 @@ mod tests {
     /// A version of a comparison answer, in column `slot`.
     fn column_version(id: &str, slot: i64, model: &str) -> ChatMessageVersionDto {
         ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             id: id.into(),
@@ -6095,6 +6138,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -6717,6 +6761,7 @@ mod tests {
 
     fn turn_started(id: &str, companions: &[&str]) -> Event {
         Event::TurnStarted(TurnStarted {
+            display_names: Default::default(),
             over: vec![],
             companion_ids: companions.iter().map(|c| c.to_string()).collect(),
             chat_id: "c1".into(),
@@ -6738,6 +6783,7 @@ mod tests {
     mod answer_group;
     mod answer_links;
     mod comparison_ends;
+    mod model_names;
     mod queue_read;
     mod queued_comparison;
     mod queued_effort;
@@ -7198,6 +7244,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let version = |id: &str, text: &str| ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -7377,6 +7424,7 @@ mod tests {
             ..message("a1", "assistant", "A day.")
         };
         answer.versions = vec![ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -7592,68 +7640,9 @@ mod tests {
         };
         assert!(shows_anything(&[status]));
         assert!(shows_anything(&[empty_block(MessageBlockKind::Reasoning)]));
-    }
-
-    #[gpui_kit::test]
-    fn an_answer_row_carries_the_name_its_model_went_by(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        // A Hermes answer after a confirmed model switch: an agent id no
-        // model on offer has, and the name the answer kept.
-        let mut answer = message("a2", "assistant", "Basil and thyme.");
-        answer.model = Some("hermes:agent:desktop:7f3a9c".into());
-        answer.model_name = Some("Demo Model Large".into());
-        let version = |id: &str, model: Option<&str>, name: Option<&str>| ChatMessageVersionDto {
-            open_web_ui_links: false,
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
-            id: id.into(),
-            content: "Rosemary.".into(),
-            timestamp_ms: 1,
-            model: model.map(Into::into),
-            model_name: name.map(Into::into),
-            sources: vec![],
-            usage: None,
-            blocks: vec![text_block("Rosemary.")],
-        };
-        answer.versions = vec![
-            version("a0", Some("demo-model"), Some("Demo Model")),
-            version("a1", None, None),
-        ];
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), answer]));
-        let (store, _) = open(&daemon, "c1", cx);
-        store.update(cx, |s, cx| {
-            let named = |s: &ChatStore| {
-                let item = s.item(Row::Stored(1)).unwrap();
-                (item.model, item.model_name)
-            };
-            assert_eq!(
-                named(s),
-                (
-                    Some("hermes:agent:desktop:7f3a9c".into()),
-                    Some("Demo Model Large".into())
-                )
-            );
-            // A version with a model of its own goes by its own name...
-            s.show_version("a2", 0, cx);
-            assert_eq!(
-                named(s),
-                (Some("demo-model".into()), Some("Demo Model".into()))
-            );
-            // ...and one without, by the message's.
-            s.show_version("a2", 1, cx);
-            assert_eq!(
-                named(s),
-                (
-                    Some("hermes:agent:desktop:7f3a9c".into()),
-                    Some("Demo Model Large".into())
-                )
-            );
-            // A question has no model name to show.
-            assert_eq!(s.item(Row::Stored(0)).unwrap().model_name, None);
-        });
+        // The chips of notes and canvases, also of an answer that is stored.
+        let made = [empty_block(MessageBlockKind::MadeItems)];
+        assert!(shows_anything(&known_blocks(&made)));
     }
 
     /// An answer goes by the model it shows: one whose arrows show a
@@ -7810,6 +7799,7 @@ mod tests {
         // Stored: the new answer carries the old one as a version.
         let mut answer = message("a2", "assistant", "new");
         answer.versions = vec![ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -7901,6 +7891,7 @@ mod tests {
             // The turn's first events, before the reply is read.
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -7925,6 +7916,7 @@ mod tests {
             ..message("a2", "assistant", "new")
         };
         new.versions = vec![ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -8465,6 +8457,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let mut answer = message("a1", "assistant", "This time it went through.");
         answer.versions = vec![ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -8512,6 +8505,7 @@ mod tests {
         assert!(stored_has_answer(&[failed], "a1", None));
         let mut newer = message("a2", "assistant", "new");
         newer.versions = vec![ChatMessageVersionDto {
+            display_name: None,
             open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
@@ -8912,6 +8906,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
@@ -9053,6 +9048,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
@@ -9087,6 +9083,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
@@ -9125,6 +9122,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    display_names: Default::default(),
                     chat_id: "c1".into(),
                     message_id: "a10".into(),
                     model: "m".into(),

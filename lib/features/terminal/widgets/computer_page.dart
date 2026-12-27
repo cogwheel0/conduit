@@ -1267,7 +1267,7 @@ class _ComputerTitle extends StatelessWidget {
               ? Icons.desktop_windows_outlined
               : Icons.public_rounded,
           size: 20,
-          color: theme.buttonPrimary,
+          color: theme.accentText,
         ),
         const SizedBox(width: 10),
         Flexible(

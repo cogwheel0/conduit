@@ -314,7 +314,7 @@ class WorkspacePlainIconButton extends StatelessWidget {
         ? theme.iconSecondary
         : isDestructive
         ? theme.error
-        : theme.buttonPrimary;
+        : theme.accentText;
     return AdaptiveButton.child(
       key: buttonKey,
       onPressed: onPressed,

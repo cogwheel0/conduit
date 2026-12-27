@@ -950,9 +950,10 @@ void main() {
   });
 
   // Open WebUI's word, and a proxy's while the server behind it is stopped.
-  for (final own in [true, false]) {
-    test('a note not known here is ${own ? 'gone' : 'not read'} on a 404 of '
-        '${own ? 'the server' : 'a proxy'}', () async {
+  for (final (own, online) in [(true, true), (false, true), (true, false)]) {
+    test('a note not known here is ${own && online ? 'gone' : 'not read'} on '
+        '${online ? 'a 404 of ${own ? 'the server' : 'a proxy'}' : 'no '
+                  'connection'}', () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -971,7 +972,7 @@ void main() {
           apiServiceProvider.overrideWith((ref) => api),
           isAuthenticatedProvider2.overrideWithValue(true),
           currentUserProvider2.overrideWithValue(_ren),
-          isOnlineProvider.overrideWith((ref) => true),
+          isOnlineProvider.overrideWith((ref) => online),
           ..._signedIn,
           workspaceCapabilitiesProvider.overrideWith(
             (ref) async => throw StateError('offline'),
@@ -981,12 +982,18 @@ void main() {
       addTearDown(container.dispose);
       final notes = NotesService(container);
       addTearDown(notes.close);
-      if (own) {
+      if (own && online) {
         expect(await notes.get('unknown-here'), isNull);
       } else {
         await expectLater(
           notes.get('unknown-here'),
-          throwsA(isA<DioException>()),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.offline,
+            ),
+          ),
         );
       }
     });

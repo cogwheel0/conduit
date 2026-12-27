@@ -169,17 +169,20 @@ class _MarkdownDetailsGroupState extends State<MarkdownDetailsGroup> {
           ),
           if (_isExpanded)
             Padding(
-              padding: const EdgeInsets.only(top: Spacing.xs, left: Spacing.sm),
+              padding: const EdgeInsetsDirectional.only(
+                top: Spacing.xs,
+                start: Spacing.sm,
+              ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(
+                  border: BorderDirectional(
+                    start: BorderSide(
                       color: theme.dividerColor.withValues(alpha: 0.28),
                     ),
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.only(left: Spacing.sm),
+                  padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
                   child: _itemsColumn(items),
                 ),
               ),

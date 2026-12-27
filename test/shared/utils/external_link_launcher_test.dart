@@ -55,6 +55,16 @@ void main() {
       expect(browser.settings!.dismissButtonStyle, DismissButtonStyle.CLOSE);
     });
 
+    test('the browser over the app closes on iOS, once', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await launchInAppBrowserLink('https://example.com/guide');
+      await closeInAppBrowser();
+      await closeInAppBrowser();
+      expect(platform.browsers.single.closes, 1);
+      // Another part of the app may have opened its own.
+      expect(launches.map((call) => call.method), everyElement('closeWebView'));
+    });
+
     test('Android keeps its existing in-app browser launcher', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       expect(await launchInAppBrowserLink('https://example.com/guide'), isTrue);
@@ -214,6 +224,13 @@ class _Browser extends PlatformChromeSafariBrowser {
   WebUri? url;
   ChromeSafariBrowserSettings? settings;
   bool disposed = false;
+  int closes = 0;
+
+  @override
+  bool isOpened() => url != null && closes == 0;
+
+  @override
+  Future<void> close() async => closes++;
 
   @override
   void dispose() {

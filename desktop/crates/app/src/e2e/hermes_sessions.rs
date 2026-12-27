@@ -804,18 +804,12 @@ async fn model_switch(main: gpui_kit::AnyWindowHandle, dir: &Path, cx: &mut Asyn
 
 /// The newest answer's model id and the name its header shows for it.
 fn answer_header(cx: &mut App) -> Option<(String, String)> {
-    let pane = super::chat::pane(cx)?;
     let store = chat_store(cx)?;
     let s = store.read(cx);
     let last = s.messages().iter().rposition(|m| m.role == "assistant")?;
     let item = s.item(crate::stores::chat::Row::Stored(last))?;
     let model = item.model?;
-    let list = pane.read(cx).composer_store.read(cx).models.clone();
-    let name = crate::stores::composer::answer_model_name(
-        list.as_ref(),
-        &model,
-        item.model_name.as_deref(),
-    );
+    let name = item.model_name.unwrap_or_default();
     Some((model, name))
 }
 

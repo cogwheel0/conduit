@@ -71,7 +71,7 @@ class HermesApprovalCard extends StatelessWidget {
                   _ => Icons.verified_user_outlined,
                 },
                 size: 18,
-                color: theme.buttonPrimary,
+                color: theme.accentGraphic,
               ),
               const SizedBox(width: Spacing.sm),
               Text(

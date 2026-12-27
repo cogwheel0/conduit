@@ -60,6 +60,7 @@ pub struct QuickChat {
 
 mod render;
 mod requests;
+mod send_here;
 
 /// What the Quick Ask window asks the shell to do.
 #[derive(Clone, Debug)]
@@ -709,9 +710,9 @@ impl QuickAskView {
         if text.trim().is_empty() && !self.composer_store.read(cx).has_attachments() {
             return;
         }
-        // A follow-up from the transcript while a file still uploads would
-        // go without it, and one before the chat's own list answers would
-        // name another chat's model: it waits in the field instead.
+        // One while a file still uploads would go without it, and one before the
+        // chat's own list answers would name another chat's model: it waits in
+        // the field instead.
         let composer = self.composer_store.read(cx);
         if (self.chat.is_none() && self.starting)
             || composer.uploading()
@@ -752,38 +753,8 @@ impl QuickAskView {
             files,
             ..PendingMessage::new(text.clone())
         };
-        if let Some(chat) = &self.chat {
-            let turn = options.into_turn(text.clone(), None, false);
-            let task = chat.store.update(cx, |s, cx| {
-                s.model_hint = model;
-                s.send(turn.clone(), pending.clone(), cx)
-            });
-            let (asker, store) = (Asker::new(&self.stores, cx), chat.store.clone());
-            chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
-            let composer = self.composer.downgrade();
-            let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |this, cx| {
-                let sent = send_asking(&asker, store, turn, pending, task, cx).await;
-                if let Err(e) = sent {
-                    // Not after New Chat or another account (give_back). One
-                    // notice: on the file's chip, else the send's own.
-                    let marked = composer
-                        .update_in(cx, |c, window, cx| {
-                            c.send_failed(&text, used, &e, window, cx)
-                        })
-                        .unwrap_or(false);
-                    if !marked && e.args.contains_key("fileId") {
-                        let _ = this.update(cx, |v, cx| {
-                            let models = v.composer_store.read(cx).models.clone();
-                            v.notice = Some(send_failure_text(&e.args, models.as_ref(), cx.l10n()));
-                            cx.notify();
-                        });
-                    }
-                }
-                // The daemon may have picked the model just now.
-                let _ = models.update(cx, |m, cx| m.refresh_models(cx));
-            })
-            .detach();
+        if self.chat.is_some() {
+            self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
         let turn = options.into_turn(text.clone(), None, false);
