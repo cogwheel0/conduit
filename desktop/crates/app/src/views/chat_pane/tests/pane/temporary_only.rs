@@ -8,6 +8,8 @@ use super::*;
 use crate::l10n::ActiveL10n as _;
 use crate::views::chat::composer::PlusRow;
 
+mod while_saved;
+
 fn rule(on: bool, stores: &Stores, vcx: &mut VisualTestContext) {
     stores.session.update(vcx, |s, cx| {
         s.system_capabilities = Some(conduit_protocol::Capabilities {
@@ -301,7 +303,6 @@ fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
             if !event_first {
                 remap(vcx);
             }
-            wait_past_saves(vcx);
 
             let stored = |daemon: &FakeDaemon| -> Vec<String> {
                 daemon
@@ -318,7 +319,11 @@ fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
                 context.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
             });
             assert_eq!(pages, ["Sowing calendar"], "{case}");
+            // With the save, not once the typing has paused.
             assert_eq!(stored(&daemon), ["And the north bed?"], "{case}");
+            wait_past_saves(vcx);
+            assert_eq!(stored(&daemon), ["And the north bed?"], "{case}");
+            assert!(!is_temporary(&pane, vcx), "{case}");
 
             pane.update_in(vcx, |p, window, cx| {
                 p.composer

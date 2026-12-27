@@ -1294,14 +1294,21 @@ impl ChatPane {
         };
         let from = chat.store.read(cx).chat_id().to_string();
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
+        let words = self.composer.read(cx).text(cx);
+        self.composer_store
+            .update(cx, |c, _| c.saving(&from, &words));
         cx.spawn(async move |this, cx| {
-            let Some(saved) = task.await else {
-                return;
-            };
+            let saved = task.await;
             let _ = this.update(cx, |p, cx| {
+                let Some(saved) = saved else {
+                    p.composer_store.update(cx, |c, _| c.not_saved(&from));
+                    return;
+                };
                 let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());
                 if shown == Some(saved.chat_id.as_str()) {
                     p.box_saved(&from, &saved.chat_id, cx);
+                } else {
+                    p.chat_moved(&from, &saved.chat_id, cx);
                 }
                 p.stores
                     .navigation
@@ -1319,11 +1326,12 @@ impl ChatPane {
     /// follows. A temporary chat leaves its `local:` id only by Save Chat.
     fn chat_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         let mut saved = false;
+        // Opened again meanwhile, it may not be read yet.
+        let saving = self.composer_store.read(cx).is_saving(from);
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                saved = s.chat_id() == from
-                    && !to.starts_with("local:")
-                    && (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary));
+                let temporary = s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary);
+                saved = s.chat_id() == from && !to.starts_with("local:") && (temporary || saving);
                 s.temporary &= !saved;
                 s.remap(from, to, cx);
             });
@@ -1339,9 +1347,9 @@ impl ChatPane {
     /// The temporary chat shown was saved as `to`: what its box holds stays,
     /// and is stored there.
     fn box_saved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let words = self.composer.read(cx).text(cx);
         self.composer_store
-            .update(cx, |c, cx| c.saved_as(from, to, cx));
-        self.composer.update(cx, |c, cx| c.text_changed(cx));
+            .update(cx, |c, cx| c.saved_as(from, to, &words, cx));
     }
 
     /// A sub-agent report's Thread: its own chat opens here, read-only, as

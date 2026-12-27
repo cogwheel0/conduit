@@ -22,6 +22,8 @@ pub(super) struct Owed {
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
+    /// The temporary chat Save Chat is on its way for, and the words of its box.
+    pub(super) saving: Option<(String, String)>,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -49,6 +51,7 @@ impl Owed {
         self.emptied.clear();
         self.below.clear();
         self.moved.clear();
+        self.saving = None;
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -316,6 +319,11 @@ impl ComposerStore {
                 let key = s.owed.now(&key);
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
                     stored = Ok(text.clone());
+                }
+                if let Some((chat, words)) = &s.owed.saving
+                    && key.chat_id.as_deref() == Some(chat)
+                {
+                    stored = Ok(words.clone());
                 }
                 if let Ok(text) = &mut stored
                     && let Some(typed) = s.owed.below.remove(&key)

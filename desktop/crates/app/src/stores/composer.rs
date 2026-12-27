@@ -4794,6 +4794,7 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4936,6 +4937,7 @@ impl ComposerStore {
         if same {
             return;
         }
+        self.left_while_saved(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
         // Left while its read is on its way: the stored draft stays as it was
