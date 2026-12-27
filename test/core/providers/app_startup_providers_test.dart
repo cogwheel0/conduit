@@ -1092,8 +1092,11 @@ final class _FollowedUploads extends MediaUploadController {
   Future<void> retireAttachmentOwnership(
     MediaAttachmentOwnershipSnapshot snapshot,
   ) async {
-    await super.retireAttachmentOwnership(snapshot);
-    retired.complete();
+    try {
+      await super.retireAttachmentOwnership(snapshot);
+    } finally {
+      if (!retired.isCompleted) retired.complete();
+    }
   }
 }
 

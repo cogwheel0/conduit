@@ -219,10 +219,14 @@ void main() {
     }
   }
 
-  Future<String> begunWith(_By by) async {
+  Future<String> begunWith(
+    _By by, {
+    void Function(String chatId)? onSent,
+  }) async {
     final begun = await turns.send(
       SendTurn(model: models[by], text: 'Herons?', temporary: true),
     );
+    onSent?.call(begun.chatId);
     check((await endOf(begun.assistantMessageId).future).ok).isTrue();
     await turns.settled(begun.chatId);
     return begun.chatId;
@@ -421,8 +425,8 @@ void main() {
         'ended ${ended[last?.id]?.isCompleted}',
       );
     });
-    final chatId = chat = await begunWith(_By.direct);
-    step = 'the held answer to begin';
+    final chatId = await begunWith(_By.direct, onSent: (id) => chat = id);
+    step = 'the held turn to be taken';
     await turns.send(
       SendTurn(
         model: models[_By.direct],
@@ -432,6 +436,7 @@ void main() {
     );
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails?'));
+    step = 'the list of models';
     final scope = turns.scopeOf(chatId)!;
     final account = (await scope.read(modelsProvider.future))
         .firstWhere((model) => model.id == models[_By.openWebUi]);
