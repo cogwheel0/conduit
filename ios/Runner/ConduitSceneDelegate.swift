@@ -23,12 +23,12 @@ import UIKit
       let flutterEngine = appDelegate.ensureSharedFlutterEngine()
     else {
       super.scene(scene, willConnectTo: session, options: connectionOptions)
-      handleInitialShareUrlContexts(connectionOptions.urlContexts)
+      handleInitialUrlContexts(connectionOptions.urlContexts)
       return
     }
 
     guard appDelegate.claimSharedFlutterWindowScene(windowScene) else {
-      handleInitialShareUrlContexts(connectionOptions.urlContexts)
+      handleInitialUrlContexts(connectionOptions.urlContexts)
       UIApplication.shared.requestSceneSessionDestruction(
         session,
         options: nil
@@ -64,7 +64,7 @@ import UIKit
     // The connection options can't be filtered, so a stray sign-in redirect
     // that launched the app reaches Flutter, which opens no link.
     super.scene(scene, willConnectTo: session, options: connectionOptions)
-    handleInitialShareUrlContexts(connectionOptions.urlContexts)
+    handleInitialUrlContexts(connectionOptions.urlContexts)
   }
 
   override func sceneDidDisconnect(_ scene: UIScene) {
@@ -90,6 +90,7 @@ import UIKit
       // arrives here is stale or forged, and must not reach Flutter's router.
       !BrowserAuthBridge.isStrayCallback(context.url)
         && !handleShareUrl(context.url)
+        && !ConduitLinkBridge.shared.keep(context.url)
     })
 
     if !unhandledContexts.isEmpty {
@@ -97,10 +98,11 @@ import UIKit
     }
   }
 
-  private func handleInitialShareUrlContexts(
+  private func handleInitialUrlContexts(
     _ urlContexts: Set<UIOpenURLContext>
   ) {
-    for context in urlContexts where handleShareUrl(context.url) {
+    for context in urlContexts
+    where handleShareUrl(context.url) || ConduitLinkBridge.shared.keep(context.url) {
       return
     }
   }

@@ -207,14 +207,19 @@ void main() {
     return openChatSpeech(container.read);
   }
 
-  Conversation chat(String id, {String? model, ChatStorageKind? kept}) =>
-      Conversation(
+  Conversation chat(
+    String id, {
+    String? model,
+    ChatStorageKind? kept,
+    List<ChatMessage> messages = const [],
+  }) => Conversation(
         id: id,
         title: 'Harbor',
         createdAt: DateTime.utc(2026),
         updatedAt: DateTime.utc(2026),
         model: model,
         metadata: {kChatStorageKindMetadataKey: ?kept?.name},
+        messages: messages,
       );
 
   final goneDirect = DirectModelId.encode('gone', 'tide');
@@ -222,6 +227,29 @@ void main() {
     'an Open WebUI chat': (
       chat('a', model: 'gone-model', kept: ChatStorageKind.openWebUi),
       {'openWebUi'},
+    ),
+    // A server may name a model of its own like a Direct one.
+    'an Open WebUI chat on a model named like a Direct one': (
+      chat('a', model: goneDirect, kept: ChatStorageKind.openWebUi),
+      {'openWebUi'},
+    ),
+    'an Open WebUI chat a Direct connection answered in': (
+      chat(
+        'a',
+        model: goneDirect,
+        kept: ChatStorageKind.openWebUi,
+        messages: [
+          ChatMessage(
+            id: 'earlier',
+            role: 'assistant',
+            content: 'One heron.',
+            timestamp: DateTime.utc(2026),
+            model: goneDirect,
+            metadata: const {'transport': 'direct'},
+          ),
+        ],
+      ),
+      <String>{},
     ),
     'a Direct chat': (
       chat(
@@ -456,7 +484,7 @@ void main() {
   test('a list of models that never comes keeps nobody waiting for long', () {
     fakeAsync((time) {
       final container = app(
-        chat: chat('a', kept: ChatStorageKind.openWebUi),
+        chat: chats['an Open WebUI chat a Direct connection answered in']!.$1,
         listed: Completer<List<Model>>().future,
       );
       final found = <ServerSpeechSource?>[];

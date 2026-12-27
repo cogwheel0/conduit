@@ -4562,6 +4562,11 @@
   "queuedDraftStopFailed": "Impossibile interrompere la risposta in corso. Il tuo messaggio è ancora in coda.",
   "queuedDraftRemoved": "Rimosso dalla coda",
   "queuedDraftUndo": "Annulla",
+  "chatExportIncludeThinking": "Includi il ragionamento nella trascrizione",
+  "chatExportNoBackup": "Non è possibile fare il backup di questo tipo di chat.",
+  "chatExportHermesBackupDescription": "Tutti i messaggi della sessione, come li salva Hermes Desktop.",
+  "chatExportHermesNoTranscript": "Non disponibile per le chat Hermes.",
+  "chatExportHermesNoFile": "Questo server Hermes non può esportare chat. Un Desktop Gateway può farlo.",
   "chatExportPreparing": "Preparazione dell'esportazione…",
   "chatStopResponseFailed": "Impossibile interrompere questa risposta.",
   "calendarStartsAt": "Inizia: {time}",
@@ -5608,6 +5613,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Questa domanda è scaduta prima che rispondessi.",
   "personalConnectionsMovedToTether": "Questo server ora riceve strumenti e terminali personali dai tuoi dispositivi tramite Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."

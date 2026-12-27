@@ -519,7 +519,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       throw const LibreChatAccountChangedException();
     }
     if (pulled == null) {
-      throw StateError('LibreChat conversation is unavailable');
+      throw LibreChatChatUnavailableException();
     }
     DebugLogger.log(
       'load-librechat-ok',

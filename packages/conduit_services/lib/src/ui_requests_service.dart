@@ -30,11 +30,13 @@ import 'event_bus.dart';
 /// asked again because the answer to it was held back ([askHermesApproval]).
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
-    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5) {
+    : _promptTimeout = promptTimeout ?? promptLimit {
     _events.tap(_followRemaps);
   }
 
   final EventBus _events;
+
+  static const Duration promptLimit = Duration(minutes: 5);
 
   /// How long a free-text prompt waits. Confirmations wait indefinitely: a
   /// tool approval left unanswered should stay unanswered, not quietly

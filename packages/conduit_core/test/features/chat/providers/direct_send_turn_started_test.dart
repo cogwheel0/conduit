@@ -49,6 +49,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+part 'direct_send_changed_meanwhile_cases.dart';
+
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
@@ -70,6 +72,7 @@ base class _WaitingAdapter implements DirectProviderAdapter {
       StreamController<DirectStreamEvent>();
   Completer<void> done = Completer<void>();
   final requests = <DirectCompletionRequest>[];
+  final addresses = <String>[];
   var runs = 0;
 
   /// Completes when the current reply is asked for.
@@ -102,6 +105,7 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   ) {
     runs++;
     requests.add(request);
+    addresses.add(profile.baseUrl);
     if (!asked.isCompleted) asked.complete();
     return DirectCompletionRun(
       id: 'run-$runs',
@@ -327,107 +331,7 @@ void main() {
     check(_answering(container, chat)).isFalse();
   });
 
-  /// Sends, and lets [change] happen [after] so many steps of that, then the
-  /// answer be given if it was asked for. What the send threw, if it did.
-  Future<Object?> changedMeanwhile(
-    ProviderContainer container,
-    _WaitingAdapter adapter,
-    int after,
-    void Function() change, {
-    Future<void> Function()? ask,
-  }) async {
-    Object? failed;
-    var over = false;
-    final send = () async {
-      try {
-        await (ask?.call() ?? durableSend(container, 'Any herons?', null));
-      } on Object catch (error) {
-        failed = error;
-      }
-      over = true;
-    }();
-    for (var step = 0; step < after; step++) {
-      await null;
-    }
-    change();
-    while (!over && !adapter.asked.isCompleted) {
-      await pumpEventQueue(times: 1);
-    }
-    adapter.events
-      ..add(const DirectContentDelta('Two.'))
-      ..add(const DirectStreamDone());
-    unawaited(adapter.finish());
-    await send;
-    return failed;
-  }
-
-  test('a message goes to the Direct model it was sent to, whichever is chosen '
-      'while it is prepared', () async {
-    for (var after = 0; after < 80; after++) {
-      final adapter = _WaitingAdapter();
-      final container = _directContainer(adapter);
-      final sentTo = container.read(selectedModelProvider);
-      final failed = await changedMeanwhile(
-        container,
-        adapter,
-        after,
-        () => container
-            .read(selectedModelProvider.notifier)
-            .set(const Model(id: 'harbor', name: 'Harbor')),
-      );
-      check(because: 'after $after', failed).isNull();
-      check(because: 'after $after', adapter.requests).length.equals(1);
-      final answer = container.read(chatMessagesProvider).last;
-      check(because: 'after $after', answer.content).equals('Two.');
-
-      // Its Regenerate asks, or says why it doesn't.
-      adapter.prepareNextRun();
-      container.read(selectedModelProvider.notifier).set(sentTo);
-      final again = await changedMeanwhile(
-        container,
-        adapter,
-        after,
-        () => container
-            .read(selectedModelProvider.notifier)
-            .set(const Model(id: 'harbor', name: 'Harbor')),
-        ask: () => regenerateHistoricalMessageById(container, answer.id),
-      );
-      check(
-        because: 'after $after',
-        (again != null) != (adapter.runs == 2),
-      ).isTrue();
-    }
-  });
-
-  test('a message whose Direct connection goes while it is prepared never has '
-      'an empty answer that looks done', () async {
-    final said = <String>{};
-    for (var after = 0; after < 80; after++) {
-      final adapter = _WaitingAdapter();
-      final container = _directContainer(adapter);
-      final failed = await changedMeanwhile(
-        container,
-        adapter,
-        after,
-        () => container
-            .read(directModelRegistryProvider)
-            .removeProfile('profile-one'),
-      );
-      final answer = container.read(chatMessagesProvider).lastOrNull;
-      said.add(
-        adapter.runs == 1
-            ? 'answered'
-            : answer?.role == 'assistant'
-            ? 'error: ${answer!.error?.content}'
-            : 'refused: ${failed != null}',
-      );
-    }
-    check(said).unorderedEquals([
-      'refused: true',
-      'error: The selected Direct connection changed before sending.',
-      'answered',
-    ]);
-  });
+  group('while it is prepared,', _changedMeanwhileCases);
 
   ({
     ProviderContainer container,

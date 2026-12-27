@@ -598,9 +598,13 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       question.interaction,
       (why) => _textEnded(question, why),
     );
-    final timeout = expiresAt == null
+    // Set before the host is asked, and so ahead of a limit of its own.
+    final wait =
+        expiresAt?.difference(clock.now()) ??
+        ref.read(openWebUiTextQuestionLimitProvider);
+    final timeout = wait == null
         ? null
-        : Timer(expiresAt.difference(clock.now()), () {
+        : Timer(wait, () {
             _noteRanOut(question.chat, question.answerId);
             _cancelTextQuestion(question);
           });

@@ -23,6 +23,8 @@ import '../models/terminal_models.dart';
 import 'terminal_list_reads.dart';
 import 'terminal_port_preview.dart';
 
+part 'terminal_service_shells.dart';
+
 /// The session [server]'s requests name in `X-Session-Id` for
 /// [sessionScopeId], empty for none: for Open WebUI's own terminals a saved
 /// chat, or outside one a `local:` id Open WebUI reads as no chat
@@ -388,7 +390,7 @@ TerminalServerInfo? resolveSelectedTerminalServerForTest(
   return _resolveSelectedServer(servers, selectedTerminalId);
 }
 
-class TerminalService {
+class TerminalService with _TerminalShellsApi {
   TerminalService(this.api);
 
   final ApiService api;
@@ -652,92 +654,7 @@ class TerminalService {
     );
   }
 
-  /// The shells the server says are live for this account and
-  /// [sessionScopeId], newest first.
-  ///
-  /// Only for a server that [TerminalServerInfo.listsOwnShells].
-  Future<List<TerminalLiveShell>> liveShells(
-    TerminalServerInfo server, {
-    required String sessionScopeId,
-  }) async {
-    final listed = (await _shellRequest(
-      server,
-      'api/terminals',
-      sessionScopeId: sessionScopeId,
-    )).data;
-    final shells = <TerminalLiveShell>[
-      if (listed is List)
-        for (final shell in listed.whereType<Map<dynamic, dynamic>>())
-          if (_stringValue(shell['id']) case final id when id.isNotEmpty)
-            TerminalLiveShell(
-              id: id,
-              startedAt: DateTime.tryParse(_stringValue(shell['created_at'])),
-            ),
-    ];
-    final first = DateTime.fromMillisecondsSinceEpoch(0);
-    return shells
-      ..sort(
-        (a, b) => (b.startedAt ?? first).compareTo(a.startedAt ?? first),
-      );
-  }
-
-  /// [liveShells], each with what runs in it where the server says.
-  Future<List<TerminalLiveShell>> runningShells(
-    TerminalServerInfo server, {
-    required String sessionScopeId,
-  }) async {
-    final (live, programs) = await (
-      liveShells(server, sessionScopeId: sessionScopeId),
-      shellPrograms(server, sessionScopeId: sessionScopeId),
-    ).wait.orFirstFailure;
-    return <TerminalLiveShell>[
-      for (final shell in live)
-        TerminalLiveShell(
-          id: shell.id,
-          startedAt: shell.startedAt,
-          program: programs[shell.id],
-        ),
-    ];
-  }
-
-  /// What runs in the account's shells now, by shell: empty where the server
-  /// doesn't say.
-  Future<Map<String, String>> shellPrograms(
-    TerminalServerInfo server, {
-    required String sessionScopeId,
-  }) async {
-    try {
-      final listed = (await _shellRequest(
-        server,
-        'sessions',
-        sessionScopeId: sessionScopeId,
-      )).data;
-      return <String, String>{
-        if (listed is List)
-          for (final entry in listed.whereType<Map<dynamic, dynamic>>())
-            if (entry['kind'] == 'shell')
-              if (_stringValue(entry['command']) case final program
-                  when program.isNotEmpty)
-                _stringValue(entry['id']): program,
-      };
-    } on Object {
-      return const <String, String>{};
-    }
-  }
-
-  /// Ends the live shell [id] of this account and [sessionScopeId], with
-  /// whatever runs in it.
-  Future<void> endShell(
-    TerminalServerInfo server,
-    String id, {
-    required String sessionScopeId,
-  }) => _shellRequest(
-    server,
-    'api/terminals/${Uri.encodeComponent(id)}',
-    sessionScopeId: sessionScopeId,
-    method: 'DELETE',
-  );
-
+  @override
   Future<Response<dynamic>> _shellRequest(
     TerminalServerInfo server,
     String path, {

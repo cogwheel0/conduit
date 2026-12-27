@@ -20,12 +20,28 @@ final class ModelSearchTests: XCTestCase {
     let models: [Model]
     let featured: [String]
     let cases: [Case]
+    let letters: [String: String]
+  }
+
+  private func readShared() throws -> Shared {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("more_models_search.json")
+    return try JSONDecoder().decode(Shared.self, from: Data(contentsOf: url))
+  }
+
+  func testEveryLetterWithAccentsIsFoundByTheOneItIs() throws {
+    let letters = try readShared().letters
+    XCTAssertFalse(letters.isEmpty)
+    for (plain, accented) in letters {
+      for letter in accented {
+        XCTAssertTrue(ModelSearch.matches(plain, [letter.uppercased()]), "\(letter) by \(plain)")
+        XCTAssertTrue(ModelSearch.matches(String(letter), [plain]), "\(plain) by \(letter)")
+      }
+    }
   }
 
   func testTheSharedCases() throws {
-    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("more_models_search.json")
-    let shared = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: url))
+    let shared = try readShared()
     XCTAssertFalse(shared.cases.isEmpty)
     let more = shared.models.filter { !shared.featured.contains($0.id) }
     for row in shared.cases {

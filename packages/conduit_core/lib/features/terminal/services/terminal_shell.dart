@@ -38,8 +38,8 @@ final class TerminalShell {
        _mayJoin = mayJoin;
 
   /// Joins the shell that was [chosen] of those the server lists for this
-  /// account and [sessionScopeId], or fails: never another one in its place,
-  /// which would get what is typed for it. With none chosen, joins [last], or
+  /// account, in [sessionScopeId] or another session, or fails: never another
+  /// one in its place, which would get what is typed for it. With none chosen, joins [last], or
   /// else the newest, when it [mayJoin], and with none, or once it refuses,
   /// makes one. [requireCurrent] throws once the account session it is for is
   /// over: nothing is asked after that.
@@ -54,10 +54,10 @@ final class TerminalShell {
     String? chosen,
     String? last,
   }) async {
-    final shell = TerminalShell._(
+    TerminalShell of(String scope) => TerminalShell._(
       service: service,
       server: server,
-      sessionScopeId: sessionScopeId,
+      sessionScopeId: scope,
       openChannel: openChannel,
       token: token,
       requireCurrent: requireCurrent,
@@ -67,17 +67,18 @@ final class TerminalShell {
     if (chosen != null) {
       if (!mayJoin) throw const TerminalShellGone();
       requireCurrent();
-      final live = await service.liveShells(
+      final scope = await service.scopeOfShell(
         server,
+        chosen,
         sessionScopeId: sessionScopeId,
       );
       requireCurrent();
-      if (!live.any((shell) => shell.id == chosen)) {
-        throw const TerminalShellGone();
-      }
+      if (scope == null) throw const TerminalShellGone();
+      final shell = of(scope);
       await shell._connect(shell._named(chosen), join: true);
       return shell;
     }
+    final shell = of(sessionScopeId);
     if (mayJoin) {
       requireCurrent();
       final live = await shell._live(last);
