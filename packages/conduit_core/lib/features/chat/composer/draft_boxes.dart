@@ -106,6 +106,10 @@ class DraftBoxes {
     }
   }
 
+  /// Whether something waits in the boxes of the chat [scopedId], shown or
+  /// aside.
+  bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
+
   /// The chat [scopedId] is deleted, and so is what waited in its boxes.
   void forget(String scopedId) {
     for (final box in _boxes) {
@@ -273,6 +277,10 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   /// The chat of [items] is gone.
   @protected
   void forgotten(List<T> items) {}
+
+  bool _holds(String scopedId) =>
+      _shown?.chat == scopedId && _items.isNotEmpty ||
+      (_aside[_draftOf(scopedId)]?.isNotEmpty ?? false);
 
   static _Draft _draftOf(String scopedId) =>
       (chat: scopedId, newChat: '', temporary: false);

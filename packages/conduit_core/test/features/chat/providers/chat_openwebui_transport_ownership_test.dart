@@ -570,13 +570,12 @@ class _GatedCompletionApi extends ApiService
     required String title,
     required List<ChatMessage> messages,
     String? model,
+    bool onDirectConnection = false,
     String? systemPrompt,
     String? folderId,
     Map<String, dynamic>? chatParams,
   }) async {
-    createdChatParams = chatParams == null
-        ? null
-        : Map<String, dynamic>.of(chatParams);
+    createdChatParams = chatParams == null ? null : {...chatParams};
     return Conversation(
       id: 'server-new-chat',
       title: title,

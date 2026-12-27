@@ -3,18 +3,27 @@ import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/missing_chats.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/missing_chat_bodies.dart';
 import 'package:conduit_core/sync/more_chats_on_server.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show ChatSeemsGone;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../support/chat_app.dart';
@@ -49,31 +58,46 @@ final class _Client extends ChatSyncClient {
   /// The page of the list that fails.
   int? failingPage;
 
+  /// A proxy hides what the server says of those.
+  var behindProxy = false;
+
   /// No request gets through once this many bodies were read.
   int? offlineAfter;
 
   /// Listed by the server, but not to a full pass, which reads the first page
   /// a second time.
-  String? leftOutOfPasses;
+  Set<String> leftOutOfPasses = {};
   bool get _inPass => firstPages > 1;
   var firstPages = 0;
 
   /// Runs once, after the server gave the first page.
   Future<void> Function()? whileListLoads;
 
+  /// Runs as each page is asked for.
+  void Function(int page)? onPage;
+
   @override
   Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
     pages++;
     if (listFails || page == failingPage) throw StateError('no list');
     if (page == 1) firstPages++;
+    onPage?.call(page);
     final items = [
       for (final item in await super.getChatListPage(page))
-        if (item['id'] != leftOutOfPasses || !_inPass) item,
+        if (!_inPass || !leftOutOfPasses.contains(item['id'])) item,
     ];
     final hook = whileListLoads;
     whileListLoads = null;
     await hook?.call();
     return items;
+  }
+
+  var noteLists = 0;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) {
+    noteLists++;
+    return super.getNoteListRaw(page: page);
   }
 
   @override
@@ -105,8 +129,13 @@ final class _Client extends ChatSyncClient {
   }
 
   @override
-  Future<bool> probeChatExists(String id) async =>
-      !gone.contains(id) && await super.probeChatExists(id);
+  Future<bool> probeChatExists(String id) async {
+    if (gone.contains(id)) {
+      if (behindProxy) throw const ChatSeemsGone();
+      return false;
+    }
+    return super.probeChatExists(id);
+  }
 }
 
 Map<String, dynamic> _blob(String title) => {
@@ -280,44 +309,52 @@ void main() {
     check(client.read.toSet()).length.equals(300);
   });
 
-  test('chats gone since they were listed hold up none, and are asked for '
-      'once more, then hourly', () async {
-    for (var i = 0; i < 8; i++) {
-      import('gone-$i', updatedAt: 200);
-      client.gone.add('gone-$i');
-    }
-    import('plain');
-    await reconcile();
-    var now = 0;
-    final unread = UnreadBodies(elapsedMs: () => now);
-    Future<int> asked() async {
-      client.read.clear();
-      await readBodies(unread: unread);
-      return client.read.length;
-    }
-
-    check(await asked()).equals(9);
-    check(await db.messagesDao.getForChat('plain')).length.equals(1);
-    check(await asked()).equals(8);
-    check(await asked()).equals(0);
-    now += UnreadBodies.again.inMilliseconds;
-    check(await asked()).equals(8);
-    check(await asked()).equals(0);
-  });
-
-  test("a chat a proxy's 404 hid for a moment is read by the next pass",
+  for (final behindProxy in [false, true]) {
+    test(
+      'chats gone since they were listed hold up none, and are asked for '
+      'once more, then hourly${behindProxy ? ', behind a proxy too' : ''}',
       () async {
-    import('plain');
-    await reconcile();
-    final unread = UnreadBodies();
-    client.failures['plain'] = () => null;
-    await readBodies(unread: unread);
-    check(await without()).deepEquals(['plain']);
+        client.behindProxy = behindProxy;
+        for (var i = 0; i < 8; i++) {
+          import('gone-$i', updatedAt: 200);
+          client.gone.add('gone-$i');
+        }
+        import('plain');
+        await reconcile();
+        var now = 0;
+        final unread = UnreadBodies(elapsedMs: () => now);
+        Future<int> asked() async {
+          client.read.clear();
+          await readBodies(unread: unread);
+          return client.read.length;
+        }
 
-    client.failures.clear();
-    await readBodies(unread: unread);
-    check(await without()).isEmpty();
-  });
+        check(await asked()).equals(9);
+        check(await db.messagesDao.getForChat('plain')).length.equals(1);
+        check(await asked()).equals(8);
+        check(await asked()).equals(0);
+        now += UnreadBodies.again.inMilliseconds;
+        check(await asked()).equals(8);
+        check(await asked()).equals(0);
+      },
+    );
+  }
+
+  test(
+    "a chat a proxy's 404 hid for a moment is read by the next pass",
+    () async {
+      import('plain');
+      await reconcile();
+      final unread = UnreadBodies();
+      client.failures['plain'] = () => null;
+      await readBodies(unread: unread);
+      check(await without()).deepEquals(['plain']);
+
+      client.failures.clear();
+      await readBodies(unread: unread);
+      check(await without()).isEmpty();
+    },
+  );
 
   DioException refused(int? status) {
     final request = RequestOptions(path: '/api/v1/chats/x');
@@ -345,8 +382,7 @@ void main() {
       await reconcile();
       final unread = UnreadBodies();
       await readBodies(unread: unread);
-      check(await without())
-          .deepEquals([for (var i = 0; i < 9; i++) 'bad-$i']);
+      check(await without()).deepEquals([for (var i = 0; i < 9; i++) 'bad-$i']);
       // Once more, and then not with every sync.
       for (final asks in [9, 0]) {
         client.read.clear();
@@ -390,7 +426,8 @@ void main() {
   test('in whatever order the answers come, every chat that can be read is, '
       'and none is asked for twice', () async {
     final rows = [
-      for (var i = 0; i < 40; i++) ('chat-$i', i % 3 == 0 ? refused(500) : null),
+      for (var i = 0; i < 40; i++)
+        ('chat-$i', i % 3 == 0 ? refused(500) : null),
     ];
     for (final (id, failure) in rows) {
       import(id, updatedAt: 200);
@@ -407,10 +444,12 @@ void main() {
         "updated_at = 100 + abs(random() % 50) WHERE id <> 'today'",
       );
       await readBodies();
-      check(because: 'seed $seed', await without()).deepEquals([
-        for (final (id, failure) in rows)
-          if (failure != null) id,
-      ]..sort());
+      check(because: 'seed $seed', await without()).deepEquals(
+        [
+          for (final (id, failure) in rows)
+            if (failure != null) id,
+        ]..sort(),
+      );
       check(client.read.toSet()).length.equals(client.read.length);
     }
   });
@@ -572,7 +611,7 @@ void main() {
         check(await sync('periodic')).equals(1);
 
         import('stubborn', updatedAt: 5096);
-        client.leftOutOfPasses = 'stubborn';
+        client.leftOutOfPasses = {'stubborn'};
         check(await sync('periodic')).equals(3);
         check(await db.chatsDao.getChat('stubborn')).isNull();
         check(await sync('periodic')).equals(1);
@@ -601,6 +640,14 @@ void main() {
 
         await twoHoursPass();
         check(await sync('periodic')).equals(1);
+        // A server whose version is not known yet is looked at once it is.
+        client.pagesChatsAsKnown = false;
+        check(await sync('foreground')).equals(1);
+        client
+          ..pagesChatsAsKnown = true
+          ..failingPage = 2;
+        check(await sync('periodic')).equals(2);
+        await twoHoursPass();
         // A pass that gets no further than the last page brings nothing, and
         // the next look, an hour later, starts another.
         client.failingPage = 3;
@@ -610,8 +657,9 @@ void main() {
         check(await sync('foreground')).equals(1);
 
         await twoHoursPass();
-        // The first page, the look, and the whole list.
-        check(await sync('foreground')).equals(5);
+        // The first page, the look, and the whole list. A desktop's list is
+        // the only trigger it has.
+        check(await sync('chats.list')).equals(5);
         check(await db.chatsDao.heldChatIds()).length.equals(131);
 
         // Settled, it says nothing of a later import of as many.
@@ -629,7 +677,7 @@ void main() {
 
         // The same difference, once a pass did not settle it.
         import('stubborn');
-        client.leftOutOfPasses = 'stubborn';
+        client.leftOutOfPasses = {'stubborn'};
         await twoHoursPass();
         check(await sync('foreground')).equals(5);
         await twoHoursPass();
@@ -651,6 +699,131 @@ void main() {
         // The day's pass is due: it looks at everything anyway.
         await db.syncMetaDao.setLastFullReconcileAt(1);
         check(await sync('foreground')).equals(4);
+      }),
+    );
+
+    test(
+      'a full pass that was broken off, or that the session changed over, '
+      'does not count, and a look it changed over starts none',
+      () => signedIn((app, sync) async {
+        Future<void> nextLook() => db.syncMetaDao.setValue(kMoreChatsKey, '{}');
+        // Two that no pass lists: one is not here, one is.
+        import('stubborn');
+        client.leftOutOfPasses = {'stubborn', 'own-5'};
+        Future<int> kept() async {
+          final last = jsonDecode(
+            (await db.syncMetaDao.getValue(kMoreChatsKey))!,
+          ) as Map<String, dynamic>;
+          return last.length;
+        }
+
+        // The page that tells whether the session lives, before anything is
+        // removed.
+        client.onPage = (page) {
+          if (page == 1 && client.firstPages == 3) throw StateError('no list');
+        };
+        await nextLook();
+        // The first page, the look, the whole list, and that page.
+        check(await sync('foreground')).equals(5);
+        check(await kept()).equals(1);
+
+        // The first page and the look.
+        client.onPage = (page) {
+          if (page == 2) app.signInAgain();
+        };
+        await nextLook();
+        check(await sync('foreground')).equals(2);
+
+        client.onPage = (page) {
+          if (page == 1 && client.firstPages == 2) {
+            app.signInAgain();
+          }
+        };
+        await nextLook();
+        await sync('foreground');
+        check(await kept()).equals(1);
+
+        client.onPage = null;
+        await nextLook();
+        await sync('foreground');
+        check(await kept()).equals(3);
+      }),
+    );
+
+    for (final (what, attach) in <(String, void Function(ProviderContainer))>[
+      (
+        'a file waits',
+        (container) => container
+            .read(attachedFilesProvider.notifier)
+            .addRemoteFile(
+              FileInfo(
+                id: 'f1',
+                filename: 'tides.pdf',
+                originalFilename: 'tides.pdf',
+                size: 3,
+                mimeType: 'application/pdf',
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            ),
+      ),
+      (
+        'a note waits',
+        (container) => container
+            .read(contextAttachmentsProvider.notifier)
+            .addNote(noteId: 'n1', displayName: 'Tides'),
+      ),
+    ]) {
+      test(
+        'a chat that only seems gone stays while $what in its message box',
+        () => signedIn((app, sync) async {
+          server.deleteChat('own-3');
+          client
+            ..gone.add('own-3')
+            ..behindProxy = true;
+          final chats = app.container.read(activeConversationProvider.notifier);
+          final chat = withChatStorageProvenance(
+            Conversation(
+              id: 'own-3',
+              title: 'own 3',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+            ChatStorageKind.openWebUi,
+          );
+          chats.set(chat);
+          attach(app.container);
+          chats.set(null);
+          // The composer shows both.
+          app.container
+            ..read(attachedFilesProvider)
+            ..read(contextAttachmentsProvider);
+
+          await app.engine.reconcileNow();
+          check(await db.chatsDao.getChat('own-3')).isNotNull();
+
+          app.container
+              .read(draftBoxesProvider)
+              .forget(conversationScopedId(chat));
+          await app.engine.reconcileNow();
+          check(await db.chatsDao.getChat('own-3')).isNull();
+        }),
+      );
+    }
+
+    test(
+      'a note deleted here as the sync begins is none that this device lacks',
+      () => signedIn((app, sync) async {
+        server.seedNote(id: 'own', title: 'Own', createdAt: 1, updatedAt: 9);
+        await sync('periodic');
+        final lists = client.noteLists;
+        await sync('periodic');
+        final usual = client.noteLists - lists;
+
+        await db.notesDao.tombstoneWithOutbox('own');
+        await sync('periodic');
+        check(await db.notesDao.getNote('own')).isNull();
+        check(client.noteLists - lists).equals(usual * 2);
       }),
     );
 

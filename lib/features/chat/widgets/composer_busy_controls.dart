@@ -169,6 +169,31 @@ extension _ComposerBusyControls on _ModernChatInputState {
     await _sendDesktopBusyMessage(action);
   }
 
+  /// Says why words with a file stay in the box while a Hermes turn runs: the
+  /// turn takes words alone. Stop stands beside it.
+  Widget _buildKeptForFiles(AppLocalizations l10n) => ConstrainedBox(
+    // Past this height, at the largest text sizes, it scrolls.
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.12,
+    ),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(Spacing.md, 0, Spacing.md, Spacing.xs),
+      child: SizedBox(
+        width: double.infinity,
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            l10n.chatDataControlsResponseRunning,
+            key: const ValueKey('composer-kept-for-files'),
+            style: AppTypography.captionStyle.copyWith(
+              color: context.conduitTheme.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   bool get _busyTurnActionEnabled =>
       widget.enabled && !_isRecording && !_desktopQueueActionBusy;
 
@@ -209,7 +234,8 @@ extension _ComposerBusyControls on _ModernChatInputState {
     if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
     // Hermes reads no Open WebUI markup.
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
+    // A file can come while Steer's menu is open.
+    if (text.isEmpty || ref.read(attachedFilesProvider).isNotEmpty) return;
     final draft = _controller.snapshotDraft();
     _setDesktopQueueActionBusy(true);
     try {

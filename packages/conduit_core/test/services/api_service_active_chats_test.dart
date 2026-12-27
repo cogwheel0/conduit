@@ -233,13 +233,17 @@ void main() {
     });
 
     test('only the server\'s own answer that a chat is gone ends its wait', () async {
-      for (final (body, gone) in <(Object, bool)>[
-        ({'detail': "We could not find what you're looking for :/"}, true),
-        ({'error': 'Chat not found'}, true),
-        ({'detail': '401 Unauthorized'}, false),
-        ({'detail': 'Your session has expired or the token is invalid.'}, false),
-        ('<html><title>Sign in</title></html>', false),
-        ('', false),
+      for (final (body, own, gone) in <(Object, bool, bool)>[
+        ({'detail': "We could not find what you're looking for :/"}, true, true),
+        ({'error': 'Session not found'}, false, false),
+        ({'detail': '401 Unauthorized'}, true, false),
+        (
+          {'detail': 'Your session has expired or the token is invalid.'},
+          true,
+          false,
+        ),
+        ('<html><title>Sign in</title></html>', false, false),
+        ('', false, false),
       ]) {
         final adapter = _ActiveChatsAdapter(
           statusCode: 404,
@@ -257,6 +261,8 @@ void main() {
         check(adapter.requestPaths).deepEquals([
           '/api/v1/tasks/active/chats',
           '/api/v1/chats/older',
+          // Anybody else's refusal: whether other chats are shown.
+          if (!own) '/api/v1/chats/pinned',
         ]);
       }
     });

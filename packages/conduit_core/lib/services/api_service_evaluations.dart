@@ -23,8 +23,9 @@ mixin _EvaluationsApi on _ApiServiceBase {
     Map<String, dynamic> feedback,
   ) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(_feedbackPath(id), data: feedback),
+        isGone: () async => !await feedbackExists(id),
       );
       return _coerceResponseMap(response.data);
     } on DioException catch (e) {
@@ -51,7 +52,10 @@ mixin _EvaluationsApi on _ApiServiceBase {
   /// DELETE `/api/v1/evaluations/feedback/{id}`. False when already gone.
   Future<bool> deleteFeedback(String id) async {
     try {
-      await sureOf404(() => _dio.delete(_feedbackPath(id)));
+      await writeOnce(
+        () => _dio.delete(_feedbackPath(id)),
+        isGone: () async => !await feedbackExists(id),
+      );
       return true;
     } on DioException catch (e) {
       if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {

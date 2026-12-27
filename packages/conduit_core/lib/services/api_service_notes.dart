@@ -248,12 +248,14 @@ mixin _NotesApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/notes/$id/update',
           data: patch,
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () async =>
+            await getNoteRaw(id, authSnapshot: authSnapshot) == null,
       );
       return _requireResponseMap(response.data, 'updateNoteRaw $id');
     } on DioException catch (e) {
@@ -281,11 +283,13 @@ mixin _NotesApi on _ApiServiceBase {
   /// (already gone, no throw); 401/403 -> [SyncTerminalException].
   Future<bool> deleteNoteRaw(String id, {ApiAuthSnapshot? authSnapshot}) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.delete(
           '/api/v1/notes/$id/delete',
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () async =>
+            await getNoteRaw(id, authSnapshot: authSnapshot) == null,
       );
       return response.data == true;
     } on DioException catch (e) {
@@ -314,11 +318,13 @@ mixin _NotesApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await sureOf404(
+      final response = await writeOnce(
         () => _dio.post(
           '/api/v1/notes/$id/pin',
           options: _withAuthSnapshot(Options(), authSnapshot),
         ),
+        isGone: () async =>
+            await getNoteRaw(id, authSnapshot: authSnapshot) == null,
       );
       return _requireResponseMap(response.data, 'togglePinNoteRaw $id');
     } on DioException catch (e) {
