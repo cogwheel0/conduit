@@ -21,7 +21,7 @@
 //! a file: `.html`, `.mmd` or `.json`) and Open in Browser (the same
 //! sandboxed page, written to a temporary file).
 
-use gpui_kit::{App, Window};
+use gpui_kit::{App, AppContext as _, Window};
 
 use super::held_page::NETWORK_SCRIPT;
 
@@ -800,7 +800,11 @@ pub fn save_code(
         let Ok(Ok(Some(path))) = asked.await else {
             return;
         };
-        let result = match crate::stores::files::save_bytes_marked(code.as_bytes(), &path) {
+        let target = path.clone();
+        let saved = cx.background_spawn(async move {
+            crate::stores::files::save_bytes_marked(code.as_bytes(), &target)
+        });
+        let result = match saved.await {
             Ok(()) => false,
             Err(e) => {
                 log::warn!("preview: save to {}: {e}", path.display());
