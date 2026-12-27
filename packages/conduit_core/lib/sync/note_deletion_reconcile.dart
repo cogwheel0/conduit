@@ -62,7 +62,8 @@ class NoteDeletionReconcile {
   /// Reads and stores the notes this device lacks; without one none is.
   final SyncEntityAdapter? _adapter;
 
-  /// The listed notes that one 404 was the answer for. The caller passes the
+  /// The notes a 404 was the answer for since the last full list, which begins
+  /// the count anew: one listed again may have changed. The caller passes the
   /// same set to each run of a session; a new one only asks once more.
   final Set<String> _goneOnce;
 
@@ -164,6 +165,7 @@ class NoteDeletionReconcile {
     await _showListed(listed, reader);
     // One that could not be read is asked for with the next sync, without the
     // list.
+    _goneOnce.clear();
     final unread = await _read(await _missing(listed));
     if (_readerAccountId?.call() == reader) {
       await _db.syncMetaDao.setNotesStillToRead(reader, unread);
@@ -360,14 +362,9 @@ class NoteDeletionReconcile {
           final raw = await adapter.fetchRaw(id);
           if (raw != null) {
             await adapter.mergeServer(raw);
-            _goneOnce.remove(id);
           } else {
             unreadable++;
-            if (_goneOnce.add(id)) {
-              failed.add(id);
-            } else {
-              _goneOnce.remove(id);
-            }
+            if (_goneOnce.add(id)) failed.add(id);
           }
         } catch (error, stackTrace) {
           if (error is SyncTerminalException && error.statusCode == 403) {

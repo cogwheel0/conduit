@@ -1081,7 +1081,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
     return NoteDeletionReconcile(
       adapter: _buildNoteAdapterForPull(boundSessionEpoch),
-      goneOnce: _pullFetchMemo.notesGoneOnce,
+      goneOnce: _noteFetchMemo.notesGoneOnce,
       recordingWaits: _recordingWaits(ref, readerId),
       client: client,
       db: db,
@@ -1319,7 +1319,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             completed: completed,
             total: total,
           ),
-          missing: _pullFetchMemo.missingNotes,
+          missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
         DebugLogger.log(

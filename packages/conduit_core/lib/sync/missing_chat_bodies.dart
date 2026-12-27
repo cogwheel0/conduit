@@ -68,8 +68,8 @@ bool isFailureOfAll(Object error) {
 ///
 /// Each is asked for once, those stored meanwhile too, while [goOn]. Several
 /// failures in a row end it, unless they are the chats' own: then the server
-/// still answers for its list. [kMostUnreadable] of the chats' own end it as
-/// well, those the server does not have included, in a row or not. What is left
+/// still answers for its list. [kMostUnreadable] of any kind end it as well,
+/// chats the server does not have included, in a row or not. What is left
 /// has no body yet, so the next call goes on with it. [unread] is for a caller
 /// to pass again: only the deletion reconcile may remove a chat.
 Future<void> readMissingChatBodies({
@@ -138,11 +138,8 @@ Future<void> readMissingChatBodies({
         final ofAll = isFailureOfAll(error);
         unread.failed(id, answered: !ofAll);
         failedInARow++;
-        if (ofAll) {
-          allFailed = true;
-        } else {
-          unreadable++;
-        }
+        unreadable++;
+        if (ofAll) allFailed = true;
         DebugLogger.error(
           'missing-chat-unread',
           scope: 'sync/missing',

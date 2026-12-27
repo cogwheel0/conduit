@@ -406,6 +406,7 @@ void main() {
     // As many as fail: never several failures in a row.
     ('fails for every other one', () => refused(500), 100),
     ('has every other one', () => null, 100),
+    ('is overloaded for every other one', () => refused(503), 100),
   ]) {
     test('a server that lists chats and $what is not asked for all of them '
         'at once', () async {

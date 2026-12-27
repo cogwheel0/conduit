@@ -409,6 +409,41 @@ void main() {
       check(await asked()).isEmpty();
     });
 
+    for (final (between, answer) in <(String, Future<void> Function())>[
+      (
+        'an ordinary pull read it',
+        () => db.notesDao.mergeServerNote(serverRaw: serverNote('n0', 1000)),
+      ),
+      (
+        'it was refused',
+        () async {
+          client.forbiddenNoteReadIds.add('n0');
+          check(await asked()).deepEquals(['n0']);
+          client.forbiddenNoteReadIds.remove('n0');
+        },
+      ),
+    ]) {
+      test('a 404 says nothing of a later version once $between', () async {
+        client.nullNoteIds.add('n0');
+        check(await asked()).length.equals(40);
+        client.nullNoteIds.remove('n0');
+        await answer();
+        server.seedNote(
+          id: 'n0',
+          title: 'Changed',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 5000,
+        );
+        client.nullNoteIds.add('n0');
+        clock.now += 25 * 60 * 60;
+        check(await asked()).deepEquals(['n0']);
+        client.nullNoteIds.remove('n0');
+        check(await asked()).deepEquals(['n0']);
+        check((await db.notesDao.getNote('n0'))!.title).equals('Changed');
+      });
+    }
+
     test('a 404 after a restart is a first one', () async {
       client.nullNoteIds.add('n0');
       check(await asked()).length.equals(40);
