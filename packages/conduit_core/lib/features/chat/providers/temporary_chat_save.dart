@@ -1,21 +1,25 @@
 // Saving a temporary chat to Open WebUI: the local-only transcript becomes a
 // server conversation and the chat leaves temporary mode. The chat page
 // calls it; the rules are tested here without Flutter.
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
     show directMessageRow;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/conversation_parsing.dart'
+    show storedMessagesById;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// What [saveTemporaryChat] did.
 enum TemporaryChatSaveOutcome {
@@ -30,8 +34,9 @@ enum TemporaryChatSaveOutcome {
   /// or the account at any time.
   skipped,
 
-  /// The server refused, the transcript could not be read, or messages were
-  /// deleted faster than the server could be asked: the chat stays temporary.
+  /// The server refused, the transcript could not be read, the chat went on
+  /// faster than the server could be asked, or a chat it made without the last
+  /// changes could not be deleted: the chat stays temporary.
   failed,
 }
 
@@ -61,27 +66,40 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 /// The chat is held meanwhile ([chatTurnHoldsProvider]): a queued batch would
 /// go to the temporary chat being replaced.
 ///
-/// A message deleted while the server makes the chat is in it. The server then
-/// makes another of what is left, once, and the outbox deletes the first: Open
-/// WebUI would delete the next question along with an answer. An account that
-/// may not delete chats keeps the first, and the message.
+/// A message deleted, cut off by an edit or added while the server makes the
+/// chat ([_Transcript]) has it make another, once, and the outbox deletes the
+/// first: Open WebUI would delete the next question along with an answer. An
+/// account that may not delete chats keeps the first, and a deleted message.
 Future<TemporaryChatSaveOutcome> saveTemporaryChat(
   dynamic ref, {
   bool Function()? isCurrentOwner,
   bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
 }) {
-  if (ref.read(isChatStreamingProvider) == true) {
+  if (ref.read(isChatStreamingProvider) == true ||
+      ref.read(apiServiceProvider) == null) {
     return Future.value(TemporaryChatSaveOutcome.skipped);
   }
   return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
-    () => _saveTemporaryChat(ref, isCurrentOwner, isDeleted, onSavedAside),
+    // Held: what must go again is put into this account's database, which may
+    // be another's turn to be in use by then.
+    () => OpenWebUiAccountHold.during(
+      ref,
+      (account) => _saveTemporaryChat(
+        ref,
+        account,
+        isCurrentOwner,
+        isDeleted,
+        onSavedAside,
+      ),
+    ),
   );
 }
 
 Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   dynamic ref,
+  OpenWebUiAccountHold account,
   bool Function()? isCurrentOwner,
   bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
@@ -92,15 +110,9 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   final ApiService? api = ref.read(apiServiceProvider);
   if (source == null || api == null) return TemporaryChatSaveOutcome.skipped;
   final sourceId = conversationScopedId(source);
-  final savesUnderWay =
-      ref.read(deletedDuringSaveProvider) as Map<String, List<List<String>>>;
-  final deletes = savesUnderWay[source.id] = [];
-  final authEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-  final AppDatabase? database = ref.read(appDatabaseProvider);
 
   bool sameSession() =>
-      identical(ref.read(apiServiceProvider), api) &&
-      identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch);
+      identical(ref.read(apiServiceProvider), api) && account.isCurrent;
 
   bool isOpen() {
     if (isDeleted?.call() ?? false) return false;
@@ -108,15 +120,13 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     return active != null && conversationScopedId(active) == sourceId;
   }
 
-  bool owns() =>
-      (isCurrentOwner?.call() ?? true) && isOpen() && sameSession();
+  bool owns() => (isCurrentOwner?.call() ?? true) && isOpen() && sameSession();
 
+  final transcript = _Transcript(ref, isOpen);
   try {
-    final List<ChatMessage> read = (await readCompleteActiveChatHistory(
-      ref,
-    )).messages;
+    transcript.history = (await readCompleteActiveChatHistory(ref)).messages;
     final folder = await folderOfAccount(ref, source.folderId);
-    var messages = messagesLeftBy(deletes, read);
+    var messages = transcript.now;
     if (messages.isEmpty || !owns()) return TemporaryChatSaveOutcome.skipped;
     // Saved outside its folder it would look done. The chat stays open, to be
     // saved once the folders can be read.
@@ -128,48 +138,83 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
 
     final Model? selectedModel = ref.read(selectedModelProvider);
-    Future<Conversation> create() {
-      deletes.clear();
-      return api.createConversation(
-        title: temporaryChatTitle(messages),
-        messages: messages,
-        model: selectedModel?.id ?? '',
-        systemPrompt: source.systemPrompt,
-        folderId: folder.id,
-        chatParams: source.chatParams.isEmpty ? null : source.chatParams,
+    Future<Conversation> create() => api.createConversation(
+      title: temporaryChatTitle(messages),
+      messages: messages,
+      model: selectedModel?.id ?? '',
+      systemPrompt: source.systemPrompt,
+      folderId: folder.id,
+      chatParams: source.chatParams.isEmpty ? null : source.chatParams,
+    );
+
+    /// Whether [chat], made of [sent], is gone or about to be. One that stays
+    /// is in the list, where the user can see it.
+    Future<_Discarded> discard(
+      Conversation chat,
+      List<ChatMessage> sent, {
+      bool onlyWhileOpen = false,
+    }) async {
+      final gone = await _discard(
+        ref,
+        api,
+        account,
+        chat,
+        sent,
+        sameSession: sameSession,
+        isWanted: () => onlyWhileOpen && !isOpen(),
       );
+      if (gone != _Discarded.gone && sameSession()) _list(ref, chat);
+      return gone;
     }
 
     var created = await create();
-    if (deletes.isNotEmpty &&
-        sameSession() &&
-        (ref.read(openWebUiChatPermissionsProvider) as OpenWebUiChatPermissions)
-            .delete) {
+    await _keepDocumentText(account.database, created, messages);
+    if (sameSession() && !transcript.isStill(messages)) {
       final first = (chat: created, messages: messages);
-      messages = messagesLeftBy(deletes, messages);
-      if (messages.isEmpty) {
-        await _discard(ref, api, database, first.chat, sameSession);
-        return TemporaryChatSaveOutcome.skipped;
-      }
-      try {
-        created = await create();
-      } catch (_) {
-        if (isOpen() && sameSession()) {
-          await _discard(ref, api, database, first.chat, sameSession);
-          rethrow;
-        }
-        // The temporary chat is gone: the first one is all there is.
-        messages = first.messages;
-      }
-      if (!identical(created, first.chat)) {
-        await _discard(ref, api, database, first.chat, sameSession);
-        if (deletes.isNotEmpty && isOpen() && sameSession()) {
-          await _discard(ref, api, database, created, sameSession);
+      messages = transcript.now;
+      if (!(ref.read(
+        openWebUiChatPermissionsProvider,
+      ) as OpenWebUiChatPermissions).delete) {
+        // It has all that was asked by then: only what is new would be lost.
+        if (isOpen() && !transcript.onlyLost(first.messages)) {
+          _list(ref, created);
           return TemporaryChatSaveOutcome.failed;
+        }
+        messages = first.messages;
+      } else if (messages.isEmpty) {
+        return await discard(created, first.messages) == _Discarded.gone
+            ? TemporaryChatSaveOutcome.skipped
+            : TemporaryChatSaveOutcome.failed;
+      } else {
+        try {
+          // An answer still being written can't be saved yet.
+          if (messages.any((message) => message.isStreaming)) {
+            throw StateError('The chat went on during the save.');
+          }
+          created = await create();
+        } catch (_) {
+          if (isOpen() &&
+              sameSession() &&
+              await discard(first.chat, first.messages, onlyWhileOpen: true) !=
+                  _Discarded.wanted) {
+            rethrow;
+          }
+          // The temporary chat is gone: the first one is all there is.
+          messages = first.messages;
+        }
+        if (!identical(created, first.chat)) {
+          final gone = await discard(first.chat, first.messages);
+          await _keepDocumentText(account.database, created, messages);
+          if (isOpen() &&
+              sameSession() &&
+              (gone == _Discarded.failed || !transcript.isStill(messages)) &&
+              await discard(created, messages, onlyWhileOpen: true) !=
+                  _Discarded.wanted) {
+            return TemporaryChatSaveOutcome.failed;
+          }
         }
       }
     }
-    await _keepDocumentText(database, created, messages);
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
     if (!isOpen()) {
@@ -201,49 +246,178 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
         ? TemporaryChatSaveOutcome.failed
         : TemporaryChatSaveOutcome.skipped;
   } finally {
-    savesUnderWay.remove(source.id);
+    transcript.close();
   }
 }
 
-/// Deletes [chat], which the server made and nobody will see: by the outbox,
-/// which asks until the server has done it, and no pull lists it meanwhile.
-Future<void> _discard(
-  dynamic ref,
-  ApiService api,
-  AppDatabase? database,
-  Conversation chat,
-  bool Function() sameSession,
-) async {
-  try {
-    if (database == null) {
-      await api.deleteConversation(chat.id);
-      return;
-    }
-    final ConversationLocks locks = ref.read(chatLocksProvider);
-    await locks.runExclusive(
-      chat.id,
-      () => database.transaction(() async {
-        await database.chatsDao.upsertEnvelopeStub(
-          id: chat.id,
-          title: chat.title,
-          createdAt: chat.createdAt.millisecondsSinceEpoch ~/ 1000,
-          updatedAt: chat.updatedAt.millisecondsSinceEpoch ~/ 1000,
-        );
-        await database.chatsDao.tombstoneWithOutbox(chat.id);
+/// The messages of the chat being saved, as they are while it is open and as
+/// they were when it was left. Compared with what the server was sent, whatever
+/// changed them: a delete, an edit that cuts off what follows, a new answer.
+final class _Transcript {
+  _Transcript(dynamic ref, this._isOpen)
+    : _container = ref is ProviderContainer ? ref : ref.container {
+    _look();
+    // A page can clear its messages just before it leaves the chat: they count
+    // once the step they changed in is over.
+    _changes = _container.listen(
+      chatMessagesProvider,
+      (_, _) => scheduleMicrotask(() {
+        try {
+          _look();
+        } on StateError {
+          // Its window closed in the same step.
+        }
       }),
     );
-    if (!sameSession()) return;
-    final SyncEngine sync = ref.read(syncEngineProvider.notifier);
-    sync.drainNowForDatabase(database).ignore();
-  } catch (error, stackTrace) {
-    DebugLogger.error(
-      'temporary-chat-first-copy-not-deleted',
-      scope: 'chat/save',
-      error: error,
-      stackTrace: stackTrace,
-    );
+  }
+
+  final ProviderContainer _container;
+  final bool Function() _isOpen;
+  late final ProviderSubscription<List<ChatMessage>> _changes;
+  bool _closed = false;
+
+  /// The whole chat as it was read, of which the page may show only the end.
+  List<ChatMessage> history = const [];
+  List<ChatMessage> _shown = const [];
+  final _everShown = <String>{};
+
+  void _look() {
+    if (_closed || !_isOpen()) return;
+    _shown = _container.read(chatMessagesProvider);
+    _everShown.addAll(_shown.map((message) => message.id));
+  }
+
+  List<ChatMessage> get now {
+    _look();
+    // Left, an answer is written no further.
+    final shown = {
+      for (final message in _shown)
+        if (_isOpen() || !message.isStreaming) message.id: message,
+    };
+    return [
+      for (final message in history)
+        if (shown.remove(message.id) case final now?)
+          now
+        else if (!_everShown.contains(message.id))
+          message,
+      ...shown.values,
+    ];
+  }
+
+  /// Whether the chat is still what was [sent].
+  bool isStill(List<ChatMessage> sent) {
+    (String, String, String?) said(ChatMessage message) =>
+        (message.id, message.content, message.contextSummary);
+    final now = this.now;
+    return now.length == sent.length &&
+        now.indexed.every((one) => said(one.$2) == said(sent[one.$1]));
+  }
+
+  /// Whether every message of it was [sent], word for word.
+  bool onlyLost(List<ChatMessage> sent) {
+    final words = {for (final message in sent) message.id: message.content};
+    return now.every((message) => words[message.id] == message.content);
+  }
+
+  void close() {
+    _closed = true;
+    _changes.close();
   }
 }
+
+/// What became of a chat the server made that is not to stay.
+enum _Discarded {
+  /// Deleted, or the outbox has it.
+  gone,
+
+  /// Another device wrote in it: it is a chat of its own now.
+  kept,
+
+  /// The temporary chat was left meanwhile, and this is all there is of it.
+  wanted,
+
+  /// Neither the database nor the server took the delete.
+  failed,
+}
+
+/// Deletes [chat], which the server made of [sent] and nobody will see: by the
+/// outbox, which asks until the server has done it, and no pull lists it
+/// meanwhile. [isWanted] is asked last, before it can't be taken back.
+Future<_Discarded> _discard(
+  dynamic ref,
+  ApiService api,
+  OpenWebUiAccountHold account,
+  Conversation chat,
+  List<ChatMessage> sent, {
+  required bool Function() sameSession,
+  required bool Function() isWanted,
+}) async {
+  if (sameSession() && await _wroteElsewhere(api, chat, sent)) {
+    return _Discarded.kept;
+  }
+  final database = account.database;
+  if (database != null && account.mayStore) {
+    try {
+      final ConversationLocks locks = ref.read(chatLocksProvider);
+      final gone = await locks.runExclusive(
+        chat.id,
+        () => database.transaction(() async {
+          await database.chatsDao.upsertEnvelopeStub(
+            id: chat.id,
+            title: chat.title,
+            createdAt: chat.createdAt.millisecondsSinceEpoch ~/ 1000,
+            updatedAt: chat.updatedAt.millisecondsSinceEpoch ~/ 1000,
+          );
+          if (isWanted()) return false;
+          await database.chatsDao.tombstoneWithOutbox(chat.id);
+          return true;
+        }),
+      );
+      if (!gone) return _Discarded.wanted;
+      if (sameSession()) {
+        final SyncEngine sync = ref.read(syncEngineProvider.notifier);
+        sync.drainNowForDatabase(database).ignore();
+      }
+      return _Discarded.gone;
+    } catch (error, stackTrace) {
+      _notDiscarded(error, stackTrace);
+    }
+  }
+  if (isWanted()) return _Discarded.wanted;
+  if (!sameSession()) return _Discarded.failed;
+  try {
+    await api.deleteConversation(chat.id);
+    return _Discarded.gone;
+  } catch (error, stackTrace) {
+    _notDiscarded(error, stackTrace);
+    return _Discarded.failed;
+  }
+}
+
+/// Whether the server's copy of [chat] has a message that was not [sent]: a
+/// turn on another device, which lists it for a moment. Unknown counts as no.
+Future<bool> _wroteElsewhere(
+  ApiService api,
+  Conversation chat,
+  List<ChatMessage> sent,
+) async {
+  try {
+    final raw = await api
+        .getChatRaw(chat.id)
+        .timeout(const Duration(seconds: 5));
+    final ids = {for (final message in sent) message.id};
+    return raw != null && !ids.containsAll(storedMessagesById(raw).keys);
+  } catch (_) {
+    return false;
+  }
+}
+
+void _notDiscarded(Object error, StackTrace stackTrace) => DebugLogger.error(
+  'temporary-chat-copy-not-deleted',
+  scope: 'chat/save',
+  error: error,
+  stackTrace: stackTrace,
+);
 
 /// Puts [saved] into the list of chats, before the next sync would.
 void _list(dynamic ref, Conversation saved) {
