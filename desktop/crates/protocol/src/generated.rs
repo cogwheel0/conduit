@@ -9208,6 +9208,12 @@ pub struct HtmlFileQuery {
     #[serde(default)]
     pub content_type: String,
     pub text: String,
+    /// Whether the page itself is wanted. A UI that draws its own asks only what
+    /// there is to say of it, `HtmlFileDocument.tooLong` and
+    /// `HtmlFileDocument.missesParts`: a long one, escaped, can be more than a
+    /// socket takes in one message.
+    #[serde(default = "default_html_file_query_with_page")]
+    pub with_page: bool,
 }
 
 impl std::fmt::Debug for HtmlFileQuery {
@@ -9216,13 +9222,17 @@ impl std::fmt::Debug for HtmlFileQuery {
     }
 }
 
+fn default_html_file_query_with_page() -> bool {
+    true
+}
+
 /// Reply to `embeds.htmlFile`: the file as a page that loads nothing. Without
 /// `html` there is its source alone.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct HtmlFileDocument {
     /// The page, to load as a string. Null for a file that is no HTML, or one
-    /// that is `tooLong`.
+    /// that is `tooLong`, or when it wasn't wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
     /// The address to load `html` at.
@@ -34845,7 +34855,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8be205386138, // dto HermesWorkChat
     0xe857cfa4a53c, // dto HermesWorkWatch
     0xa3410389cb25, // dto HtmlFileDocument
-    0x38db2ee680d6, // dto HtmlFileQuery
+    0x10b337688415, // dto HtmlFileQuery
     0x9ae3a5bbd094, // dto IntentAnswer
     0x1275601b86cf, // dto IntentAsk
     0x9a4ff4d687c3, // dto IntentChat

@@ -7,6 +7,7 @@
 //! other file opens in its app.
 
 use std::path::Path;
+use std::time::Duration;
 
 use conduit_protocol::{HtmlFileQuery, NoticeLevel, TerminalHtmlFile, methods};
 use gpui_kit::{App, Task, Window};
@@ -34,11 +35,16 @@ const MARKUP: &[&str] = &[
 ];
 const ARCHIVES: &[&str] = &["webarchive", "mht", "mhtml"];
 
+/// The name a file is judged by: the one it would have in its folder.
+fn plain_name(name: &str) -> String {
+    safe_name(name).trim_end_matches(['.', ' ']).to_string()
+}
+
 /// By the name it would be opened under and by its type; either may be wrong,
 /// so either is enough.
 pub fn shown(name: &str, content_type: &str) -> Shown {
-    let name = safe_name(name);
-    let ending = Path::new(name.trim_end_matches(['.', ' ']))
+    let name = plain_name(name);
+    let ending = Path::new(&name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
@@ -158,6 +164,9 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
     Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
 
+/// How long the source waits for what the core says of the page.
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
+
 /// What the core says of an HTML file's page: whether it is too long to draw,
 /// and whether it misses parts. Without its word there is the source alone.
 async fn page_of(
@@ -167,12 +176,14 @@ async fn page_of(
     text: &str,
 ) -> Option<TerminalHtmlFile> {
     let file = HtmlFileQuery {
-        name: name.into(),
+        name: plain_name(name),
         content_type: content_type.into(),
         text: text.into(),
+        with_page: false,
     };
-    match rpc.call::<methods::EmbedsHtmlFile>(&file).await {
-        Ok(page) => (page.html.is_some() || page.too_long).then_some(TerminalHtmlFile {
+    let asked = rpc.call_with_timeout::<methods::EmbedsHtmlFile>(&file, LONGEST_WAIT);
+    match asked.await {
+        Ok(page) => Some(TerminalHtmlFile {
             too_long: page.too_long,
             misses_parts: page.misses_parts,
         }),
@@ -250,20 +261,17 @@ mod tests {
         assert_eq!(shown("tides.mhtml", ""), Shown::Nothing);
     }
 
-    /// The core is asked about the file, and its word is taken: a page, with
-    /// what it misses, one too long to draw, or none. Without it, none.
+    /// The core is asked about the file, by the name it was judged by, and its
+    /// word is taken: a page, with what it misses, or one too long to draw.
+    /// Without it, none.
     #[gpui_kit::test]
     async fn a_page_is_the_cores_word(_: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
         use serde_json::json;
         for (said, page) in [
-            (json!({"html": "<p>"}), Some((false, false))),
-            (
-                json!({"html": "<p>", "missesParts": true}),
-                Some((false, true)),
-            ),
+            (json!({}), Some((false, false))),
+            (json!({"missesParts": true}), Some((false, true))),
             (json!({"tooLong": true}), Some((true, false))),
-            (json!({}), None),
             (serde_json::Value::Null, None),
         ] {
             let daemon = FakeDaemon::new();
@@ -273,8 +281,8 @@ mod tests {
             }
             let got = page_of(
                 &daemon.rpc(),
-                "tides.html",
-                "text/html",
+                "tides.html.",
+                "text/plain",
                 "<p>High water</p>",
             )
             .await;
@@ -282,7 +290,8 @@ mod tests {
             assert_eq!(
                 daemon.calls::<methods::EmbedsHtmlFile>(),
                 [json!({
-                    "name": "tides.html", "contentType": "text/html", "text": "<p>High water</p>",
+                    "name": "tides.html", "contentType": "text/plain",
+                    "text": "<p>High water</p>", "withPage": false,
                 })]
             );
         }

@@ -1624,7 +1624,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "name": "tides.html",
   "contentType": "text/html",
-  "text": "<h1>High water</h1>"
+  "text": "<h1>High water</h1>",
+  "withPage": false
 }''',
 
   'htmlFileDocument': r'''

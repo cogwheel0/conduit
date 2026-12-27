@@ -17,8 +17,14 @@ void main() {
     String text, {
     String name = 'tides.html',
     String type = '',
+    bool withPage = true,
   }) => htmlFileDocument(
-    HtmlFileQuery(name: name, contentType: type, text: text),
+    HtmlFileQuery(
+      name: name,
+      contentType: type,
+      text: text,
+      withPage: withPage,
+    ),
     workers,
   );
 
@@ -53,6 +59,13 @@ void main() {
       );
       expect(file.html, isNotNull);
       expect(file.missesParts, isTrue);
+      expect(
+        await page(
+          '<script src="https://cdn.example/x.js"></script>',
+          withPage: false,
+        ),
+        const HtmlFileDocument(missesParts: true),
+      );
     },
   );
 
@@ -78,10 +91,5 @@ void main() {
       await page('a' * (kHtmlFilePageMaxLength + 1)),
       const HtmlFileDocument(tooLong: true),
     );
-  });
-
-  test('neither prints the file', () async {
-    const query = HtmlFileQuery(name: 'tides.html', text: 'High water');
-    expect('$query ${await page('High water')}', isNot(contains('High water')));
   });
 }

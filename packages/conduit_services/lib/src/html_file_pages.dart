@@ -8,7 +8,8 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// `embeds.htmlFile`: [file] as the page the phones draw it as, with what a
-/// web view holds it by. Made by [workers], as it may be long.
+/// web view holds it by, or only what there is to say of that page
+/// ([HtmlFileQuery.withPage]). Made by [workers], as it may be long.
 Future<HtmlFileDocument> htmlFileDocument(
   HtmlFileQuery file,
   WorkerManager workers,
@@ -18,6 +19,15 @@ Future<HtmlFileDocument> htmlFileDocument(
   }
   if (file.text.length > kHtmlFilePageMaxLength) {
     return const HtmlFileDocument(tooLong: true);
+  }
+  if (!file.withPage) {
+    return HtmlFileDocument(
+      missesParts: await workers.schedule(
+        htmlFileLoadsOtherFiles,
+        file.text,
+        debugLabel: 'html_file_parts',
+      ),
+    );
   }
   final page = await workers.schedule(
     htmlFilePage,

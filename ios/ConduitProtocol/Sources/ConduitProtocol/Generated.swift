@@ -21210,21 +21210,29 @@ public struct HtmlFileQuery: Codable, Equatable, Sendable, CustomStringConvertib
   public var name: String
   public var contentType: String
   public var text: String
+  /// Whether the page itself is wanted. A UI that draws its own asks only what
+  /// there is to say of it, [HtmlFileDocument.tooLong] and
+  /// [HtmlFileDocument.missesParts]: a long one, escaped, can be more than a
+  /// socket takes in one message.
+  public var withPage: Bool
 
   public init(
     name: String,
     contentType: String = "",
-    text: String
+    text: String,
+    withPage: Bool = true
   ) {
     self.name = name
     self.contentType = contentType
     self.text = text
+    self.withPage = withPage
   }
 
   private enum CodingKeys: String, CodingKey {
     case name
     case contentType
     case text
+    case withPage
   }
 
   public init(from decoder: Decoder) throws {
@@ -21232,6 +21240,7 @@ public struct HtmlFileQuery: Codable, Equatable, Sendable, CustomStringConvertib
     self.name = try container.decode(String.self, forKey: .name)
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType) ?? ""
     self.text = try container.decode(String.self, forKey: .text)
+    self.withPage = try container.decodeIfPresent(Bool.self, forKey: .withPage) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21239,6 +21248,7 @@ public struct HtmlFileQuery: Codable, Equatable, Sendable, CustomStringConvertib
     try container.encode(self.name, forKey: .name)
     try container.encode(self.contentType, forKey: .contentType)
     try container.encode(self.text, forKey: .text)
+    try container.encode(self.withPage, forKey: .withPage)
   }
 }
 
@@ -21249,7 +21259,7 @@ public struct HtmlFileDocument: Codable, Equatable, Sendable, CustomStringConver
   public var debugDescription: String { description }
 
   /// The page, to load as a string. Null for a file that is no HTML, or one
-  /// that is [tooLong].
+  /// that is [tooLong], or when it wasn't wanted.
   public var html: String?
   /// The address to load [html] at.
   public var baseUrl: String
@@ -60649,7 +60659,7 @@ let wireEntries: [UInt64] = [
   0x8be205386138, // dto HermesWorkChat
   0xe857cfa4a53c, // dto HermesWorkWatch
   0xa3410389cb25, // dto HtmlFileDocument
-  0x38db2ee680d6, // dto HtmlFileQuery
+  0x10b337688415, // dto HtmlFileQuery
   0x9ae3a5bbd094, // dto IntentAnswer
   0x1275601b86cf, // dto IntentAsk
   0x9a4ff4d687c3, // dto IntentChat

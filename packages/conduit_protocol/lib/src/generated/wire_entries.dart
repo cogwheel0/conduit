@@ -499,7 +499,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto HermesWorkChat': 0x8be205386138,
   'dto HermesWorkWatch': 0xe857cfa4a53c,
   'dto HtmlFileDocument': 0xa3410389cb25,
-  'dto HtmlFileQuery': 0x38db2ee680d6,
+  'dto HtmlFileQuery': 0x10b337688415,
   'dto IntentAnswer': 0x9ae3a5bbd094,
   'dto IntentAsk': 0x1275601b86cf,
   'dto IntentChat': 0x9a4ff4d687c3,

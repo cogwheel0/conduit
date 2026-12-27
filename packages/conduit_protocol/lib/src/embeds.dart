@@ -50,6 +50,12 @@ abstract class HtmlFileQuery with _$HtmlFileQuery {
     required String name,
     @Default('') String contentType,
     required String text,
+
+    /// Whether the page itself is wanted. A UI that draws its own asks only what
+    /// there is to say of it, [HtmlFileDocument.tooLong] and
+    /// [HtmlFileDocument.missesParts]: a long one, escaped, can be more than a
+    /// socket takes in one message.
+    @Default(true) bool withPage,
   }) = _HtmlFileQuery;
 
   factory HtmlFileQuery.fromJson(Map<String, dynamic> json) =>
@@ -68,7 +74,7 @@ abstract class HtmlFileDocument with _$HtmlFileDocument {
 
   const factory HtmlFileDocument({
     /// The page, to load as a string. Null for a file that is no HTML, or one
-    /// that is [tooLong].
+    /// that is [tooLong], or when it wasn't wanted.
     String? html,
 
     /// The address to load [html] at.

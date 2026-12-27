@@ -79,8 +79,8 @@ void main() {
 
   // An opened artifact holds the address it was opened at, and what it saved,
   // which its messages carry too.
-  test("an opened artifact's page and messages print nothing, and carry the "
-      'marker', () {
+  test("an opened artifact's page and messages and an HTML file print nothing, "
+      'and carry the marker', () {
     final source = File('lib/src/embeds.dart').readAsStringSync();
     for (final (type, value) in [
       (
@@ -97,6 +97,8 @@ void main() {
         const ArtifactPageMessage(pageId: 'p1', payload: 'made-up'),
       ),
       ('ArtifactPageAnswer', const ArtifactPageAnswer(deliver: ['made-up'])),
+      ('HtmlFileQuery', const HtmlFileQuery(name: 'made-up', text: 'made-up')),
+      ('HtmlFileDocument', const HtmlFileDocument(html: 'made-up')),
     ]) {
       expect('$value', '$type(<redacted>)');
       expect(source, contains('@redactedOutsideDart\nabstract class $type '));
