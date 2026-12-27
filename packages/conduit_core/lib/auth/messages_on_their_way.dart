@@ -40,13 +40,13 @@ final class MessagesOnTheirWay {
   Future<void>? get sent {
     if (_going.isEmpty) return null;
     return _wait ??= () async {
-      await Future.any([
-        (_none ??= Completer<void>()).future,
-        _pause(limit),
-      ]);
+      final none = _none ??= Completer<void>();
+      await Future.any([none.future, _pause(limit)]);
+      _wait = null;
+      // One that began as the last ended is not among those waited for.
+      if (none.isCompleted) return;
       _going.clear();
       _none = null;
-      _wait = null;
     }();
   }
 }
