@@ -40,6 +40,12 @@ abstract class _Server implements HttpClientAdapter {
   /// Runs once the first delete of a message is done.
   void Function()? afterDelete;
 
+  /// Whether the chat can't be read any more once it was saved.
+  bool readFails = false;
+
+  /// Runs whenever it is asked for its version.
+  void Function()? asked;
+
   /// The messages it was asked to delete, in order.
   final deletes = <String>[];
 
@@ -56,7 +62,10 @@ abstract class _Server implements HttpClientAdapter {
     Object? body;
     switch ((options.method, options.path.split('/'))) {
       case (_, ['', 'api', 'config']):
+        asked?.call();
         body = {'version': ?version};
+      case ('GET', [..., 'chats', _]) when readFails && saves.isNotEmpty:
+        status = 500;
       case ('GET', [..., 'chats', _]):
         body = {'id': 'chat', 'user_id': 'heron', 'chat': chat};
       case ('POST', [..., 'chats', _]):
@@ -373,7 +382,10 @@ void main() {
     't4': 't3',
     'u3': 't4',
   };
+  // How many deletes it takes, or null for a chat that can't be read again.
   const halfway = [
+    ('a question, for want of a read after the move,', tools, ['u2'], null),
+    ('a question, though it has moved what follows,', tools, ['u2'], 0),
     ('a question after one tool row', tools, ['u2'], 1),
     ('a question after two', tools, ['u2'], 2),
     ('the answer before a question with tool rows', tools, ['a1', 'u2'], 1),
@@ -386,6 +398,12 @@ void main() {
     check((server.chat['history'] as Map)['currentId']).equals('u3');
   }
 
+  /// All that goes with [ids], in the order of the chat: what the outbox names.
+  List<String> named(Map<String, String?> parents, List<String> ids) => [
+    for (final id in parents.keys)
+      if (ids.contains(id) || ids.contains('u2') && 'a2t2t3t4'.contains(id)) id,
+  ];
+
   for (final MapEntry(key: kind, value: serverOf) in servers.entries) {
     test('a server that $kind: a question goes after its tool rows, with no '
         'request more than it takes', () async {
@@ -394,28 +412,42 @@ void main() {
         (tools, 'u3'),
         ({...tools}..remove('u3'), 't4'),
       ]) {
-        final server = serverOf(_chat(chat, end));
-        await delete(server, ['u2']);
-        check(messagesOf(server).keys)
-            .unorderedEquals(['u1', 'a1', if (end == 'u3') end]);
-        check(server.deletes).deepEquals(once ? ['u2'] : ['t4', 't2', 'u2']);
-        if (once) check(server.saves).length.equals(1);
+        for (final ids in [
+          ['u2'],
+          named(chat, ['u2']),
+        ]) {
+          final server = serverOf(_chat(chat, end));
+          await delete(server, ids);
+          check(messagesOf(server).keys)
+              .unorderedEquals(['u1', 'a1', if (end == 'u3') end]);
+          check(server.deletes).deepEquals(once ? ['u2'] : ['t4', 't2', 'u2']);
+          if (once) check(server.saves).length.equals(1);
+        }
       }
     });
 
-    for (final (what, parents, ids, fails) in halfway) {
-      test('a server that $kind, and fails to delete $what: the next try '
-          'finishes it', () async {
-        final server = serverOf(_chat(parents, 'u3'))..failsAfter = fails;
-        final later = ids.reversed.toList();
-        final failed = await delete(
-          server,
-          later,
-        ).then((_) => false, onError: (_) => true);
-        if (failed) check(messagesOf(server).keys).contains(ids.first);
-        server.failsAfter = null;
-        await delete(server, later);
-        checkOnlyWhatStays(server, ids);
+    for (final (what, parents, asked, fails) in halfway) {
+      test('a server that $kind, and fails to delete $what: the rest stays '
+          'where it was, and the next try finishes it', () async {
+        for (final ids in [asked.reversed.toList(), named(parents, asked)]) {
+          final server = serverOf(_chat(parents, 'u3'))
+            ..failsAfter = fails
+            ..readFails = fails == null;
+          final failed = await delete(
+            server,
+            ids,
+          ).then((_) => false, onError: (_) => true);
+          final left = messagesOf(server);
+          if (failed) check(left.keys).contains(asked.first);
+          for (final id in left.keys) {
+            if (id != 'u3') check(left[id]!['parentId']).equals(parents[id]);
+          }
+          server
+            ..failsAfter = null
+            ..readFails = false;
+          await delete(server, ids);
+          checkOnlyWhatStays(server, asked);
+        }
       });
     }
   }
@@ -426,7 +458,9 @@ void main() {
     for (final (what, parents, ids, fails) in halfway) {
       test('a server that $kind, and refuses to delete $what: the chat shows '
           'what the server still has', () async {
-        final server = serverOf(_chat(parents, 'u3'))..failsAfter = fails;
+        final server = serverOf(_chat(parents, 'u3'))
+          ..failsAfter = fails
+          ..readFails = fails == null;
         final messages = [
           for (final (id, message) in [
             for (final id in parents.keys) (id, messagesOf(server)[id]!),
@@ -464,9 +498,12 @@ void main() {
         final outcome = await deleteChatMessageGroup(ref, ids);
 
         final all = messagesOf(server).keys.toSet();
-        check(all.length).isLessThan(parents.length);
+        if (fails != null && fails > 0) {
+          check(all.length).isLessThan(parents.length);
+        }
         // One write takes the tool rows along before 0.10.0.
-        final done = kind.contains('0.9.6') && ids.length <= fails;
+        final done =
+            kind.contains('0.9.6') && ids.length <= (fails ?? ids.length);
         check(outcome).equals(
           done
               ? ChatMessageDeleteOutcome.deleted
@@ -478,15 +515,24 @@ void main() {
         check([for (final message in shown) message.id])
             .deepEquals(parents.keys.where(all.contains));
         for (final message in shown) {
-          final parent = message.metadata?['parentId'];
-          if (parent != null) check(all).contains(parent as String);
-          for (final id in message.metadata?['childrenIds'] as List) {
-            check(all).contains(id as String);
-          }
+          final there = messagesOf(server)[message.id]!;
+          check(
+            because: message.id,
+            message.metadata?['parentId'],
+          ).equals(there['parentId']);
+          check(
+            because: message.id,
+            message.metadata?['childrenIds'] as List,
+          ).unorderedEquals(there['childrenIds'] as List);
         }
+        check(ref.read(activeConversationProvider)?.messages)
+            .isNotNull()
+            .deepEquals(shown);
 
         // What is left is found from the messages asked about.
-        server.failsAfter = null;
+        server
+          ..failsAfter = null
+          ..readFails = false;
         if (!done) {
           final again = [
             for (final id in ids)
@@ -501,37 +547,42 @@ void main() {
     }
   }
 
-  for (final (moment, before) in [('before', true), ('after', false)]) {
-    test(
-      'a branch another device begins $moment the delete stays the open one',
-      () async {
-        final server = _Merges(
-          '0.14.3',
-          _chat({'u1': null, 'a1': 'u1', 'c1': 'u1', 'b1': 'u1'}, 'c1'),
-          messagesInChat: false,
-        );
-        void elsewhere() => server.save({
-          'history': {
-            'currentId': 'u9',
-            'messages': {
-              'u9': {
-                'id': 'u9',
-                'role': 'user',
-                'content': 'And the terns?',
-                'parentId': 'b1',
-                'childrenIds': <String>[],
-              },
+  for (final moment in [
+    'before the delete',
+    'after the delete',
+    'as the server is asked for its version',
+  ]) {
+    test('a branch another device begins $moment stays the open one', () async {
+      final server = _Merges(
+        '0.14.3',
+        _chat({'u1': null, 'a1': 'u1', 'c1': 'u1', 'b1': 'u1'}, 'c1'),
+        messagesInChat: false,
+      );
+      void elsewhere() => server.save({
+        'history': {
+          'currentId': 'u9',
+          'messages': {
+            'u9': {
+              'id': 'u9',
+              'role': 'user',
+              'content': 'And the terns?',
+              'parentId': 'b1',
+              'childrenIds': <String>[],
             },
           },
-        });
-        before
-            ? server.beforeDelete = elsewhere
-            : server.afterDelete = elsewhere;
-        await delete(server, ['a1']);
-        check((server.chat['history'] as Map)['currentId']).equals('u9');
-        check(messagesOf(server).keys)
-            .unorderedEquals(['u1', 'c1', 'b1', 'u9']);
-      },
-    );
+        },
+      });
+      switch (moment) {
+        case 'before the delete':
+          server.beforeDelete = elsewhere;
+        case 'after the delete':
+          server.afterDelete = elsewhere;
+        default:
+          server.afterDelete = () => server.asked = elsewhere;
+      }
+      await delete(server, ['a1']);
+      check((server.chat['history'] as Map)['currentId']).equals('u9');
+      check(messagesOf(server).keys).unorderedEquals(['u1', 'c1', 'b1', 'u9']);
+    });
   }
 }

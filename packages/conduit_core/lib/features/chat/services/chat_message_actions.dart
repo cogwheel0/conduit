@@ -189,6 +189,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     return ChatMessageDeleteOutcome.deleted;
   }
   final goneOnServer = <String>{};
+  final movedOnServer = <String, String?>{};
   var chatId = updatedConversation.id;
   try {
     final here = mayBeStored
@@ -208,7 +209,10 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         chatId,
         orderedIds,
         delete: (id) => server.deleteConversationMessage(chatId, id),
-        onGone: goneOnServer.addAll,
+        onChanged: (gone, moved) {
+          goneOnServer.addAll(gone);
+          movedOnServer.addAll(moved);
+        },
       );
     }
   } catch (error, stackTrace) {
@@ -221,11 +225,13 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     if (isStillCurrent != null && !isStillCurrent()) {
       return ChatMessageDeleteOutcome.persistFailed;
     }
-    // Put back only what the server still has: a message's delete there can
-    // leave tool rows that the plan here takes along.
+    // Put back only what the server still has, where it has it now: a message's
+    // delete there can leave tool rows that the plan here takes along, and what
+    // is to stay was moved first.
     var restoredMessages = message_tree.chatMessagesWithout(
       latestMessages,
       goneOnServer,
+      parents: movedOnServer,
     );
     // The answers this delete stopped come back stopped: nothing streams them.
     final stoppedIds = {for (final message in removedStreaming) message.id};
@@ -244,7 +250,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
     final before = moved ? open! : activeConversation;
     final restoredConversation =
-        goneOnServer.isEmpty && stoppedIds.isEmpty && !moved
+        identical(restoredMessages, latestMessages) && !moved
         ? before
         : inheritNativeHermesConversationProvenance(
             before,
