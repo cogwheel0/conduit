@@ -43,6 +43,7 @@ mod librechat_address;
 pub mod librechat_sign_in;
 #[cfg(test)]
 mod link_entries_tests;
+pub mod linked_file;
 pub mod main_window;
 pub mod model_logo;
 pub mod notes;
