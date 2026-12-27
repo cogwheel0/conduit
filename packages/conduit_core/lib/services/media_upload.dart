@@ -173,9 +173,6 @@ final uploadImagePrecacheReaderProvider = Provider<UploadImagePrecacheReader>(
 
 enum OwnedStagingConversionReplacementResult { notOwned, replaced, failed }
 
-const _joinedUploadError =
-    'This file was uploading for another draft. Retry it to upload it again.';
-
 final ownedStagingConversionReplacerProvider =
     Provider<OwnedStagingConversionReplacer>(
       (ref) => replaceOwnedStagingFileWithConvertedUpload,
@@ -299,8 +296,8 @@ class MediaUploadCoordinator {
   final Map<String, int> _pathGenerations = <String, int>{};
   int _nextGeneration = 0;
 
-  /// The finished row of each photo the tray keeps (one compressed as it was
-  /// picked), by path. It goes once the photo leaves the tray and is deleted.
+  /// The finished row of each file the tray holds, by path. It goes once the
+  /// file leaves the tray and is deleted.
   final Map<String, ({AttachmentUploadQueue queue, String id})> _trayHeldRows =
       {};
 
@@ -446,6 +443,10 @@ class MediaUploadCoordinator {
       generation = active.generation;
     }
 
+    if (_trayHeldRows.containsKey(filePath) &&
+        _currentAttachment(filePath) == null) {
+      return cancelUploadsForFile(filePath);
+    }
     if (inflight != null &&
         identical(_inflight[filePath], inflight) &&
         _pathGenerations[filePath] == generation) {
@@ -719,19 +720,8 @@ class MediaUploadCoordinator {
     FileUploadState? attachment,
   }) {
     final existing = _inflight[filePath];
-    FileUploadState? displaced;
     if (existing != null && existing.isJoinable) {
-      final owner = existing.attachmentOwner;
-      final next = attachment ?? _box.newestOf(_waitingInTray(filePath));
-      if (!existing.waitsForModel || !_box.inTwoChats(next, owner)) {
-        _failJoinedAttachmentWhenSettled(filePath, existing);
-        return (inflight: existing, started: false);
-      }
-      // It waits for its own chat's model, which can take for ever: this one
-      // goes first.
-      displaced = owner;
-      _inflight.remove(filePath);
-      unawaited(existing.cancel());
+      return (inflight: existing, started: false);
     }
 
     final generation = ++_nextGeneration;
@@ -757,10 +747,6 @@ class MediaUploadCoordinator {
       inflight: inflight,
     );
     inflight.bindTerminal(terminal);
-    if (displaced case final waits?) {
-      void again([Object? _]) => _startAnew(waits);
-      unawaited(terminal.then<void>(again, onError: again));
-    }
     return (inflight: inflight, started: true);
   }
 
@@ -860,7 +846,8 @@ class MediaUploadCoordinator {
   }) async {
     var inflight = _inflight.remove(filePath);
     if (givenUp) inflight?.givenUp = true;
-    if (inflight == null) {
+    // One whose file the tray held is done, though it may be about to end.
+    if (inflight == null || _trayHeldRows.containsKey(filePath)) {
       inflight = UploadAttempt(generation: ++_nextGeneration)
         ..markExecutionSettled();
       _pathGenerations[filePath] = inflight.generation;
@@ -912,16 +899,6 @@ class MediaUploadCoordinator {
       return Future<void>.value();
     }
     _deleteUnsentCopies(removed);
-    if (_currentAttachment(filePath) != null) {
-      // Another chat's box has the same file: only this one's upload ends.
-      final running = _inflight[filePath];
-      if (removed.any((file) => identical(file, running?.attachmentOwner))) {
-        running!
-          ..givenUp = true
-          ..abortRequest?.call();
-      }
-      return Future<void>.value();
-    }
     return cancelUploadsForFile(filePath, givenUp: true);
   }
 
@@ -1058,98 +1035,14 @@ class MediaUploadCoordinator {
   /// queued draft is never captured by pathname: another queue, or another
   /// account, may hold a different file at the same path.
   void _captureCurrentAttachment(String filePath, UploadAttempt inflight) {
-    // Once the captured file left the tray for a draft, a tray file at the same
-    // pathname is another holder's and must not take over the upload.
     final owner = inflight.attachmentOwner;
     if (owner != null && (_heldByQueuedDraft(owner) || _inTray(owner))) return;
-    // Of several at one pathname, the one attached last has no upload yet.
-    final attachment =
-        _box.newestOf(_waitingInTray(filePath)) ?? _trayAttachment(filePath);
+    final attachment = _trayAttachment(filePath);
     if (attachment != null) inflight.captureAttachment(attachment);
   }
 
   bool _inTray(FileUploadState attachment) =>
       _everywhere.any((entry) => identical(entry, attachment));
-
-  /// A file that joins another one's upload shares its execution. It takes its
-  /// result only where both go to the same place ([FileUploadState.follows]).
-  /// When that upload settles, a joined file that is still unfinished fails
-  /// instead of waiting forever, so it can be retried as an upload of its own
-  /// once the pathname is free.
-  void _failJoinedAttachmentWhenSettled(
-    String filePath,
-    UploadAttempt inflight,
-  ) {
-    final owner = inflight.attachmentOwner;
-    final joined = _box.newestOf(_waitingInTray(filePath));
-    if (joined == null || owner == null || identical(joined, owner)) return;
-    // Another chat's file gets an upload of its own then.
-    final apart = _box.inTwoChats(joined, owner);
-    // Asked now, for the chat and the model it is attached in; the answer can
-    // take a while, and nothing asked later may stand in for it.
-    Future<void>? settlingPlace;
-    try {
-      final left = _box.leftIn(joined);
-      final asked = left == null
-          ? chatTurnModel(_ref, _ref.read(activeConversationProvider))
-          : left.model;
-      if (asked is Future<Model?>) {
-        settlingPlace = asked.then<void>(
-          (model) => joined.attachedFor ??= attachedForNow(_ref.read, model),
-          onError: (Object _) {},
-        );
-      } else {
-        joined.attachedFor ??= attachedForNow(_ref.read, asked);
-      }
-    } catch (_) {
-      // Not known: it is not tried again, only taken off.
-    }
-
-    void fail() {
-      if (apart) return _startAnew(joined);
-      try {
-        final failed = FileUploadState(
-          file: joined.file,
-          fileName: joined.fileName,
-          fileSize: joined.fileSize,
-          progress: joined.progress,
-          status: FileUploadStatus.failed,
-          fileId: joined.fileId,
-          error: _joinedUploadError,
-          isImage: joined.isImage,
-          base64DataUrl: joined.base64DataUrl,
-          attachedFor: joined.attachedFor,
-        );
-        if (_heldByQueuedDraft(joined)) {
-          _ref
-              .read(queuedDraftAttachmentsProvider.notifier)
-              .replaceUpload(joined, failed);
-        } else if (_inTray(joined)) {
-          _ref
-              .read(attachedFilesProvider.notifier)
-              .updateFileState(filePath, failed, of: joined);
-        }
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'joined-upload-failure-update-failed',
-          scope: 'media/upload',
-          error: error,
-          stackTrace: stackTrace,
-          data: {'fileName': joined.fileName},
-        );
-      }
-    }
-
-    final settling = settlingPlace;
-    void failOncePlaced() =>
-        settling == null ? fail() : unawaited(settling.then((_) => fail()));
-    unawaited(
-      inflight.terminalFuture.then<void>(
-        (_) => failOncePlaced(),
-        onError: (Object _) => failOncePlaced(),
-      ),
-    );
-  }
 
   /// Retries the failed upload of a file held by a queued draft as an upload of
   /// its own, reporting into that draft's file. It goes where the file was
@@ -1303,9 +1196,6 @@ final class UploadAttempt {
 
   final int generation;
   bool _cancelled = false;
-
-  /// It has not begun: its chat has no model yet.
-  bool waitsForModel = false;
 
   /// Its file left the message unsent for good.
   bool givenUp = false;

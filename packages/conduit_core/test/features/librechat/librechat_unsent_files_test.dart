@@ -175,7 +175,8 @@ final class _Bench {
   AttachedFilesNotifier get tray =>
       container.read(attachedFilesProvider.notifier);
 
-  Future<void> attach() async {
+  Future<void> attach([File? other]) async {
+    final file = other ?? this.file;
     tray.addFiles([
       LocalAttachment(file: file, displayName: 'Packing list.txt'),
     ]);
@@ -444,8 +445,10 @@ void main() {
     bench.open('packing');
     await bench.attach();
     bench.open('other');
-    await bench.attach();
-    await bench.media.removeAttachment(bench.file.path);
+    // Picked again, it has a path of its own.
+    final again = await bench.file.copy('${bench.file.path}-again');
+    await bench.attach(again);
+    await bench.media.removeAttachment(again.path);
     await bench.settle();
     expect(bench.deletes, [
       [('srv-2', '/uploads/user1/srv-2.txt')],
@@ -455,26 +458,6 @@ void main() {
     expect(await bench.file.exists(), isTrue);
     bench.open('packing');
     expect(bench.container.read(attachedFilesProvider).single.fileId, 'srv-1');
-  });
-
-  test('the same file in two chats: taken out of one while its upload runs, '
-      'that upload is given up', () async {
-    final bench = await _bench();
-    bench.open('packing');
-    await bench.attach();
-    bench.open('other');
-    final held = bench.held = Completer<void>();
-    bench.arrived = Completer<void>();
-    final upload = bench.attach().catchError((Object _) {});
-    await bench.arrived.future;
-    await bench.media.removeAttachment(bench.file.path);
-    await upload;
-    held.complete();
-    await bench.settle();
-    expect(bench.deletes, [
-      [('srv-2', '/uploads/user1/srv-2.txt')],
-    ]);
-    expect(await bench.file.exists(), isTrue);
   });
 
   test('it stays there when a send may have used it: taken out while the send '

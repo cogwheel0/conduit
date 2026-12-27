@@ -1,5 +1,8 @@
 import 'package:meta/meta.dart';
 
+import '../models/openwebui_registry.dart';
+import '../models/server_names.dart';
+
 /// Why an address, or something typed into its editor, cannot be used, or
 /// why it was not saved.
 enum ServerAddressProblem {
@@ -104,6 +107,9 @@ enum ServerAddressProblem {
   /// The address reaches another server than the one it is saved for.
   differentServer,
 
+  /// Another saved server is reached there exactly so; its name goes with this.
+  savedOnAnotherServer,
+
   /// None of the server's accounts can prove the address without a fresh
   /// sign-in.
   needsSignIn,
@@ -121,16 +127,22 @@ sealed class ServerAddressFailure {
 
 /// It failed for [problem].
 final class ServerAddressProblemFailure extends ServerAddressFailure {
-  const ServerAddressProblemFailure(this.problem);
+  const ServerAddressProblemFailure(this.problem, {this.savedAs});
 
   final ServerAddressProblem problem;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ServerAddressProblemFailure && other.problem == problem;
+  /// With [ServerAddressProblem.savedOnAnotherServer], what Accounts calls that
+  /// server.
+  final String? savedAs;
 
   @override
-  int get hashCode => problem.hashCode;
+  bool operator ==(Object other) =>
+      other is ServerAddressProblemFailure &&
+      other.problem == problem &&
+      other.savedAs == savedAs;
+
+  @override
+  int get hashCode => Object.hash(problem, savedAs);
 
   @override
   String toString() => 'ServerAddressProblemFailure(${problem.name})';
@@ -158,10 +170,54 @@ final class ServerAddressErrorText extends ServerAddressFailure {
 /// used.
 @immutable
 final class ServerAddressInputException implements Exception {
-  const ServerAddressInputException(this.problem);
+  const ServerAddressInputException(this.problem, {this.savedAs});
 
   final ServerAddressProblem problem;
 
+  /// As [ServerAddressProblemFailure.savedAs].
+  final String? savedAs;
+
   @override
   String toString() => 'ServerAddressInputException: ${problem.name}';
+}
+
+/// What saving a checked address came to.
+sealed class ServerAddressSave {
+  const ServerAddressSave();
+}
+
+/// Saved, and the server's accounts reach it now.
+final class ServerAddressSaved extends ServerAddressSave {
+  const ServerAddressSaved();
+}
+
+/// Thrown by `saveVerifiedServerAddress` when, as its write runs, a reply
+/// arrives through the address in use that the edit would move: nothing was
+/// saved, and the caller asks about the reply again.
+final class ServerAddressReplyArriving implements Exception {
+  const ServerAddressReplyArriving();
+}
+
+/// Not saved, for [problem]; with none, the user chose not to go on.
+final class ServerAddressNotSaved extends ServerAddressSave {
+  const ServerAddressNotSaved([this.problem, this.savedAs]);
+
+  /// The address is that of [serverId], another server in [registry].
+  factory ServerAddressNotSaved.savedOn(
+    OpenWebUiRegistry registry,
+    String serverId,
+  ) {
+    final other = registry.server(serverId);
+    return ServerAddressNotSaved(
+      ServerAddressProblem.savedOnAnotherServer,
+      other == null
+          ? null
+          : serverDisplayName(other, others: registry.servers),
+    );
+  }
+
+  final ServerAddressProblem? problem;
+
+  /// As [ServerAddressProblemFailure.savedAs].
+  final String? savedAs;
 }

@@ -892,6 +892,7 @@
   "serverAddressSaveAsks": "ServerAddressSaveResult",
   "serverAddressSaveRefused": "ServerAddressSaveResult",
   "serverAddressSaveRequest": "ServerAddressSaveRequest",
+  "serverAddressSavedElsewhere": "ServerAddressSaveResult",
   "serverAddresses": "ServerAddresses",
   "serverDraft": "ServerDraft",
   "serverFile": "ServerFile",

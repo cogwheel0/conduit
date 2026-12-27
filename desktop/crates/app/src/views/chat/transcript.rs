@@ -429,6 +429,9 @@ impl Transcript {
                 if matches!(event, ChatStoreEvent::EmbedOpened) && this.follows_end() {
                     this.stop_following();
                 }
+                if let ChatStoreEvent::PagePart { y } = event {
+                    this.bring_up(*y, cx);
+                }
             }),
         ];
         // A chat a coding agent answers offers no Regenerate or Edit: the
@@ -641,6 +644,19 @@ impl Transcript {
         self.let_go();
         self.list.pause_following_tail();
         self.list.scroll_by(delta);
+        cx.notify();
+    }
+
+    /// Brings what is at `y` in the window under the header, or as near as the
+    /// chat's ends allow, and stays there.
+    fn bring_up(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        let Some(end) = self.reachable_end() else {
+            return;
+        };
+        let at = self.scroll_offset();
+        let up = f32::from(y - self.list.viewport_bounds().top()) - self.top_inset;
+        self.stop_following();
+        self.list.scroll_by(px((at + up).clamp(0., end) - at));
         cx.notify();
     }
 

@@ -242,6 +242,8 @@ void main() {
     final end = ended('glaze-a');
     await turns.continueAnswer(ref);
     await owui.chats.taskStarted.future;
+    final first = turns.addressAnswers;
+    check(first).length.equals(1);
     await turns.stop(chatId);
     await end;
     await turns.settled(chatId);
@@ -252,6 +254,12 @@ void main() {
     check(shown.last.content)
       ..startsWith('A day.')
       ..not((it) => it.equals('A day. Then fire it slowly.'));
+
+    // Continued once more it is another reply, though the same message.
+    owui.chats.holdStream = Completer<void>();
+    await turns.continueAnswer(ref);
+    check(turns.addressAnswers).length.equals(1);
+    check(turns.addressAnswers.intersection(first)).isEmpty();
   });
 
   /// The model list read again from the server and held there, with no

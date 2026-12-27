@@ -850,8 +850,8 @@ impl ServerSheet {
     }
 }
 
-/// Asks before removing `address` (and again while a reply arrives
-/// through it), then removes it; `then` gets the answer, None when the
+/// Asks before removing `address` (and again for each reply that arrives
+/// through it by then), then removes it; `then` gets the answer, None when the
 /// user chose not to.
 fn ask_and_remove<V: 'static>(
     rpc: Rpc,
@@ -889,7 +889,7 @@ fn ask_and_remove<V: 'static>(
                     &result,
                     Ok(r) if r.outcome == ServerAddressChangeOutcome::NeedsConfirmation
                 );
-                if !asks || request.stop_replies {
+                if !asks {
                     let _ = cx.update(|_, cx| then(Some(result), cx));
                     return;
                 }
@@ -1412,13 +1412,10 @@ impl AddressEditor {
                             save.proxy = None;
                         }
                         _ => {
-                            return match (result.problem, result.error_text) {
-                                (Some(p), _) => {
-                                    fail(cx, words::server_address_problem(p, None, &l10n), false)
-                                }
-                                (None, Some(text)) => fail(cx, text, false),
+                            return match words::server_address_not_saved(&result, &l10n) {
+                                Some(text) => fail(cx, text, false),
                                 // The user chose not to go on.
-                                (None, None) => stop(cx),
+                                None => stop(cx),
                             };
                         }
                     }

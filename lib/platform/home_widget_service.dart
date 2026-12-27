@@ -10,6 +10,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show takePickedFile;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
@@ -385,7 +387,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       );
 
       if (image != null) {
-        _attach(await compressPickedImage(_pickedAttachment(image)));
+        _attach(await compressPickedImage(await _pickedAttachment(image)));
         _focusComposer();
       }
     } catch (error, stackTrace) {
@@ -423,7 +425,9 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
 
       if (images.isNotEmpty) {
         final attachments = await Future.wait(
-          images.map((image) => compressPickedImage(_pickedAttachment(image))),
+          images.map(
+            (image) async => compressPickedImage(await _pickedAttachment(image)),
+          ),
         );
         attachments.forEach(_attach);
         _focusComposer();
@@ -483,10 +487,11 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await Future<void>.delayed(const Duration(milliseconds: 50));
   }
 
-  LocalAttachment _pickedAttachment(XFile image) => LocalAttachment(
-    file: File(image.path),
-    displayName: path.basename(image.path),
-  );
+  Future<LocalAttachment> _pickedAttachment(XFile image) async =>
+      LocalAttachment(
+        file: await takePickedFile(image.path),
+        displayName: path.basename(image.path),
+      );
 
   void _attach(LocalAttachment attachment) {
     if (!ref.mounted) return;

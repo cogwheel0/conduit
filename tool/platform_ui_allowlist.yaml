@@ -1316,12 +1316,6 @@ exceptions:
     owner: shared-widgets
     reason: "Existing use awaiting migration to the platform UI seam"
     removal: platform-ui-migration
-  - path: lib/shared/services/enhanced_error_service.dart
-    symbol: "AlertDialog"
-    count: 1
-    owner: shared-widgets
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
   - path: lib/shared/services/flutter_ui_requests.dart
     package: "package:material_ui/material_ui.dart"
     count: 1

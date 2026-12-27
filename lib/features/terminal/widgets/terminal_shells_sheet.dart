@@ -239,7 +239,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
         null => null,
         TerminalShellOrigin.chat => switch (shell.title?.trim() ?? '') {
           '' => l10n.terminalShellAnotherChat,
-          final title => sanitizeUtf16(title),
+          final title => sanitizeUtf16(undisguisedName(title)),
         },
         TerminalShellOrigin.deletedChat => l10n.terminalShellDeletedChat,
         TerminalShellOrigin.temporaryChat => l10n.temporaryChat,

@@ -8771,6 +8771,16 @@
   "accountsAddressName": "Nazwa (opcjonalnie)",
   "accountsAddressNameHint": "Sieć domowa, Tailscale…",
   "accountsAddressDifferentServer": "Ten adres prowadzi do innego serwera lub do innego konta na nim.",
+  "accountsAddressSavedAs": "Ten adres jest już zapisany jako {server}. Aby go używać, przełącz się na swoje konto na tym serwerze w Ustawienia › Konta.",
+  "@accountsAddressSavedAs": {
+    "description": "Error shown when an Open WebUI server's address is changed to one that is saved already, for another server in the list. {server} is that server's name as the Accounts page shows it. Settings and Accounts are the places to go, named as settingsTitle and accountsTitle. An account there may be signed out: switching to it then asks for the sign-in.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "Home Lab"
+      }
+    }
+  },
   "accountsAddressNeedsSignIn": "Najpierw zaloguj się na konto na tym serwerze, aby można było sprawdzić adres.",
   "accountsRemoveAddress": "Usuń adres",
   "accountsRemoveAddressMessage": "Conduit przestanie próbować tego adresu. Twoje konta będą nadal zalogowane.",

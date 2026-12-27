@@ -16885,6 +16885,10 @@ pub enum ServerAddressProblemCode {
     ServerMissing,
     #[serde(rename = "differentServer")]
     DifferentServer,
+    /// Another saved server is reached there exactly so:
+    /// `ServerAddressSaveResult.savedAs`.
+    #[serde(rename = "savedOnAnotherServer")]
+    SavedOnAnotherServer,
     #[serde(rename = "needsSignIn")]
     NeedsSignIn,
     #[serde(rename = "proxySessionRevoked")]
@@ -17156,6 +17160,10 @@ pub struct ServerAddressSaveResult {
     pub confirmation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
+    /// What Accounts calls the server the address is saved on
+    /// (`ServerAddressProblemCode.savedOnAnotherServer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_as: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_text: Option<String>,
     /// The server's addresses after the change; not told by
@@ -34874,7 +34882,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa18b9b49c231, // dto ServerAddressRemoveRequest
     0x73ecd2759094, // dto ServerAddressReorderRequest
     0x3b323fe349e2, // dto ServerAddressSaveRequest
-    0x884fce236e6f, // dto ServerAddressSaveResult
+    0x14094b9009c8, // dto ServerAddressSaveResult
     0xb493e478180a, // dto ServerAddresses
     0x99a3c82ac044, // dto ServerDraft
     0xa73633c7fcf6, // dto ServerFile
@@ -35182,7 +35190,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x027c505b0b19, // enum ServerAddressChangeOutcome
     0x429edb4e4a1f, // enum ServerAddressCheckOutcome
     0x04ce5f581eea, // enum ServerAddressConfirmation
-    0x2aefc8283b96, // enum ServerAddressProblemCode
+    0x11fdfb5cd1d5, // enum ServerAddressProblemCode
     0x70925fd4cc34, // enum ServerReachability
     0xbebd540032cc, // enum ServerWrittenKind
     0xf014df815a68, // enum SettingsKeyboard

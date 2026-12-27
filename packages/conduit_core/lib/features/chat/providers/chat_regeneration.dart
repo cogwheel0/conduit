@@ -184,7 +184,7 @@ Future<void> _regenerateHermesMessage(
   void Function()? requireWanted,
   required HermesHistoryQuestion question,
 }) async {
-  final reasoningEffort = ref.read(configuredReasoningEffortProvider);
+  final reasoningEffort = _reasoningEffortOf(ref, selectedModel);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
   final existingMessages = List<ChatMessage>.from(
@@ -324,6 +324,7 @@ Future<void> _regenerateHermesMessage(
   installAssistant(assistant);
   await _dispatchHermesRunFromChat(
     ref,
+    model: selectedModel,
     assistantMessageId: assistantMessageId,
     assistantSeed: assistant,
     input: replayedUser?.content ?? input,
@@ -373,7 +374,7 @@ Future<void> _regenerateDirectMessage(
   dynamic ref, {
   required _ResolvedDirectRoute route,
 }) async {
-  final reasoningEffort = ref.read(configuredReasoningEffortProvider);
+  final reasoningEffort = _reasoningEffortOf(ref, route.model);
   // Of the model that answers, which need not be the composer's.
   final enableWebSearch =
       ref.read(webSearchEnabledProvider) &&
@@ -989,15 +990,15 @@ String? comparisonColumnModelId({
   answerId: answerId,
 )?.modelId;
 
-/// The listed model of [id], else the one in the composer when it is that
+/// The listed model of [id], else [turn]'s when it is that
 /// one, else one known by its id alone: a comparison's column model the list
 /// no longer holds is still asked by its id. Never a direct model by its id
 /// alone, which the server would be asked for as its own: null then.
-Model? _listedModel(dynamic ref, String id) {
+Model? _listedModel(dynamic ref, String id, TurnModel turn) {
   final listed =
       (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
       const <Model>[];
-  final selected = ref.read(selectedModelProvider) as Model?;
+  final selected = turn.now(ref);
   return listed.where((model) => model.id == id).firstOrNull ??
       (selected?.id == id ? selected : null) ??
       (DirectModelId.decode(id) == null ? Model(id: id, name: id) : null);
@@ -1005,12 +1006,13 @@ Model? _listedModel(dynamic ref, String id) {
 
 /// One answer of a multi-model turn (only an Open WebUI chat holds one)
 /// regenerates on its own column's model, or the one picked since that turn
-/// was sent, whatever the picker holds now: that column's target in
+/// was sent and before [turn] was asked for: that column's target in
 /// [conversation], whose transcript ends with [messages] (the open chat's
 /// when null); null otherwise.
 ({String modelId, int slot})? _comparisonTargetIn(
   dynamic ref,
-  Conversation? conversation, {
+  Conversation? conversation,
+  TurnModel turn, {
   List<ChatMessage>? messages,
   String? answerId,
 }) {
@@ -1021,7 +1023,7 @@ Model? _listedModel(dynamic ref, String id) {
   }
   return _comparisonRegenerationTarget(
     messages ?? ref.read(chatMessagesProvider) as List<ChatMessage>,
-    picked: switch (ref.read(chatModelPickProvider) as ChatModelPick?) {
+    picked: switch (turn._pick) {
       final pick? when pick.chatId == conversation.id => pick,
       _ => null,
     },
@@ -1031,22 +1033,24 @@ Model? _listedModel(dynamic ref, String id) {
 
 /// The model regenerating [answer], the answer to [question], in the open
 /// chat runs on, as [regenerateMessage] picks it: a comparison column's
-/// ([_comparisonTargetIn]), else the one selected now. A column whose model
+/// ([_comparisonTargetIn]), else [turn]'s. A column whose model
 /// can no longer be found ([_listedModel]) throws [whyModelIsGone].
 Model? regenerationModelFor(
   dynamic ref, {
   required ChatMessage question,
   required ChatMessage answer,
+  required TurnModel turn,
   String? answerId,
 }) {
   final target = _comparisonTargetIn(
     ref,
     ref.read(activeConversationProvider) as Conversation?,
+    turn,
     messages: <ChatMessage>[question, answer],
     answerId: answerId,
   );
-  if (target == null) return ref.read(selectedModelProvider) as Model?;
-  return _listedModel(ref, target.modelId) ??
+  if (target == null) return turn.now(ref);
+  return _listedModel(ref, target.modelId, turn) ??
       (throw ChatBackendNotReadyException(
         whyModelIsGone(ref, target.modelId),
       ));
@@ -1104,9 +1108,14 @@ Future<void> regenerateMessage(
 
   /// The yes the chat was taken along with, before the transcript was cut.
   EarlierMessagesYes? agreed,
+
+  /// The model it was asked of; null takes the one chosen now.
+  TurnModel? model,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
+  final turn =
+      model ?? TurnModel.chosenNow(ref, conversationAtRegenerationStart);
   final regenerationMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtRegenerationStart,
@@ -1126,11 +1135,12 @@ Future<void> regenerateMessage(
   final comparisonTarget = _comparisonTargetIn(
     ref,
     conversationAtRegenerationStart,
+    turn,
     answerId: comparisonAnswerId,
   );
   final selectedModelCandidate = comparisonTarget == null
-      ? turnModelNow(ref, agreed)
-      : _listedModel(ref, comparisonTarget.modelId);
+      ? turnModelNow(ref, agreed, turn)
+      : _listedModel(ref, comparisonTarget.modelId, turn);
   final choices = agreed?._takenChoices;
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.

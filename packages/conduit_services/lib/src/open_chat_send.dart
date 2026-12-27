@@ -9,7 +9,13 @@ part of 'turns_service.dart';
 /// chat, that chat and the model it used then. It may go on in that chat
 /// though the app leaves it, never under another account.
 final class TurnAsked {
-  TurnAsked._(this.account, this._chat, this._modelOnceLeft, this._wanted);
+  TurnAsked._(
+    this.account,
+    this._chat,
+    this._modelOnceLeft,
+    this._wanted,
+    this._turn,
+  );
 
   final AccountScope account;
   final bool Function()? _wanted;
@@ -23,6 +29,9 @@ final class TurnAsked {
 
   /// Whether it is for the app's open chat, whose model the app decides.
   bool get inAppChat => _chat != null;
+
+  /// The model of a turn in the app's open chat, taken as it was asked for.
+  final TurnModel? _turn;
 }
 
 /// What a send in the app's open chat (`SendTurn.openChat`) may take from
@@ -78,15 +87,30 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
+  /// The model a turn in the app's open chat is asked of now; null in another
+  /// chat, whose window names it.
+  /// The window may name it by an id it had before.
+  TurnModel? _openTurn(String chatId) {
+    final chat = _container.read(activeConversationProvider);
+    return _followsAppChat &&
+            chat != null &&
+            (conversationMatchesScopedId(chat, chatId) ||
+                isActiveConversationInPlaceRemap(_container, chatId, chat.id))
+        ? TurnModel.chosenNow(_container, chat)
+        : null;
+  }
+
   /// What a turn or a call in [chatId] (null: a new chat) is asked for with,
   /// and whether it is still [wanted].
-  TurnAsked ask(String? chatId, {bool Function()? wanted}) {
+  /// A message or an answer asked for again names its [turn]'s model.
+  TurnAsked ask(String? chatId, {bool Function()? wanted, TurnModel? turn}) {
     final chat = _openIfNamed(chatId);
     return TurnAsked._(
       AccountScope.capture(_container),
       chat,
       chat == null ? null : chatModelOnceLeft(_container, chat),
       wanted,
+      turn,
     );
   }
 
@@ -98,25 +122,25 @@ extension OpenChatSend on TurnsService {
     Conversation chat, {
     required bool mayLeave,
   }) async {
+    FutureOr<Model?> model() =>
+        asked._turn?.find(
+          _container,
+          askedAs: captureChatMutationOwner(_container, chat),
+          wanted: () => asked.isWanted,
+        ) ??
+        chatTurnModel(_container, chat, wanted: () => asked.isWanted);
     try {
       try {
-        return await chatTurnModel(
-          _container,
-          chat,
-          wanted: () => asked.isWanted,
-        );
+        return await model();
       } on ChatBackendNotReadyException {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
         await prepareChatTurnBackend(
           _container,
           wanted: () => asked.isWanted,
+          model: asked._turn,
         );
-        return await chatTurnModel(
-          _container,
-          chat,
-          wanted: () => asked.isWanted,
-        );
+        return await model();
       }
     } on ChatBackendNotReadyException catch (error) {
       throw backendRefusal(error.reason, model: chat.model ?? '');

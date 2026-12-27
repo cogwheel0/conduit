@@ -223,6 +223,10 @@ enum ServerAddressProblemCode {
   certificateRejected,
   serverMissing,
   differentServer,
+
+  /// Another saved server is reached there exactly so:
+  /// [ServerAddressSaveResult.savedAs].
+  savedOnAnotherServer,
   needsSignIn,
   proxySessionRevoked,
 
@@ -455,6 +459,10 @@ abstract class ServerAddressSaveResult with _$ServerAddressSaveResult {
     /// back with this.
     String? confirmationId,
     ServerAddressProblemCode? problem,
+
+    /// What Accounts calls the server the address is saved on
+    /// ([ServerAddressProblemCode.savedOnAnotherServer]).
+    String? savedAs,
     String? errorText,
 
     /// The server's addresses after the change; not told by

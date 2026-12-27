@@ -36,9 +36,14 @@ class ChatPicksSession extends Notifier<Object> {
   Object get conversation => _conversation;
   Object _conversation = Object();
 
+  /// Whether the open chat is the one the empty draft became, by its first
+  /// message: [conversation] is then still the draft's.
+  bool draftIsOpenChat = false;
+
   /// Another conversation is opened or started.
   void newConversation() {
     _conversation = Object();
+    draftIsOpenChat = false;
     state = Object();
   }
 }

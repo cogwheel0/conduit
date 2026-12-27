@@ -32,6 +32,7 @@ export 'src/next_in_text.dart';
 export 'src/pictures_by_name.dart';
 export 'src/plain_markdown.dart';
 export 'src/reasoning_parser.dart';
+export 'src/reference_definitions.dart' show continuesParagraph;
 export 'src/section_groups.dart';
 export 'src/semantic_details.dart';
 export 'src/speech_text.dart';

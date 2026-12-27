@@ -8,6 +8,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -133,6 +134,14 @@ final class _Models extends Models {
   Future<List<Model>> build() => first;
 
   void show(List<Model> models) => state = AsyncData(models);
+}
+
+final class _Saves extends ChatModelSaveQueue {
+  final asked = <String>[];
+
+  @override
+  Future<void> save(String chatId, List<String> models) async =>
+      asked.add('$chatId ${models.join(' ')}');
 }
 
 final class _OpenChat extends ActiveConversationNotifier {
@@ -266,6 +275,152 @@ void main() {
 
   String? selected(ProviderContainer container) =>
       container.read(selectedModelProvider)?.id;
+
+  // The answer of a new chat's first message can be on its way for a while, and
+  // the chat gets its id meanwhile.
+  for (final early in [true, false]) {
+    test('a model picked in a list that was opened ${early ? 'before' : 'after'} '
+        'the first message made the chat is the chat\'s', () async {
+      final (:container, :list, models: _) = await signedIn();
+      list.complete(listed);
+      await container.read(modelsProvider.future);
+      container.listen(chatMessagesProvider, (_, _) {});
+      final chats = container.read(activeConversationProvider.notifier);
+      final turn = [
+        for (final role in ['user', 'assistant'])
+          ChatMessage(
+            id: role,
+            role: role,
+            content: 'Any herons?',
+            timestamp: DateTime(2026),
+          ),
+      ];
+
+      late ChatSendOwner target;
+      if (early) target = captureChatModelPickTarget(container);
+      container.read(chatMessagesProvider.notifier).addMessages(turn);
+      Conversation chat(String id, List<ChatMessage> messages) => Conversation(
+        id: id,
+        title: 'Herons',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        model: _accountDefault.id,
+        messages: messages,
+      );
+      chats.set(chat('local:new', turn));
+      if (!early) target = captureChatModelPickTarget(container);
+      chats.remapIdInPlace(fromId: 'local:new', toId: 'chat-new');
+
+      check(applyChatModelPick(container, _picked, target: target)).isTrue();
+      check(container.read(selectedModelProvider)?.id).equals(_picked.id);
+
+      // Not another chat's, nor another new one's.
+      clearSelectedFiltersForConversationBoundary(container);
+      chats.set(chat('chat-other', const []));
+      check(applyChatModelPick(container, _chatModel, target: target))
+          .isFalse();
+      chats.clear();
+      check(applyChatModelPick(container, _chatModel, target: target))
+          .isFalse();
+    });
+  }
+
+  // Until its server has the chat there is nothing to save the pick to.
+  for (final (moment, picked) in [
+    ('before its chat was made', true),
+    ('before its chat had an id', true),
+    ('never', false),
+  ]) {
+    test('a model picked in a new chat $moment is saved to the chat once it has '
+        'an id', () async {
+      final saves = _Saves();
+      final (:container, :list, models: _) = await signedIn(
+        overrides: [chatModelSaveQueueProvider.overrideWith(() => saves)],
+      );
+      list.complete(listed);
+      await container.read(modelsProvider.future);
+      container.listen(chatMessagesProvider, (_, _) {});
+      final chats = container.read(activeConversationProvider.notifier);
+      void pick() => applyChatModelPick(
+        container,
+        _picked,
+        target: captureChatModelPickTarget(container),
+      );
+      final question = ChatMessage(
+        id: 'question',
+        role: 'user',
+        content: 'Any herons?',
+        timestamp: DateTime(2026),
+      );
+      container.read(chatMessagesProvider.notifier).addMessages([question]);
+      if (moment.endsWith('made')) pick();
+      chats.set(
+        Conversation(
+          id: 'local:new',
+          title: 'Herons',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+          model: _accountDefault.id,
+          messages: [question],
+        ),
+      );
+      if (moment.endsWith('an id')) pick();
+      check(saves.asked).isEmpty();
+      chats.remapIdInPlace(fromId: 'local:new', toId: 'chat-new');
+      await pumpEventQueue();
+      check(saves.asked).deepEquals([if (picked) 'chat-new ${_picked.id}']);
+    });
+  }
+
+  test('a turn does not go to a model hidden from the picker once the server '
+      'has it no more', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await app.container.read(modelsProvider.future);
+    final chat = _chat(_hidden.id);
+    open(app.container, chat);
+    TurnModel asked() => TurnModel.chosenNow(app.container, chat);
+    Future<Model?> found(TurnModel turn) async => await turn.find(
+      app.container,
+      askedAs: captureChatMutationOwner(app.container, chat),
+    );
+    final turn = asked();
+    check((await found(turn))?.id).equals(_hidden.id);
+
+    _Api.hidden = const [];
+    app.models.show([...listed]);
+    await check(found(turn)).throws<ChatBackendNotReadyException>();
+    check(turn.now(app.container)).isNull();
+  });
+
+  test('a turn takes its model without loading a list for it, and does not go '
+      'to one that has left the list it was on', () async {
+    var offered = listed;
+    var loads = 0;
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWithBuild((_, _) => _picked),
+        modelsProvider.overrideWithBuild((_, _) async {
+          loads++;
+          return offered;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(TurnModel.chosenNow(container, null).now(container)).equals(_picked);
+    check(loads).equals(0);
+
+    container.listen(modelsProvider, (_, _) {});
+    await container.read(modelsProvider.future);
+    final turn = TurnModel.chosenNow(container, null);
+    check(turn.now(container)).equals(_picked);
+    offered = const [_accountDefault];
+    container.invalidate(modelsProvider);
+    await container.read(modelsProvider.future);
+    check(turn.now(container)).isNull();
+  });
 
   test('a chat opened while the models load runs on its own model, whichever '
       'of it and the default is found first', () async {
