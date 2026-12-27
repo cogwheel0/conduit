@@ -319,16 +319,16 @@ String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
 /// The same of what [turn]'s answer has [written] so far, made anew only once
 /// more is.
 String? _liveWords(String? written, _Turn turn) {
+  // Those that came stay the turn's last ([_lastWords]).
+  if (written == null) return null;
   if (written == turn.written) return turn.live;
   turn.written = written;
-  return turn.live = written == null
-      ? null
-      : shownAnswerText(
-          written,
-          chatId: turn.chatId,
-          model: turn.model,
-          streaming: true,
-        );
+  return turn.live = shownAnswerText(
+    written,
+    chatId: turn.chatId,
+    model: turn.model,
+    streaming: true,
+  );
 }
 
 /// What came of [turn]'s answer, now that no more does.

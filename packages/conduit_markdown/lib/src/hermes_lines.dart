@@ -38,11 +38,18 @@ final _gap = RegExp(r'\s*');
 final _lead = RegExp(r'^[ \t>]*');
 final _listMark = RegExp(r'^(?:[-*+]|\d{1,9}[.)])[ \t]+$');
 
-/// What makes a block of its own at the start of a line, and where a backslash
-/// before it takes that away.
+/// What makes a block of its own, or a link's definition, at the start of a
+/// line.
 final _opensBlock = RegExp(
-  r'(\d{1,9})([.)])(?=\s|$)|()(#{1,6}(?=\s|$)|[*+-](?=\s|$)|>|~~~|```)',
+  r'(?:\d{1,9}[.)]|#{1,6}|[*+-])(?:\s|$)|>|~~~|```|<[a-z/!?]|\[[^\]\n]+\]:|'
+  r'([-*_])(?:[ \t]*\1){2,}[ \t]*$',
+  caseSensitive: false,
+  multiLine: true,
 );
+
+/// Before words, it keeps them from standing at the start of their line. A
+/// backslash would show in a notification, and covers one sign of a run.
+const _unseen = '\u200B';
 
 const _questions = {'choice', 'multiselect', 'confirm'};
 const _names = {..._questions, 'preview'};
@@ -137,10 +144,7 @@ String _readable(String text, {required bool open}) {
     // Words that went on in its line are no fence, heading or list now that
     // they begin one.
     if (!gap.contains('\n')) {
-      if (_opensBlock.matchAsPrefix(text, from) case final mark?) {
-        out.add('${mark[1] ?? ''}\\${mark[2] ?? mark[4]}');
-        from = mark.end;
-      }
+      if (_opensBlock.matchAsPrefix(text, from) != null) out.add(_unseen);
     }
   }
   final end = begun ?? text.length;

@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 const _choice =
@@ -35,16 +36,25 @@ final _cases = {
       '::form{title="a { b"}\n\n**Go?**',
   'Write `a ::form{` first.\n$_choice': 'Write `a ::form{` first.\n\n$_read',
   // What went on in its line begins no block.
-  for (final (words, read) in [
-    ('~~~ and more', r'\~~~ and more'),
-    ('``` and more', r'\``` and more'),
-    ('- and more', r'\- and more'),
-    ('# and more', r'\# and more'),
-    ('> and more', r'\> and more'),
-    ('2. and more', r'2\. and more'),
-    ('-5 degrees', '-5 degrees'),
+  for (final words in [
+    '~~~ and more',
+    '~~~a~~',
+    '``` and more',
+    '```a``b',
+    '- and more',
+    '# and more',
+    '> and more',
+    '2. and more',
+    '---',
+    '***',
+    '_ _ _',
+    '<div>and</div> more',
+    '[more]: https://tides.example',
   ])
-    '::confirm{title="Go?"} $words': '**Go?**\n\n$read',
+    '::confirm{title="Go?"} $words': '**Go?**\n\n\u200B$words',
+  // Nor does this, as it is.
+  for (final words in ['-5 degrees', '*and* more', '_and_ more', '***and***'])
+    '::confirm{title="Go?"} $words': '**Go?**\n\n$words',
   // Its words are words, and no markup of their own.
   '::choice{title="Use a_b, *or* _c_?" options="# one|2. two|`x`|a = b=v"}':
       r'**Use a_b, \*or\* \_c\_?**'
@@ -89,6 +99,38 @@ void main() {
           .equals(readableHermesLines(more));
     });
   }
+
+  test('what went on in its line reads as in the middle of a sentence', () {
+    String drawn(String text) => md
+        .renderToHtml(
+          md.Document(
+            extensionSet: conduitGitHubWebExtensionSet,
+            encodeHtml: false,
+          ).parse(text),
+        )
+        .replaceAll('\u200B', '');
+    for (final words in [
+      '~~~ and more',
+      '~~~a~~',
+      '``` and more',
+      '```a``b',
+      '- and more',
+      '# and more',
+      '> and more',
+      '2. and more',
+      '---',
+      '* * *',
+      '___',
+      '<div>and</div> more',
+      '[more]: https://tides.example',
+      '_and_ **more**',
+    ]) {
+      check(
+        because: words,
+        drawn(readableHermesLines('::confirm{title="Go?"} $words')),
+      ).equals(drawn('**Go?**\n\nSo $words').replaceFirst('<p>So ', '<p>'));
+    }
+  });
 
   test('no half line shows while an answer is written, and none is lost', () {
     const text =
