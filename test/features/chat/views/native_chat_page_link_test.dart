@@ -290,7 +290,13 @@ void main() {
     check(linked.covered).isTrue();
 
     var composerBuilds = 0;
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [
+        attachedFilesProvider.overrideWith(
+          () => AttachedFilesNotifier(followsChats: false),
+        ),
+      ],
+    );
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(

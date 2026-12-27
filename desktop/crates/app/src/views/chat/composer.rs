@@ -63,8 +63,8 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, SearchState,
-    Trigger, TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
+    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
+    TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
     model_description, model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
@@ -3701,10 +3701,9 @@ impl ChatComposer {
         let (state, empty) =
             empty_menu::text(menu.trigger.kind, paths, self.composer.read(cx), &l10n);
         let entries = self.entries(cx);
-        // A command's free words with nothing to complete are just words.
-        if menu.trigger.kind == TriggerKind::HermesArgs
-            && entries.is_empty()
-            && state != SearchState::Failed
+        if entries.is_empty()
+            && menu.trigger.kind == TriggerKind::HermesArgs
+            && !empty_menu::says_of_args(state, &menu.trigger.query, self.composer.read(cx))
         {
             return None;
         }
@@ -3804,19 +3803,7 @@ impl ChatComposer {
                         .child(SharedString::from(label)),
                 )
             })
-            .when(total == 0, |d| {
-                d.child(
-                    div()
-                        .id("composer-menu-empty")
-                        .role(Role::Status)
-                        .aria_label(SharedString::from(empty.clone()))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .text_size(px(m.control))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(empty)),
-                )
-            })
+            .when(total == 0, |d| d.child(empty_menu::line(state, empty, t)))
             .children(rows);
         let at = gpui_kit::point(px(left), px(bottom));
         Some(Self::hung_menu(at, menu, t, cx))

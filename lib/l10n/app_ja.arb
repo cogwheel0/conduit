@@ -6692,6 +6692,8 @@
   "libreChatInvalidAddress": "chat.example.com のようなサーバーアドレスを入力してください。",
   "libreChatUnreachable": "サーバーに接続できませんでした。アドレスと接続を確認してください。",
   "libreChatNotLibreChat": "このサーバーは LibreChat ではありません。アドレスを確認してください。",
+  "libreChatRoutingNotSavedUnreachable": "変更されていません。この設定ではサーバーに接続できませんでした。接続を確認してください。",
+  "libreChatRoutingNotSavedNotLibreChat": "変更されていません。この設定では、このアドレスで LibreChat サーバーが応答しません。",
   "libreChatIsOpenWebUi": "これは Open WebUI サーバーです。Open WebUI タブから追加してください。",
   "libreChatPasswordSignInOff": "このサーバーではシングルサインオンでのみサインインできます。",
   "libreChatGoogleUnsupported": "Google はアプリ内でのサインインを許可していません。別の方法でサインインしてください。",
@@ -7440,6 +7442,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "この質問は、回答する前に期限切れになりました。",
   "personalConnectionsMovedToTether": "このサーバーは、個人用のツールとターミナルを Tether 経由でお使いのデバイスから取得するようになりました。",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -7835,6 +7838,7 @@
   "commandLost": "コマンドとの接続切れ",
   "commandNoOutput": "出力なし",
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
+  "queuedNeedsHttps": "このサーバーは https のアドレスでのみメッセージを受け付けます。",
   "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",

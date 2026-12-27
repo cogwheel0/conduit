@@ -285,6 +285,9 @@ Future<ProviderContainer> _pumpApp(
             : AuthNavigationState.loading,
       ),
       selectedModelProvider.overrideWithValue(_model),
+      attachedFilesProvider.overrideWith(
+        () => AttachedFilesNotifier(followsChats: false),
+      ),
       // The real reset needs the app's storage, which this rig doesn't have.
       androidAssistantProvider.overrideWith(
         (ref) => AndroidAssistantHandler(

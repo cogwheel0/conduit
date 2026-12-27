@@ -358,7 +358,13 @@ void main() {
   }
 
   test('two files of the tray at one path keep their own places', () {
-    final rig = ProviderContainer();
+    final rig = ProviderContainer(
+      overrides: [
+        attachedFilesProvider.overrideWith(
+          () => AttachedFilesNotifier(followsChats: false),
+        ),
+      ],
+    );
     addTearDown(rig.dispose);
     FileUploadState at(AttachmentDestination to, FileUploadStatus status) =>
         FileUploadState(

@@ -380,27 +380,45 @@ fn an_address_is_called_by_its_name_else_its_host() {
 
 /// An `http` address that is sent on to `https`: Save asks before the check
 /// takes the redirect for a sign-in proxy, and the sheet offers what is saved,
-/// asked for once.
+/// asked for again while nothing is known of it, as the connection comes back.
 #[gpui_kit::test]
 fn an_http_address_is_offered_its_https_one(cx: &mut gpui_kit::TestAppContext) {
     let (daemon, stores, vcx) = bench(cx);
     let mut addresses = seed_lab();
     addresses.addresses[1].url = "http://chat.example".into();
     daemon.returns::<methods::ServersAddressesList>(addresses);
-    daemon.on::<methods::ServersHttpsOffer>(|asked| {
-        let there = asked["url"] == "http://chat.example";
-        Ok(json!({"address": there.then_some("https://chat.example")}))
+    // One not reached, one whose question fails.
+    daemon.on::<methods::ServersHttpsOffer>(|asked| match asked["endpointId"].as_str() {
+        Some("e1") => Ok(json!({})),
+        _ => Err(conduit_daemon::protocol::error("rpc.internal", "no answer")),
     });
     daemon.on::<methods::ServersAddressesCheck>(|_| {
         Ok(json!({"outcome": "unusable", "problem": "unreachable"}))
     });
     open_seed_lab(&stores, vcx);
-    on_sheet::<ServerSheet>(vcx, |s, _, cx| s.refresh(cx));
-    vcx.run_until_parked();
     let asked = daemon.calls::<methods::ServersHttpsOffer>();
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[1]["serverId"], "srv");
     assert_eq!(asked[1]["endpointId"], "e2");
+
+    daemon.on::<methods::ServersHttpsOffer>(|asked| {
+        let there = asked["url"] == "http://chat.example";
+        Ok(json!({"address": there.then_some("https://chat.example")}))
+    });
+    for _ in 0..2 {
+        stores.connection.update(vcx, |c, cx| {
+            c.set_online(false, cx);
+            c.set_online(true, cx);
+        });
+        vcx.run_until_parked();
+    }
+    let asked = daemon.calls::<methods::ServersHttpsOffer>();
+    let of = |id: &str| asked.iter().filter(|a| a["endpointId"] == id).count();
+    assert_eq!(
+        (of("e1"), of("e2")),
+        (3, 2),
+        "what is known isn't asked again"
+    );
     let checked = || -> Vec<String> {
         let calls = daemon.calls::<methods::ServersAddressesCheck>();
         let url = |c: &serde_json::Value| c["form"]["url"].as_str().unwrap().to_string();

@@ -4857,6 +4857,8 @@
   "libreChatInvalidAddress": "Voer een serveradres in, zoals chat.example.com.",
   "libreChatUnreachable": "Kan de server niet bereiken. Controleer het adres en je verbinding.",
   "libreChatNotLibreChat": "Deze server is geen LibreChat-server. Controleer het adres.",
+  "libreChatRoutingNotSavedUnreachable": "Niet gewijzigd: de server is met deze instelling niet bereikbaar. Controleer je verbinding.",
+  "libreChatRoutingNotSavedNotLibreChat": "Niet gewijzigd: met deze instelling antwoordt er op dit adres geen LibreChat-server.",
   "libreChatIsOpenWebUi": "Dit is een Open WebUI-server. Voeg hem toe via het tabblad Open WebUI.",
   "libreChatPasswordSignInOff": "Deze server staat alleen inloggen via single sign-on toe.",
   "libreChatGoogleUnsupported": "Google staat inloggen binnen apps niet toe. Log op een andere manier in.",
@@ -5605,6 +5607,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Deze vraag is verlopen voordat je antwoordde.",
   "personalConnectionsMovedToTether": "Deze server haalt persoonlijke hulpmiddelen en terminals nu via Tether van je apparaten.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6000,6 +6003,7 @@
   "commandLost": "Opdracht kwijt",
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "queuedNeedsHttps": "Deze server neemt berichten alleen aan op zijn https-adres.",
   "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",

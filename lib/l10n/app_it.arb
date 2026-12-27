@@ -4858,6 +4858,8 @@
   "libreChatInvalidAddress": "Inserisci l'indirizzo di un server, ad esempio chat.example.com.",
   "libreChatUnreachable": "Impossibile raggiungere il server. Controlla l'indirizzo e la connessione.",
   "libreChatNotLibreChat": "Questo server non è LibreChat. Controlla l'indirizzo.",
+  "libreChatRoutingNotSavedUnreachable": "Non modificato: impossibile raggiungere il server con questa impostazione. Controlla la connessione.",
+  "libreChatRoutingNotSavedNotLibreChat": "Non modificato: con questa impostazione nessun server LibreChat risponde a questo indirizzo.",
   "libreChatIsOpenWebUi": "Questo è un server Open WebUI. Aggiungilo dalla scheda Open WebUI.",
   "libreChatPasswordSignInOff": "Questo server consente solo l'accesso Single Sign-On.",
   "libreChatGoogleUnsupported": "Google non consente l'accesso all'interno delle app. Usa un altro metodo di accesso.",
@@ -5606,6 +5608,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Questa domanda è scaduta prima che rispondessi.",
   "personalConnectionsMovedToTether": "Questo server ora riceve strumenti e terminali personali dai tuoi dispositivi tramite Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6001,6 +6004,7 @@
   "commandLost": "Comando perso",
   "commandNoOutput": "Nessun output",
   "tailscaleAlwaysNotConnected": "Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.",
+  "queuedNeedsHttps": "Questo server accetta messaggi solo al suo indirizzo https.",
   "serverTakesHttpsOnly": "Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.",
   "tailscaleAlwaysNotInBuild": "Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.",
   "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",

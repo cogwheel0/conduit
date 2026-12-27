@@ -115,6 +115,10 @@ final class FakeOwuiAuthServer {
   /// Passwords changed through `update/password`, by email.
   final Map<String, String> _changedPasswords = <String, String>{};
 
+  /// [email] signs in with [password] from here on, as changed elsewhere.
+  void changePassword(String email, String password) =>
+      _changedPasswords[email] = password;
+
   /// Each user's own notes, by email, as Open WebUI's notes routes keep
   /// them.
   final Map<String, FakeOpenWebUiServer> _notes =

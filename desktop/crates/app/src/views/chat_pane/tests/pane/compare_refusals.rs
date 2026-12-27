@@ -299,6 +299,50 @@ fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
     }
 }
 
+/// Branch in New Chat says when the server wasn't reached, for a chat of either
+/// server, and tells that from a refusal.
+#[gpui_kit::test]
+fn a_branch_says_whether_the_server_was_reached(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    for (code, reason, want) in [
+        (
+            "net.connectionFailed",
+            None,
+            l10n.desktop_couldnt_reach_server(),
+        ),
+        (
+            "net.connectionFailed",
+            Some("forkFailed"),
+            l10n.desktop_couldnt_reach_server(),
+        ),
+        (
+            "net.connectionFailed",
+            Some("offline"),
+            l10n.chat_fork_offline(),
+        ),
+        ("net.serverError", None, l10n.chat_fork_failed()),
+        (
+            "net.serverError",
+            Some("forkFailed"),
+            l10n.chat_fork_failed(),
+        ),
+    ] {
+        let args: Vec<_> = reason.iter().map(|r| ("reason", *r)).collect();
+        daemon.once::<methods::ChatsFork>(Err(refusal(code, &args)));
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        store.update(vcx, |s, cx| s.fork("a1", cx)).detach();
+        vcx.run_until_parked();
+        let said: Vec<_> = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        assert_eq!(said, [want], "{code} {reason:?}");
+    }
+}
+
 /// The chat's model is gone: a send and a regenerate say so in the phone's
 /// words, and the draft stays.
 #[gpui_kit::test]

@@ -66,6 +66,9 @@ final class SharedChatLink extends ChatLink {
 
 final RegExp _linkedIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 
+/// Whether a server is asked for a chat of [id], one from a link.
+bool isLinkedChatId(String id) => _linkedIdPattern.hasMatch(id);
+
 /// The chat [text] links to, or null when it is no such link: an http(s)
 /// address whose path ends in `/c/{id}` or `/s/{id}`.
 ///
@@ -95,7 +98,7 @@ ChatLink? parseChatLink(String text, {String? onServer}) {
   if (segments.length < 2) return null;
   final id = segments.removeLast();
   final kind = segments.removeLast();
-  if (!_linkedIdPattern.hasMatch(id)) return null;
+  if (!isLinkedChatId(id)) return null;
   final server = Uri(
     scheme: uri.scheme,
     host: uri.host.toLowerCase(),

@@ -6998,6 +6998,8 @@
   "libreChatInvalidAddress": "Zadajte adresu servera, napríklad chat.example.com.",
   "libreChatUnreachable": "Server sa nepodarilo kontaktovať. Skontrolujte adresu a pripojenie.",
   "libreChatNotLibreChat": "Tento server nie je LibreChat. Skontrolujte adresu.",
+  "libreChatRoutingNotSavedUnreachable": "Nezmenené: s týmto nastavením sa server nepodarilo kontaktovať. Skontrolujte pripojenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nezmenené: s týmto nastavením na tejto adrese neodpovedá žiadny server LibreChat.",
   "libreChatIsOpenWebUi": "Toto je server Open WebUI. Pridajte ho na karte Open WebUI.",
   "libreChatPasswordSignInOff": "Tento server povoľuje iba jednotné prihlásenie (SSO).",
   "libreChatGoogleUnsupported": "Google nepovoľuje prihlásenie v aplikáciách. Prihláste sa iným spôsobom.",
@@ -7746,6 +7748,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Platnosť tejto otázky vypršala skôr, ako ste odpovedali.",
   "personalConnectionsMovedToTether": "Tento server teraz preberá osobné nástroje a terminály z vašich zariadení cez Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -8141,6 +8144,7 @@
   "commandLost": "Spojenie s príkazom stratené",
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
+  "queuedNeedsHttps": "Tento server prijíma správy len na svojej adrese https.",
   "serverTakesHttpsOnly": "Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",

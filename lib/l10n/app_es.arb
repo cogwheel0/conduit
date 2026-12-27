@@ -4858,6 +4858,8 @@
   "libreChatInvalidAddress": "Introduce la dirección de un servidor, como chat.example.com.",
   "libreChatUnreachable": "No se pudo conectar con el servidor. Comprueba la dirección y tu conexión.",
   "libreChatNotLibreChat": "Este servidor no es LibreChat. Comprueba la dirección.",
+  "libreChatRoutingNotSavedUnreachable": "Sin cambios: no se pudo conectar con el servidor con este ajuste. Comprueba tu conexión.",
+  "libreChatRoutingNotSavedNotLibreChat": "Sin cambios: con este ajuste, ningún servidor LibreChat responde en esta dirección.",
   "libreChatIsOpenWebUi": "Este es un servidor Open WebUI. Añádelo desde la pestaña Open WebUI.",
   "libreChatPasswordSignInOff": "Este servidor solo permite el inicio de sesión único (SSO).",
   "libreChatGoogleUnsupported": "Google no permite iniciar sesión dentro de apps. Usa otro método para iniciar sesión.",
@@ -5606,6 +5608,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "Esta pregunta caducó antes de que respondieras.",
   "personalConnectionsMovedToTether": "Este servidor ahora obtiene las herramientas y los terminales personales de tus dispositivos a través de Tether.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -6001,6 +6004,7 @@
   "commandLost": "Comando perdido",
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
+  "queuedNeedsHttps": "Este servidor solo acepta mensajes en su dirección https.",
   "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",

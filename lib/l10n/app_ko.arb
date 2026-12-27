@@ -4630,6 +4630,8 @@
   "libreChatInvalidAddress": "chat.example.com과 같은 서버 주소를 입력하세요.",
   "libreChatUnreachable": "서버에 연결할 수 없습니다. 주소와 연결 상태를 확인하세요.",
   "libreChatNotLibreChat": "이 서버는 LibreChat이 아닙니다. 주소를 확인하세요.",
+  "libreChatRoutingNotSavedUnreachable": "변경되지 않음: 이 설정으로는 서버에 연결할 수 없습니다. 연결 상태를 확인하세요.",
+  "libreChatRoutingNotSavedNotLibreChat": "변경되지 않음: 이 설정으로는 이 주소에서 응답하는 LibreChat 서버가 없습니다.",
   "libreChatIsOpenWebUi": "이 서버는 Open WebUI 서버입니다. Open WebUI 탭에서 추가하세요.",
   "libreChatPasswordSignInOff": "이 서버는 싱글 사인온(SSO)으로만 로그인할 수 있습니다.",
   "libreChatGoogleUnsupported": "Google은 앱 안에서의 로그인을 허용하지 않습니다. 다른 방법으로 로그인하세요.",
@@ -5378,6 +5380,7 @@
   "@chatHeldMessageWaiting": {
     "description": "Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes."
   },
+  "chatQuestionRanOut": "답변하기 전에 이 질문이 만료되었습니다.",
   "personalConnectionsMovedToTether": "이 서버는 이제 Tether를 통해 내 기기에서 개인 도구와 터미널을 가져옵니다.",
   "@personalConnectionsMovedToTether": {
     "description": "Shown in Settings › Personal Connections when the Open WebUI server is 0.13.4 or later, which replaced personal tool servers and terminals with Tether, Open WebUI's companion app that connects the user's own computers. Keep 'Tether' untranslated."
@@ -5773,6 +5776,7 @@
   "commandLost": "명령 연결 끊김",
   "commandNoOutput": "출력 없음",
   "tailscaleAlwaysNotConnected": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.",
+  "queuedNeedsHttps": "이 서버는 https 주소에서만 메시지를 받습니다.",
   "serverTakesHttpsOnly": "이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "tailscaleAlwaysNotInBuild": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.",
   "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
