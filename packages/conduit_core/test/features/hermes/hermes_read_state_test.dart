@@ -24,6 +24,7 @@ final class _Gateway extends HermesApiService {
           enabled: true,
           baseUrl: 'https://hermes.example',
           apiKey: 'synthetic-key',
+          connectionId: 'synthetic-connection',
         ),
       );
 
@@ -295,6 +296,43 @@ void main() {
       check(offer([null, false])).equals(false);
       check(offer([false, true])).equals(true);
     });
+  });
+
+  test('marks made while the list is read again are kept, on it '
+      'too', () async {
+    final gateway = _Gateway({'one': false})..hold = Completer<void>();
+    final container = start(gateway);
+    await listed(container);
+    final marks = [
+      setUnread(container, 'one', true),
+      setUnread(container, 'one', false),
+      setUnread(container, 'one', true),
+    ];
+    await pumpEventQueue();
+    container.invalidate(hermesSessionsProvider);
+    await listed(container);
+    gateway.hold!.complete();
+    await Future.wait(marks);
+    check(gateway.marks)
+        .deepEquals([('one', true), ('one', false), ('one', true)]);
+    check(container.read(hermesSessionsProvider).value!.single.unread)
+        .equals(true);
+  });
+
+  test('a mark that lands as another connection comes into use is '
+      'made', () async {
+    final gateway = _Gateway({'one': true})..hold = Completer<void>();
+    final container = start(gateway);
+    await listed(container);
+    final marking = setUnread(container, 'one', false);
+    await pumpEventQueue();
+    container.read(inUse.notifier).use(_Gateway({'one': true}));
+    check(await listed(container)).deepEquals({'one': true});
+    container.read(hermesReadMarksProvider);
+    gateway.hold!.complete();
+    await marking;
+    check(gateway.unread).deepEquals({'one': false});
+    check(await listed(container)).deepEquals({'one': true});
   });
 
   group('a session on screen', () {

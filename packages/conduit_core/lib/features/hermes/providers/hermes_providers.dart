@@ -68,7 +68,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
-    show writeHermesReadState;
+    show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
@@ -3092,7 +3092,7 @@ class HermesSessionsController
 
   /// Marks [session] read or [unread] on the gateway, which keeps read
   /// state for every app that shows the session, in its turn
-  /// ([writeHermesReadState]). Refused for a session whose server keeps none
+  /// ([HermesReadMarks.write]). Refused for a session whose server keeps none
   /// ([HermesSessionSummary.unread] is null). Marked read, it loses the
   /// notifications it had when this began, or of [shown] when it is one of
   /// several marked together ([asOf]). Answers whether it was marked.
@@ -3103,14 +3103,15 @@ class HermesSessionsController
     int? asOf,
     bool automatic = false,
   }) async {
-    final (:written, listing: service) = await writeHermesReadState(
-      ref,
-      session,
-      unread,
-      shown: shown,
-      asOf: asOf,
-      automatic: automatic,
-    );
+    final (:written, listing: service) = await ref
+        .read(hermesReadMarksProvider)
+        .write(
+          session,
+          unread,
+          shown: shown,
+          asOf: asOf,
+          automatic: automatic,
+        );
     // Another connection since: its list is not this one's.
     if (service == null) return written;
     // An archived or hidden session is in another list: read it again, once

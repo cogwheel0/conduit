@@ -21,13 +21,19 @@ import 'package:riverpod/riverpod.dart';
 /// The read marks of the connection in use.
 final hermesReadMarksProvider = Provider<HermesReadMarks>((ref) {
   ref.watch(hermesApiServiceProvider);
-  return HermesReadMarks();
+  return HermesReadMarks(ref);
 });
 
 /// Every write of a session's read state goes through here, one at a time for
 /// each session: Mark as Read, Mark as Unread, Mark All as Read, and the
 /// reading of what is on screen. What the person said last stands.
 final class HermesReadMarks {
+  HermesReadMarks(this._ref);
+
+  /// Its own, which lasts as long as the connection: a list's goes each time
+  /// it is read again.
+  final Ref _ref;
+
   final _last = <String, Future<void>>{};
 
   /// When the person last marked each session by itself, in [now]'s count.
@@ -48,11 +54,66 @@ final class HermesReadMarks {
   /// Once no write asked for by now is out.
   Future<void> settled() => Future.wait([..._last.values]);
 
+  /// Writes [session]'s read state to the gateway in use, in its turn
+  /// ([_mark]). Answers whether it was written, and the connection's client
+  /// while its lists are still the ones to follow.
+  Future<({bool written, HermesBackendService? listing})> write(
+    HermesSessionSummary session,
+    bool unread, {
+    Future<List<DeliveredNotification>>? shown,
+    int? asOf,
+    bool automatic = false,
+  }) async {
+    if (session.unread == null) {
+      throw StateError('This Hermes server does not keep read state.');
+    }
+    final config = _ref.read(hermesConfigProvider.notifier);
+    final admission = config.captureSessionActionAdmission();
+    if (admission == null) {
+      throw StateError('Hermes connection is changing. Try again.');
+    }
+    final service = _ref.read(hermesApiServiceProvider);
+    if (service == null) return (written: false, listing: null);
+    bool inUse() =>
+        _ref.mounted &&
+        config.sessionActionAdmissionIsCurrent(admission) &&
+        identical(_ref.read(hermesApiServiceProvider), service);
+
+    // It may land once another connection is in use, and is made all the same.
+    final container = _ref.container;
+    final before = unread ? null : shown ?? notificationsDeliveredNow(_ref);
+    var written = false;
+    Future<void> inTurn() async {
+      written = await _mark(
+        session.id,
+        unread,
+        () {
+          // Its turn may have come after a switch: nothing is sent to the
+          // connection left behind.
+          if (!inUse()) {
+            throw StateError('Another Hermes connection came into use.');
+          }
+          return service.setSessionFlags(session.id, unread: unread);
+        },
+        asOf: asOf,
+        automatic: automatic,
+      );
+    }
+
+    await (unread
+        ? markingHermesSessionUnread(_ref, service, session.id, inTurn)
+        : inTurn());
+    if (written && before != null) {
+      clearHermesSessionThread(container, service, session.id, before);
+    }
+    return (written: written, listing: written && inUse() ? service : null);
+  }
+
   /// Runs [save], which marks session [id] on the gateway, once the writes
   /// before it are done. It is the person's word on this session, or part of
   /// one on all of them given at [asOf], or [automatic]. Answers false, with
   /// nothing saved, when the person has marked the session since.
-  Future<bool> mark(
+  Future<bool> _mark(
     String id,
     bool unread,
     Future<void> Function() save, {
@@ -82,61 +143,6 @@ final class HermesReadMarks {
       done.complete();
     }
   }
-}
-
-/// Writes [session]'s read state to the gateway in use
-/// ([HermesReadMarks.mark]). Answers whether it was written, and the
-/// connection's client while its lists are still the ones to follow.
-Future<({bool written, HermesBackendService? listing})> writeHermesReadState(
-  Ref ref,
-  HermesSessionSummary session,
-  bool unread, {
-  Future<List<DeliveredNotification>>? shown,
-  int? asOf,
-  bool automatic = false,
-}) async {
-  if (session.unread == null) {
-    throw StateError('This Hermes server does not keep read state.');
-  }
-  final config = ref.read(hermesConfigProvider.notifier);
-  final admission = config.captureSessionActionAdmission();
-  if (admission == null) {
-    throw StateError('Hermes connection is changing. Try again.');
-  }
-  final service = ref.read(hermesApiServiceProvider);
-  if (service == null) return (written: false, listing: null);
-  bool inUse() =>
-      ref.mounted &&
-      config.sessionActionAdmissionIsCurrent(admission) &&
-      identical(ref.read(hermesApiServiceProvider), service);
-
-  final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
-  final marks = ref.read(hermesReadMarksProvider);
-  var written = false;
-  Future<void> write() async {
-    written = await marks.mark(
-      session.id,
-      unread,
-      () {
-        // Its turn may have come after a switch: nothing is sent to the
-        // connection left behind.
-        if (!inUse()) {
-          throw StateError('Another Hermes connection came into use.');
-        }
-        return service.setSessionFlags(session.id, unread: unread);
-      },
-      asOf: asOf,
-      automatic: automatic,
-    );
-  }
-
-  await (unread
-      ? markingHermesSessionUnread(ref, service, session.id, write)
-      : write());
-  if (written && before != null) {
-    clearHermesSessionThread(ref, service, session.id, before);
-  }
-  return (written: written, listing: written && inUse() ? service : null);
 }
 
 /// Reads the Hermes sessions on screen on their gateway, as Hermes Desktop

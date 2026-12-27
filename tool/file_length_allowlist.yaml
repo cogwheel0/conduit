@@ -105,7 +105,7 @@ files:
   packages/conduit_core/lib/features/direct_connections/providers/direct_connection_providers.dart: 2875
   packages/conduit_core/lib/features/direct_connections/services/direct_chat_bridge.dart: 1656
   packages/conduit_core/lib/features/direct_connections/services/openai_compatible_adapter.dart: 3357
-  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4923
+  packages/conduit_core/lib/features/hermes/providers/hermes_providers.dart: 4924
   packages/conduit_core/lib/features/hermes/services/hermes_api_service.dart: 2295
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_api_service.dart: 1550
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_live_runtime.dart: 1760
