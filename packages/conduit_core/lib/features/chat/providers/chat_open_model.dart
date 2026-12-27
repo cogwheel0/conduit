@@ -852,6 +852,9 @@ List<Map<String, String>> _hermesHistoryAsText(
 ///
 /// Must run before the send registers its run: switching cancels every live
 /// Hermes run. Completes synchronously when there is nothing to offer.
+///
+/// A [question] answered already is not asked again: it goes as it was
+/// answered, or is refused where another switch would be offered by now.
 FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
   dynamic ref, {
   bool Function()? wanted,
@@ -866,11 +869,39 @@ FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
       !(wanted?.call() ?? true)) {
     return null;
   }
-  return _promptHermesConnectionSwitch(
+  if (question?._refusal case final refusal?) return Future.error(refusal);
+  if (question != null && question._answered) {
+    final inUse = (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
+    final now = (
+      _namedHermesConnection(ref, target?.id),
+      _namedHermesConnection(ref, inUse),
+    );
+    if (question._stays == now) return null;
+    return Future.error(
+      ChatSendNotSent('Not sent: the Hermes connection changed. Try again.'),
+    );
+  }
+  final asking = _promptHermesConnectionSwitch(
     ref,
     target,
     wanted: wanted,
     question: question,
+  );
+  return asking.onError<ChatSendNotSent>((refusal, stackTrace) {
+    question?._refusal = refusal;
+    Error.throwWithStackTrace(refusal, stackTrace);
+  });
+}
+
+_NamedHermesConnection _namedHermesConnection(dynamic ref, String? id) {
+  final controller =
+      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  final saved = controller.connections
+      .where((connection) => connection.id == id)
+      .firstOrNull;
+  return (
+    saved?.name,
+    saved == null ? null : HermesConfigController.connectionIdentityFor(saved),
   );
 }
 
@@ -912,15 +943,7 @@ Future<void> _promptHermesConnectionSwitch(
       (ref.read(activeConversationProvider) as Conversation?)?.id ==
           conversationId;
   String? inUse() => (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
-  (String?, String?) named(String? id) {
-    final saved = controller.connections
-        .where((connection) => connection.id == id)
-        .firstOrNull;
-    return (
-      saved?.name,
-      saved == null ? null : HermesConfigController.connectionIdentityFor(saved),
-    );
-  }
+  _NamedHermesConnection named(String? id) => _namedHermesConnection(ref, id);
 
   const changed = 'The Hermes connection could not be switched. Try again.';
   while (true) {
@@ -949,7 +972,12 @@ Future<void> _promptHermesConnectionSwitch(
       throw ChatSendNotSent('Not sent: the chat stays where it was.');
     }
     if (asNamed()) {
-      if (!accepted || offered == null) return;
+      if (!accepted || offered == null) {
+        question
+          ?.._answered = true
+          .._stays = (to, kept);
+        return;
+      }
       try {
         await controller.setActiveConnection(
           offered.id,
@@ -963,7 +991,11 @@ Future<void> _promptHermesConnectionSwitch(
         );
         throw ChatSendNotSent(changed);
       }
-      if (!stillAsked() || inUse() == offered.id) return;
+      if (!stillAsked()) return;
+      if (inUse() == offered.id) {
+        question?._answered = true;
+        return;
+      }
       if (asNamed()) throw ChatSendNotSent(changed);
     }
     final again = _hermesConnectionToOffer(ref);
@@ -978,6 +1010,7 @@ Future<void> _promptHermesConnectionSwitch(
     // In use by now, or gone with a no: the send goes on where it is. Gone
     // with a yes, there is nothing left of what was agreed to.
     if (accepted && offered != null && inUse() != offered.id) throw ChatSendNotSent(changed);
+    question?._answered = true;
     return;
   }
 }

@@ -256,6 +256,8 @@ void main() {
     ]);
     final answer = await bench.chats.answerFor(_chat, chat.messages.last.id);
     expect(answer.content, 'Harbour answer');
+    // Both connections' own agent has one id: the answer says whose it is.
+    expect(chat.messages.last.modelName, 'Harbour');
     for (final asked in <Future<Object?> Function()>[
       () => bench.chats.loadOlder(_chat),
       () => bench.chats.export(
@@ -265,6 +267,11 @@ void main() {
       await expectLater(asked(), throwsA(isA<RpcError>()));
     }
     expect(bench.orchard.mentions(bench.harbour), isEmpty);
+    // Also once that connection is gone.
+    await bench.remove(bench.harbour);
+    final gone = (await bench.chats.get(_chat))!;
+    expect(gone.messages.last.content, 'Harbour answer');
+    expect(gone.messages.last.modelName, 'Harbour');
   });
 
   final asks = <(String, String), Future<Object?> Function(_Bench)>{
