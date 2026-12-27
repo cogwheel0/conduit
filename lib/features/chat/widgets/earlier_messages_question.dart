@@ -13,12 +13,12 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'temporary_chat_refused_notice.dart';
 
-/// Runs [turn] and, where it would take what a Direct or Apple model was told in
-/// a temporary chat to the account's server ([EarlierMessagesNotSent]), asks
-/// first: after a yes [turn] runs again with it, and takes the chat along as its
-/// own last step. Returns whether it ran; after a no it did not, and nothing
-/// changed. An account that may not have the chat is not asked about, but told
-/// so ([TemporaryChatCannotGoOnException]), and it did not run either. What else
+/// Runs [turn] and, where it would take what was said in a temporary chat to a
+/// server that has not had it ([EarlierMessagesNotSent]), asks first: after a
+/// yes [turn] runs again with it, and takes the chat along as its own last
+/// step. Returns whether it ran; after a no it did not, and nothing changed. An
+/// account that may not have the chat is not asked about, but told so
+/// ([TemporaryChatCannotGoOnException]), and it did not run either. What else
 /// refuses it is thrown as it is.
 ///
 /// Where [context]'s own notices would be hidden, [tell] says them, and answers
@@ -125,4 +125,5 @@ String earlierMessagesQuestion(
   earlierMessagesGoTo(l10n, earlier),
   if (staysTemporary) l10n.earlierMessagesStaysTemporary,
   if (earlier.hasDocuments) l10n.earlierMessagesDocuments,
+  if (earlier.sendsDocuments) l10n.earlierMessagesDocumentsSent,
 ].join(' ');

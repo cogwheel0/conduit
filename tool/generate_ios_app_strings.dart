@@ -91,6 +91,7 @@ const Map<String, String> iosAppStrings = {
   'native.remove': 'removeAvatar',
   'native.save': 'save',
   'native.saveProfile': 'iosProfileSave',
+  'native.search': 'iosSearch',
   'native.select': 'iosSelect',
   'native.selectDate': 'selectBirthDate',
   'native.selectDateTitle': 'iosSelectDateTitle',

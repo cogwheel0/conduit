@@ -183,6 +183,7 @@ use conduit_components::views::focus::ControlExt as _;
 
 mod area_hint;
 mod chat_marks;
+mod compose;
 mod folder_empty;
 mod hermes_commands;
 mod hermes_footer;
@@ -6824,9 +6825,8 @@ impl Render for SidebarView {
             .on_search(Rc::new(move |_, window, cx| {
                 this.update(cx, |s, cx| s.toggle_search(window, cx)).ok();
             }))
-            .on_compose(Rc::new(|_, window, cx| {
-                window.dispatch_action(Box::new(NewChat), cx)
-            }))
+            .on_compose(self.compose(cx))
+            .compose_keys(!self.composes_hermes(cx))
             .on_account({
                 let stores = self.stores.clone();
                 Rc::new(move |e: &ClickEvent, window, cx| {

@@ -1,0 +1,40 @@
+import 'package:conduit/features/navigation/widgets/folder_emoji_field.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('a field for one emoji swaps it, empties whole, and takes no letters', () {
+    for (final (before, typed, after) in [
+      ('', '🦊', '🦊'),
+      ('', 'f', ''),
+      ('🦊', '🦊f', '🦊'),
+      ('🦊', '🦊🔥', '🔥'),
+      ('🦊', '🔥🦊', '🔥'),
+      ('🦊', '🇳🇴', '🇳🇴'),
+      ('🦊', '', ''),
+      // Backspace can take a part of an emoji.
+      ('1️⃣', '1', ''),
+      ('👩‍🚀', '👩', ''),
+    ]) {
+      final held = const OneEmojiFormatter().formatEditUpdate(
+        TextEditingValue(text: before),
+        TextEditingValue(text: typed),
+      );
+      expect(held.text, after, reason: '"$before" to "$typed"');
+    }
+  });
+
+  test('on the iPhone\'s sheet an emoji typed goes before the icon picked', () {
+    for (final (picked, typed, saved) in [
+      ('briefcase', '🔥', 'fire'),
+      ('briefcase', '👍🏽', '👍🏽'),
+      ('briefcase', '', 'briefcase'),
+      ('__default__', '', ''),
+    ]) {
+      expect(
+        folderIconFromSheet({'folder-icon': picked, 'folder-emoji': typed}),
+        saved,
+      );
+    }
+  });
+}

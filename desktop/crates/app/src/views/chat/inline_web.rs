@@ -321,8 +321,9 @@ impl InlineWebView {
         let _ = over;
     }
 
-    pub fn top(&self) -> Pixels {
-        self.top.get()
+    /// Where its page begins in the window, while it is drawn there.
+    pub fn top(&self) -> Option<Pixels> {
+        self.shown.get().then(|| self.top.get())
     }
 
     /// Puts the view at `document` (window coordinates), showing only the

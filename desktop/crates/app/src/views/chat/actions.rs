@@ -319,12 +319,11 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
         }
         RowCommand::SaveAsNote(shown) => {
             // The answer's words as stored, not as drawn (escaped, its
-            // citations linked); an answer with none here (another backend's,
-            // or words split around tool calls) keeps what it shows.
+            // citations linked); an answer with none here keeps what it shows.
             let Some(pane) = ctx.pane.clone() else {
                 return;
             };
-            let Ok(read) = store.update(cx, |s, cx| s.stored_answer_text(&ctx.target, cx)) else {
+            let Some(read) = read_stored_text(&store, &ctx.target, &ctx.parts, cx) else {
                 return;
             };
             let _ = pane.update(cx, |p, cx| p.save_stored_answer_as_note(read, shown, cx));
@@ -361,6 +360,24 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
     }
 }
 
+/// Answer `target`'s words as stored; of an answer of several messages, every
+/// part's, joined.
+fn read_stored_text(
+    store: &WeakEntity<ChatStore>,
+    target: &str,
+    parts: &[String],
+    cx: &mut App,
+) -> Option<gpui_kit::Task<Option<String>>> {
+    let read = store.update(cx, |s, cx| {
+        if parts.is_empty() {
+            s.stored_answer_text(target, cx)
+        } else {
+            s.whole_answer_markdown(parts, cx)
+        }
+    });
+    read.ok()
+}
+
 /// Hands answer `target`'s words as stored (`messages.answerText`: its
 /// Markdown, not the drawn form, which escapes it and links its citations)
 /// to `then`; `shown` where none is stored ([`stored_or_shown`]).
@@ -372,18 +389,11 @@ pub fn with_stored_text(
     cx: &mut App,
     then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
 ) {
-    // An answer of several messages: every part's words as stored, joined.
-    let read = store.update(cx, |s, cx| {
-        if parts.is_empty() {
-            s.stored_answer_text(target, cx)
-        } else {
-            s.whole_answer_markdown(parts, cx)
-        }
-    });
+    let read = read_stored_text(store, target, parts, cx);
     cx.spawn(async move |cx| {
         let stored = match read {
-            Ok(read) => read.await,
-            Err(_) => None,
+            Some(read) => read.await,
+            None => None,
         };
         then(stored_or_shown(stored, shown), cx);
     })
@@ -612,7 +622,7 @@ mod tests {
     #[test]
     fn a_whole_answers_row_acts_on_every_part() {
         use crate::stores::chat::{AnswerGroup, RowItem};
-        use crate::views::chat::rows::{action_command, answer_markdown};
+        use crate::views::chat::rows::action_command;
 
         let parts: Vec<String> = ["a1", "a2"].map(String::from).to_vec();
         let ctx = |parts: Vec<String>| RowContext {
@@ -649,7 +659,7 @@ mod tests {
         );
         assert_eq!(
             action_command(SaveAsNote, &item),
-            RowCommand::SaveAsNote(answer_markdown(&item))
+            RowCommand::SaveAsNote("**High** water.\n\nLow water at six.".into())
         );
     }
 

@@ -1730,6 +1730,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Другой эмодзи",
+  "folderIconOtherHint": "Введите или вставьте один эмодзи",
+  "folderIconOtherDescription": "Используется вместо значка выше.",
   "folderIconDescription": "Выберите значок папки.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -5389,6 +5392,7 @@
   "iosProfileNoEmail": "Нет эл. почты",
   "iosOk": "OK",
   "iosProfileSave": "Сохранить профиль",
+  "iosSearch": "Поиск",
   "iosSelect": "Выбрать",
   "iosSelectDateTitle": "Выбрать дату",
   "iosStatusSearches": "Поисковые запросы",
@@ -6100,6 +6104,7 @@
   "earlierMessagesMessage": "{model} работает на сервере {server}. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате.",
   "earlierMessagesStaysTemporary": "Чат останется временным.",
   "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве.",
+  "earlierMessagesDocumentsSent": "Текст ваших документов тоже будет отправлен.",
   "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его.",
   "fileMayHaveArrived": "Загрузка прервалась. Возможно, файл уже на сервере.",
   "mermaidPreviewTitle": "Предпросмотр Mermaid",

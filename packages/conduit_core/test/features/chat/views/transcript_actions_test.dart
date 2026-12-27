@@ -152,6 +152,12 @@ void main() {
     test('an answer is cleaned as the clipboard takes it', () {
       const answer = 'Fill it to &quot;full&quot;.\n\n$toolCall\n\nDone.';
       check(messageCopyText([answer])).equals('Fill it to "full".\n\nDone.');
+      // As written, not as drawn: no escaped dollar, linked citation or
+      // spaces for its line breaks.
+      const split =
+          'Boats:\nabout \$5 [1].\n\n$toolCall\n\nHigh water\nat noon [1].';
+      check(messageCopyText([split]))
+          .equals('Boats:\nabout \$5 [1].\n\nHigh water\nat noon [1].');
     });
     test('a grouped response joins its rows, then cleans them', () {
       final rows = [

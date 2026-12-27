@@ -35,6 +35,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/account_change_chats.dart' show asToldTo;
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -1119,13 +1120,18 @@ void main() {
     container
         .read(activeConversationProvider.notifier)
         .set(
-          Conversation(
-            id: 'local:snow',
-            title: 'Snow',
-            createdAt: DateTime.utc(2026),
-            updatedAt: DateTime.utc(2026),
-            messages: messages,
-            metadata: const {'backend': 'direct'},
+          asToldTo(
+            Conversation(
+              id: 'local:snow',
+              title: 'Snow',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+            ),
+            container
+                .read(effectiveDirectConnectionProfilesProvider)
+                .requireValue
+                .single,
           ),
         );
     container.read(chatMessagesProvider.notifier).setMessages(messages);

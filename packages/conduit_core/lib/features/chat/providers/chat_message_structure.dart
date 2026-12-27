@@ -64,6 +64,14 @@ class _ChatMessageListStructure {
       // normalized extractor so trim/empty handling matches the displayed name.
       ..write(_messageModelName(message) ?? '')
       ..write('\u0000')
+      // What the lines with a time are drawn from. None of it changes while an
+      // answer's words come in.
+      ..write(
+        message.timeUnknown ? '' : message.timestamp.microsecondsSinceEpoch,
+      )
+      ..write('\u0000')
+      ..write(message.answerEndedAt?.microsecondsSinceEpoch ?? '')
+      ..write('\u0000')
       ..write(message.versions.length);
     for (final version in message.versions) {
       buffer

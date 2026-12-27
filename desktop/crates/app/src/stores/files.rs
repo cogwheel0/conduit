@@ -18,12 +18,9 @@ use std::sync::Arc;
 
 use conduit_daemon::http::HttpClient;
 use conduit_daemon::runtime;
-use conduit_protocol::NoticeLevel;
 use gpui_kit::{
-    App, Asset, AsyncApp, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
+    App, Asset, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
 };
-
-use crate::l10n::ActiveL10n as _;
 
 /// What file loads need: set by the connection store.
 #[derive(Clone, Default)]
@@ -298,6 +295,16 @@ pub fn staged_path(staging: &Path, file: &FileRef, name: &str) -> PathBuf {
         .join(safe_name(name))
 }
 
+/// Reads `file` into memory: nothing of it is written.
+pub fn read_file(file: FileRef, cx: &App) -> Task<Result<Vec<u8>, String>> {
+    let http = cx.try_global::<FileAccess>().and_then(|a| a.http.clone());
+    let Some(http) = http else {
+        return Task::ready(Err("the daemon is not running".into()));
+    };
+    cx.background_executor()
+        .spawn(async move { fetch(http, file).await.map(|(bytes, _)| bytes) })
+}
+
 /// Downloads `file` into the staging directory (the image viewer's Share
 /// and Save…, a video to play). Resolves with where it was saved; a file
 /// already staged is not fetched again.
@@ -352,6 +359,39 @@ fn write_whole(
             let _ = std::fs::remove_file(&part);
             e.to_string()
         })
+}
+
+/// A marked copy beside where it is to go, gone if it isn't put there.
+pub struct Beside {
+    part: PathBuf,
+    target: PathBuf,
+}
+
+impl Beside {
+    /// Copies `from`, something a server or a model sent.
+    pub fn copy(from: &Path, target: &Path) -> std::io::Result<Self> {
+        static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let part = format!(".conduit-{}-{n}.part", std::process::id());
+        let copy = Self {
+            part: target.with_file_name(part),
+            target: target.to_path_buf(),
+        };
+        std::fs::copy(from, &copy.part)?;
+        mark_saved(&copy.part);
+        Ok(copy)
+    }
+
+    pub fn put(self) -> std::io::Result<()> {
+        std::fs::rename(&self.part, &self.target)
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        // Nothing is there once it was put.
+        let _ = std::fs::remove_file(&self.part);
+    }
 }
 
 /// Copies `from`, something a server or a model sent, to `target`, where the
@@ -469,26 +509,6 @@ pub fn open_attachment(
         }
         Ok(path)
     })
-}
-
-/// [`open_attachment`] in the file's app, for a click in a chat: one that
-/// could not be opened says so.
-pub fn open_or_say(file: FileRef, name: &str, cx: &mut App) {
-    let task = open_attachment(file, name, OpenWith::DefaultApp, cx);
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let Err(e) = task.await else {
-            return;
-        };
-        log::warn!("opening an attached file: {e}");
-        cx.update(|cx| {
-            let text = cx.l10n().desktop_file_open_failed();
-            if let Some(state) = cx.try_global::<crate::AppState>() {
-                let toasts = state.stores.toasts.clone();
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-            }
-        });
-    })
-    .detach();
 }
 
 #[cfg(test)]

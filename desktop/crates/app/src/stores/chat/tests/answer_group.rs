@@ -499,6 +499,34 @@ fn a_whole_answer_as_markdown_is_every_parts_stored_words(cx: &mut TestAppContex
     );
 }
 
+/// Words split around tool calls have no one stored text: they are copied as
+/// the core gives them, never as drawn (spaced, escaped, citations linked).
+#[gpui_kit::test]
+fn an_answer_split_around_tool_calls_is_copied_as_written(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", chat_with_a_turn_of_three()));
+    daemon.on::<methods::MessagesCopyText>(|params| {
+        assert_eq!(params["messageIds"], json!(["a3"]));
+        Ok(json!({"text": "The log of the pier\n[10:30]: $5"}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let read = |cx: &mut TestAppContext| {
+        let read = store.update(cx, |s, cx| s.stored_answer_text("a3", cx));
+        let read = cx.spawn(async move |_| read.await);
+        cx.run_until_parked();
+        futures::FutureExt::now_or_never(read).flatten()
+    };
+    // Another backend's answer has no text to edit: that is refused.
+    for none in [Ok(json!({"text": null})), Err("unavailable")] {
+        daemon.on::<methods::MessagesAnswerText>(move |_| {
+            none.clone()
+                .map_err(|code| conduit_daemon::protocol::error(code, "no such text"))
+        });
+        let words = read(cx);
+        assert_eq!(words.as_deref(), Some("The log of the pier\n[10:30]: $5"));
+    }
+}
+
 /// A whole answer copied as Markdown while Continue Response writes its
 /// last part: a part whose stored words can't be read gives its Markdown as
 /// drawn, the live words' for that part, not the stored copy's older ones.
@@ -511,6 +539,15 @@ fn a_continued_answers_markdown_falls_back_to_the_live_words(cx: &mut TestAppCon
             conduit_daemon::protocol::codes::INVALID_PARAMS,
             "no",
         ))
+    });
+    // The core's copy, from before.
+    daemon.on::<methods::MessagesCopyText>(|params| {
+        let text = match params["messageIds"][0].as_str() {
+            Some("a3") => "Low water at six.",
+            Some("a1") => "Reading the gauge.",
+            _ => "",
+        };
+        Ok(json!({"text": text}))
     });
     let (store, _) = open(&daemon, "c1", cx);
     let rising = "Low water at six, and **rising**.";

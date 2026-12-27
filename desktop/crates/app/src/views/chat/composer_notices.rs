@@ -2,6 +2,7 @@
 //! what each notice is about, so a newer one replaces it.
 
 use crate::stores::composer::{ComposerEvent, ComposerStore};
+use crate::views::chat::composer::approval_mode_label;
 
 /// What a composer notice is about: one file's chip (its id in the
 /// composer `store`), else the notice's kind. A newer notice about the same
@@ -30,6 +31,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::NoModelChosen { .. }
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::ApprovalModeNotChanged { .. } | ComposerEvent::ApprovalModeChangeBegun => {
+            "approval-mode"
+        }
         ComposerEvent::DraftSwitched
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
@@ -83,6 +87,12 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::NoModelChosen { any: true } => l10n.no_model_selected(),
         ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::ApprovalModeNotChanged { kept: Some(mode) } => {
+            l10n.desktop_hermes_approval_mode_kept(&approval_mode_label(mode, l10n))
+        }
+        ComposerEvent::ApprovalModeNotChanged { kept: None } => {
+            l10n.desktop_hermes_setting_outcome_unverified()
+        }
         ComposerEvent::DraftSwitched
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
@@ -92,6 +102,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::FileGone { .. }
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ModelChosen
+        | ComposerEvent::ApprovalModeChangeBegun
         | ComposerEvent::ContextBack => return None,
     })
 }

@@ -581,9 +581,13 @@ final class _Editor {
   bool shownEdited = false;
 
   /// The header being added.
-  String headerName = '';
-  String headerValue = '';
+  String headerName = '', headerValue = '';
   String? headerNotice;
+
+  void clearHeader() {
+    headerName = headerValue = '';
+    headerNotice = null;
+  }
 
   bool get edited => draft.contents != original;
 }
@@ -663,10 +667,6 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       final key = detailId.substring(serverAddressHeaderPagePrefix.length);
       final editor = await _editorFor(l10n, detailId, key);
       if (editor == null) return;
-      editor
-        ..headerName = ''
-        ..headerValue = ''
-        ..headerNotice = null;
       await _applyHeader(l10n, key, editor);
     }
   }
@@ -714,6 +714,9 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       final key = detailId.substring(serverAddressPagePrefix.length);
       _editors.remove(key);
       _leaves[key] = (_leaves[key] ?? 0) + 1;
+    } else if (detailId.startsWith(serverAddressHeaderPagePrefix)) {
+      _editors[detailId.substring(serverAddressHeaderPagePrefix.length)]
+          ?.clearHeader();
     } else if (detailId.startsWith(serverAddressesPagePrefix)) {
       // So is a change to https made from it, whose editor has no page.
       _looks.removeWhere((id, _) => detailId == serverAddressesPageId(id));
@@ -1200,10 +1203,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       return;
     }
     editor.draft.headers[name] = value;
-    editor
-      ..headerName = ''
-      ..headerValue = ''
-      ..headerNotice = null;
+    editor.clearHeader();
     await _surface.closeDetail('$serverAddressHeaderPagePrefix$key');
     await _applyAdvanced(l10n, key, editor);
   }

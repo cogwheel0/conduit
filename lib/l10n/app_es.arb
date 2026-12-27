@@ -1717,6 +1717,9 @@
   "@icon": {
     "description": "Label for selecting an icon."
   },
+  "folderIconOther": "Otro emoji",
+  "folderIconOtherHint": "Escribe o pega un emoji",
+  "folderIconOtherDescription": "Se usa en lugar del icono de arriba.",
   "folderIconDescription": "Elige el icono de la carpeta.",
   "@folderIconDescription": {
     "description": "Subtitle for the folder icon picker."
@@ -5352,6 +5355,7 @@
   "iosProfileNoEmail": "Sin correo",
   "iosOk": "OK",
   "iosProfileSave": "Guardar perfil",
+  "iosSearch": "Buscar",
   "iosSelect": "Seleccionar",
   "iosSelectDateTitle": "Seleccionar fecha",
   "iosStatusSearches": "Búsquedas",
@@ -6063,6 +6067,7 @@
   "earlierMessagesMessage": "{model} se ejecuta en {server}. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat.",
   "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
   "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo.",
+  "earlierMessagesDocumentsSent": "También se envía el texto de tus documentos.",
   "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo.",
   "fileMayHaveArrived": "La subida se interrumpió. Puede que el archivo ya esté en el servidor.",
   "mermaidPreviewTitle": "Vista previa de Mermaid",

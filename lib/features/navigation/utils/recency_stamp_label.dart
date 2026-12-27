@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:intl/intl.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/utils/locale_display_formatters.dart';
 import 'recency_section_label.dart' show capitalizeFirstLetter;
 
 /// What a sidebar row shows after its title, and what VoiceOver says for it.
@@ -47,9 +48,10 @@ RecencyStamp recencyStampLabel(
   final zoned = now.isUtc ? timestamp.toUtc() : timestamp.toLocal();
   switch (recencyStampKindFor(timestamp, now: now)) {
     case RecencyStampKind.time:
-      final text =
-          (use24HourTime ? DateFormat.Hm(verified) : DateFormat.jm(verified))
-              .format(zoned);
+      final text = LocaleDisplayFormatters.clock(
+        verified,
+        use24Hour: use24HourTime,
+      ).format(zoned);
       return RecencyStamp(text: text, spoken: text);
     case RecencyStampKind.yesterday:
       return RecencyStamp(text: l10n.yesterday, spoken: l10n.yesterday);

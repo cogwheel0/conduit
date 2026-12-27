@@ -40,6 +40,17 @@ abstract final class LocaleDisplayFormatters {
     return '${formatter.format(amount)} ${units[unit]}';
   }
 
+  /// The time of a day in the device's 12 or 24 hour style, for a [locale]
+  /// whose date data is loaded.
+  static DateFormat clock(String? locale, {required bool use24Hour}) {
+    if (use24Hour) return DateFormat.Hm(locale);
+    // Most languages' own style has 24 hours, whatever the device is set to.
+    final own = DateFormat.jm(locale);
+    if (own.pattern!.contains('a')) return own;
+    final dayPartFirst = RegExp('^(ja|zh)').hasMatch(own.locale);
+    return DateFormat(dayPartFirst ? 'ah:mm' : 'h:mm\u202fa', locale);
+  }
+
   static String shortDate(BuildContext context, DateTime value) =>
       DateFormat.MMMd(_locale(context)).format(value);
 

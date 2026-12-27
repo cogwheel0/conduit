@@ -50,8 +50,9 @@ use super::rows::AssistantRow;
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{FileRef, file_image_state, open_or_say, retry_file_image};
+use crate::stores::files::{FileRef, file_image_state, retry_file_image};
 use crate::views::chat_pane::send_refusal::file_refusal_reason_text;
+use crate::views::held_file;
 use crate::views::words::{apple_error_text, refused_block};
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
@@ -1842,7 +1843,7 @@ fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit
 }
 
 /// Files on a message: images inline, other files as chips that open in
-/// their app (PDFs and the rest go through the daemon's staging folder).
+/// their app, or a page here ([`held_file`]).
 ///
 /// A server image is a quiet tile while it loads, then the picture at its
 /// own proportions; one that cannot be loaded becomes a full-width tile
@@ -1971,7 +1972,7 @@ pub fn file_list(
             continue;
         }
         let open = file_ref.clone();
-        let open_name = name.clone();
+        let (held, kind) = (name.clone(), f.content_type.clone().unwrap_or_default());
         children.push(
             div()
                 .id(element_id)
@@ -2000,9 +2001,9 @@ pub fn file_list(
                         .text_color(r.text)
                         .child(SharedString::from(name)),
                 )
-                .on_click(move |_, _, cx| {
-                    if let Some(f) = &open {
-                        open_or_say(f.clone(), &open_name, cx);
+                .on_click(move |_, window, cx| {
+                    if let Some(file) = open.clone() {
+                        held_file::clicked(file, &held, &kind, window, cx);
                     }
                 })
                 .into_any_element(),

@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "「{setting}」を変更できませんでした。",
   "desktopHermesSettingOutcomeUnknown": "Hermes が変更を確認しなかったため、変更されたかどうかはわかりません。現在の Hermes の設定を表示しています。",
   "desktopHermesSettingOutcomeUnverified": "Hermes が変更を確認しなかったため、変更されたかどうかはわかりません。Hermes に再確認することもできませんでした。",
+  "desktopHermesApprovalModeKept": "承認モードは変更されませんでした。現在の設定は「{mode}」です。",
   "desktopHermesSettingChangedElsewhere": "その間に Hermes で「{setting}」が変更されました。現在の Hermes の設定を表示しています。",
   "desktopHermesSettingsNotStored": "Hermes は変更を保持しませんでした。設定がインストール元のシステムで管理されている可能性があります。",
   "desktopHermesTimeZoneUnknown": "「{zone}」は Hermes が認識しているタイムゾーンではありません。",

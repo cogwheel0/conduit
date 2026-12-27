@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show shownAnswerText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -107,6 +109,8 @@ import 'package:conduit_core/providers/answering_chats.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show leaveWaitingMessages;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -3703,9 +3707,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Stops the answers [answersAnAccountChangeEnds] counts, each as Stop
   /// does, its words so far kept.
-  Future<void> stopAnswersAnAccountChangeEnds() => _stopRunning(
-    inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
-  );
+  Future<void> stopAnswersAnAccountChangeEnds() {
+    for (final session in _sessions) {
+      if (!session.root &&
+          !session.scope.isDisposed &&
+          _endedBy(AccountChange.chatsAccount, session)) {
+        leaveWaitingMessages(session.scope.container);
+      }
+    }
+    return _stopRunning(
+      inChat: (session) => _endedBy(AccountChange.chatsAccount, session),
+    );
+  }
 
   Future<void> dispose() async {
     if (_disposed) return;
@@ -4035,8 +4048,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (answer.isStreaming) {
       _refreshText(session, turn);
-    } else if (turn.told == null && answer.content != turn.text) {
-      turn.text = answer.content;
+    } else if (_wordsOf(answer, turn.chatId) case final text
+        when turn.told == null && text != turn.text) {
+      turn.text = text;
       turn.dirty = true;
     }
     // A status, a code execution, the sources: the blocks change without
@@ -4273,7 +4287,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             clientOwned: clientOwned,
             transport: transport,
           )
-          ..text = answer.content
+          ..text = _wordsOf(answer, chatId)
           ..pending = pending;
     if (pending.compare) {
       // The other columns' answers: the same question's other placeholders.
@@ -4370,7 +4384,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       userMessageId: question?.id,
       clientOwned: clientOwned,
       transport: transport,
-    )..text = answer.content;
+    )..text = _wordsOf(answer, chatId);
     for (final other in companions) {
       turn.companions[other.id] = _Companion(streamId: _nextStreamId++)
         ..text = other.content;
@@ -4517,9 +4531,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// at [_deltaInterval].
   void _refreshText(_ChatSession session, _Turn turn) {
     if (session.scope.isDisposed || turn.quiet) return;
-    final live = session.scope.container
+    final written = session.scope.container
         .read(chatMessagesProvider.notifier)
         .contentForStreamingMessage(_currentId(session, turn.messageId));
+    final live = _liveWords(written, turn);
     if (live != null && live != turn.text) {
       turn.text = live;
       turn.dirty = true;
@@ -6139,7 +6154,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!session.scope.isDisposed) _project(session);
     if (!turn.finished) {
       final answer = await _settledAnswer(session, turn);
-      if (answer != null && !answer.isStreaming) turn.text = answer.content;
+      turn.text = answer != null && !answer.isStreaming
+          ? _wordsOf(answer, turn.chatId)
+          : _lastWords(turn);
       _endExpired(session, turn);
     }
     _close(session, afterRead: true);

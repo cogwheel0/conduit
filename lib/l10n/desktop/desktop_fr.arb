@@ -2312,6 +2312,7 @@
   "desktopHermesSettingSaveFailed": "Impossible de modifier « {setting} ».",
   "desktopHermesSettingOutcomeUnknown": "Hermes n’a pas confirmé la modification ; on ne sait donc pas si elle a été faite. Ceci montre ce que Hermes a maintenant.",
   "desktopHermesSettingOutcomeUnverified": "Hermes n’a pas confirmé la modification ; on ne sait donc pas si elle a été faite, et Hermes n’a pas pu être interrogé à nouveau.",
+  "desktopHermesApprovalModeKept": "Le mode d’approbation n’a pas été modifié. Il est réglé sur « {mode} ».",
   "desktopHermesSettingChangedElsewhere": "« {setting} » a été modifié dans Hermes entre-temps. Ceci montre ce que Hermes a maintenant.",
   "desktopHermesSettingsNotStored": "Hermes n’a pas conservé la modification. Ses réglages sont peut-être gérés par le système qui l’a installé.",
   "desktopHermesTimeZoneUnknown": "« {zone} » n’est pas un fuseau horaire connu de Hermes.",

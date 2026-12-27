@@ -61,6 +61,7 @@
 "native.remove" = "Odebrat";
 "native.save" = "Uložit";
 "native.saveProfile" = "Uložit profil";
+"native.search" = "Hledat";
 "native.select" = "Vybrat";
 "native.selectDate" = "Vyberte datum";
 "native.selectDateTitle" = "Vybrat datum";

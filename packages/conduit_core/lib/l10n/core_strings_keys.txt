@@ -305,3 +305,4 @@ hermesConnectionRemovedSendsHistory
 continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
+signInHttpsNeeded
