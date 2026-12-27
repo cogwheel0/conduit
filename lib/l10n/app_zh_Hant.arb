@@ -1339,6 +1339,11 @@
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
+  "terminalShellsOtherChats": "其他聊天中",
+  "terminalShellAnotherChat": "另一個聊天",
+  "terminalShellDeletedChat": "已刪除的聊天",
+  "terminalShellNoChat": "無聊天",
+  "terminalShellElsewhere": "其他位置",
   "terminalShellsFailed": "無法列出正在執行的 Shell。",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "開始時間：{when}",
@@ -6030,5 +6035,6 @@
   "earlierMessagesMessage": "{model} 在 {server} 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。",
   "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
   "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
-  "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。"
+  "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。",
+  "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。"
 }

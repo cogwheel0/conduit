@@ -115,7 +115,8 @@ final class RecordingsService {
           failure: switch (store.recordings.noteOf(row.id)?.kind) {
             null => null,
             ComposerRecordingFailure.capture => RecordingFailure.capture,
-            ComposerRecordingFailure.transcription =>
+            ComposerRecordingFailure.transcription ||
+            ComposerRecordingFailure.needsHttps =>
               RecordingFailure.transcription,
           },
           failureNoted: store.recordings.noteOf(row.id)?.noted,

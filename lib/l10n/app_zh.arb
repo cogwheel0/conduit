@@ -1339,6 +1339,11 @@
   "terminalShells": "Shell",
   "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
   "terminalShellsNone": "此页面没有正在运行的 Shell。",
+  "terminalShellsOtherChats": "其他聊天中",
+  "terminalShellAnotherChat": "另一个聊天",
+  "terminalShellDeletedChat": "已删除的聊天",
+  "terminalShellNoChat": "无聊天",
+  "terminalShellElsewhere": "其他位置",
   "terminalShellsFailed": "无法列出正在运行的 Shell。",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "开始时间：{when}",
@@ -6030,5 +6035,6 @@
   "earlierMessagesMessage": "{model} 在 {server} 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。",
   "earlierMessagesStaysTemporary": "此聊天仍为临时聊天。",
   "earlierMessagesDocuments": "文档的文本会保留在此设备上。",
-  "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。"
+  "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。",
+  "serverTakesFilesHttpsOnly": "此服务器只在其 https 地址接收文件。请在“设置 › 账户 › 地址”中更改其地址。"
 }

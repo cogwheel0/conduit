@@ -3057,6 +3057,11 @@
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
   "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
+  "terminalShellsOtherChats": "V iných chatoch",
+  "terminalShellAnotherChat": "Iný chat",
+  "terminalShellDeletedChat": "Odstránený chat",
+  "terminalShellNoChat": "Žiadny chat",
+  "terminalShellElsewhere": "Inde",
   "terminalShellsFailed": "Spustené shelly sa nepodarilo zobraziť.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Spustený: {when}",
@@ -8170,5 +8175,6 @@
   "earlierMessagesMessage": "{model} beží na serveri {server}. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo.",
   "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
   "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
-  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite."
+  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite.",
+  "serverTakesFilesHttpsOnly": "Tento server prijíma súbory len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."
 }

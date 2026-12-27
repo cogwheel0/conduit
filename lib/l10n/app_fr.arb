@@ -1339,6 +1339,11 @@
   "terminalShells": "Shells",
   "terminalShellsNote": "Un shell s’exécute sur le serveur jusqu’à ce que vous y mettiez fin, même lorsque sa page est fermée.",
   "terminalShellsNone": "Aucun shell en cours d’exécution pour cette page.",
+  "terminalShellsOtherChats": "Dans d’autres chats",
+  "terminalShellAnotherChat": "Un autre chat",
+  "terminalShellDeletedChat": "Chat supprimé",
+  "terminalShellNoChat": "Aucun chat",
+  "terminalShellElsewhere": "Ailleurs",
   "terminalShellsFailed": "Impossible de répertorier les shells en cours d’exécution.",
   "terminalShellUnnamed": "Shell",
   "terminalShellStarted": "Démarré : {when}",
@@ -6030,5 +6035,6 @@
   "earlierMessagesMessage": "{model} fonctionne sur {server}. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé.",
   "earlierMessagesStaysTemporary": "La conversation reste temporaire.",
   "earlierMessagesDocuments": "Le texte de vos documents reste sur cet appareil.",
-  "terminalFileTooLongToCopy": "Ce fichier est trop long pour être copié. Téléchargez-le plutôt."
+  "terminalFileTooLongToCopy": "Ce fichier est trop long pour être copié. Téléchargez-le plutôt.",
+  "serverTakesFilesHttpsOnly": "Ce serveur n'accepte les fichiers qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses."
 }

@@ -3058,6 +3058,11 @@
   "terminalShells": "シェル",
   "terminalShellsNote": "シェルは、ページを閉じていても、終了するまでサーバーで動き続けます。",
   "terminalShellsNone": "このページで実行中のシェルはありません。",
+  "terminalShellsOtherChats": "ほかのチャット",
+  "terminalShellAnotherChat": "別のチャット",
+  "terminalShellDeletedChat": "削除されたチャット",
+  "terminalShellNoChat": "チャットなし",
+  "terminalShellElsewhere": "その他の場所",
   "terminalShellsFailed": "実行中のシェルを一覧にできませんでした。",
   "terminalShellUnnamed": "シェル",
   "terminalShellStarted": "開始: {when}",
@@ -7864,5 +7869,6 @@
   "earlierMessagesMessage": "{model} は {server} で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。",
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
   "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
-  "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。"
+  "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。",
+  "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。"
 }

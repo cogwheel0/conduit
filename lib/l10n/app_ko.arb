@@ -1117,6 +1117,11 @@
   "terminalShells": "셸",
   "terminalShellsNote": "셸은 페이지를 닫아도 종료할 때까지 서버에서 계속 실행됩니다.",
   "terminalShellsNone": "이 페이지에서 실행 중인 셸이 없습니다.",
+  "terminalShellsOtherChats": "다른 채팅",
+  "terminalShellAnotherChat": "다른 채팅",
+  "terminalShellDeletedChat": "삭제된 채팅",
+  "terminalShellNoChat": "채팅 없음",
+  "terminalShellElsewhere": "다른 곳",
   "terminalShellsFailed": "실행 중인 셸 목록을 불러올 수 없습니다.",
   "terminalShellUnnamed": "셸",
   "terminalShellStarted": "시작: {when}",
@@ -5802,5 +5807,6 @@
   "earlierMessagesMessage": "{model}은(는) {server}에서 실행됩니다. 여기서 계속하려면 이 채팅에서 지금까지 나눈 모든 내용이 그곳으로 전송됩니다.",
   "earlierMessagesStaysTemporary": "채팅은 임시로 유지됩니다.",
   "earlierMessagesDocuments": "문서의 텍스트는 이 기기에 남습니다.",
-  "terminalFileTooLongToCopy": "파일이 너무 길어 복사할 수 없습니다. 대신 다운로드하세요."
+  "terminalFileTooLongToCopy": "파일이 너무 길어 복사할 수 없습니다. 대신 다운로드하세요.",
+  "serverTakesFilesHttpsOnly": "이 서버는 https 주소에서만 파일을 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요."
 }
