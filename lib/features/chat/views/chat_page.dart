@@ -1324,7 +1324,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 merged.raw,
                 modelId: model.id,
                 trustedLocalDocumentKeys: trustedKeys,
-                sensitiveValues: service.config.sensitiveValues,
+                sensitiveValues: hermesSentSecrets(service),
               ),
               shownBefore,
             ),
@@ -1525,7 +1525,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
@@ -1538,7 +1538,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             prepended.raw,
             modelId: model.id,
             trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+            sensitiveValues: hermesSentSecrets(service),
           ),
           currentMessages,
         );
