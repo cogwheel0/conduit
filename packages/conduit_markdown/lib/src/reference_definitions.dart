@@ -19,44 +19,6 @@ Iterable<RegExpMatch> definitionsToHide(
 
 final _marker = RegExp(r'\]:[ \t]*#[ \t]*$');
 
-/// The start of a line in a quote or a list, as a pattern.
-const definitionContainers =
-    r'(?: {0,3}(?:(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*)+)?';
-
-/// Whether the line that begins at [start] is the first of a list item or a
-/// quote, which goes on with no paragraph above it.
-bool beginsContainer(String text, int start) {
-  if (_item.matchAsPrefix(text, start) != null) return true;
-  if (_quote.matchAsPrefix(text, start) == null) return false;
-  final above = start < 2 ? 0 : text.lastIndexOf('\n', start - 2) + 1;
-  return start == 0 || _quote.matchAsPrefix(text, above) == null;
-}
-
-final _item = RegExp(r'[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]');
-
-/// Where the end of [text], still being written, begins that may become one of
-/// [definitionsToHide]; null where nothing there can.
-int? unfinishedDefinition(String text) {
-  final match = _unfinished.firstMatch(text);
-  if (match == null) return null;
-  return _unfinishedMarker.hasMatch(match[0]!) ||
-          beginsContainer(text, match.start) ||
-          !continuesParagraph(text, match.start)
-      ? match.start
-      : null;
-}
-
-/// A name with nothing after it yet, or with an address and what may be its
-/// title. Only one in round brackets goes on in the next line.
-final _unfinished = RegExp(
-  '^$definitionContainers'
-  r' {0,3}\[(?:[^\]\n]*|[^\]\n]+\](?::[ \t]*(?:\n[ \t]*)?(?:<[^>\n]*|(?:<[^>\n]*>|[^\s<]\S*)'
-  r'''(?:[ \t]+(?:"[^"\n]*"?|'[^'\n]*'?|\((?:[^)\n]|\n(?![ \t]*\n))*\)?)?)?'''
-  r'[ \t]*)?)?)(?![\s\S])',
-  multiLine: true,
-);
-final _unfinishedMarker = RegExp(r'\]:[ \t]*#?[ \t]*$');
-
 /// Whether the line that begins at [start] stands right under a line of a
 /// paragraph. [above] is where the definition before it ends, and whether that
 /// one did.
@@ -80,7 +42,7 @@ bool continuesParagraph(String text, int start, {(int, bool)? above}) {
   return underlined;
 }
 
-final _quote = RegExp(r'^(?: {0,3}>[ \t]?)+', multiLine: true);
+final _quote = RegExp(r'^(?: {0,3}>[ \t]?)+');
 final _setIn = RegExp(r'^(?: {4}| {0,3}\t)');
 final _underline = RegExp(r'^ {0,3}=+[ \t]*$');
 

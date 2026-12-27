@@ -82,6 +82,30 @@ void main() {
           '$long Bye now.',
         ),
         (
+          '$long\n\n[t]: /t "When is it?\nA guide. For all"\n\nBye now.',
+          '$long Bye now.',
+        ),
+        (
+          '$long\n\n[t]:\n  /t\n  "When is it? A guide"\n\nBye now.',
+          '$long Bye now.',
+        ),
+        // What looks like one in code is code.
+        (
+          '$long `a\n[t]: /t\nb` is all.\n\nBye now.',
+          '$long `a [t]: /t b` is all. Bye now.',
+        ),
+        // Text of the paragraph above, by the parser's rules, and none.
+        (
+          '$long\n2) [10:30]: started\n\nBye now.',
+          '$long 2) [10:30]: started Bye now.',
+        ),
+        (
+          '> $long\nSo it is.\n> [t]: /t\n\nBye now.',
+          '$long So it is. [t]: /t Bye now.',
+        ),
+        ('> $long\n> > [t]: /t\n\nBye now.', '$long Bye now.'),
+        ('> [t]: /t\n> "When is it? A guide"\n\n$long', long),
+        (
           '$long It is in [1].\n\n[1]: https://a.example/1',
           '$long It is in [1].',
         ),
@@ -115,6 +139,15 @@ void main() {
           expect(spoken.join(' '), said, reason: '$splitOn: $written');
         }
       }
+    });
+
+    test('what looks like an address in a block of code ends with it', () {
+      const written =
+          'So:\n\n```\n[t]: /t (a\n```\nIt is open. Come in (or not).';
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
+        written,
+      );
     });
 
     test('holds the growing chunk back until the answer is done', () {

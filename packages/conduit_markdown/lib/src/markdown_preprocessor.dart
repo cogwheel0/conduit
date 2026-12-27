@@ -4,6 +4,7 @@ import 'markup_blocks.dart';
 import 'next_in_text.dart';
 import 'reference_definitions.dart';
 import 'semantic_details.dart';
+import 'spoken_definitions.dart';
 
 /// Content preprocessing, sanitization, and transformation for Markdown.
 ///
@@ -364,52 +365,22 @@ class ConduitMarkdownPreprocessor {
   }
 
   /// [reply], which may still be [growing], without the reference definitions
-  /// that the chat hides ([definitionsToHide]), for speaking it as it comes. The
-  /// last line is held back while it may become one: it is never said and then
-  /// hidden.
+  /// that the chat hides, for speaking it as it comes ([withoutDefinitions]).
+  /// What looks like one in code is code.
   ///
   /// A link keeps the form it was written in, so what was said of it stays the
   /// same when its definition arrives.
-  static String replyToSpeak(String reply, {required bool growing}) {
-    if (!reply.contains('[')) return reply;
-    final text = reply.replaceAll('\r\n', '\n');
-    // Code is not told apart: a block of it is not spoken.
-    var spoken = text;
-    if (text.contains(']:') && _spokenDefinition.hasMatch(text)) {
-      // One that begins a list item or a quote goes on with nothing above it,
-      // and nothing goes on with it.
-      spoken = _withoutLines(
-        text,
-        _spokenDefinition
-            .allMatches(text)
-            .where((line) => beginsContainer(text, line.start)),
-      );
-      spoken = _withoutLines(
-        spoken,
-        definitionsToHide(spoken, _spokenDefinition.allMatches(spoken)),
-      );
-    }
-    return growing ? spoken.substring(0, unfinishedDefinition(spoken)) : spoken;
-  }
-
-  static String _withoutLines(String text, Iterable<RegExpMatch> lines) {
-    final kept = StringBuffer();
-    var end = 0;
-    for (final line in lines) {
-      kept.write(text.substring(end, line.start));
-      end = line.end;
-    }
-    kept.write(text.substring(end));
-    return kept.toString();
-  }
-
-  /// A definition also in a quote or a list, or with its address on the next
-  /// line, where the parser finds it for the chat.
-  static final _spokenDefinition = RegExp(
-    '^$definitionContainers${_linkReferenceDefinition.pattern.substring(1)}'
-        .replaceFirst(r'\]:[ \t]*', r'\]:[ \t]*(?:\n[ \t]*)?(?!\[[^\]\n]*\]:)'),
-    multiLine: true,
-  );
+  static String replyToSpeak(String reply, {required bool growing}) =>
+      reply.contains('[')
+      ? _maskCodeAndTransform(
+          reply.replaceAll('\r\n', '\n'),
+          (text, [Object? _]) => withoutDefinitions(
+            text,
+            atMargin: _linkReferenceDefinition,
+            growing: growing,
+          ),
+        )
+      : reply;
 
   /// Removes all `<details>` blocks the way OpenWebUI does outside code spans.
   static String removeAllDetails(String input) {
