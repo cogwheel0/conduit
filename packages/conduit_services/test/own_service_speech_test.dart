@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
     show pcm16Wav;
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart'
@@ -27,7 +29,9 @@ import 'package:conduit_core/features/librechat/services/librechat_api_service.d
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_server_speech.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -46,6 +50,7 @@ void main() {
   late FakeOwuiAuthServer owui;
   late DictationService dictation;
   late TemporaryChats temporary;
+  late ChatsService chats;
   late SpeechService speech;
   late CallsService calls;
   late CallWindow window;
@@ -166,7 +171,7 @@ void main() {
     final voice = VoiceService(container, events: events);
     dictation = DictationService(container, voice: voice);
     temporary = TemporaryChats();
-    final chats = ChatsService(container, temporary: temporary);
+    chats = ChatsService(container, temporary: temporary);
     speech = SpeechService(
       container,
       events: events,
@@ -291,6 +296,60 @@ void main() {
       (true, false),
     );
     await calls.end();
+  });
+
+  // An answer that names no model is its chat's own service's.
+  for (final (service, chatId, kept, spokenBy) in [
+    ('an Open WebUI chat', 'local:a', ChatStorageKind.openWebUi, 'openWebUi'),
+    ('a Direct chat', 'local:b', ChatStorageKind.directLocal, null),
+    ('a LibreChat chat', 'local:c', ChatStorageKind.libreChat, null),
+    ('a Hermes session', 'local:hermes_d', null, 'hermes'),
+    ('a chat nobody can place', 'local:e', null, null),
+  ]) {
+    for (final model in [
+      null,
+      if (kept == ChatStorageKind.directLocal) 'tide',
+    ]) {
+      test('an answer in $service that names '
+          '${model == null ? 'no model' : 'one of no connection'} is read '
+          'aloud by ${spokenBy ?? 'this Mac'}', () async {
+        final answer = ChatMessage(
+          id: 'answer',
+          role: 'assistant',
+          content: 'The tide turns at nine.',
+          timestamp: DateTime.utc(2026),
+          model: model,
+        );
+        temporary.replace(
+          chatId,
+          [answer],
+          chat: Conversation(
+            id: chatId,
+            title: '',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            metadata: {kChatStorageKindMetadataKey: ?kept?.name},
+          ),
+        );
+        select('openWebUi');
+        final speech = await speechOfAnswer(
+          runtime.container,
+          chatId,
+          await chats.answerFor(chatId, 'answer'),
+        );
+        expect(speech?.source.name, spokenBy);
+      });
+    }
+  }
+
+  test('an answer of a shared link that names no model is read aloud by the '
+      'server it came from', () async {
+    final speech = await speechOfAnswer(
+      runtime.container,
+      '${kSharedLinkChatIdPrefix}f',
+      (content: 'The tide turns at nine.', model: null, chat: null),
+    );
+    expect(speech?.source.name, 'openWebUi');
   });
 
   // Its model was removed, or never listed here.

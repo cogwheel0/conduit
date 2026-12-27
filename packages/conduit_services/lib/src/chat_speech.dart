@@ -1,3 +1,5 @@
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
@@ -9,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -57,7 +60,8 @@ Future<ServerSpeechProvider?> speechOfModelId(
 ) async => speechOfModel(container, await _model(container, id));
 
 /// The speech of the service [chat] was saved with model [id] on. None once
-/// that service no longer offers it, but for Open WebUI's own.
+/// that service no longer offers it, but for Open WebUI's own. What names no
+/// model is Open WebUI's only in a chat known to be kept there.
 Future<ServerSpeechProvider?> speechOfSavedModel(
   ProviderContainer container,
   String? id,
@@ -65,8 +69,14 @@ Future<ServerSpeechProvider?> speechOfSavedModel(
 ) async {
   final named = id?.trim() ?? '';
   final service = ModelService.saved(named, chat);
+  final keeper = chatStorageKindOf(chat);
+  // Every id that says no other service passes for Open WebUI's: in a chat
+  // kept on this device it is not.
+  if (service.isOpenWebUi && keeper == ChatStorageKind.directLocal) return null;
   if (named.isEmpty) {
-    return service.isOpenWebUi ? openWebUiSpeech(container) : null;
+    return service.isOpenWebUi && keeper == ChatStorageKind.openWebUi
+        ? openWebUiSpeech(container)
+        : null;
   }
   final model = await _model(container, named);
   return model != null && ModelService.of(model) == service
@@ -95,9 +105,14 @@ Future<ServerSpeechProvider?> speechOfAnswer(
   ProviderContainer container,
   String chatId,
   ReadAloudAnswer answer,
-) async => hermesSessionOf(chatId) != null
-    ? _ofHermesSession(container)
-    : speechOfSavedModel(container, answer.model, answer.chat);
+) async {
+  if (hermesSessionOf(chatId) != null) return _ofHermesSession(container);
+  // A shared link's chat came from the Open WebUI server, which has its words.
+  if (isSharedLinkChatId(chatId) && (answer.model?.trim() ?? '').isEmpty) {
+    return openWebUiSpeech(container);
+  }
+  return speechOfSavedModel(container, answer.model, answer.chat);
+}
 
 ServerSpeechProvider? _ofHermesSession(ProviderContainer container) =>
     serverSpeechProviderFor(container.read, hermesChatModelNow(container.read));
