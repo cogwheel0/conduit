@@ -273,11 +273,9 @@ class _FileAttachmentCard extends ConsumerWidget {
       borderRadius: BorderRadius.circular(AppBorderRadius.xs),
       child: LinearProgressIndicator(
         value: fileState.progress,
-        backgroundColor: context.conduitTheme.textPrimary.withValues(
-          alpha: 0.1,
-        ),
+        backgroundColor: context.conduitTheme.accentTrack,
         valueColor: AlwaysStoppedAnimation<Color>(
-          context.conduitTheme.accentGraphic,
+          context.conduitTheme.accentText,
         ),
         minHeight: 4,
       ),

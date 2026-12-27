@@ -1021,7 +1021,7 @@ class ConduitIconButton extends StatelessWidget {
     final effectiveIconColor =
         iconColor ??
         (isActive
-            ? context.conduitTheme.accentText
+            ? context.conduitTheme.accentTextOnTint
             : context.conduitTheme.iconSecondary);
     final effectiveBackgroundColor =
         backgroundColor ??
@@ -1391,7 +1391,7 @@ class ConduitChip extends StatelessWidget {
               icon,
               size: isCompact ? IconSize.xs : IconSize.small,
               color: isSelected
-                  ? context.conduitTheme.accentText
+                  ? context.conduitTheme.accentTextOnTint
                   : context.conduitTheme.iconSecondary,
             ),
             SizedBox(width: Spacing.iconSpacing),

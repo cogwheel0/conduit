@@ -1288,9 +1288,11 @@ class BlockRenderer {
   }) {
     final cellStyle = isHeader ? style.tableHeader : style.tableCell;
     final children = cell.children;
+    if (isHeader) inlineRenderer.linkColor = style.tableHeaderLinkColor;
     final text = children.isNotEmpty
         ? MarkdownText(inlineRenderer.render(children, parentStyle: cellStyle))
         : Text(cell.textContent, style: cellStyle);
+    inlineRenderer.linkColor = style.linkColor;
     final alignment = switch (cell.attributes['align']) {
       'center' => AlignmentDirectional.topCenter,
       'right' => AlignmentDirectional.topEnd,

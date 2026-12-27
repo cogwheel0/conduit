@@ -4294,9 +4294,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final Brightness brightness = Theme.of(context).brightness;
 
     // Keep mention highlight colors in sync with the theme.
-    final mentionColor = context.conduitTheme.accentTextOnTint;
-    _controller.mentionColor = mentionColor;
-    _controller.mentionBackground = mentionColor.withValues(alpha: 0.12);
+    final theme = context.conduitTheme;
+    _controller.mentionColor = theme.mentionText;
+    _controller.mentionBackground = theme.mentionBackground;
 
     final bool hasComposerFocus = _hasComposerFocus;
     final bool isActive = hasComposerFocus || _hasText || _isRecording;

@@ -249,7 +249,7 @@ class _ModelAvatar extends StatelessWidget {
               ? CupertinoIcons.sparkles
               : Icons.auto_awesome,
           size: IconSize.small,
-          color: context.conduitTheme.accentGraphic,
+          color: context.conduitTheme.accentTextOnTint,
         ),
       ),
     );

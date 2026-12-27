@@ -271,8 +271,8 @@ class _SidebarSyncProgressBar extends StatelessWidget {
         value: progress ?? (reduceMotion ? 0.08 : null),
         semanticsLabel: label,
         semanticsValue: semanticsValue,
-        color: theme.accentGraphic,
-        backgroundColor: theme.sidebarBorder.withValues(alpha: 0.45),
+        color: theme.accentText,
+        backgroundColor: theme.accentTrack,
       ),
     );
   }
@@ -324,7 +324,7 @@ class _SidebarMaterialBottomNavigationBar extends StatelessWidget {
             final selected = states.contains(WidgetState.selected);
             return IconThemeData(
               color: selected
-                  ? conduitTheme.accentText
+                  ? conduitTheme.accentTextOnTint
                   : conduitTheme.textSecondary,
               size: IconSize.tabBar,
             );
@@ -333,7 +333,7 @@ class _SidebarMaterialBottomNavigationBar extends StatelessWidget {
             final selected = states.contains(WidgetState.selected);
             return AppTypography.materialChromeLabelSmallStyle.copyWith(
               color: selected
-                  ? conduitTheme.accentText
+                  ? conduitTheme.accentTextOnTint
                   : conduitTheme.textSecondary,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
             );
@@ -439,7 +439,7 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       renderer: useFullWidthRenderer
           ? AdaptiveBottomNavigationRenderer.fullWidth
           : AdaptiveBottomNavigationRenderer.nativeOverlay,
-      selectedItemColor: conduitTheme.accentText,
+      selectedItemColor: conduitTheme.accentTextOnTint,
       unselectedItemColor: conduitTheme.textSecondary,
       bottomNavigationBar: _SidebarMaterialBottomNavigationBar(
         navigationItems: navigationItems,
@@ -1401,7 +1401,7 @@ class _SlidingSidebarBottomBar extends ConsumerWidget {
         onPressed: () => unawaited(createAction.run(context, ref)),
       ),
       itemWidth: _kSlidingSidebarBackendWidth,
-      selectedItemColor: theme.accentText,
+      selectedItemColor: theme.accentTextOnTint,
       unselectedItemColor: theme.textSecondary,
       actionForegroundColor: PlatformUiCapabilities.isIOS
           ? theme.textPrimary

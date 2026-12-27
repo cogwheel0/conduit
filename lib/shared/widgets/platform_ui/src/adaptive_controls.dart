@@ -419,7 +419,7 @@ class AdaptiveButton extends StatelessWidget {
       child: _semanticContent(_content(fallbackColor: foreground)),
     );
     final borderSide = style == AdaptiveButtonStyle.bordered
-        ? BorderSide(color: primary)
+        ? BorderSide(color: color ?? accentTextOf(context))
         : BorderSide.none;
     final ShapeBorder shape = useSmoothRectangleBorder
         ? ContinuousRectangleBorder(

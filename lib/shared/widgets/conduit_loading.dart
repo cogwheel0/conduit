@@ -190,7 +190,7 @@ class _LoadingOverlay extends StatelessWidget {
           ),
           child: ConduitLoading.primary(
             size: IconSize.xl,
-            color: context.conduitTheme.accentGraphic,
+            color: context.conduitTheme.accentText,
             message: message,
           ),
         ),

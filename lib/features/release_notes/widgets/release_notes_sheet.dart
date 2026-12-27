@@ -329,7 +329,7 @@ class _ReleaseFeatureIcon extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: foreground.withValues(alpha: theme.isDark ? 0.18 : 0.1),
+        color: theme.buttonPrimary.withValues(alpha: theme.isDark ? 0.15 : 0.1),
         borderRadius: BorderRadius.circular(AppBorderRadius.md),
       ),
       child: SizedBox(

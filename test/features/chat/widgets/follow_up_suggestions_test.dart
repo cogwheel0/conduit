@@ -334,7 +334,8 @@ void main() {
     final page = theme.surfaceBackground;
     for (final (color, contrast) in [(textColor(), 4.5), (glyphColor(), 3.0)]) {
       expect(color, isNot(theme.accentText));
-      expect(withMinContrast(color, page, contrast), color, reason: 'reads');
+      final drawn = Color.alphaBlend(color, page);
+      expect(withMinContrast(drawn, page, contrast), drawn, reason: 'reads');
     }
     expect(
       tester

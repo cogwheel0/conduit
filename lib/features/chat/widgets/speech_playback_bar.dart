@@ -101,7 +101,7 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
       overflow: TextOverflow.ellipsis,
       style: elapsedStyle,
     );
-    final trackColor = failed ? theme.error : theme.accentGraphic;
+    final trackColor = failed ? theme.error : theme.accentText;
     final Widget track = scrubbable
         ? _ReadAloudScrubber(
             key: const ValueKey('speech-playback-scrubber'),

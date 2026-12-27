@@ -837,7 +837,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                 alignment: Alignment.center,
                 child: Icon(
                   FileTypeUtils.iconForExtension(extension),
-                  color: theme.accentGraphic,
+                  color: theme.accentTextOnTint,
                   size: IconSize.medium,
                 ),
               ),
@@ -917,7 +917,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                   Platform.isIOS
                       ? CupertinoIcons.doc_text
                       : Icons.sticky_note_2_outlined,
-                  color: theme.accentGraphic,
+                  color: theme.accentTextOnTint,
                   size: IconSize.medium,
                 ),
               ),

@@ -239,6 +239,7 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(style: unfilledButtonStyle),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: tokens.accentGraphic,
+        linearTrackColor: conduitExtension.accentTrack,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: _segmentedButtonStyle(colorScheme, surfaces.background),

@@ -271,7 +271,8 @@ class AdaptiveFloatingTabBar extends StatelessWidget {
 
   Widget _buildPill(BuildContext context) {
     final borderRadius = BorderRadius.circular(controlExtent / 2);
-    final selectedColor = selectedItemColor ?? accentTextOf(context);
+    final selectedColor =
+        selectedItemColor ?? accentTextOf(context, onTint: true);
     final unselectedColor =
         unselectedItemColor ?? Theme.of(context).colorScheme.onSurfaceVariant;
     return SizedBox(
@@ -311,7 +312,8 @@ class AdaptiveFloatingTabBar extends StatelessWidget {
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 elevation: 0,
-                indicatorColor: selectedColor.withValues(alpha: 0.12),
+                indicatorColor: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: 0.12),
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                 destinations: [
                   for (final tab in tabs)
