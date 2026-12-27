@@ -965,6 +965,41 @@ void main() {
       check(roles).deepEquals(['USER', 'ADMIN']);
     });
 
+    test('a renewal that changes the role shares no read from before it',
+        () async {
+      final user = fake.addUser(email: 'demoted@example.com', role: 'ADMIN');
+      final auth = LibreChatAuthService(server, adapter: fake);
+      addTearDown(auth.close);
+      final signedIn =
+          await auth.signIn(email: user.email, password: user.password)
+              as LibreChatSignedIn;
+      await container
+          .read(libreChatAccountsProvider)
+          .saveSignedIn(server: server, session: signedIn.session);
+      await container.read(libreChatSessionProvider.future);
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      fake.on('GET', '/api/endpoints', (request, match) async {
+        final role = user.role;
+        if (role == 'ADMIN') {
+          asked.complete();
+          await answer.future;
+        }
+        return FakeLibreChatResponse.json({role: <String, dynamic>{}});
+      });
+      final api = container.read(libreChatApiServiceProvider)!;
+      final before = api.endpoints();
+      await asked.future;
+
+      user.role = 'USER';
+      fake.expireAccessTokens();
+      await api.currentUser();
+      final after = api.endpoints();
+      answer.complete();
+      check((await before).keys).deepEquals(['ADMIN']);
+      check((await after).keys).deepEquals(['USER']);
+    });
+
     test('a renewal that renames the user updates the account labels',
         () async {
       final user = fake.addUser(email: 'renamed@example.com', name: 'Old');
