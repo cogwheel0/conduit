@@ -625,6 +625,9 @@ final class CallInputBridge implements VoiceModeInput {
   bool _listening = false;
   bool _continuous = false;
   bool _sendable = false;
+
+  /// Words of an utterance the window has not finished.
+  String _unfinished = '';
   StreamController<VoiceTranscriptEvent>? _words;
   final StreamController<int> _intensity = StreamController<int>.broadcast();
 
@@ -700,6 +703,7 @@ final class CallInputBridge implements VoiceModeInput {
     final listen = ++_listen;
     _continuous = _bargeIn;
     _sendable = false;
+    _unfinished = '';
     _listening = true;
     final words = _words = StreamController<VoiceTranscriptEvent>();
     service._tell(
@@ -735,6 +739,14 @@ final class CallInputBridge implements VoiceModeInput {
     _end();
   }
 
+  /// Only an engine that writes words while they are said has any here: the
+  /// window drops the audio of one that transcribes afterwards.
+  @override
+  ({Future<void> closed, Future<String> words}) finishListening() {
+    final words = _listening ? _unfinished.trim() : '';
+    return (closed: stopListening(), words: Future.value(words));
+  }
+
   void _report(CallReport report) {
     if (report.listen != _listen || !_listening) return;
     final words = _words;
@@ -742,6 +754,7 @@ final class CallInputBridge implements VoiceModeInput {
       case CallReportKind.words:
         final text = report.text ?? '';
         if (report.done && text.trim().isNotEmpty) _sendable = true;
+        _unfinished = report.done ? '' : text;
         words?.add(
           VoiceTranscriptEvent(
             text: text,

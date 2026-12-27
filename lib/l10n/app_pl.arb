@@ -790,6 +790,7 @@
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
   "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceNeedsNewerAndroid": "Wymaga systemu Android 12 lub nowszego",
   "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
   "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
@@ -956,16 +957,6 @@
       "fileName": {
         "type": "String",
         "example": "image.txt"
-      }
-    }
-  },
-  "failedToLoadImage": "Nie udało się wczytać obrazu: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
       }
     }
   },
@@ -2479,6 +2470,14 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
+  "@noteNotOnDevice": {
+    "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "madeItemCanvas": "Tablica",
+  "@madeItemCanvas": {
+    "description": "What a screen reader says after the title of a canvas (Open WebUI's shared whiteboard) that a model made in an answer."
+  },
   "untitled": "Bez tytułu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -3004,6 +3003,18 @@
   "fileRemoved": "Usunięto plik",
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
+  },
+  "noteSaveFailed": "Nie można zapisać tej notatki. Twój tekst nadal tu jest. Pozostaw notatkę otwartą i spróbuj ponownie.",
+  "@noteSaveFailed": {
+    "description": "Error on the note page when what was typed could not be saved. The text stays in the open note."
+  },
+  "noteRefreshFailed": "Nie można odświeżyć notatki.",
+  "@noteRefreshFailed": {
+    "description": "Error on the note page when refreshing the note by hand failed."
+  },
+  "noteFileRemoveFailed": "Nie można usunąć pliku.",
+  "@noteFileRemoveFailed": {
+    "description": "Error on the note page when an attached file could not be removed."
   },
   "playAudio": "Odtwórz audio",
   "@playAudio": {
@@ -10798,7 +10809,7 @@
       }
     }
   },
-  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Może to też odczytać model, gdy ktoś użyje strony w czacie. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

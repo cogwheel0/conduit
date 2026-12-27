@@ -559,6 +559,7 @@
   "recordingDiscardFailed": "Túto nahrávku sa nepodarilo zahodiť. Skúste to znova.",
   "recordingCaptureInterrupted": "Nahrávanie bolo prerušené. Uložený zvuk nemusí byť úplný.",
   "transcribeOnDeviceNeedsNewerIos": "Vyžaduje iOS 26 alebo novší",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vyžaduje Android 12 alebo novší",
   "transcribeOnDeviceLanguageNotSupported": "Pre tento jazyk nie je k dispozícii",
   "transcribeOnDeviceNotAvailable": "Na tomto zariadení nie je k dispozícii",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznávanie reči je pre Conduit v Nastaveniach vypnuté",
@@ -724,16 +725,6 @@
       "fileName": {
         "type": "String",
         "example": "image.txt"
-      }
-    }
-  },
-  "failedToLoadImage": "Obrázok sa nepodarilo načítať: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
       }
     }
   },
@@ -2184,6 +2175,8 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteNotOnDevice": "Táto poznámka v tomto zariadení ešte nie je. Otvorte ju po pripojení.",
+  "madeItemCanvas": "Plátno",
   "untitled": "Bez názvu",
   "@untitled": {
     "description": "Default title for notes without a title."
@@ -2688,6 +2681,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "Poznámku sa nepodarilo uložiť. Váš text je stále tu. Nechajte poznámku otvorenú a skúste to znova.",
+  "noteRefreshFailed": "Poznámku sa nepodarilo obnoviť.",
+  "noteFileRemoveFailed": "Súbor sa nepodarilo odstrániť.",
   "playAudio": "Prehrať zvuk",
   "@playAudio": {
     "description": "Tooltip for audio play button."
@@ -7993,7 +7989,7 @@
   "artifactSaveDeclined": "Zmeny sa neukladajú, ako ste si zvolili. Ak ich chcete povoliť, stránku zatvorte a znova otvorte.",
   "artifactSaveFailed": "Zmena sa neuložila.",
   "artifactSaveTitle": "Povoliť stránke „{title}“ ukladať zmeny?",
-  "artifactSaveMessage": "Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Vaša odpoveď platí, kým stránku nezatvoríte.",
+  "artifactSaveMessage": "Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Prečítať si to môže aj model, keď niekto stránku použije v chate. Vaša odpoveď platí, kým stránku nezatvoríte.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
   "answerErrorCutOff": "Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.",

@@ -603,6 +603,66 @@ void main() {
       expect((await probe('auto')).outcome, LibreChatProbeOutcome.unreachable);
     });
 
+    test('nothing is asked of it, not even to check a new setting', () async {
+      var asked = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        asked++;
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..close();
+      });
+      final url = 'http://127.0.0.1:${server.port}';
+      final real = ProviderContainer(
+        parent: bench.container,
+        overrides: [libreChatHttpAdapterProvider.overrideWithValue(null)],
+      );
+      addTearDown(real.dispose);
+      final service = LibreChatService(
+        real,
+        events: EventBus(),
+        accounts: bench.accounts,
+      );
+      addTearDown(real.read(tailscaleRouterProvider).reset);
+      real.read(tailscaleRouterProvider).updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
+      final account = LibreChatAccount(
+        id: '${LibreChatAccount.idPrefix}wren',
+        userId: 'wren',
+        server: LibreChatServer(baseUrl: url),
+      );
+      await real.read(libreChatRegistryProvider.notifier).save(account);
+      Future<LibreChatSetRoutingResult> set(String routing) =>
+          withTailscaleRefusals(
+            () => service.setRouting(
+              LibreChatSetRouting(
+                accountId: account.id,
+                tailscaleRouting: routing,
+              ),
+            ),
+          );
+
+      await expectLater(set('always'), saysWhy());
+      await expectLater(
+        withTailscaleRefusals(
+          () => service.probe(
+            LibreChatProbe(url: '$url/new', tailscaleRouting: 'always'),
+          ),
+        ),
+        saysWhy(),
+      );
+      expect(asked, 0);
+      // Direct only is asked: the server above would have heard.
+      expect(
+        (await set('never')).outcome,
+        LibreChatSetRoutingOutcome.notLibreChat,
+      );
+      expect(asked, greaterThan(0));
+    });
+
     test('librechat.signIn says why', () async {
       final signIn = LibreChatSignIn(
         url: bench.fake.baseUrl,

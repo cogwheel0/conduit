@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Impossibile eliminare questa registrazione. Riprova.",
   "recordingCaptureInterrupted": "Registrazione interrotta. L’audio salvato potrebbe essere incompleto.",
   "transcribeOnDeviceNeedsNewerIos": "Richiede iOS 26 o versioni successive",
+  "transcribeOnDeviceNeedsNewerAndroid": "Richiede Android 12 o versioni successive",
   "transcribeOnDeviceLanguageNotSupported": "Non disponibile per questa lingua",
   "transcribeOnDeviceNotAvailable": "Non disponibile su questo dispositivo",
   "transcribeOnDeviceSpeechRecognitionOff": "Il riconoscimento vocale è disattivato per Conduit in Impostazioni",
@@ -182,7 +183,6 @@
   "apiUnavailable": "Servizio API non disponibile",
   "unableToLoadImage": "Impossibile caricare l'immagine",
   "notAnImageFile": "Non è un file immagine: {fileName}",
-  "failedToLoadImage": "Impossibile caricare l'immagine: {error}",
   "invalidDataUrl": "Formato data URL non valido",
   "failedToDecodeImage": "Impossibile decodificare l'immagine",
   "invalidImageFormat": "Formato immagine non valido",
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "Input vocale non disponibile",
   "failedToStartDictation": "Impossibile avviare la dettatura",
   "noteNotFound": "Nota non trovata",
+  "noteNotOnDevice": "Questa nota non è ancora su questo dispositivo. Connettiti per aprirla.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Senza titolo",
   "today": "Oggi",
   "yesterday": "Ieri",
@@ -1178,6 +1171,9 @@
   "recordingFailed": "Registrazione fallita",
   "removeFileConfirm": "Rimuovere questo file dalla nota?",
   "fileRemoved": "File rimosso",
+  "noteSaveFailed": "Impossibile salvare questa nota. Il tuo testo è ancora qui. Tieni aperta la nota e riprova.",
+  "noteRefreshFailed": "Impossibile aggiornare la nota.",
+  "noteFileRemoveFailed": "Impossibile rimuovere il file.",
   "playAudio": "Riproduci audio",
   "removeFile": "Rimuovi file",
   "audioFileType": "Audio",
@@ -5853,7 +5849,7 @@
   "artifactSaveDeclined": "Le modifiche non vengono salvate, come hai scelto. Per consentirlo, chiudi questa pagina e riaprila.",
   "artifactSaveFailed": "Una modifica non è stata salvata.",
   "artifactSaveTitle": "Consentire a “{title}” di salvare le modifiche?",
-  "artifactSaveMessage": "Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. La tua risposta vale finché non chiudi la pagina.",
+  "artifactSaveMessage": "Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. Può leggerlo anche un modello, quando qualcuno usa la pagina in una chat. La tua risposta vale finché non chiudi la pagina.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",

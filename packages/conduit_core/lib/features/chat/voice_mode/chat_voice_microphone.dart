@@ -80,6 +80,7 @@ final class MicrophoneFacts {
   var _bargeInFailed = false;
   var _turn = 0;
   var _returns = 0;
+  var _pauses = 0;
   var _over = false;
 
   /// Paused by the person, or by the system until it gives the audio back.
@@ -108,6 +109,9 @@ final class MicrophoneFacts {
   /// The stretch of listening the call is in: another turn, a reply that
   /// begins or ends, and the way back from a pause or a mute each begin one.
   Object get period => (_turn, replying, _returns);
+
+  /// Grows with each pause, the person's or the system's.
+  int get pauses => _pauses;
 
   bool get muted => _muted;
   bool get awaitingReply => _awaitingReply;
@@ -139,6 +143,7 @@ final class MicrophoneFacts {
 
   void pause() {
     _pausedByPerson = true;
+    _pauses++;
     _changed();
   }
 
@@ -149,6 +154,7 @@ final class MicrophoneFacts {
 
   void hold(SystemHold hold) {
     _holds.add(hold);
+    _pauses++;
     _takenBack = false;
     _changed();
   }
@@ -246,6 +252,13 @@ abstract interface class MicrophoneCall {
   void listening();
 
   void heard(VoiceTranscriptEvent event);
+
+  /// Whether the microphone closes for a mute alone, so that what is being
+  /// said still counts.
+  bool get keepsLastWords;
+
+  /// What was said before the mute, once it is recognized.
+  void saidLast(Future<String> words);
   void loudness(int intensity);
 
   /// The listen ended by itself. Whether it ended with words.
@@ -504,7 +517,10 @@ final class ChatVoiceMicrophone {
     final open = isListening;
     switch (_wish) {
       case MicrophoneWish.closed:
-        return _capture == _Capture.closed ? null : _stop;
+        if (_capture == _Capture.closed) return null;
+        return _capture == _Capture.listening && _call.keepsLastWords
+            ? _finish
+            : _stop;
       case MicrophoneWish.keepAlive:
         if (open || _capture == _Capture.ended) return _handOver;
         return _capture == _Capture.keptAlive ? null : _keepAlive;
@@ -528,6 +544,17 @@ final class ChatVoiceMicrophone {
       _quietly('cancel-words', _cancelWords),
       _quietly('stop-listening', _input.stopListening),
       if (waiting) _quietly('stop-waiting', _endWait),
+    ]);
+  }
+
+  Future<void> _finish(int changes) async {
+    _capture = _Capture.closed;
+    // Before the words are let go of: the input drops what nobody waits for.
+    final last = _input.finishListening();
+    _call.saidLast(last.words);
+    await Future.wait([
+      _quietly('cancel-words', _cancelWords),
+      _quietly('finish-listening', () => last.closed),
     ]);
   }
 

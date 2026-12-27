@@ -1,0 +1,135 @@
+//! A chat whose list names no model: when the lists are asked for again, and
+//! what Send says then.
+
+use conduit_protocol::{RefreshModels, methods};
+use gpui_kit::{AppContext as _, Context};
+
+use super::{ComposerEvent, ComposerStore};
+
+impl ComposerStore {
+    /// Send, or a follow-up, while the open chat's list read has failed:
+    /// asks for it again. One still on its way is waited for. In a new chat
+    /// without a model the servers are asked again, and what to do is said if
+    /// there was a message to send.
+    pub fn ask_list_again(&mut self, had_message: bool, cx: &mut Context<Self>) {
+        if self.lacks_model() {
+            self.ask_servers_for_models(true, cx);
+            if had_message {
+                self.said_no_model = true;
+                let any = self.models.as_ref().is_some_and(|l| !l.models.is_empty());
+                cx.emit(ComposerEvent::NoModelChosen { any });
+            }
+        } else if self.channel.is_none()
+            && !self.list_answered()
+            && self.list_failed.as_ref() == Some(&self.list_query())
+        {
+            self.refresh_models(cx);
+        }
+    }
+
+    /// A new chat whose list answered and names no model for it, as while the
+    /// account's own can't be read.
+    pub(super) fn lacks_model(&self) -> bool {
+        self.channel.is_none()
+            && self.list_answered()
+            && self.next_model().is_none()
+            && !self.keeps_own_model()
+    }
+
+    /// New Chat, or the network is back: a new chat without a model has the
+    /// servers' lists read again. Nothing asks again by itself after that; the
+    /// daemon does when it next syncs the chats.
+    pub fn look_for_model(&mut self, cx: &mut Context<Self>) {
+        if self.lacks_model() {
+            self.ask_servers_for_models(false, cx);
+        }
+    }
+
+    /// `models.refresh`: `models.changed` tells what it brought. Not `asked`
+    /// for by the person, the daemon reads only what is a minute old, or where
+    /// the account's server shows no model.
+    pub(super) fn ask_servers_for_models(&self, asked: bool, cx: &mut Context<Self>) {
+        let read = self
+            .rpc
+            .call::<methods::ModelsRefresh>(&RefreshModels { asked });
+        cx.background_spawn(read).detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use conduit_protocol::{ComposerOptions, ModelList};
+    use gpui_kit::TestAppContext;
+
+    use super::super::tests::{events, model, store, verdicts_with};
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// A new chat without a model, as while the account's own can't be read:
+    /// New Chat, Send and the network's return each ask the servers once, Send
+    /// says what to do, and that goes with the model that comes. An answer
+    /// that brings none asks nothing.
+    #[gpui_kit::test]
+    fn a_new_chat_without_a_model_has_the_servers_asked_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let list = |selected: Option<&str>| ModelList {
+            models: vec![model("k", "Kestrel")],
+            selected_id: selected.map(str::to_string),
+            ..Default::default()
+        };
+        daemon.returns::<methods::ModelsList>(list(None));
+        daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        let store = store(&daemon, Arc::default(), cx);
+        let seen = events(&store, cx);
+        let told = move || {
+            let said = std::mem::take(&mut *seen.lock().unwrap());
+            said.into_iter()
+                .filter_map(|e| match e {
+                    ComposerEvent::NoModelChosen { any } => Some(format!("none, any: {any}")),
+                    ComposerEvent::ModelChosen => Some("chosen".into()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let asked = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            let all = daemon.calls::<methods::ModelsRefresh>();
+            all.iter().map(|a| a["asked"] == true).collect::<Vec<_>>()
+        };
+
+        // New Chat, once; the lists that follow bring nothing.
+        store.update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx));
+        assert_eq!(asked(cx), [false]);
+        for _ in 0..3 {
+            store.update(cx, |s, cx| s.models_changed(cx));
+        }
+        assert_eq!(asked(cx), [false]);
+        // New Chat again in the same one, or the network's return.
+        store.update(cx, |s, cx| s.look_for_model(cx));
+        assert_eq!(asked(cx), [false, false]);
+        assert!(told().is_empty());
+
+        // Send with nothing written says nothing.
+        store.update(cx, |s, cx| s.ask_list_again(false, cx));
+        assert!(told().is_empty());
+        store.update(cx, |s, cx| s.ask_list_again(true, cx));
+        assert_eq!(asked(cx), [false, false, true, true]);
+        assert_eq!(told(), ["none, any: true"]);
+
+        // The server is back, and the account's own model with it.
+        daemon.returns::<methods::ModelsList>(list(Some("k")));
+        store.update(cx, |s, cx| s.models_changed(cx));
+        cx.run_until_parked();
+        assert_eq!(told(), ["chosen"]);
+        store.update(cx, |s, cx| {
+            assert!(s.can_name_model());
+            s.look_for_model(cx);
+            s.ask_list_again(true, cx);
+        });
+        assert_eq!(asked(cx).len(), 4);
+        assert!(told().is_empty());
+    }
+}

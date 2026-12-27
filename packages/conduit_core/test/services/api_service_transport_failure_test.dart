@@ -423,7 +423,7 @@ void main() {
       );
       addTearDown(container.dispose);
       await container.read(activeServerProvider.future);
-      container.read(apiAuthTokenMirrorProvider.notifier).set('session-token');
+      container.read(apiAuthTokenMirrorProvider.notifier).set('session-token', account: 'server');
       final app = container.read(apiServiceProvider)!;
       app.dio.httpClientAdapter = _Proxy({
         '/api/v1/auths/': () => _redirect('https://sso.example/login'),

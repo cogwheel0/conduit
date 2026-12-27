@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/services/linked_file.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException;
+    show OpenWebUiAccountChangedException, OpenWebUiNotConnectedException;
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
@@ -227,6 +227,11 @@ final class FilesService {
       throw RpcError(
         code: ConduitErrorCodes.sessionExpired,
         args: const <String, String>{'reason': 'account'},
+        debugMessage: '$error',
+      );
+    } on OpenWebUiNotConnectedException catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.connectionFailed,
         debugMessage: '$error',
       );
     } on DioException catch (error) {

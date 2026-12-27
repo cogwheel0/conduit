@@ -8,5 +8,6 @@
     "attempt": "3"
   },
   "isReviewerMode": false,
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }

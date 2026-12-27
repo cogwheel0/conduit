@@ -54,6 +54,7 @@ mod comparison;
 mod kind;
 mod model_lines;
 mod new_chat;
+mod no_model;
 mod owed;
 mod pins;
 mod settings;
@@ -811,6 +812,10 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// Send, in a new chat that has no model: whether there is one to choose.
+    NoModelChosen { any: bool },
+    /// The new chat has a model by now: what was said of it goes.
+    ModelChosen,
     /// What came from outside is left for another chat: the box still shows it
     /// ([`ComposerStore::leave_mentions`]).
     OutsideLeft,
@@ -867,6 +872,11 @@ pub struct ComposerStore {
     /// The query whose list read failed last, with none shown for it: Send
     /// asks for it again ([`Self::ask_list_again`]).
     list_failed: Option<conduit_protocol::ModelListQuery>,
+    /// A new chat was just opened: with no model in its list, the servers are
+    /// asked again, once ([`Self::look_for_model`]).
+    looks_for_model: bool,
+    /// [`ComposerEvent::NoModelChosen`] was said, and is not taken back yet.
+    said_no_model: bool,
     /// The chat, model and new chat's folder the options shown answered
     /// ([`Self::options_key`]): Regenerate and the other agent-chat rules
     /// follow the options of the chat and model on screen, and a folder's
@@ -1042,10 +1052,9 @@ pub struct ComposerStore {
     temporary: bool,
     aside: Option<aside::Aside>,
     outside: Option<aside::Outside>,
-    /// What the stored draft holds is not known: its read failed. This
-    /// composer then writes no draft at all (not while open, not on
-    /// leaving): the stored draft stays as it was, and a chat opened again
-    /// reads it afresh.
+    /// What the stored draft holds is not known: its read failed. Nothing is
+    /// written over it meanwhile. It is read again ([`Self::read_again`]), and
+    /// what was typed until then goes below it.
     draft_unknown: bool,
     /// The draft read still on its way (its number), until it lands or
     /// fails: the composer takes no input and sends nothing until then.
@@ -1155,6 +1164,8 @@ impl ComposerStore {
             models_for: None,
             picker_list: None,
             list_failed: None,
+            looks_for_model: false,
+            said_no_model: false,
             options_for: None,
             mention_route: None,
             _mention_route: None,
@@ -1294,12 +1305,10 @@ impl ComposerStore {
 
     // ── Models and options ──────────────────────────────────────────────
 
-    /// The model new turns use: the account's selection, else the first
-    /// model offered, which is what the daemon runs a turn with when none
-    /// is selected (right after sign-in nothing is, until the first send).
-    /// The composer shows that model rather than "Choose a model". A chat
-    /// with a model of its own shows none its list does not name
-    /// ([`Self::keeps_own_model`]).
+    /// The model new turns use, as the daemon says it for this chat: its own
+    /// pick, the account's selection or its default. None where the daemon
+    /// has none, such as while Open WebUI's models can't be read: the first
+    /// one listed may be another service's, and nobody chose it.
     pub fn selected_model(&self) -> Option<&ModelSummary> {
         let list = self.models.as_ref()?;
         // A new chat in a folder starts on the folder's model.
@@ -1314,16 +1323,11 @@ impl ComposerStore {
         list.selected_id
             .as_deref()
             .and_then(|id| find_model(list, id))
-            .or_else(|| {
-                (!self.keeps_own_model())
-                    .then(|| list.models.first())
-                    .flatten()
-            })
     }
 
-    /// Whether the first model offered may not stand in for one the list
-    /// does not name: in an open chat, and in a new one with a pick (its
-    /// `revision`). Theirs may be gone, and that one another service's.
+    /// Whether a turn may go without a model though the list names none: in an
+    /// open chat, and in a new one with a pick (its `revision`). Theirs may be
+    /// gone, and the daemon says so.
     fn keeps_own_model(&self) -> bool {
         self.chat_id().is_some() || self.models.as_ref().is_some_and(|l| l.revision > 0)
     }
@@ -1346,17 +1350,6 @@ impl ComposerStore {
     /// session: what every new turn waits for.
     pub fn list_answered(&self) -> bool {
         self.models_for.as_ref() == Some(&self.list_query())
-    }
-
-    /// Send, or a follow-up, while the open chat's list read has failed:
-    /// asks for it again. One still on its way is waited for.
-    pub fn ask_list_again(&mut self, cx: &mut Context<Self>) {
-        if self.channel.is_none()
-            && !self.list_answered()
-            && self.list_failed.as_ref() == Some(&self.list_query())
-        {
-            self.refresh_models(cx);
-        }
     }
 
     /// Whether the options shown are the answer for the chat and model on
@@ -1523,6 +1516,13 @@ impl ComposerStore {
                     Ok(list) => {
                         s.set_models(list, query, seq, cx);
                         s.refresh_options(cx);
+                        if std::mem::take(&mut s.looks_for_model) {
+                            s.look_for_model(cx);
+                        }
+                        if s.said_no_model && !s.lacks_model() {
+                            s.said_no_model = false;
+                            cx.emit(ComposerEvent::ModelChosen);
+                        }
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1586,10 +1586,7 @@ impl ComposerStore {
     pub fn picker_opened(&mut self, cx: &mut Context<Self>) {
         self.picker_list = None;
         self.keep_picker_list();
-        let read = self
-            .rpc
-            .call::<methods::ModelsRefresh>(&conduit_protocol::RefreshModels { asked: false });
-        cx.background_spawn(read).detach();
+        self.ask_servers_for_models(false, cx);
         self.refresh_models(cx);
         self.refresh_model_options(cx);
         self.refresh_approval_mode(cx);
@@ -4486,6 +4483,7 @@ impl ComposerStore {
     /// Compare Models: the next message is also answered by `model`, side by
     /// side with the others chosen; chosen again, it no longer is.
     pub fn toggle_compare_with(&mut self, model: ModelSummary, cx: &mut Context<Self>) {
+        self.chosen_to_compare(&model);
         match self.compare_with.iter().position(|m| m.id == model.id) {
             Some(at) => {
                 self.compare_with.remove(at);
@@ -4737,6 +4735,7 @@ impl ComposerStore {
     /// follows it, and its list is read again under the new id (the daemon
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        self.owed.rekey(from, to);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
             self.followed_chat = Some(to.to_string());
@@ -4758,7 +4757,6 @@ impl ComposerStore {
             chat_id: Some(to.to_string()),
             folder_id: draft.folder_id.clone(),
         };
-        self.owed.rekey(draft, moved.clone());
         self.draft = Some(moved);
         self.follow_moved_queries(from, to);
         if self.channel.is_none() {
@@ -4880,17 +4878,20 @@ impl ComposerStore {
         if same {
             return;
         }
+        let outside = self.from_outside();
         self.leave_outside(text, cx);
-        // Left while its read is on its way, or unknown: nothing is
-        // written, and the stored draft stays as it was (what was typed
-        // then is not kept).
+        // Left while its read is on its way: the stored draft stays as it was
+        // (the field took no typing).
         if let Some(old) = self.draft.take()
             && self.draft_reading.is_none()
             && self.may_store(text)
             && text != self.draft_saved
-            && !self.draft_unknown
         {
-            self.save_now(&old, text, cx);
+            if !self.draft_unknown {
+                self.save_now(&old, text, cx);
+            } else if !outside {
+                self.save_below(old, text, cx);
+            }
         }
         self._draft = None;
         self._draft_read = None;
@@ -4920,6 +4921,7 @@ impl ComposerStore {
             self.resolve_draft_model(folder, cx);
         }
         cx.emit(ComposerEvent::DraftSwitched);
+        self.looks_for_model = !opened;
         // The chat's coding agents, whether it is one's (Regenerate and
         // Edit follow it) and the agent it was saved with are the new
         // chat's. Asked even while the first list is on its way: that one
@@ -4960,6 +4962,7 @@ impl ComposerStore {
                         (_, Err(e)) => {
                             log::warn!("drafts.get: {e}");
                             s.draft_unknown = true;
+                            s.read_again(cx);
                         }
                         // Read for a composition started over since (shared
                         // text started fresh): it lands nowhere, and the
@@ -5017,7 +5020,9 @@ impl ComposerStore {
     /// chat's, for [`Self::put_draft_back`].
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Option<(DraftKey, String)> {
         self._draft = None;
-        self._draft_read = None;
+        if !self.draft_unknown {
+            self._draft_read = None;
+        }
         self.end_draft_read(cx);
         let stored = std::mem::take(&mut self.draft_saved);
         // Unknown, the stored draft is left as it is: never cleared unseen.
@@ -5892,6 +5897,7 @@ mod tests {
     fn summary(id: &str, pinned: bool) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: id.into(),
             description: None,
@@ -6351,6 +6357,7 @@ mod tests {
     pub(super) fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: name.into(),
             description: None,
@@ -6544,6 +6551,7 @@ mod tests {
         };
         let model = |id: &str, name: &str| conduit_protocol::ModelSummary {
             from_device: false,
+            comparable: false,
             id: id.into(),
             name: name.into(),
             description: None,
@@ -6853,7 +6861,7 @@ mod tests {
             .count()
     }
 
-    fn events(
+    pub(super) fn events(
         store: &Entity<ComposerStore>,
         cx: &mut TestAppContext,
     ) -> Arc<Mutex<Vec<ComposerEvent>>> {
@@ -7138,7 +7146,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
-        store.update(cx, |s, cx| s.ask_list_again(cx));
+        store.update(cx, |s, cx| s.ask_list_again(true, cx));
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
     }
@@ -8266,37 +8274,6 @@ mod tests {
         assert_eq!(lists.last().expect("a list")["temporary"], false);
     }
 
-    /// Right after sign-in the daemon has selected nothing yet and runs the
-    /// first turn with the first model offered: the composer names that
-    /// model instead of asking to choose one.
-    #[gpui_kit::test]
-    fn with_nothing_selected_the_first_model_is_the_one_in_use(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ModelsList>(ModelList {
-            models: vec![model("k", "Kestrel"), model("b", "B")],
-            selected_id: None,
-            ..Default::default()
-        });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.refresh_models(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("k"));
-        });
-        // A selection the list no longer has falls back the same way.
-        daemon.returns::<methods::ModelsList>(ModelList {
-            models: vec![model("b", "B")],
-            selected_id: Some("gone".into()),
-            ..Default::default()
-        });
-        store.update(cx, |s, cx| s.refresh_models(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("b"));
-        });
-    }
-
     /// An open chat whose list shows none (its model is gone): no other model
     /// is shown or named, and the daemon answers for the turn.
     #[gpui_kit::test]
@@ -8325,15 +8302,18 @@ mod tests {
         });
     }
 
-    /// A new chat whose picked model is gone (its list has a pick and shows
-    /// none) names no other either; one with no pick shows the first.
+    /// A new chat whose list shows no model names none of those listed: one
+    /// whose pick is gone sends all the same, and hears why; one with no pick
+    /// waits for one.
     #[gpui_kit::test]
     fn a_new_chat_whose_pick_is_gone_names_none(cx: &mut TestAppContext) {
-        for (revision, shown) in [(0, Some("k")), (3, None)] {
+        for (selected, revision, sends) in
+            [(None, 0, false), (Some("gone"), 0, false), (None, 3, true)]
+        {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ModelsList>(ModelList {
                 models: vec![model("k", "Kestrel")],
-                selected_id: None,
+                selected_id: selected.map(str::to_string),
                 revision,
                 ..Default::default()
             });
@@ -8342,9 +8322,22 @@ mod tests {
             store.update(cx, |s, cx| s.refresh_models(cx));
             cx.run_until_parked();
             store.read_with(cx, |s, _| {
-                assert_eq!(s.selected_model().map(|m| m.id.as_str()), shown);
+                assert_eq!(s.selected_model(), None);
+                assert_eq!(s.can_name_model(), sends);
+                assert_eq!(s.turn_options(vec![]).model, None);
+            });
+            // Picking one sends on it.
+            daemon.returns::<methods::ModelsSelect>(ModelList {
+                models: vec![model("k", "Kestrel")],
+                selected_id: Some("k".into()),
+                revision: revision + 1,
+                ..Default::default()
+            });
+            store.update(cx, |s, cx| s.select_model("k", cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
                 assert!(s.can_name_model());
-                assert_eq!(s.turn_options(vec![]).model.as_deref(), shown);
+                assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("k"));
             });
         }
     }

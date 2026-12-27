@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 
 import '../features/artifacts/made_artifact.dart';
+import '../features/artifacts/made_item.dart';
 import '../features/visualizations/visualization_call.dart'
     show kRenderVisualizationToolId;
 import '../features/visualizations/visualization_dispatch.dart';
@@ -366,11 +367,31 @@ final class ShownTerminalFile {
 /// tool (0.14), each once, at its last change, and none that it deleted after:
 /// the web client's chips (`structuredOutput.ts`). A tool of another server can
 /// have the same name, and makes none.
-List<MadeArtifact> madeArtifacts(List<dynamic>? output) {
-  final artifacts = <String, MadeArtifact>{};
-  for (final (call, result) in _toolResults(output, 'manage_artifact')) {
-    if (call['tool_id'] != 'builtin:manage_artifact' ||
-        result['status'] != 'success') {
+List<MadeArtifact> madeArtifacts(List<dynamic>? output) => [
+  for (final made in _madeWith(output, const {'manage_artifact'}))
+    MadeArtifact(id: made.id, title: made.title),
+];
+
+/// The notes and canvases an answer made or changed, by the rule of
+/// [madeArtifacts].
+List<MadeItem> madeItems(List<dynamic>? output) => [
+  for (final made in _madeWith(output, _madeItemTools.keys))
+    MadeItem(kind: _madeItemTools[made.tool]!, id: made.id, title: made.title),
+];
+
+const _madeItemTools = {
+  'manage_note': MadeItemKind.note,
+  'manage_canvas': MadeItemKind.canvas,
+};
+
+Iterable<({String tool, String id, String title})> _madeWith(
+  List<dynamic>? output,
+  Iterable<String> tools,
+) {
+  final made = <(String, String), ({String tool, String id, String title})>{};
+  for (final (call, result) in _toolResults(output, tools)) {
+    final tool = call['name'] as String;
+    if (call['tool_id'] != 'builtin:$tool' || result['status'] != 'success') {
       continue;
     }
     final id = result['id'];
@@ -379,28 +400,31 @@ List<MadeArtifact> madeArtifacts(List<dynamic>? output) {
     final asked = arguments is String ? _jsonValue(arguments) : arguments;
     final method = asked is Map ? asked['method'] : null;
     if (!const {'create', 'update', 'delete'}.contains(method)) continue;
-    artifacts.remove(id);
+    made.remove((tool, id));
     if (method == 'delete') continue;
-    final title = result['title'];
-    artifacts[id] = MadeArtifact(id: id, title: artifactTitle(title));
+    made[(tool, id)] = (
+      tool: tool,
+      id: id,
+      title: artifactTitle(result['title']),
+    );
   }
-  return artifacts.values.toList();
+  return made.values;
 }
 
 /// Each `display_file` call in [output] that showed a file which exists, with
 /// its decoded result.
 Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _displayFileResults(
   List<dynamic>? output,
-) => _toolResults(output, 'display_file').where((found) {
+) => _toolResults(output, const ['display_file']).where((found) {
   final (_, result) = found;
   return result['type'] == 'file' && result['exists'] != false;
 });
 
-/// Each call of the tool [name] in [output] with its result, where that is a
-/// JSON object.
+/// Each call of one of the tools [names] in [output] with its result, where
+/// that is a JSON object.
 Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _toolResults(
   List<dynamic>? output,
-  String name,
+  Iterable<String> names,
 ) sync* {
   if (output == null || output.isEmpty) return;
   final results = <String, Map<dynamic, dynamic>>{};
@@ -413,7 +437,7 @@ Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _toolResults(
   for (final call in output) {
     if (call is! Map ||
         call['type'] != 'function_call' ||
-        call['name'] != name) {
+        !names.contains(call['name'])) {
       continue;
     }
     final item = results[call['call_id']?.toString() ?? call['id']?.toString()];

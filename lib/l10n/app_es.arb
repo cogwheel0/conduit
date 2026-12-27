@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "No se pudo descartar esta grabación. Vuelve a intentarlo.",
   "recordingCaptureInterrupted": "Grabación interrumpida. El audio guardado puede estar incompleto.",
   "transcribeOnDeviceNeedsNewerIos": "Requiere iOS 26 o posterior",
+  "transcribeOnDeviceNeedsNewerAndroid": "Requiere Android 12 o posterior",
   "transcribeOnDeviceLanguageNotSupported": "No disponible para este idioma",
   "transcribeOnDeviceNotAvailable": "No disponible en este dispositivo",
   "transcribeOnDeviceSpeechRecognitionOff": "El reconocimiento de voz está desactivado para Conduit en Ajustes",
@@ -182,7 +183,6 @@
   "apiUnavailable": "Servicio de API no disponible",
   "unableToLoadImage": "No se puede cargar la imagen",
   "notAnImageFile": "No es un archivo de imagen: {fileName}",
-  "failedToLoadImage": "No se pudo cargar la imagen: {error}",
   "invalidDataUrl": "Formato de URL de datos inválido",
   "failedToDecodeImage": "No se pudo decodificar la imagen",
   "invalidImageFormat": "Formato de imagen inválido",
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "Entrada de voz no disponible",
   "failedToStartDictation": "Error al iniciar el dictado",
   "noteNotFound": "Nota no encontrada",
+  "noteNotOnDevice": "Esta nota aún no está en este dispositivo. Conéctate para abrirla.",
+  "madeItemCanvas": "Lienzo",
   "untitled": "Sin título",
   "today": "Hoy",
   "yesterday": "Ayer",
@@ -1178,6 +1171,9 @@
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",
+  "noteSaveFailed": "No se pudo guardar esta nota. Tu texto sigue aquí. Mantén la nota abierta e inténtalo de nuevo.",
+  "noteRefreshFailed": "No se pudo actualizar la nota.",
+  "noteFileRemoveFailed": "No se pudo quitar el archivo.",
   "playAudio": "Reproducir audio",
   "removeFile": "Eliminar archivo",
   "audioFileType": "Audio",
@@ -5853,7 +5849,7 @@
   "artifactSaveDeclined": "Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.",
   "artifactSaveFailed": "Un cambio no se guardó.",
   "artifactSaveTitle": "¿Permitir que «{title}» guarde cambios?",
-  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página.",
+  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. También puede leerlo un modelo cuando alguien usa la página en un chat. Tu respuesta vale hasta que cierres la página.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",

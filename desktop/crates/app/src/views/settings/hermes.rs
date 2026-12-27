@@ -38,7 +38,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::{self, Loaded};
 
-use super::controls::{buttons, value};
+use super::controls::{self, buttons, value};
 
 /// The `SettingsChoice` menu an MCP server's row menu sends.
 pub const MCP_MENU: &str = "hermes-mcp";
@@ -118,7 +118,7 @@ pub fn sections(
             )
             .into_any_element()
         } else {
-            note_row(l.loading_short(), cx)
+            controls::note_row(l.loading_short(), cx)
         };
         return vec![
             settings_section(SharedString::default(), None, vec![row], cx).into_any_element(),
@@ -277,17 +277,6 @@ fn capabilities_link(stores: &Stores, l: &L10n, window: &mut Window, cx: &mut Ap
         crate::desktop::show_main(cx);
     })
     .into_any_element()
-}
-
-fn note_row(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
-        .into_any_element()
 }
 
 fn switch_section(stores: &Stores, enabled: bool, l: &L10n, cx: &mut App) -> AnyElement {
@@ -493,7 +482,7 @@ fn status_section(
     let _ = window;
     let mut rows = vec![];
     match status {
-        None | Some(Loaded::Loading) => rows.push(note_row(l.loading_short(), cx)),
+        None | Some(Loaded::Loading) => rows.push(controls::note_row(l.loading_short(), cx)),
         Some(Loaded::Failed(_)) => rows.push(
             settings_row(None, l.desktop_server_status_failed(), None, refresh, cx)
                 .into_any_element(),

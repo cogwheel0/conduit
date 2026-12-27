@@ -219,10 +219,14 @@ void main() {
     }
   }
 
-  Future<String> begunWith(_By by) async {
+  Future<String> begunWith(
+    _By by, {
+    void Function(String chatId)? onSent,
+  }) async {
     final begun = await turns.send(
       SendTurn(model: models[by], text: 'Herons?', temporary: true),
     );
+    onSent?.call(begun.chatId);
     check((await endOf(begun.assistantMessageId).future).ok).isTrue();
     await turns.settled(begun.chatId);
     return begun.chatId;
@@ -407,7 +411,22 @@ void main() {
 
   test('a yes to the Send Now of one of two messages sends that one, and the '
       'other after its answer', () async {
-    final chatId = await begunWith(_By.direct);
+    // It has timed out in CI: says where it stood.
+    var step = 'the first answer';
+    var chat = '';
+    addTearDown(() {
+      final queue = turns.queueGet(chat);
+      final last = turns.openMessages(chat)?.lastOrNull;
+      printOnFailure(
+        'waited for $step; queue ${queue.phase.name}, '
+        '${queue.drafts.length} waiting, failed ${queue.admissionFailed} '
+        '${queue.refusalArgs}, held ${queue.held}; last answer ${last?.id} '
+        'streaming ${last?.isStreaming}, error ${last?.error?.content}, '
+        'ended ${ended[last?.id]?.isCompleted}',
+      );
+    });
+    final chatId = await begunWith(_By.direct, onSent: (id) => chat = id);
+    step = 'the held turn to be taken';
     await turns.send(
       SendTurn(
         model: models[_By.direct],
@@ -417,6 +436,7 @@ void main() {
     );
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails?'));
+    step = 'the list of models';
     final scope = turns.scopeOf(chatId)!;
     final account = (await scope.read(modelsProvider.future))
         .firstWhere((model) => model.id == models[_By.openWebUi]);
@@ -424,6 +444,7 @@ void main() {
     scope.read(selectedModelProvider.notifier).set(account);
     final before = owui.chats.completions.length;
     final chosen = turns.queueGet(chatId).drafts.last.id;
+    step = 'the refusal of Send Now';
     final refused = await turns.queueSendNow(
       QueueDraftRef(chatId: chatId, draftId: chosen),
     );
@@ -433,6 +454,7 @@ void main() {
 
     final moved = Completer<String>();
     remapWaits[chatId] = moved;
+    step = 'the yes to be taken';
     await turns.queueRetry(
       QueueRetry(
         id: chatId,
@@ -440,9 +462,13 @@ void main() {
         draftId: chosen,
       ),
     );
-    final next = await moved.future;
+    step = 'the chat to move';
+    final next = chat = await moved.future;
+    step = 'the queue to empty';
     await queueOf(next, (queue) => queue.drafts.isEmpty);
+    step = 'the second answer';
     await endOf(turns.openMessages(next)!.last.id).future;
+    step = 'the chat to settle';
     await turns.settled(next);
     check([
       for (final request in owui.chats.completions.skip(before))
@@ -894,6 +920,37 @@ void main() {
     check(_wordsOf(owui.chats.completions.last['messages']))
         .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
     await calls.end();
+  });
+
+  test('a comparison is offered the server\'s own models, and refused by the '
+      'name of any other', () async {
+    final listed = (await ModelsService(runtime.container).list()).models;
+    check([
+      for (final model in listed)
+        if (model.comparable) model.id,
+    ]).deepEquals([models[_By.openWebUi]!]);
+
+    final own = models[_By.openWebUi]!;
+    for (final others in [
+      [models[_By.direct]!],
+      [models[_By.apple]!, 'hermes:agent:gone'],
+      ['sloe-model'],
+    ]) {
+      final before = asked();
+      for (final compared in [
+        [own, ...others],
+        [...others, own],
+      ]) {
+        await check(
+          turns.send(SendTurn(text: 'Which rope?', compareModels: compared)),
+        ).throws<RpcError>(
+          (it) => it.has((e) => e.args, 'args')
+            ..['reason'].equals('modelUnavailable')
+            ..['models'].equals(jsonEncode(others)),
+        );
+      }
+      check(asked()).deepEquals(before);
+    }
   });
 }
 

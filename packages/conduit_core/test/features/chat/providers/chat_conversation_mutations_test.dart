@@ -2032,7 +2032,7 @@ void main() {
 
       final all = markAllConversationsRead(container);
       await before.markAllArrived.future;
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
       check(container.read(apiServiceProvider)).identicalTo(after);
       final unread = markConversationUnread(
         container,
@@ -2074,7 +2074,7 @@ void main() {
         _openWebUiScoped('dated'),
       );
       await pumpEventQueue();
-      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed', account: null);
       check(container.read(apiServiceProvider)).identicalTo(after);
       check(before.isDisposed).isTrue();
 

@@ -301,6 +301,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         embeds: None,
         changed_files: None,
         made_artifacts: None,
+        made_items: None,
         hermes_error: None,
         group: None,
     }
@@ -319,9 +320,10 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
-            false
-        }
+        MessageBlockKind::Sources
+        | MessageBlockKind::FollowUps
+        | MessageBlockKind::MadeItems
+        | MessageBlockKind::Unknown => false,
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -341,7 +343,12 @@ pub fn shows(block: &MessageBlockDto) -> bool {
 pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
     blocks
         .iter()
-        .filter(|b| b.kind != MessageBlockKind::Unknown)
+        .filter(|b| {
+            !matches!(
+                b.kind,
+                MessageBlockKind::MadeItems | MessageBlockKind::Unknown
+            )
+        })
         .cloned()
         .collect()
 }
@@ -4516,6 +4523,7 @@ mod tests {
             server_rows: vec![],
             answer_parts: None,
             regenerate_from: None,
+            time_line_ms: None,
             server_written: None,
             hidden: false,
         }

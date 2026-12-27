@@ -28,6 +28,7 @@ import 'support/fake_librechat_chat.dart';
 final class _Sends implements HttpClientAdapter {
   final _server = IOHttpClientAdapter();
   Future<ResponseBody> Function(Future<ResponseBody> Function() send)? onSend;
+  bool away = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -35,6 +36,7 @@ final class _Sends implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) {
+    if (away) throw const SocketException('no route');
     Future<ResponseBody> send() =>
         _server.fetch(options, requestStream, cancelFuture);
     return options.path.startsWith('/api/agents/chat/')
@@ -166,12 +168,25 @@ void main() {
           service.duplicate(const ChatRef(id: 'conv-ridge')),
           throwsA(
             isA<RpcError>().having(
-              (e) => (e.args['detail'], e.debugMessage),
+              (e) => (e.code, e.args['detail'], e.debugMessage),
               'what it says',
               (
+                ConduitErrorCodes.serverError,
                 'No entry for [REDACTED].',
                 'the chat could not be duplicated: No entry for [REDACTED].',
               ),
+            ),
+          ),
+        );
+        // One that never got there is told as that.
+        adapter.away = true;
+        await expectLater(
+          service.duplicate(const ChatRef(id: 'conv-ridge')),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.connectionFailed,
             ),
           ),
         );

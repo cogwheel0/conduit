@@ -52,6 +52,7 @@ pub const ANSWER_CHARS: usize = 32 * 1024;
 pub(crate) fn model(id: &str, name: &str, pinned: bool) -> ModelSummary {
     ModelSummary {
         from_device: false,
+        comparable: false,
         id: id.into(),
         name: name.into(),
         description: None,
@@ -178,6 +179,7 @@ fn chat_value() -> Value {
                 server_written: None,
                 answer_parts: None,
                 regenerate_from: None,
+                time_line_ms: None,
                 hidden: false,
             }
         })

@@ -34,6 +34,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
 mod knowledge;
@@ -740,7 +741,7 @@ impl FolderSettingsSheet {
             })
             .collect();
         if rows.is_empty() {
-            rows.push(note(l10n.folder_project_no_models(), cx));
+            rows.push(controls::note_row(l10n.folder_project_no_models(), cx));
         }
         let left: Vec<_> = settings
             .model_choices
@@ -849,7 +850,7 @@ impl FolderSettingsSheet {
             })
             .collect();
         if rows.is_empty() {
-            rows.push(note(l10n.folder_project_no_knowledge(), cx));
+            rows.push(controls::note_row(l10n.folder_project_no_knowledge(), cx));
         }
         let open = self.picker.as_ref().map(|(picker, _)| picker.clone());
         let add = Button::new(
@@ -918,18 +919,6 @@ fn add_menu_button(
         .into_any_element()
 }
 
-/// A row that says why a list is empty.
-fn note(text: String, cx: &App) -> AnyElement {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .py(px(10.))
-        .text_size(px(t.metrics.control))
-        .text_color(t.roles.text_subtle)
-        .child(text)
-        .into_any_element()
-}
-
 /// An icon choice's name, as mobile's folder sheet calls it.
 fn icon_label(alias: &str, l10n: &L10n) -> String {
     match alias {
@@ -960,7 +949,7 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
         Some("unavailable") => l10n.folder_project_gone(),
         _ if e.code.as_str() == "resource.conflict" => l10n.desktop_folder_name_taken_message(),
         _ if e.code.as_str() == "resource.notFound" => l10n.folder_project_gone(),
-        _ => l10n.error_message(),
+        _ => crate::views::words::failed_or_not_reached(e, l10n.error_message(), l10n),
     }
 }
 
@@ -1145,7 +1134,7 @@ impl Render for FolderSettingsSheet {
             body.push(self.models_section(&settings, &l10n, window, cx));
             body.push(self.knowledge_section(&l10n, cx));
         } else {
-            body.push(note(l10n.folder_project_read_only(), cx));
+            body.push(controls::note_row(l10n.folder_project_read_only(), cx));
         }
         body.extend(self.overview_sections(&l10n, cx));
         if let Some(failure) = &self.failure {
@@ -1175,6 +1164,20 @@ impl Render for FolderSettingsSheet {
 mod tests {
     use super::*;
     use crate::views::sheet::bench::bench;
+
+    /// A save the server never took says so; one it refused does not blame
+    /// the connection.
+    #[test]
+    fn a_save_says_whether_the_server_was_reached() {
+        let l10n = L10n::new("en");
+        let said = |code: &str| failure_text(&conduit_daemon::protocol::error(code, "x"), &l10n);
+        assert_eq!(
+            said("net.connectionFailed"),
+            l10n.desktop_couldnt_reach_server()
+        );
+        assert_eq!(said("net.serverError"), l10n.error_message());
+        assert_eq!(said("resource.notFound"), l10n.folder_project_gone());
+    }
 
     /// A save is out but the fields are back as they were (A, then B, Save,
     /// then A again): the sheet looks clean, yet it is busy. Quit beeps; it

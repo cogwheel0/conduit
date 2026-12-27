@@ -155,6 +155,7 @@
   "recordingDiscardFailed": "Не удалось удалить эту запись. Повторите попытку.",
   "recordingCaptureInterrupted": "Запись прервана. Сохранённое аудио может быть неполным.",
   "transcribeOnDeviceNeedsNewerIos": "Требуется iOS 26 или новее",
+  "transcribeOnDeviceNeedsNewerAndroid": "Требуется Android 12 или новее",
   "transcribeOnDeviceLanguageNotSupported": "Недоступно для этого языка",
   "transcribeOnDeviceNotAvailable": "Недоступно на этом устройстве",
   "transcribeOnDeviceSpeechRecognitionOff": "Распознавание речи для Conduit отключено в Настройках",
@@ -188,7 +189,6 @@
   "apiUnavailable": "Служба API недоступна",
   "unableToLoadImage": "Не удалось загрузить изображение",
   "notAnImageFile": "Не является файлом изображения: {fileName}",
-  "failedToLoadImage": "Не удалось загрузить изображение: {error}",
   "invalidDataUrl": "Неверный формат data URL",
   "failedToDecodeImage": "Не удалось декодировать изображение",
   "invalidImageFormat": "Неверный формат изображения",
@@ -868,15 +868,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -959,6 +950,8 @@
   "voiceInputUnavailable": "Голосовой ввод недоступен",
   "failedToStartDictation": "Не удалось начать диктовку",
   "noteNotFound": "Заметка не найдена",
+  "noteNotOnDevice": "Этой заметки ещё нет на этом устройстве. Подключитесь, чтобы открыть её.",
+  "madeItemCanvas": "Холст",
   "untitled": "Без названия",
   "today": "Сегодня",
   "yesterday": "Вчера",
@@ -1183,6 +1176,9 @@
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
+  "noteSaveFailed": "Не удалось сохранить заметку. Ваш текст всё ещё здесь. Не закрывайте заметку и повторите попытку.",
+  "noteRefreshFailed": "Не удалось обновить заметку.",
+  "noteFileRemoveFailed": "Не удалось убрать файл.",
   "playAudio": "Воспроизвести аудио",
   "removeFile": "Удалить файл",
   "audioFileType": "Аудио",
@@ -5890,7 +5886,7 @@
   "artifactSaveDeclined": "Изменения не сохраняются, как вы выбрали. Чтобы разрешить это, закройте страницу и откройте её снова.",
   "artifactSaveFailed": "Одно из изменений не сохранено.",
   "artifactSaveTitle": "Разрешить странице «{title}» сохранять изменения?",
-  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу.",
+  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Это сможет прочитать и модель, если кто-то использует страницу в чате. Ваш ответ действует, пока вы не закроете страницу.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
   "answerErrorCutOff": "Ответ прервался, не закончившись. Повторите попытку.",

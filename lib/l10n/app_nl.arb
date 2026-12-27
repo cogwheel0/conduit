@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Deze opname kon niet worden verwijderd. Probeer het opnieuw.",
   "recordingCaptureInterrupted": "Opname onderbroken. De opgeslagen audio is mogelijk onvolledig.",
   "transcribeOnDeviceNeedsNewerIos": "Vereist iOS 26 of nieuwer",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vereist Android 12 of nieuwer",
   "transcribeOnDeviceLanguageNotSupported": "Niet beschikbaar voor deze taal",
   "transcribeOnDeviceNotAvailable": "Niet beschikbaar op dit apparaat",
   "transcribeOnDeviceSpeechRecognitionOff": "Spraakherkenning staat uit voor Conduit in Instellingen",
@@ -182,7 +183,6 @@
   "apiUnavailable": "API-service niet beschikbaar",
   "unableToLoadImage": "Kan afbeelding niet laden",
   "notAnImageFile": "Geen afbeeldingsbestand: {fileName}",
-  "failedToLoadImage": "Kan afbeelding niet laden: {error}",
   "invalidDataUrl": "Ongeldig data-URL-formaat",
   "failedToDecodeImage": "Kan afbeelding niet decoderen",
   "invalidImageFormat": "Ongeldig afbeeldingsformaat",
@@ -862,15 +862,6 @@
       }
     }
   },
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "@ttsVoicesForLanguage": {
     "description": "Section header for voices matching the app language",
     "placeholders": {
@@ -953,6 +944,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",
@@ -1177,6 +1170,9 @@
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
+  "noteSaveFailed": "Kan deze notitie niet opslaan. Je tekst staat hier nog. Houd de notitie open en probeer het opnieuw.",
+  "noteRefreshFailed": "Kan de notitie niet vernieuwen.",
+  "noteFileRemoveFailed": "Kan het bestand niet verwijderen.",
   "playAudio": "Audio afspelen",
   "removeFile": "Bestand verwijderen",
   "audioFileType": "Audio",
@@ -5852,7 +5848,7 @@
   "artifactSaveDeclined": "Wijzigingen worden niet opgeslagen, zoals je hebt gekozen. Sluit deze pagina en open die opnieuw om het toe te staan.",
   "artifactSaveFailed": "Een wijziging is niet opgeslagen.",
   "artifactSaveTitle": "Mag ‘{title}’ wijzigingen opslaan?",
-  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit.",
+  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Ook een model kan het lezen, als iemand de pagina in een chat gebruikt. Je antwoord geldt tot je de pagina sluit.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
   "answerErrorCutOff": "Het antwoord stopte voordat het af was. Probeer het opnieuw.",

@@ -902,6 +902,11 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     'serverWritten': ?serverWrittenKindOf(role, meta)?.name,
     'serverWrittenChats': ?serverWrittenChatsOf(role, meta),
     'serverWrittenProcesses': ?serverWrittenProcessesOf(role, meta),
+    if (_storedTime(msgData['timestamp']) == null) 'timeUnknown': true,
+    if (meta is Map)
+      'answerEndedAt': ?_storedTime(
+        meta['response_ended_at'],
+      )?.toIso8601String(),
   };
 }
 
@@ -1055,8 +1060,10 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
   return chain;
 }
 
-DateTime _parseTimestamp(dynamic timestamp) {
-  if (timestamp == null) return DateTime.now();
+DateTime _parseTimestamp(dynamic timestamp) =>
+    _storedTime(timestamp) ?? DateTime.now();
+
+DateTime? _storedTime(dynamic timestamp) {
   if (timestamp is int) {
     final ts = timestamp > 1000000000000 ? timestamp : timestamp * 1000;
     return DateTime.fromMillisecondsSinceEpoch(ts);
@@ -1067,7 +1074,7 @@ DateTime _parseTimestamp(dynamic timestamp) {
       final ts = parsedInt > 1000000000000 ? parsedInt : parsedInt * 1000;
       return DateTime.fromMillisecondsSinceEpoch(ts);
     }
-    return DateTime.tryParse(timestamp) ?? DateTime.now();
+    return DateTime.tryParse(timestamp);
   }
   if (timestamp is double) {
     final ts = timestamp > 1000000000000
@@ -1075,7 +1082,7 @@ DateTime _parseTimestamp(dynamic timestamp) {
         : (timestamp * 1000).round();
     return DateTime.fromMillisecondsSinceEpoch(ts);
   }
-  return DateTime.now();
+  return null;
 }
 
 DateTime? _parseOptionalTimestamp(dynamic timestamp) {

@@ -105,7 +105,10 @@ enum MediaItem {
 /// a PDF as its card. In a sentence they stay inline ([`ImagePlugin`],
 /// `pdf_card::PdfLinkPlugin`'s chip): an inline element can't take a line
 /// of its own.
-pub struct MediaBlockPlugin;
+pub struct MediaBlockPlugin {
+    /// As [`super::pdf_card::PdfLinkPlugin::server`].
+    pub server: bool,
+}
 
 /// The paragraph's pictures and PDF links, when that is all it holds.
 fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
@@ -169,13 +172,16 @@ impl MarkdownPlugin for MediaBlockPlugin {
             .iter()
             .map(|item| match item {
                 MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
-                MediaItem::Pdf { url, label } => super::pdf_card::pdf_card(url, label, window, cx)
-                    .unwrap_or_else(|| {
-                        div()
-                            .text_color(t.roles.text_subtle)
-                            .child(SharedString::from(label.clone()))
-                            .into_any_element()
-                    }),
+                MediaItem::Pdf { url, label } => {
+                    super::pdf_card::pdf_card(url, label, self.server, window, cx).unwrap_or_else(
+                        || {
+                            div()
+                                .text_color(t.roles.text_subtle)
+                                .child(SharedString::from(label.clone()))
+                                .into_any_element()
+                        },
+                    )
+                }
             })
             .collect();
         // Each at its own width (a picture's frame hugs it), not stretched.
@@ -207,10 +213,10 @@ pub enum ImageAction {
     Open(String),
     Copy(String),
     Save(String),
-    /// A PDF card's Open: an address in the browser, or a server file
-    /// (`server id`, `file id`, name) in its app.
+    /// A PDF card's Open: an address in the browser, or a link in
+    /// Open WebUI's words.
     OpenUrl(String),
-    OpenFile(String, String, String),
+    OpenLinked(String),
 }
 
 thread_local! {
@@ -257,18 +263,7 @@ pub fn register(cx: &mut App) {
             }
         }
         ImageAction::OpenUrl(url) => super::markdown::open_web_link(url, cx),
-        ImageAction::OpenFile(server_id, file_id, name) => {
-            crate::stores::files::open_attachment(
-                crate::stores::files::FileRef {
-                    server_id: server_id.clone(),
-                    file_id: file_id.clone(),
-                },
-                name,
-                crate::stores::files::OpenWith::DefaultApp,
-                cx,
-            )
-            .detach();
-        }
+        ImageAction::OpenLinked(url) => crate::views::channels::link::clicked(url, true, cx),
     });
 }
 
