@@ -14,11 +14,8 @@ class NewChatFolderChoice extends Notifier<String?> {
       _ids = null;
     });
     if (!PreferencesStore.isReady) {
-      unawaited(
-        PreferencesStore.ensureInitialized().then((_) {
-          if (ref.mounted) ref.invalidateSelf();
-        }, onError: (Object _) {}),
-      );
+      // The settings open the store, and change once it is.
+      ref.watch(appSettingsProvider);
       return null;
     }
     final chosen = PreferencesStore.getString(
