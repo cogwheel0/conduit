@@ -21213,6 +21213,125 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `embeds.htmlFile`: a file's [text], with the name and type its
+/// holder gives it. The text is untrusted.
+public struct HtmlFileQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "HtmlFileQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var name: String
+  public var contentType: String
+  public var text: String
+  /// Whether the page itself is wanted. A UI that draws its own asks only what
+  /// there is to say of it, [HtmlFileDocument.tooLong] and
+  /// [HtmlFileDocument.missesParts]: a long one, escaped, can be more than a
+  /// socket takes in one message.
+  public var withPage: Bool
+
+  public init(
+    name: String,
+    contentType: String = "",
+    text: String,
+    withPage: Bool = true
+  ) {
+    self.name = name
+    self.contentType = contentType
+    self.text = text
+    self.withPage = withPage
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case contentType
+    case text
+    case withPage
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType) ?? ""
+    self.text = try container.decode(String.self, forKey: .text)
+    self.withPage = try container.decodeIfPresent(Bool.self, forKey: .withPage) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.contentType, forKey: .contentType)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.withPage, forKey: .withPage)
+  }
+}
+
+/// Reply to `embeds.htmlFile`: the file as a page that loads nothing. Without
+/// [html] there is its source alone.
+public struct HtmlFileDocument: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "HtmlFileDocument(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// The page, to load as a string. Null for a file that is no HTML, or one
+  /// that is [tooLong], or when it wasn't wanted.
+  public var html: String?
+  /// The address to load [html] at.
+  public var baseUrl: String
+  /// Run this in every frame, before the page's own scripts.
+  public var frameScripts: String
+  /// WebKit content rules (a rule list's JSON) that hold the page to no host:
+  /// set them before the page loads, and load none where they can't be set.
+  public var contentRules: String
+  /// An HTML file too long to be drawn: say so above its source.
+  public var tooLong: Bool
+  /// It would load something it doesn't hold itself: say that parts of it may
+  /// be missing.
+  public var missesParts: Bool
+
+  public init(
+    html: String? = nil,
+    baseUrl: String = "",
+    frameScripts: String = "",
+    contentRules: String = "",
+    tooLong: Bool = false,
+    missesParts: Bool = false
+  ) {
+    self.html = html
+    self.baseUrl = baseUrl
+    self.frameScripts = frameScripts
+    self.contentRules = contentRules
+    self.tooLong = tooLong
+    self.missesParts = missesParts
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case html
+    case baseUrl
+    case frameScripts
+    case contentRules
+    case tooLong
+    case missesParts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.html = try container.decodeIfPresent(String.self, forKey: .html)
+    self.baseUrl = try container.decodeIfPresent(String.self, forKey: .baseUrl) ?? ""
+    self.frameScripts = try container.decodeIfPresent(String.self, forKey: .frameScripts) ?? ""
+    self.contentRules = try container.decodeIfPresent(String.self, forKey: .contentRules) ?? ""
+    self.tooLong = try container.decodeIfPresent(Bool.self, forKey: .tooLong) ?? false
+    self.missesParts = try container.decodeIfPresent(Bool.self, forKey: .missesParts) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.html, forKey: .html)
+    try container.encode(self.baseUrl, forKey: .baseUrl)
+    try container.encode(self.frameScripts, forKey: .frameScripts)
+    try container.encode(self.contentRules, forKey: .contentRules)
+    try container.encode(self.tooLong, forKey: .tooLong)
+    try container.encode(self.missesParts, forKey: .missesParts)
+  }
+}
+
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
 public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
   public var artifact: MadeArtifactDto
@@ -54497,6 +54616,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.EmbedDocument
   }
 
+  /// A file's text as a page: HTML a model wrote, say.
+  ///
+  /// `embeds.htmlFile`: HtmlFileQuery -> HtmlFileDocument.
+  public enum EmbedsHtmlFile: ConduitMethod {
+    public static let name = "embeds.htmlFile"
+    public typealias Params = ConduitProtocol.HtmlFileQuery
+    public typealias Result = ConduitProtocol.HtmlFileDocument
+  }
+
   /// `embeds.artifact`: ArtifactDocumentQuery -> ArtifactDocument.
   public enum EmbedsArtifact: ConduitMethod {
     public static let name = "embeds.artifact"
@@ -57234,6 +57362,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
   MethodSpec(name: "mcpApps.close", params: "McpAppRef", result: "OkResult"),
   MethodSpec(name: "embeds.document", params: "EmbedDocumentQuery", result: "EmbedDocument"),
+  MethodSpec(name: "embeds.htmlFile", params: "HtmlFileQuery", result: "HtmlFileDocument"),
   MethodSpec(name: "embeds.artifact", params: "ArtifactDocumentQuery", result: "ArtifactDocument"),
   MethodSpec(name: "embeds.artifactMessage", params: "ArtifactPageMessage", result: "ArtifactPageAnswer"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
@@ -58760,6 +58889,8 @@ public enum Conformance {
     "HermesWork",
     "HermesWorkChat",
     "HermesWorkWatch",
+    "HtmlFileDocument",
+    "HtmlFileQuery",
     "IntentAnswer",
     "IntentAsk",
     "IntentChat",
@@ -59644,6 +59775,8 @@ public enum Conformance {
     case "HermesWork": return try json.roundTrip(HermesWork.self)
     case "HermesWorkChat": return try json.roundTrip(HermesWorkChat.self)
     case "HermesWorkWatch": return try json.roundTrip(HermesWorkWatch.self)
+    case "HtmlFileDocument": return try json.roundTrip(HtmlFileDocument.self)
+    case "HtmlFileQuery": return try json.roundTrip(HtmlFileQuery.self)
     case "IntentAnswer": return try json.roundTrip(IntentAnswer.self)
     case "IntentAsk": return try json.roundTrip(IntentAsk.self)
     case "IntentChat": return try json.roundTrip(IntentChat.self)
@@ -60541,6 +60674,8 @@ let wireEntries: [UInt64] = [
   0x8765ce08238c, // dto HermesWork
   0x8be205386138, // dto HermesWorkChat
   0xe857cfa4a53c, // dto HermesWorkWatch
+  0xa3410389cb25, // dto HtmlFileDocument
+  0x10b337688415, // dto HtmlFileQuery
   0x9ae3a5bbd094, // dto IntentAnswer
   0x1275601b86cf, // dto IntentAsk
   0x9a4ff4d687c3, // dto IntentChat
@@ -61346,6 +61481,7 @@ let wireEntries: [UInt64] = [
   0x392cf0d80c18, // method embeds.artifact
   0x6b55f6df3e70, // method embeds.artifactMessage
   0xc7f68b3b8907, // method embeds.document
+  0x4e244ef1fc23, // method embeds.htmlFile
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
@@ -62017,6 +62153,7 @@ let wireEntries: [UInt64] = [
   0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
   0x5ada004680ae, // name ConduitMethods.embedsArtifactMessage
   0xdcef53795d97, // name ConduitMethods.embedsDocument
+  0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
   0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
   0x117b5e850531, // name ConduitMethods.eventsSubscribe
   0x0f9ffe22f422, // name ConduitMethods.filesList
