@@ -413,7 +413,6 @@ void main() {
 
     check(document).contains('height: 360.0px');
     check(document).contains('const fillAvailableHeight = false;');
-    check(document).contains(r'frame.style.height = `${clamped}px`;');
   });
 
   // Asked about as it will be loaded, not as it is written.

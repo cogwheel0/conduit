@@ -362,11 +362,19 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
     }
 }
 
-/// An embed's reported height is kept in these bounds (the phone's
-/// `kWebEmbedMinHeight`/`kWebEmbedMaxHeight`), and starts at the default.
-pub const EMBED_MIN_HEIGHT: f32 = 48.;
-pub const EMBED_MAX_HEIGHT: f32 = 900.;
+/// An embed's height until its page says one.
 pub const EMBED_DEFAULT_HEIGHT: f32 = 360.;
+
+/// How high a page is shown that says it is `height` high: the core's
+/// `webEmbedShownHeight`. One a little over the limit is shown whole.
+pub fn shown_height(height: f32) -> f32 {
+    const MAX: f32 = 900.;
+    if height > MAX * 1.25 {
+        MAX
+    } else {
+        height.max(48.)
+    }
+}
 
 /// A string as a JavaScript literal that cannot close a `<script>` or start
 /// markup inside one (the core's `jsonForInlineScript`).
@@ -1137,6 +1145,16 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_is_as_high_as_the_core_shows_it() {
+        for case in crate::shared_cases::cases("web_embed/shown_height.json") {
+            let f = case.take(&["height", "shown"]);
+            let number = |key: &str| f[key].as_f64().unwrap() as f32;
+            let shown = super::shown_height(number("height"));
+            assert_eq!(shown, number("shown"), "{}", case.name);
+        }
+    }
+
     /// Open in Browser's pages: a folder only this user can read, a file
     /// made afresh (never written through one already there), and at the
     /// next launch only that app's own pages from earlier runs cleared.

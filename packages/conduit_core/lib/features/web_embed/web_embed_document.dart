@@ -13,6 +13,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'html_tags.dart' show leadingDoctype;
 import 'page_scripts.dart';
@@ -27,10 +28,20 @@ const double kWebEmbedDefaultHeight = 360.0;
 /// The loading and fallback card's height.
 const double kWebEmbedFallbackHeight = 160.0;
 
-/// Reported heights are clamped into [kWebEmbedMinHeight],
-/// [kWebEmbedMaxHeight].
+/// The least height of an embed.
 const double kWebEmbedMinHeight = 48.0;
+
+/// The height a page is cut to that is higher than [kWebEmbedWholeHeight].
 const double kWebEmbedMaxHeight = 900.0;
+
+/// Up to this a page is shown whole: what a cut hides, which only scrolling
+/// inside the page brings up, is worth it then.
+const double kWebEmbedWholeHeight = kWebEmbedMaxHeight * 1.25;
+
+/// How high a page is shown that says it is [height] high.
+double webEmbedShownHeight(double height) => height > kWebEmbedWholeHeight
+    ? kWebEmbedMaxHeight
+    : math.max(height, kWebEmbedMinHeight);
 
 // ---------------------------------------------------------------------------
 // Sources.
@@ -546,6 +557,7 @@ $policyMeta    <style>
       (() => {
         const minHeight = $kWebEmbedMinHeight;
         const maxHeight = $kWebEmbedMaxHeight;
+        const wholeHeight = $kWebEmbedWholeHeight;
         const fillAvailableHeight = $fillAvailableHeight;
         window.addEventListener('message', (event) => {
           const data = event.data || {};
@@ -559,8 +571,9 @@ $policyMeta    <style>
 
           if (fillAvailableHeight) return;
 
-          const clamped = Math.min(Math.max(height, minHeight), maxHeight);
-          frame.style.height = `\${clamped}px`;
+          const shown = height > wholeHeight
+            ? maxHeight : Math.max(height, minHeight);
+          frame.style.height = `\${shown}px`;
           window.flutter_inappwebview?.callHandler?.('$kWebEmbedHeightHandler');
         });
       })();

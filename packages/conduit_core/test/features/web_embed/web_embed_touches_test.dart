@@ -68,6 +68,8 @@ page.document.elements = [
   new E([0, 0, 50, 60], {touchAction: 'none'}),
   new E([60, 0, 50, 60], {touchAction: 'pan-y pinch-zoom'}),
   new E([0, 90, 300, 5], {overflowY: 'auto'}, {clientHeight: 5, scrollHeight: 5}),
+  // By a line only.
+  new E([0, 400, 300, 50], {overflowY: 'auto'}, {clientHeight: 50, scrollHeight: 72}),
   table, drawing, slideshow,
 ];
 for (const element of [drawing, slideshow]) {

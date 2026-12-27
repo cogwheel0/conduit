@@ -11,8 +11,8 @@ const int kWebEmbedMaxTouchParts = 64;
 
 /// A part of a page, in the page's pixels from its top left corner.
 ///
-/// It [holds] every drag, as a map or a drawing does, or scrolls by itself and
-/// has more to show further [up] or [down].
+/// It [holds] every drag, as a map or a drawing does, or scrolls by itself, by
+/// more than a line or two, and has more to show further [up] or [down].
 typedef WebEmbedTouchPart = ({
   double left,
   double top,
@@ -104,8 +104,9 @@ const String webEmbedTouchesScript =
       }
     };
 
-    const use = (top, shown, whole) =>
-      (top > 1 ? 1 : 0) + (top + shown < whole - 1 ? 2 : 0);
+    // One that moves by a line or two at most would only swallow a swipe.
+    const use = (top, shown, whole) => whole - shown < 48 ? 0
+      : (top > 1 ? 1 : 0) + (top + shown < whole - 1 ? 2 : 0);
     const parts = () => {
       const view = window.parent === window && window.visualViewport;
       // Zoomed in, the page moves in its frame.

@@ -30,8 +30,6 @@ part 'web_content_embed_cards.dart';
 
 const _embedDefaultHeight = kWebEmbedDefaultHeight;
 const _embedFallbackHeight = kWebEmbedFallbackHeight;
-const _embedMinHeight = kWebEmbedMinHeight;
-const _embedMaxHeight = kWebEmbedMaxHeight;
 
 class WebContentEmbed extends StatefulWidget {
   const WebContentEmbed({
@@ -1021,12 +1019,12 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           measuredHeight <= 0) {
         return;
       }
-      final clampedHeight = widget.fillAvailableHeight
+      final shownHeight = widget.fillAvailableHeight
           ? _height
-          : measuredHeight.clamp(_embedMinHeight, _embedMaxHeight).toDouble();
-      if (clampedHeight == _height && !_isLoading) return;
+          : webEmbedShownHeight(measuredHeight);
+      if (shownHeight == _height && !_isLoading) return;
       setState(() {
-        _height = clampedHeight;
+        _height = shownHeight;
         _isLoading = false;
       });
     } catch (_) {}
@@ -1377,9 +1375,6 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     return launchExternalLink(normalizedUrl, scope: 'embeds/navigation');
   }
 }
-
-/// Why embedded content did not load: what the web view said, the status
-/// the server answered with, or neither.
 
 class _EmbedDeferredCard extends StatelessWidget {
   const _EmbedDeferredCard({
