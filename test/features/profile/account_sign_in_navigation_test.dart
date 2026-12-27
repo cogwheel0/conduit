@@ -10,6 +10,10 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/conduit_core.dart'
+    show InMemoryKeyValueStore, InMemorySecureKeyValueStore;
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -70,6 +74,7 @@ void main() {
   late ServerConfig? active;
   late AuthNavigationState auth;
   late GoRouter router;
+  late ProviderContainer app;
 
   /// Shows a profile whose actions leave [next] active and signed out, after
   /// stopping a reply first when [replyInProgress].
@@ -78,6 +83,7 @@ void main() {
     required ServerConfig? next,
     bool replyInProgress = false,
     void Function()? restoring,
+    bool libreChat = false,
     String from = Routes.profile,
     ServerConfig inUse = _home,
     OpenWebUiAccountChangeResult restored = OpenWebUiAccountChangeResult.done,
@@ -104,12 +110,23 @@ void main() {
       overrides: [
         activeServerProvider.overrideWith((ref) async => active),
         openWebUiAccountsControllerProvider.overrideWithValue(accounts),
+        if (libreChat) ...[
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore(),
+          ),
+          accountChangeReplyGuardProvider.overrideWithValue(() => false),
+          accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        ],
         optimizedStorageServiceProvider.overrideWithValue(
           SavedAccounts([_home.id, _work.id]),
         ),
       ],
     );
     addTearDown(container.dispose);
+    app = container;
     await container.read(activeServerProvider.future);
     T read<T>(ProviderListenable<T> provider) {
       final seen = <ProviderListenable<Object?>, Object?>{
@@ -188,6 +205,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  bool sidebarClosed() => app.read(sidebarOverlayDismissRequestProvider) > 0;
+
   String location() => router.routerDelegate.currentConfiguration.uri.path;
 
   testWidgets('switching to an account that needs sign-in opens it', (
@@ -249,7 +268,74 @@ void main() {
       await tester.pumpAndSettle();
 
       check(location()).equals(Routes.chat);
+      check(sidebarClosed()).isTrue();
     });
+
+    testWidgets('a switch the router followed itself closes the sidebar over '
+        'the chat', (tester) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () {
+          active = _work;
+          router.go(Routes.chat);
+        },
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      check(location()).equals(Routes.chat);
+      check(sidebarClosed()).isTrue();
+    });
+
+    testWidgets('a switch leaves the same page opened for something else as '
+        'it is', (tester) async {
+      await pumpProfile(
+        tester,
+        next: _work,
+        from: Routes.accounts,
+        restoring: () {
+          active = _work;
+          router.go('${Routes.accounts}?tap=2');
+        },
+      );
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+
+      check(location()).equals(Routes.accounts);
+      check(sidebarClosed()).isFalse();
+    });
+
+    for (final over in [false, true]) {
+      testWidgets('a switch back from LibreChat '
+          '${over ? 'leaves a page opened meanwhile' : 'opens chat'}', (
+        tester,
+      ) async {
+        PreferencesStore.debugOverride(InMemoryKeyValueStore());
+        addTearDown(PreferencesStore.debugReset);
+        await pumpProfile(
+          tester,
+          next: _work,
+          from: Routes.accounts,
+          libreChat: true,
+          restoring: () {
+            active = _work;
+            if (over) unawaited(router.push(Routes.about));
+          },
+        );
+
+        await tester.tap(find.text('switch'));
+        await tester.pumpAndSettle();
+
+        over
+            ? expect(find.text('about'), findsOneWidget)
+            : check(location()).equals(Routes.chat);
+        check(sidebarClosed()).equals(!over);
+      });
+    }
 
     testWidgets('a switch leaves a page opened meanwhile, over Accounts too, '
         'as it is', (tester) async {

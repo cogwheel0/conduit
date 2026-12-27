@@ -33,6 +33,8 @@ import '../../../core/utils/account_display.dart';
 import '../../auth/views/server_connection_page.dart'
     show ServerConnectionHandoff;
 import '../../hermes/widgets/hermes_connection_switcher.dart';
+import '../../navigation/providers/sidebar_providers.dart'
+    show sidebarOverlayDismissRequestProvider;
 import 'account_sheet.dart';
 
 export '../../../core/utils/account_display.dart';
@@ -125,15 +127,20 @@ Future<void> signOutOfAllAccounts(BuildContext context, WidgetRef ref) async {
 }
 
 /// Opens chat for the account that took over, from the page at [from] the
-/// change began on. A page opened since, as by a tapped notification, stays.
+/// change began on, with no sidebar over it. A page opened since, as by a
+/// tapped notification, stays.
 ///
 /// Routing alone does not: it leaves Accounts only when it sees the account
 /// loading, and a quick change is over before it looks.
-void _openChatFrom(GoRouter router, String from) {
-  final now = router.state.matchedLocation;
+void _openChatFrom(ProviderContainer container, GoRouter router, Uri from) {
+  final page = router.state.matchedLocation;
   // The router goes to choosing a backend when it finds no account while the
   // one picked is restored.
-  if (now == from || now == Routes.backendChooser) router.go(Routes.chat);
+  final stays = router.state.uri == from || page == Routes.backendChooser;
+  // It may have found the way itself.
+  if (!stays && page != Routes.chat && page != Routes.splash) return;
+  container.read(sidebarOverlayDismissRequestProvider.notifier).request();
+  if (stays) router.go(Routes.chat);
 }
 
 /// Makes [accountId] the active account, asking first when that would stop
@@ -147,7 +154,8 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
   final l10n = AppLocalizations.of(context)!;
   // The page this began on may not outlast the switch.
   final router = GoRouter.of(context);
-  final from = router.state.matchedLocation;
+  final from = router.state.uri;
+  final container = ProviderScope.containerOf(context, listen: false);
   if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     // Open WebUI takes the Chats tab back from LibreChat; routing opens the
     // account's sign-in when its saved session is gone. Chat is opened
@@ -163,12 +171,11 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
         stillFrom: stillFrom,
       ),
     );
-    if (used) router.go(Routes.chat);
+    if (used) _openChatFrom(container, router, from);
     // The account was not in use while LibreChat was.
     return used ? OpenWebUiAccountChangeResult.done : null;
   }
   final switcher = ref.read(primaryAccountSwitcherProvider);
-  final container = ProviderScope.containerOf(context, listen: false);
   try {
     final result = await pickAccountConfirming(
       ({required force, stillFrom}) => switcher.switchOpenWebUi(
@@ -186,7 +193,7 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
     } else if (result == OpenWebUiAccountChangeResult.done ||
         (result != null &&
             router.state.matchedLocation == Routes.backendChooser)) {
-      _openChatFrom(router, from);
+      _openChatFrom(container, router, from);
     }
     return result;
   } on AccountChangeSuperseded {
@@ -378,7 +385,7 @@ Future<void> signOutOfSavedAccount(
   final router = GoRouter.of(context);
   final container = ProviderScope.containerOf(context, listen: false);
   final switcher = ref.read(primaryAccountSwitcherProvider);
-  final from = router.state.matchedLocation;
+  final from = router.state.uri;
   final wasActive = container.read(activeServerProvider).value?.id == entry.id;
   try {
     var result = await switcher.signOutOfOpenWebUi(entry.id);
@@ -398,7 +405,7 @@ Future<void> signOutOfSavedAccount(
         await container.read(activeServerProvider.future) != null) {
       openActiveAccountSignIn(router);
     } else if (result == OpenWebUiAccountChangeResult.done && wasActive) {
-      _openChatFrom(router, from);
+      _openChatFrom(container, router, from);
     }
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -424,6 +431,8 @@ Future<void> switchToLibreChatAccount(
   VoidCallback? beforeLeaving,
 }) async {
   final router = GoRouter.of(context);
+  final from = router.state.uri;
+  final container = ProviderScope.containerOf(context, listen: false);
   // Read now: the row or page this began on may be gone, and [ref] with it,
   // by the time a reply-stop question is answered.
   final switcher = ref.read(primaryAccountSwitcherProvider);
@@ -439,7 +448,7 @@ Future<void> switchToLibreChatAccount(
   // The sheet the switch began in may have closed while it ran: there is
   // nothing left to close then, but chat still opens.
   if (context.mounted) beforeLeaving?.call();
-  router.go(Routes.chat);
+  _openChatFrom(container, router, from);
 }
 
 /// Runs a primary-account [change], asking once when a reply in progress
@@ -507,6 +516,7 @@ Future<void> signOutOfLibreChatAccount(
   );
   if (!confirmed || !context.mounted) return;
   final router = GoRouter.of(context);
+  final from = router.state.uri;
   // The row this started from goes with the account, and its ref with it,
   // so the rest runs on the app's container.
   final container = ProviderScope.containerOf(context, listen: false);
@@ -527,7 +537,7 @@ Future<void> signOutOfLibreChatAccount(
     final handedOver = await container
         .read(primaryAccountSwitcherProvider)
         .signOutOfLibreChat(account.id);
-    if (handedOver) router.go(Routes.chat);
+    if (handedOver) _openChatFrom(container, router, from);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'librechat-sign-out-failed',

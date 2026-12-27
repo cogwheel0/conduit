@@ -33,6 +33,8 @@ import 'package:conduit_core/models/server_memory.dart';
 import '../network/image_header_utils.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider, libreChatSessionProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'package:conduit_core/utils/user_display_name.dart';
@@ -198,7 +200,7 @@ class NativeSheetHydrationService {
   var _voiceOnScreen = false;
 
   /// The saved accounts and the one in charge, followed while Accounts is on
-  /// screen.
+  /// screen. Each time it opens has a list of its own.
   List<ProviderSubscription<Object?>> _accountsShown = const [];
   MemoryOwner? _memoryOwner;
   NativeProfileRoot? _profileRoot;
@@ -817,7 +819,11 @@ class NativeSheetHydrationService {
       case nativeAccountsDetailId:
         // As they are now: the Direct providers may have been read since the
         // sheet opened, and a pushed page comes back to this one.
+        final shown = _accountsShown;
         await settleNativeAccountsDetail(_ref.read);
+        // Left meanwhile: the server's page opened from it would be put back
+        // to loading.
+        if (!identical(shown, _accountsShown)) return;
         final accounts = readNativeAccountsDetail(_ref.read, l10n);
         final apple = _ref.read(applePccPlatformSupportedProvider);
         await _surface.applyDetailPatch(
@@ -2035,13 +2041,15 @@ class NativeSheetHydrationService {
     if (_accountsShown.isNotEmpty) return;
     void redraw() => unawaited(hydrateDetail(nativeAccountsDetailId));
     // Not this service's own listeners, which pause while nobody watches it.
+    ProviderSubscription<Object?> read<T>(
+      ProviderListenable<AsyncValue<T>> provider,
+    ) => _ref.container.listen<AsyncValue<T>>(provider, (_, next) {
+      if (!next.isLoading) redraw();
+    });
     _accountsShown = [
-      _ref.container.listen<AsyncValue<List<OpenWebUiAccountEntry>>>(
-        openWebUiAccountsProvider,
-        (_, next) {
-          if (!next.isLoading) redraw();
-        },
-      ),
+      read(openWebUiAccountsProvider),
+      read(libreChatRegistryProvider),
+      read(libreChatSessionProvider),
       _ref.container.listen(primaryAccountProvider, (_, _) => redraw()),
     ];
   }
