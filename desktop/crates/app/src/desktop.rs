@@ -1762,7 +1762,7 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
                 match rx.await {
                     Ok(Err(e)) => {
                         log::warn!("notification not delivered: {e}");
-                        cx.update(|cx| alerts::refused(&n.id, cx));
+                        cx.update(|cx| alerts::failed(&n.id, cx));
                     }
                     _ => cx.update(|cx| alerts::posted(&n.id, cx)),
                 }

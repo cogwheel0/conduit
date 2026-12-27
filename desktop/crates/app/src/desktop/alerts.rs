@@ -334,14 +334,26 @@ pub(crate) fn still_due(identifier: &str, raised_for: &Option<String>, cx: &mut 
 /// when taking it back found nothing yet) is taken back now.
 #[cfg(target_os = "macos")]
 pub(super) fn posted(identifier: &str, cx: &mut App) {
-    if !still_wanted(identifier, cx) {
+    if still_wanted(identifier, cx) {
+        let questions = &mut cx.default_global::<WaitingQuestions>().0;
+        questions.delivered(identifier);
+    } else {
         withdraw(identifier, cx);
     }
 }
 
-/// macOS took no notification for the alert `identifier`. A banner that shows
-/// for its chat still stands for the chat's questions. An earlier notification
-/// this one was to replace goes: nothing would take it away any more.
+/// The notification for the alert `identifier` failed. One that shows for its
+/// chat already still stands for the chat's questions.
+#[cfg(target_os = "macos")]
+pub(super) fn failed(identifier: &str, cx: &mut App) {
+    if !cx.default_global::<WaitingQuestions>().0.stands(identifier) {
+        refused(identifier, cx);
+    }
+}
+
+/// macOS takes no notification for the alert `identifier`. A banner that shows
+/// for its chat still stands for the chat's questions. A notification from
+/// before goes: nothing would take it away any more.
 #[cfg(target_os = "macos")]
 pub(super) fn refused(identifier: &str, cx: &mut App) {
     let banner = cx.try_global::<AppState>().is_some_and(|state| {

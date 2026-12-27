@@ -342,6 +342,15 @@ pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRoutePa
     }
 }
 
+/// A chat's alert.
+#[derive(Default)]
+struct Shown {
+    /// The open questions it was shown for.
+    questions: HashSet<String>,
+    /// macOS took a notification for it.
+    delivered: bool,
+}
+
 /// The questions waiting on the user, from `ui.request` to `ui.settled`.
 /// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open, or
 /// once its chat is left when that was on screen then; a chat's alert stands
@@ -354,8 +363,8 @@ pub struct Waiting {
     /// Open questions whose grace ran out, while the core is asked about
     /// their alert.
     routing: HashSet<String>,
-    /// The open questions each chat's alert was shown for, by chat.
-    shown: HashMap<String, HashSet<String>>,
+    /// Each chat's alert, by chat.
+    shown: HashMap<String, Shown>,
     /// Open questions told by `notifications.waiting` (an Open WebUI chat's),
     /// not asked as a `ui.request`.
     told: HashSet<String>,
@@ -422,7 +431,8 @@ impl Waiting {
     /// back again.
     pub fn unposted(&mut self, identifier: &str, raised_for: &Option<String>) {
         let chat = waiting_chat_of(identifier);
-        for request in chat.and_then(|c| self.shown.remove(c)).unwrap_or_default() {
+        let shown = chat.and_then(|c| self.shown.remove(c)).unwrap_or_default();
+        for request in shown.questions {
             self.held.insert(request, raised_for.clone());
         }
     }
@@ -433,6 +443,21 @@ impl Waiting {
         if let Some(chat) = waiting_chat_of(identifier) {
             self.shown.remove(chat);
         }
+    }
+
+    /// macOS took the notification of the alert `identifier`.
+    pub fn delivered(&mut self, identifier: &str) {
+        if let Some(shown) = waiting_chat_of(identifier).and_then(|c| self.shown.get_mut(c)) {
+            shown.delivered = true;
+        }
+    }
+
+    /// Whether a notification of the alert `identifier` shows, which stands for
+    /// all its questions when a later one for the chat fails.
+    pub fn stands(&self, identifier: &str) -> bool {
+        waiting_chat_of(identifier)
+            .and_then(|c| self.shown.get(c))
+            .is_some_and(|shown| shown.delivered)
     }
 
     /// The grace that started in `generation` ran out for `request_id`: its
@@ -448,11 +473,12 @@ impl Waiting {
             // The chat's alert shows for a question the other way came by (a
             // `ui.request` and `notifications.waiting` for one chat): this one
             // joins it, so the chat alerts once.
-            if shown.iter().any(|r| self.told.contains(r) != told) {
-                shown.insert(request_id.to_string());
+            let questions = &mut shown.questions;
+            if questions.iter().any(|r| self.told.contains(r) != told) {
+                questions.insert(request_id.to_string());
                 return None;
             }
-            if shown.contains(request_id) {
+            if questions.contains(request_id) {
                 return None;
             }
         }
@@ -484,7 +510,8 @@ impl Waiting {
         let still = self.answered(request_id, generation);
         let chat = still.first().and_then(|r| self.open.get(r)).cloned()?;
         if shows {
-            self.shown.entry(chat.clone()).or_default().extend(still);
+            let shown = self.shown.entry(chat.clone()).or_default();
+            shown.questions.extend(still);
         }
         Some(chat)
     }
@@ -617,7 +644,7 @@ impl Waiting {
         }
         self.told.remove(request_id);
         self.held.remove(request_id);
-        let questions = self.shown.get_mut(&chat)?;
+        let questions = &mut self.shown.get_mut(&chat)?.questions;
         if !questions.remove(request_id) || !questions.is_empty() {
             return None;
         }
@@ -846,6 +873,27 @@ mod tests {
         waiting.opened(&asked("r4", UiRequestKind::HermesClarify, Some("c2")));
         alerted(&mut waiting, "r4");
         assert_eq!(waiting.settled("r4"), Some(waiting_identifier("c2")));
+    }
+
+    /// A notification that shows stands for a later question whose own failed,
+    /// and is taken back with the last of them. The chat's next alert is a new
+    /// one.
+    #[test]
+    fn a_delivered_alert_stands_when_a_later_one_fails() {
+        let mut waiting = Waiting::default();
+        let alert = waiting_identifier("c1");
+        for request in ["r1", "r2", "r3"] {
+            waiting.opened(&asked(request, UiRequestKind::HermesDecision, Some("c1")));
+        }
+        alerted(&mut waiting, "r1");
+        assert!(!waiting.stands(&alert), "it is being handed over");
+        waiting.delivered(&alert);
+        alerted(&mut waiting, "r2");
+        assert!(waiting.stands(&alert));
+        assert_eq!(waiting.settled("r1"), None);
+        assert_eq!(waiting.settled("r2"), Some(alert.clone()));
+        alerted(&mut waiting, "r3");
+        assert!(!waiting.stands(&alert));
     }
 
     #[test]
