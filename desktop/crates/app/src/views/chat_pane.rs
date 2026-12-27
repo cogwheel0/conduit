@@ -712,6 +712,7 @@ impl ChatPane {
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
                 | ComposerEvent::ModelChosen
+                | ComposerEvent::ApprovalModeChangeBegun
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     this.stores

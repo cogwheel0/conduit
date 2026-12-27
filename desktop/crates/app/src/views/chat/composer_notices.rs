@@ -31,7 +31,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::NoModelChosen { .. }
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
-        ComposerEvent::ApprovalModeNotChanged { .. } => "approval-mode",
+        ComposerEvent::ApprovalModeNotChanged { .. } | ComposerEvent::ApprovalModeChangeBegun => {
+            "approval-mode"
+        }
         ComposerEvent::DraftSwitched
         | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
@@ -100,6 +102,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::FileGone { .. }
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ModelChosen
+        | ComposerEvent::ApprovalModeChangeBegun
         | ComposerEvent::ContextBack => return None,
     })
 }

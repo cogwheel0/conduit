@@ -257,6 +257,7 @@ impl QuickAskView {
                 if let ComposerEvent::FileGone { .. }
                 | ComposerEvent::ContextBack
                 | ComposerEvent::ModelChosen
+                | ComposerEvent::ApprovalModeChangeBegun
                 | ComposerEvent::ToolSignInBegun = event
                 {
                     // Another file's going leaves this one's notice as it is.
