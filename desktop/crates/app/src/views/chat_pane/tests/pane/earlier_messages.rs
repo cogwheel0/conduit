@@ -126,6 +126,45 @@ fn a_message_goes_only_after_a_yes(cx: &mut TestAppContext) {
     assert!(said(&stores, vcx).is_empty(), "{:?}", said(&stores, vcx));
 }
 
+/// A suggested follow-up asks as well: until the answer, and after a no, no
+/// request carries an agreement. The composer keeps its words either way.
+#[gpui_kit::test]
+fn a_follow_up_goes_only_after_a_yes(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::TurnsSend>(|p| {
+        unless_agreed(
+            p,
+            serde_json::json!({
+                "chatId": NEXT, "userMessageId": "m5", "assistantMessageId": "a5"
+            }),
+        )
+    });
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.set_text("My own words", window, cx));
+    });
+    let sink = crate::views::chat::rows::RowSink::Pane(pane.downgrade());
+    let tap = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| sink.send("And at night?".into(), window, cx));
+        vcx.run_until_parked();
+    };
+    tap(vcx);
+    assert_eq!(agreements::<methods::TurnsSend>(&daemon), [None], "asked");
+    answer(false, vcx);
+    assert_eq!(agreements::<methods::TurnsSend>(&daemon), [None], "a no");
+    assert_eq!(text_of(&pane, vcx), "My own words");
+
+    tap(vcx);
+    answer(true, vcx);
+    assert_eq!(
+        agreements::<methods::TurnsSend>(&daemon),
+        [None, None, yes_to("up-to-m4")]
+    );
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent[2]["text"], "And at night?");
+    assert_eq!(text_of(&pane, vcx), "My own words");
+}
+
 /// More was said while the question was up: the daemon refuses the yes, and
 /// the window asks about the chat as it is now.
 #[gpui_kit::test]
