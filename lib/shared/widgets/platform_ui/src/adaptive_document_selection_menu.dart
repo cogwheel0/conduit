@@ -32,7 +32,9 @@ abstract final class AdaptiveDocumentSelectionMenu {
         link != null &&
         openLink != null &&
         openLinkLabel != null;
-    if (!state.widget.readOnly && !offersLink) {
+    final systemMenu =
+        PlatformUiCapabilities.isIOS && SystemContextMenu.isSupported(context);
+    if (!offersLink && !(state.widget.readOnly && systemMenu)) {
       return fleather.defaultContextMenuBuilder(context, state);
     }
     final buttonItems = [
@@ -46,8 +48,7 @@ abstract final class AdaptiveDocumentSelectionMenu {
         ),
       ...state.contextMenuButtonItems,
     ];
-    if (!PlatformUiCapabilities.isIOS ||
-        !SystemContextMenu.isSupported(context)) {
+    if (!systemMenu) {
       return legacy.AdaptiveTextSelectionToolbar.buttonItems(
         anchors: state.contextMenuAnchors,
         buttonItems: buttonItems,
