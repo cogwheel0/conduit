@@ -727,10 +727,8 @@ final class ChatsService {
         (_hermes!.chatState(sessionId).bot?.title != null ||
             await _hermes.elsewhere(sessionId) != null);
     return AnswerNames(
-      names: {
-        if (!own) ...answerNamesOf(_container, query.answers),
-        ...?turns?.writtenNames(id),
-      },
+      names: own ? const [] : answerNamesOf(_container, query.answers),
+      written: turns?.writtenNames(id) ?? const {},
     );
   }
 

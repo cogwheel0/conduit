@@ -1954,10 +1954,13 @@ void main() {
     final container = _agentContainer(_AgentsApi());
     final bus = EventBus();
     final changed = <String>[];
-    bus.tap((event, _, _) {
-      if (event != ConduitEvents.modelsRenamed) changed.add(event);
-    });
+    bus.tap((event, _, _) => changed.add(event));
     final models = ModelsService(container, events: bus);
+    // The first list names models, which no pick does.
+    await container.read(modelsProvider.future);
+    await pumpEventQueue();
+    check(changed).contains(ConduitEventSpecs.modelsRenamed.name);
+    changed.clear();
     container.read(selectedTerminalIdProvider.notifier).set('north');
     check(changed).deepEquals([ConduitEventSpecs.modelsChanged.name]);
     check(container.read(selectedModelProvider)?.id).equals('first-model');

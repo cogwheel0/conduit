@@ -88,12 +88,13 @@ Set<String> answersAcross(List<ChatMessage> page, AnswerPlaces places) {
   };
 }
 
-/// The name each of [answers], being written in [chat], shows, by id: what
-/// [AnswerPresentations] says of it once it is stored.
+/// The name each of [answers], being written in [chat], shows: what
+/// [AnswerPresentations] says of it once it is stored. By the id a window was
+/// told of, which LibreChat's own answer no longer has once its server names it.
 Map<String, String> writtenAnswerNames(
   ProviderContainer container,
   Conversation? chat,
-  Iterable<ChatMessage> answers,
+  Map<String, ChatMessage> answers,
 ) {
   final models = container.read(modelsProvider).value;
   final lookup = chatModelLookup(
@@ -102,8 +103,8 @@ Map<String, String> writtenAnswerNames(
   );
   final botTitle = chatHermesBotPresentation(chat)?.title;
   return {
-    for (final answer in answers)
-      answer.id: ?transcriptRowModelPresentation(
+    for (final MapEntry(key: id, value: answer) in answers.entries)
+      id: ?transcriptRowModelPresentation(
         answer,
         models: models,
         modelLookup: lookup,

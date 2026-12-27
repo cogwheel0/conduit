@@ -7329,8 +7329,9 @@ pub struct ChatOlderResult {
     pub reset: bool,
 }
 
-/// Params for `chats.answerNames`: the stored answers of `chatId` a window
-/// shows, their older versions too. Those being written need no asking for.
+/// Params for `chats.answerNames`: what the stored answers of `chatId` a
+/// window shows, their older versions too, are named by. Those being written
+/// need no asking for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnswerNamesQuery {
@@ -7339,24 +7340,28 @@ pub struct AnswerNamesQuery {
     pub answers: Vec<AnswerToName>,
 }
 
-/// An answer to name: its id, model and `modelName` as `chats.get` gave them.
+/// What an answer is named by: its model and `modelName`, as `chats.get` gave
+/// them. No id: an answer and an older version of it can have the same one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnswerToName {
-    pub id: String,
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
 }
 
-/// Reply to `chats.answerNames`: the name each answer shows now, by id, as
-/// `AnswerPresentationDto.displayName`, and those of the answers being
-/// written. One that is not in it keeps the name it has.
+/// Reply to `chats.answerNames`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AnswerNames {
+    /// The name for each of what was asked for, in that order, as
+    /// `AnswerPresentationDto.displayName`. Empty where the chat names its
+    /// answers itself: they keep the names they have.
     #[serde(default)]
-    pub names: BTreeMap<String, String>,
+    pub names: Vec<String>,
+    /// The names of the answers being written, by the ids `turn.started` gave.
+    #[serde(default)]
+    pub written: BTreeMap<String, String>,
 }
 
 /// Params for `chats.fork`: a new chat from the start of `chatId` to
@@ -31521,9 +31526,10 @@ pub mod events {
     /// model the next turn runs with changed (a new Default Model, say). No
     /// payload; `models.list` says what they are.
     pub const MODELS_CHANGED: &str = "models.changed";
-    /// The models on offer give other names than before: the first list was
-    /// read, a model was renamed, came or went. No payload; a window asks
-    /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+    /// The models on offer give other names than before: the first list with a
+    /// model in it was read, a model was renamed, came or went. No payload; a
+    /// window asks `chats.answerNames` for the answers it shows. A pick says
+    /// nothing here.
     pub const MODELS_RENAMED: &str = "models.renamed";
     /// The daemon needs a page opened in the system browser: an MCP
     /// server's OAuth sign-in. Payload `OpenUrl`. The first window to hear it
@@ -32050,9 +32056,10 @@ pub enum Event {
     ///
     /// `models.changed`.
     ModelsChanged,
-    /// The models on offer give other names than before: the first list was
-    /// read, a model was renamed, came or went. No payload; a window asks
-    /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+    /// The models on offer give other names than before: the first list with a
+    /// model in it was read, a model was renamed, came or went. No payload; a
+    /// window asks `chats.answerNames` for the answers it shows. A pick says
+    /// nothing here.
     ///
     /// `models.renamed`.
     ModelsRenamed,
@@ -34351,13 +34358,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x79b3685cf0e5, // dto AdminUserRef
     0xf3c36da691d5, // dto AdminUserRow
     0x1e1a1c2d3f6b, // dto AnswerFooterActionDto
-    0x1dc0de4c4cac, // dto AnswerNames
+    0x2d204a9d583f, // dto AnswerNames
     0x55600a9edc38, // dto AnswerNamesQuery
     0x8cb1eaee1cbc, // dto AnswerNotice
     0xddc93d920ffe, // dto AnswerPresentationDto
     0x0b2349ac2782, // dto AnswerRef
     0x474bce45aeab, // dto AnswerText
-    0xc45d936291e5, // dto AnswerToName
+    0x503b9a8617d7, // dto AnswerToName
     0x23ea70f9b3d3, // dto ApiKeyCreated
     0xcde987882109, // dto ApiKeyLogin
     0x486ad13619ca, // dto ApiKeyValue

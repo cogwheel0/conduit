@@ -119,15 +119,15 @@ extension _TurnColumns on TurnsService {
       };
 
   Map<String, String> _answerNames(_ChatSession session, _Turn turn) =>
-      writtenAnswerNames(_container, session.scope.conversation, [
+      writtenAnswerNames(_container, session.scope.conversation, {
         for (final id in turn.answers)
           if (TurnsService._answerOf(session, turn, id) case final answer?)
             // Its placeholder may not name it yet; another column's never
             // goes by this one.
-            answer.model == null && id == turn.messageId
+            id: answer.model == null && id == turn.messageId
                 ? answer.copyWith(model: turn.model)
                 : answer,
-      ]);
+      });
 
   /// The first column is over while others run on: it says so as each of them
   /// will, and `turn.finished` still waits for the last.

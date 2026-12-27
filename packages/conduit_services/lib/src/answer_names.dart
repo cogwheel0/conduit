@@ -43,20 +43,21 @@ List<ProviderSubscription<Object?>> watchAnswerNames(
   ];
 }
 
-/// The name each of [answers] shows, by id, by the models on offer now.
-Map<String, String> answerNamesOf(
+/// The name for each of [answers], by the models on offer now.
+List<String> answerNamesOf(
   ProviderContainer container,
   Iterable<AnswerToName> answers,
 ) {
   final models = container.read(modelsProvider).value;
   final lookup = _lookup(container);
-  return {
+  return [
     for (final answer in answers)
-      answer.id: ?chatModelPresentation(
-        rawModel: answer.model,
-        fallbackModelName: answer.modelName,
-        models: models,
-        modelLookup: lookup,
-      ).displayName,
-  };
+      chatModelPresentation(
+            rawModel: answer.model,
+            fallbackModelName: answer.modelName,
+            models: models,
+            modelLookup: lookup,
+          ).displayName ??
+          answer.model,
+  ];
 }

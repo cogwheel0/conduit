@@ -112,10 +112,13 @@ fn named(name: &str) -> ChatResult {
     chat("c1", vec![message("u1", "user", "q"), answer])
 }
 
-fn names(all: &[(&str, &str)]) -> conduit_protocol::AnswerNames {
-    let names = all.iter().map(|(id, n)| (id.to_string(), n.to_string()));
+fn names(stored: &[&str], written: &[(&str, &str)]) -> conduit_protocol::AnswerNames {
+    let written = written
+        .iter()
+        .map(|(id, n)| (id.to_string(), n.to_string()));
     conduit_protocol::AnswerNames {
-        names: names.collect(),
+        names: stored.iter().map(|n| n.to_string()).collect(),
+        written: written.collect(),
     }
 }
 
@@ -168,21 +171,18 @@ fn other_names_are_asked_for_alone(cx: &mut TestAppContext) {
         s.load_older(cx);
         assert!(s.loading_older());
     });
-    let all = [
-        ("a1", "Juniper"),
-        ("a0", "Old Helper"),
-        ("a2", "Cedar"),
-        ("b2", "Sage"),
-    ];
-    daemon.returns::<methods::ChatsAnswerNames>(names(&all));
+    daemon.returns::<methods::ChatsAnswerNames>(names(
+        &["Juniper", "Old Helper"],
+        &[("a2", "Cedar"), ("b2", "Sage")],
+    ));
     store.update(cx, |s, cx| s.on_event(&Event::ModelsRenamed, cx));
     cx.run_until_parked();
     let asked = daemon.calls::<methods::ChatsAnswerNames>();
     assert_eq!(
         asked[0],
         json!({"chatId": "c1", "answers": [
-            {"id": "a1", "model": "juniper-7b", "modelName": "Older"},
-            {"id": "a0", "model": "lab/retired"},
+            {"model": "juniper-7b", "modelName": "Older"},
+            {"model": "lab/retired"},
         ]})
     );
     let want = ["Juniper", "Old Helper", "Cedar"].map(|n| Some(n.to_string()));
@@ -197,7 +197,7 @@ fn other_names_are_asked_for_alone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let asked = daemon.calls::<methods::ChatsAnswerNames>();
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1]["answers"][0]["id"], "a-1");
+    assert_eq!(asked[1]["answers"][0], json!({"model": "juniper-7b"}));
     assert_eq!(
         daemon.calls::<methods::ChatsGet>().len(),
         reads,
@@ -213,7 +213,7 @@ fn names_told_of_during_the_first_read_are_not_lost(cx: &mut TestAppContext) {
     daemon.returns::<methods::ChatsGet>(named("juniper-7b"));
     let held = daemon.hold::<methods::ChatsGet>();
     let (store, _) = open(&daemon, "c1", cx);
-    daemon.returns::<methods::ChatsAnswerNames>(names(&[("a1", "Juniper")]));
+    daemon.returns::<methods::ChatsAnswerNames>(names(&["Juniper"], &[]));
     store.update(cx, |s, cx| s.on_event(&Event::ModelsRenamed, cx));
     cx.run_until_parked();
     assert_eq!(daemon.calls::<methods::ChatsAnswerNames>().len(), 0);
@@ -229,4 +229,89 @@ fn an_unnamed_version_goes_by_its_stored_name(_: &mut TestAppContext) {
     assert_eq!(version_name(&v), None);
     v.model_name = Some("Old Helper".into());
     assert_eq!(version_name(&v).as_deref(), Some("Old Helper"));
+}
+
+/// A Direct answer asked for again keeps its id, and the one before it is a
+/// version of it with the same id: each goes by its own model.
+#[gpui_kit::test]
+fn a_version_with_its_answers_id_keeps_its_own_name(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut chat = named("juniper-7b");
+    let versions = &mut chat.chat.as_mut().unwrap().messages[1].versions;
+    versions[0].id = "a1".into();
+    daemon.returns::<methods::ChatsGet>(chat);
+    let (store, _) = open(&daemon, "c1", cx);
+    daemon.returns::<methods::ChatsAnswerNames>(names(&["Juniper", "Old Helper"], &[]));
+    store.update(cx, |s, cx| s.on_event(&Event::ModelsRenamed, cx));
+    cx.run_until_parked();
+    let want = [Some("Juniper".into()), Some("Old Helper".into()), None];
+    assert_eq!(shown(&store, cx), want);
+}
+
+/// A switch of versions, and an edited answer, bring the chat as well: if
+/// other names were told of while they were out, those are asked for.
+#[gpui_kit::test]
+fn a_chat_that_came_with_a_change_is_named_anew(cx: &mut TestAppContext) {
+    let calls: [fn(&mut ChatStore, &mut Context<ChatStore>); 2] = [
+        |s, cx| s.set_current("a0", None, cx).detach(),
+        |s, cx| s.edit_answer("a1", "Thyme.".into(), false, cx),
+    ];
+    for call in calls {
+        let daemon = FakeDaemon::new();
+        let mut chat = named("juniper-7b");
+        let abilities = &mut chat.chat.as_mut().unwrap().abilities;
+        (abilities.branch, abilities.edit_messages) = (true, true);
+        daemon.returns::<methods::ChatsGet>(chat.clone());
+        daemon.returns::<methods::ChatsSetCurrent>(chat.clone());
+        daemon.returns::<methods::MessagesEditAnswer>(chat);
+        let (store, _) = open(&daemon, "c1", cx);
+        daemon.returns::<methods::ChatsAnswerNames>(names(&["Juniper", "Old Helper"], &[]));
+        let held = [
+            daemon.hold::<methods::ChatsSetCurrent>(),
+            daemon.hold::<methods::MessagesEditAnswer>(),
+        ];
+        store.update(cx, |s, cx| {
+            call(s, cx);
+            s.on_event(&Event::ModelsRenamed, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx)[0].as_deref(), Some("Juniper"));
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx)[0].as_deref(), Some("Juniper"));
+        assert_eq!(daemon.calls::<methods::ChatsAnswerNames>().len(), 2);
+    }
+}
+
+/// A window hears only what it subscribed to ([`CHAT_EVENTS`], the chat pane's
+/// and Quick Ask's): every event the store has an arm for is in it.
+#[test]
+fn a_window_subscribes_to_every_event_its_chat_handles() {
+    let source = include_str!("../../chat.rs");
+    let start = source.find("    pub fn on_event(").unwrap();
+    let arms = &source[start..];
+    let arms = &arms[..arms.find("_ => return false").unwrap()];
+    let mut handled = std::collections::BTreeSet::new();
+    for (at, _) in arms.match_indices("Event::") {
+        // The store's own (`ChatStoreEvent::`) come from no subscription.
+        if arms[..at].ends_with(char::is_alphanumeric) {
+            continue;
+        }
+        let after = arms[at + "Event::".len()..].chars();
+        let name: String = after.take_while(|c| c.is_alphanumeric()).collect();
+        let mut constant = String::new();
+        for (i, c) in name.chars().enumerate() {
+            if c.is_uppercase() && i > 0 {
+                constant.push('_');
+            }
+            constant.extend(c.to_uppercase());
+        }
+        handled.insert(constant);
+    }
+    assert!(handled.contains("TURN_STARTED") && handled.contains("MODELS_RENAMED"));
+    let list = source.split("pub const CHAT_EVENTS").nth(1).unwrap();
+    let list = &list[..list.find("];").unwrap()];
+    for event in handled {
+        assert!(list.contains(&format!("events::{event},")), "{event}");
+    }
 }

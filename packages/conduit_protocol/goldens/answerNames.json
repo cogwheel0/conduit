@@ -1,5 +1,8 @@
 {
-  "names": {
-    "a1": "Juniper"
+  "names": [
+    "Juniper"
+  ],
+  "written": {
+    "a2": "Cedar"
   }
 }

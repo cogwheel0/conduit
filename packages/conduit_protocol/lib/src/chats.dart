@@ -1281,8 +1281,9 @@ abstract class ChatOlderResult with _$ChatOlderResult {
       _$ChatOlderResultFromJson(json);
 }
 
-/// Params for `chats.answerNames`: the stored answers of [chatId] a window
-/// shows, their older versions too. Those being written need no asking for.
+/// Params for `chats.answerNames`: what the stored answers of [chatId] a
+/// window shows, their older versions too, are named by. Those being written
+/// need no asking for.
 @freezed
 abstract class AnswerNamesQuery with _$AnswerNamesQuery {
   const factory AnswerNamesQuery({
@@ -1294,26 +1295,28 @@ abstract class AnswerNamesQuery with _$AnswerNamesQuery {
       _$AnswerNamesQueryFromJson(json);
 }
 
-/// An answer to name: its id, model and [modelName] as `chats.get` gave them.
+/// What an answer is named by: its model and [modelName], as `chats.get` gave
+/// them. No id: an answer and an older version of it can have the same one.
 @freezed
 abstract class AnswerToName with _$AnswerToName {
-  const factory AnswerToName({
-    required String id,
-    required String model,
-    String? modelName,
-  }) = _AnswerToName;
+  const factory AnswerToName({required String model, String? modelName}) =
+      _AnswerToName;
 
   factory AnswerToName.fromJson(Map<String, dynamic> json) =>
       _$AnswerToNameFromJson(json);
 }
 
-/// Reply to `chats.answerNames`: the name each answer shows now, by id, as
-/// `AnswerPresentationDto.displayName`, and those of the answers being
-/// written. One that is not in it keeps the name it has.
+/// Reply to `chats.answerNames`.
 @freezed
 abstract class AnswerNames with _$AnswerNames {
   const factory AnswerNames({
-    @Default(<String, String>{}) Map<String, String> names,
+    /// The name for each of what was asked for, in that order, as
+    /// `AnswerPresentationDto.displayName`. Empty where the chat names its
+    /// answers itself: they keep the names they have.
+    @Default(<String>[]) List<String> names,
+
+    /// The names of the answers being written, by the ids `turn.started` gave.
+    @Default(<String, String>{}) Map<String, String> written,
   }) = _AnswerNames;
 
   factory AnswerNames.fromJson(Map<String, dynamic> json) =>

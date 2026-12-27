@@ -8925,7 +8925,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-1",
   "answers": [
     {
-      "id": "a1",
       "model": "juniper-7b",
       "modelName": "Older Name"
     }
@@ -8934,14 +8933,16 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'answerToName': r'''
 {
-  "id": "a1",
   "model": "juniper-7b"
 }''',
 
   'answerNames': r'''
 {
-  "names": {
-    "a1": "Juniper"
+  "names": [
+    "Juniper"
+  ],
+  "written": {
+    "a2": "Cedar"
   }
 }''',
 

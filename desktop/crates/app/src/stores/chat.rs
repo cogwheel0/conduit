@@ -103,6 +103,8 @@ pub const CHAT_EVENTS: &[&str] = &[
     events::COMPOSER_INSERT_TEXT,
     // A model's terminal tool showing a file (the chat pane opens it).
     events::TERMINAL_DISPLAY_FILE,
+    // Its answers' names, asked for anew.
+    events::MODELS_RENAMED,
 ];
 
 /// How many of the newest messages show at first, and how many more each
@@ -1568,8 +1570,7 @@ impl ChatStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    s.fetched(generation, result, cx);
-                    s.names_read(told, cx);
+                    s.fetched(generation, told, result, cx);
                 });
             }),
         );
@@ -1578,6 +1579,7 @@ impl ChatStore {
     fn fetched(
         &mut self,
         generation: u64,
+        told: u64,
         result: Result<conduit_protocol::ChatResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
@@ -1596,7 +1598,7 @@ impl ChatStore {
                         self.hermes.update(cx, |h, cx| h.watch(cx));
                     }
                     self.remote_has_older = detail.has_older;
-                    self.detail = Some(detail);
+                    self.take_detail(detail, told, cx);
                     self.shown_read = generation;
                     self.missing = false;
                     let ends = self.missed_ends();
@@ -3334,7 +3336,7 @@ impl ChatStore {
         alternative_to: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        let asked = self.chat_id.clone();
+        let (asked, told) = (self.chat_id.clone(), self.names_told);
         let call = self.rpc.call::<methods::ChatsSetCurrent>(&ChatCurrent {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),
@@ -3359,7 +3361,7 @@ impl ChatStore {
                 let ok = match result {
                     Ok(result) => {
                         if let Some(chat) = result.chat {
-                            s.detail = Some(chat);
+                            s.take_detail(chat, told, cx);
                         }
                         true
                     }
@@ -4024,7 +4026,7 @@ impl ChatStore {
         let editing = self.editing_answer.clone();
         self.answer_draft = Some(saved_text);
         let saved = (editing, self.answer_draft.clone());
-        let asked = self.chat_id.clone();
+        let asked = (self.chat_id.clone(), self.names_told);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await.map(|r| r.chat);
             let _ = this.update(cx, |s, cx| {
@@ -4078,7 +4080,7 @@ impl ChatStore {
             model,
         });
         self.adding_pair = true;
-        let asked = self.chat_id.clone();
+        let asked = (self.chat_id.clone(), self.names_told);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
@@ -4127,12 +4129,12 @@ impl ChatStore {
 
     fn adopt_result(
         &mut self,
-        asked: &str,
+        (asked, told): &(String, u64),
         result: Result<Option<ChatDetail>, RpcError>,
         cx: &mut Context<Self>,
     ) -> Adoption {
         // Saved under a new id meanwhile: its own fetch shows it.
-        if self.chat_id != asked {
+        if self.chat_id != *asked {
             return if result.is_ok() {
                 Adoption::Accepted
             } else {
@@ -4147,7 +4149,7 @@ impl ChatStore {
         }
         let adoption = match result {
             Ok(Some(chat)) => {
-                self.detail = Some(chat);
+                self.take_detail(chat, *told, cx);
                 Adoption::Adopted
             }
             Ok(None) => Adoption::Accepted,

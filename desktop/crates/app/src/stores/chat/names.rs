@@ -2,32 +2,37 @@
 //! others (`models.renamed`): the names alone, so nothing of the chat is read
 //! again or thrown away.
 
+use std::collections::HashMap;
+
 use super::*;
 use conduit_protocol::{AnswerNames, AnswerNamesQuery, AnswerToName};
+
+/// What an answer is named by: its model and the name stored with it.
+type NamedBy = (String, Option<String>);
 
 impl ChatStore {
     /// `chats.answerNames` for what is held; the names of the answers being
     /// written come with them.
     pub(super) fn ask_names(&mut self, cx: &mut Context<Self>) {
-        let answer = |id: &str, model: &Option<String>, name: &Option<String>| {
-            Some(AnswerToName {
-                id: id.to_string(),
-                model: model.clone()?,
-                model_name: name.clone(),
-            })
-        };
-        let answers: Vec<_> = (self.messages().iter())
-            .filter(|m| m.role == "assistant")
-            .flat_map(|m| {
-                let versions = (m.versions.iter()).map(|v| answer(&v.id, &v.model, &v.model_name));
-                std::iter::once(answer(&m.id, &m.model, &m.model_name)).chain(versions)
-            })
-            .flatten()
-            .collect();
-        if answers.is_empty() && self.live.is_none() {
+        let mut asked: Vec<NamedBy> = vec![];
+        for m in self.messages().iter().filter(|m| m.role == "assistant") {
+            let versions = m.versions.iter().map(|v| (&v.model, &v.model_name));
+            for (model, name) in std::iter::once((&m.model, &m.model_name)).chain(versions) {
+                if let Some(model) = model {
+                    let by = (model.clone(), name.clone());
+                    if !asked.contains(&by) {
+                        asked.push(by);
+                    }
+                }
+            }
+        }
+        if asked.is_empty() && self.live.is_none() {
             return;
         }
         let told = self.names_told;
+        let answers = (asked.iter().cloned())
+            .map(|(model, model_name)| AnswerToName { model, model_name })
+            .collect();
         let call = self
             .rpc
             .call::<methods::ChatsAnswerNames>(&AnswerNamesQuery {
@@ -40,7 +45,7 @@ impl ChatStore {
                 let _ = this.update(cx, |s, cx| match result {
                     // Others were told of since: those are asked for already.
                     Ok(_) if s.names_told != told => {}
-                    Ok(names) => s.take_names(names, cx),
+                    Ok(names) => s.take_names(asked, names, cx),
                     Err(e) => log::warn!("chats.answerNames: {e}"),
                 });
             }),
@@ -55,22 +60,33 @@ impl ChatStore {
         }
     }
 
-    fn take_names(&mut self, AnswerNames { names }: AnswerNames, cx: &mut Context<Self>) {
-        let name = |id: &str, shown: &mut Option<String>| {
-            if let Some(name) = names.get(id) {
-                *shown = Some(name.clone());
+    /// Shows `detail`, asked for when `told` was the last word on names.
+    pub(super) fn take_detail(&mut self, detail: ChatDetail, told: u64, cx: &mut Context<Self>) {
+        self.detail = Some(detail);
+        self.names_read(told, cx);
+    }
+
+    fn take_names(&mut self, asked: Vec<NamedBy>, all: AnswerNames, cx: &mut Context<Self>) {
+        let names: HashMap<NamedBy, String> = asked.into_iter().zip(all.names).collect();
+        let rename = |shown: &mut Option<String>, model: &Option<String>, name: &Option<String>| {
+            if let Some(model) = model
+                && let Some(now) = names.get(&(model.clone(), name.clone()))
+            {
+                *shown = Some(now.clone());
             }
         };
         for m in self.detail.iter_mut().flat_map(|d| &mut d.messages) {
             if let Some(answer) = &mut m.answer {
-                name(&m.id, &mut answer.display_name);
+                rename(&mut answer.display_name, &m.model, &m.model_name);
             }
             for v in &mut m.versions {
-                name(&v.id, &mut v.display_name);
+                rename(&mut v.display_name, &v.model, &v.model_name);
             }
         }
         for live in self.live.iter_mut().chain(&mut self.companions) {
-            name(&live.message_id, &mut live.model_name);
+            if let Some(now) = all.written.get(&live.message_id) {
+                live.model_name = Some(now.clone());
+            }
         }
         self.stored_rev += 1;
         self.rebuild(cx);

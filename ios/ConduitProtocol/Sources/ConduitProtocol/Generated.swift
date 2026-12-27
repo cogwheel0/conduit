@@ -16703,8 +16703,9 @@ public struct ChatOlderResult: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `chats.answerNames`: the stored answers of [chatId] a window
-/// shows, their older versions too. Those being written need no asking for.
+/// Params for `chats.answerNames`: what the stored answers of [chatId] a
+/// window shows, their older versions too, are named by. Those being written
+/// need no asking for.
 public struct AnswerNamesQuery: Codable, Equatable, Sendable {
   public var chatId: String
   public var answers: [AnswerToName]
@@ -16735,67 +16736,70 @@ public struct AnswerNamesQuery: Codable, Equatable, Sendable {
   }
 }
 
-/// An answer to name: its id, model and [modelName] as `chats.get` gave them.
+/// What an answer is named by: its model and [modelName], as `chats.get` gave
+/// them. No id: an answer and an older version of it can have the same one.
 public struct AnswerToName: Codable, Equatable, Sendable {
-  public var id: String
   public var model: String
   public var modelName: String?
 
   public init(
-    id: String,
     model: String,
     modelName: String? = nil
   ) {
-    self.id = id
     self.model = model
     self.modelName = modelName
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id
     case model
     case modelName
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.id = try container.decode(String.self, forKey: .id)
     self.model = try container.decode(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.id, forKey: .id)
     try container.encode(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
   }
 }
 
-/// Reply to `chats.answerNames`: the name each answer shows now, by id, as
-/// `AnswerPresentationDto.displayName`, and those of the answers being
-/// written. One that is not in it keeps the name it has.
+/// Reply to `chats.answerNames`.
 public struct AnswerNames: Codable, Equatable, Sendable {
-  public var names: [String: String]
+  /// The name for each of what was asked for, in that order, as
+  /// `AnswerPresentationDto.displayName`. Empty where the chat names its
+  /// answers itself: they keep the names they have.
+  public var names: [String]
+  /// The names of the answers being written, by the ids `turn.started` gave.
+  public var written: [String: String]
 
   public init(
-    names: [String: String] = [:]
+    names: [String] = [],
+    written: [String: String] = [:]
   ) {
     self.names = names
+    self.written = written
   }
 
   private enum CodingKeys: String, CodingKey {
     case names
+    case written
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.names = try container.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
+    self.names = try container.decodeIfPresent([String].self, forKey: .names) ?? []
+    self.written = try container.decodeIfPresent([String: String].self, forKey: .written) ?? [:]
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.names, forKey: .names)
+    try container.encode(self.written, forKey: .written)
   }
 }
 
@@ -57561,9 +57565,10 @@ public enum EventNames {
   /// model the next turn runs with changed (a new Default Model, say). No
   /// payload; `models.list` says what they are.
   public static let modelsChanged = "models.changed"
-  /// The models on offer give other names than before: the first list was
-  /// read, a model was renamed, came or went. No payload; a window asks
-  /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+  /// The models on offer give other names than before: the first list with a
+  /// model in it was read, a model was renamed, came or went. No payload; a
+  /// window asks `chats.answerNames` for the answers it shows. A pick says
+  /// nothing here.
   public static let modelsRenamed = "models.renamed"
   /// The daemon needs a page opened in the system browser: an MCP
   /// server's OAuth sign-in. Payload [OpenUrl]. The first window to hear it
@@ -57853,9 +57858,10 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `models.changed`.
   case modelsChanged
-  /// The models on offer give other names than before: the first list was
-  /// read, a model was renamed, came or went. No payload; a window asks
-  /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+  /// The models on offer give other names than before: the first list with a
+  /// model in it was read, a model was renamed, came or went. No payload; a
+  /// window asks `chats.answerNames` for the answers it shows. A pick says
+  /// nothing here.
   ///
   /// `models.renamed`.
   case modelsRenamed
@@ -60105,13 +60111,13 @@ let wireEntries: [UInt64] = [
   0x79b3685cf0e5, // dto AdminUserRef
   0xf3c36da691d5, // dto AdminUserRow
   0x1e1a1c2d3f6b, // dto AnswerFooterActionDto
-  0x1dc0de4c4cac, // dto AnswerNames
+  0x2d204a9d583f, // dto AnswerNames
   0x55600a9edc38, // dto AnswerNamesQuery
   0x8cb1eaee1cbc, // dto AnswerNotice
   0xddc93d920ffe, // dto AnswerPresentationDto
   0x0b2349ac2782, // dto AnswerRef
   0x474bce45aeab, // dto AnswerText
-  0xc45d936291e5, // dto AnswerToName
+  0x503b9a8617d7, // dto AnswerToName
   0x23ea70f9b3d3, // dto ApiKeyCreated
   0xcde987882109, // dto ApiKeyLogin
   0x486ad13619ca, // dto ApiKeyValue

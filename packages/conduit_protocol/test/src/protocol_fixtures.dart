@@ -3326,11 +3326,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'answerNamesQuery': const AnswerNamesQuery(
     chatId: 'chat-1',
     answers: <AnswerToName>[
-      AnswerToName(id: 'a1', model: 'juniper-7b', modelName: 'Older Name'),
+      AnswerToName(model: 'juniper-7b', modelName: 'Older Name'),
     ],
   ),
-  'answerToName': const AnswerToName(id: 'a1', model: 'juniper-7b'),
-  'answerNames': const AnswerNames(names: <String, String>{'a1': 'Juniper'}),
+  'answerToName': const AnswerToName(model: 'juniper-7b'),
+  'answerNames': const AnswerNames(
+    names: <String>['Juniper'],
+    written: <String, String>{'a2': 'Cedar'},
+  ),
   'chatOlderResult': const ChatOlderResult(
     messages: <ChatMessageDto>[
       ChatMessageDto(

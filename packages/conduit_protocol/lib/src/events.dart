@@ -115,9 +115,10 @@ abstract final class ConduitEvents {
   /// payload; `models.list` says what they are.
   static const String modelsChanged = 'models.changed';
 
-  /// The models on offer give other names than before: the first list was
-  /// read, a model was renamed, came or went. No payload; a window asks
-  /// `chats.answerNames` for the answers it shows. A pick says nothing here.
+  /// The models on offer give other names than before: the first list with a
+  /// model in it was read, a model was renamed, came or went. No payload; a
+  /// window asks `chats.answerNames` for the answers it shows. A pick says
+  /// nothing here.
   static const String modelsRenamed = 'models.renamed';
 
   /// The daemon needs a page opened in the system browser: an MCP
