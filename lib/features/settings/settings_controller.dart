@@ -587,10 +587,11 @@ class SettingsController {
             }
             await _surface.closeDetail('memory-add');
           }
-        case nativeMemoryRetryId:
-          await ref
-              .read(nativeSheetHydrationServiceProvider)
-              .hydrateDetail('personalization-memory');
+        case final id when id.startsWith(nativeDetailRetryPrefix):
+          final page = id.substring(nativeDetailRetryPrefix.length);
+          final pages = ref.read(nativeSheetHydrationServiceProvider);
+          // It changes nothing, and can take long: later changes don't wait.
+          unawaited(pages.retryDetail(page, l10n));
         case 'memory-clear-all':
           await _runNativeMemoryAction(
             (memories, owner) => memories.clearAll(owner: owner),
