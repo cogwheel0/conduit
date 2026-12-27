@@ -24,12 +24,12 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show QueryExecutor;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -681,6 +681,7 @@ void main() {
               final shown = ref.read(activeConversationProvider)!;
               check(shown.id).equals('local:temp-1');
               check(told(shown.messages)).deepEquals(left);
+              await pumpEventQueue();
               check(
                 ref.read(conversationsProvider).requireValue.map((c) => c.id),
               ).unorderedEquals(['server-1', 'server-2']);
@@ -695,37 +696,45 @@ void main() {
         );
       }
 
-      test('from an account whose database closes meanwhile: the first chat '
-          'still waits there to be deleted', () async {
-        final folder = Directory.systemTemp.createTempSync('save-test');
-        addTearDown(() => folder.deleteSync(recursive: true));
-        final file = File('${folder.path}/account.db');
-        final databases = DatabaseManager(
-          openDatabase: (_) => AppDatabase(NativeDatabase(file)),
-          databaseDirectory: () async => folder,
-        );
-        final ref = await start(offline: true, databases: databases);
-        final saving = saveTemporaryChat(ref);
-        await server.asked(1);
-        await delete(ref, 'Two herons?');
-        server.answer(1);
-        await server.asked(2);
-        // As a switch to another account has it closed.
-        final closed = databases.closeActive();
-        await pumpEventQueue();
-        server.answer(2);
+      for (final refused in [false, true]) {
+        test('from an account whose database closes meanwhile: the first chat '
+            'still waits there to be deleted'
+            '${refused ? ', also once the save has failed' : ''}', () async {
+          final folder = Directory.systemTemp.createTempSync('save-test');
+          addTearDown(() => folder.deleteSync(recursive: true));
+          final file = File('${folder.path}/account.db');
+          final databases = DatabaseManager(
+            openDatabase: (_) => AppDatabase(NativeDatabase(file)),
+            databaseDirectory: () async => folder,
+          );
+          final ref = await start(offline: true, databases: databases);
+          final saving = saveTemporaryChat(ref);
+          await server.asked(1);
+          await delete(ref, 'Two herons?');
+          server.answer(1);
+          await server.asked(2);
+          // As a switch to another account has it closed.
+          final closed = databases.closeActive();
+          await pumpEventQueue();
+          refused ? server.refuse(2) : server.answer(2);
 
-        check(await saving).equals(TemporaryChatSaveOutcome.saved);
-        check(server.deleted).isEmpty();
-        await closed;
-        final again = AppDatabase(NativeDatabase(file));
-        addTearDown(again.close);
-        check((await again.chatsDao.getChat('server-1'))?.deleted).equals(true);
-        check(
-          (await again.outboxDao.pendingForChat('server-1'))
-              .map((op) => op.kind),
-        ).deepEquals(['deleteChat']);
-      });
+          check(await saving).equals(
+            refused
+                ? TemporaryChatSaveOutcome.failed
+                : TemporaryChatSaveOutcome.saved,
+          );
+          check(server.deleted).isEmpty();
+          await closed;
+          final again = AppDatabase(NativeDatabase(file));
+          addTearDown(again.close);
+          check((await again.chatsDao.getChat('server-1'))?.deleted)
+              .equals(true);
+          check(
+            (await again.outboxDao.pendingForChat('server-1'))
+                .map((op) => op.kind),
+          ).deepEquals(['deleteChat']);
+        });
+      }
 
       test('stays in the first chat when another device wrote in it, and both '
           'are listed', () async {
@@ -764,38 +773,60 @@ void main() {
         check(told(server.created[1].messages)).deepEquals(left);
       });
 
-      test(
-        'and the chat left while its last copy would go: that copy stays',
-        () async {
-          final ref = await start();
-          final saving = saveTemporaryChat(ref);
-          await server.asked(1);
-          await delete(ref, 'Two herons?');
-          server.answer(1);
-          await server.asked(2);
-          // The delete of the first chat waits for its lock.
-          final free = Completer<void>();
-          final locked = Completer<void>();
-          final lock = ref.read(chatLocksProvider).runExclusive('server-1', () {
-            locked.complete();
-            return free.future;
-          });
-          await locked.future;
-          server.refuse(2);
-          await pumpEventQueue();
-          ref
-              .read(activeConversationProvider.notifier)
-              .set(temporary('local:temp-2'));
-          free.complete();
-          await lock;
+      // Left before the save has ended, the chat would be nowhere.
+      for (final (last, changedAgain) in [
+        ('server-1', false),
+        ('server-2', true),
+      ]) {
+        for (final byServer in [false, true]) {
+          test('and the save ends before its last copy goes: $last, deleted '
+              'by ${byServer ? 'the server' : 'the outbox'}', () async {
+            final deletes = _Deletes();
+            final databases = DatabaseManager(
+              openDatabase: (_) =>
+                  AppDatabase(NativeDatabase.memory().interceptWith(deletes)),
+              databaseDirectory: () async => Directory.systemTemp,
+            );
+            final ref = await start(databases: databases);
+            if (byServer) {
+              await ref
+                  .read(appDatabaseProvider)!
+                  .customStatement('DROP TABLE outbox_ops');
+            }
+            var ended = false;
+            bool? endedFirst;
+            void leave(String id) {
+              if (id != last) return;
+              endedFirst ??= ended;
+              ref
+                  .read(activeConversationProvider.notifier)
+                  .set(temporary('local:temp-2'));
+            }
 
-          check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
-          check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
-              .deepEquals(['server-1']);
-          await pumpEventQueue();
-          check(sync.deleteChatCalls).equals(0);
-        },
-      );
+            if (byServer) {
+              server.onDelete = leave;
+            } else {
+              deletes.onDelete = leave;
+            }
+            final saving = saveTemporaryChat(ref)
+                .whenComplete(() => ended = true);
+            await server.asked(1);
+            await delete(ref, 'Two herons?');
+            server.answer(1);
+            await server.asked(2);
+            if (changedAgain) {
+              await delete(ref, 'Nine.');
+              server.answer(2);
+            } else {
+              server.refuse(2);
+            }
+
+            check(await saving).equals(TemporaryChatSaveOutcome.failed);
+            await pumpEventQueue();
+            check(endedFirst).equals(true);
+          });
+        }
+      }
 
       test('comes back for an account that may not delete chats', () async {
         final ref = await start(
@@ -1031,6 +1062,7 @@ class _StepApi extends _CreatingApi {
   /// A turn another device adds to the first chat.
   String? turnElsewhere;
   bool refusesDelete = false;
+  void Function(String id)? onDelete;
   final deleted = <String>[];
 
   @override
@@ -1057,8 +1089,27 @@ class _StepApi extends _CreatingApi {
 
   @override
   Future<void> deleteConversation(String id) async {
+    onDelete?.call(id);
     if (refusesDelete) throw StateError('server refused');
     deleted.add(id);
+  }
+}
+
+/// Tells of a chat's delete as it is written, in its transaction.
+class _Deletes extends QueryInterceptor {
+  void Function(String id)? onDelete;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.startsWith('UPDATE "chats" SET') &&
+        statement.contains('"deleted" = ?')) {
+      onDelete?.call(args.last! as String);
+    }
+    return executor.runUpdate(statement, args);
   }
 }
 

@@ -84,25 +84,42 @@ Future<TemporaryChatSaveOutcome> saveTemporaryChat(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
     // Held: what must go again is put into this account's database, which may
     // be another's turn to be in use by then.
-    () => OpenWebUiAccountHold.during(
-      ref,
-      (account) => _saveTemporaryChat(
-        ref,
-        account,
-        isCurrentOwner,
-        isDeleted,
-        onSavedAside,
-      ),
-    ),
+    () {
+      final outcome = Completer<TemporaryChatSaveOutcome>();
+      OpenWebUiAccountHold.during(ref, (account) async {
+        Future<void> Function()? lastCopyGoes;
+        outcome.complete(
+          await _saveTemporaryChat(
+            ref,
+            account,
+            isCurrentOwner,
+            isDeleted,
+            onSavedAside,
+            (discard) => lastCopyGoes = discard,
+          ),
+        );
+        await lastCopyGoes?.call();
+      }).then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) => outcome.isCompleted
+            ? _notDiscarded(error, stackTrace)
+            : outcome.completeError(error, stackTrace),
+      );
+      return outcome.future;
+    },
   );
 }
 
+/// [onceFailed] takes the delete of the last copy there is of a temporary chat
+/// that is open. Nothing may be awaited between that look and the outcome: left
+/// during a wait, the temporary chat would be gone, and the copy too.
 Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   dynamic ref,
   OpenWebUiAccountHold account,
   bool Function()? isCurrentOwner,
   bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
+  void Function(Future<void> Function() discard) onceFailed,
 ) async {
   // Typed: `ref` is dynamic, and an untyped Conversation would take
   // `const []` below as a List<dynamic>.
@@ -151,9 +168,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     /// is in the list, where the user can see it.
     Future<_Discarded> discard(
       Conversation chat,
-      List<ChatMessage> sent, {
-      bool onlyWhileOpen = false,
-    }) async {
+      List<ChatMessage> sent,
+    ) async {
       final gone = await _discard(
         ref,
         api,
@@ -161,7 +177,6 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
         chat,
         sent,
         sameSession: sameSession,
-        isWanted: () => onlyWhileOpen && !isOpen(),
       );
       if (gone != _Discarded.gone && sameSession()) _list(ref, chat);
       return gone;
@@ -193,10 +208,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           }
           created = await create();
         } catch (_) {
-          if (isOpen() &&
-              sameSession() &&
-              await discard(first.chat, first.messages, onlyWhileOpen: true) !=
-                  _Discarded.wanted) {
+          if (isOpen() && sameSession()) {
+            onceFailed(() => discard(first.chat, first.messages));
             rethrow;
           }
           // The temporary chat is gone: the first one is all there is.
@@ -207,9 +220,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           await _keepDocumentText(account.database, created, messages);
           if (isOpen() &&
               sameSession() &&
-              (gone == _Discarded.failed || !transcript.isStill(messages)) &&
-              await discard(created, messages, onlyWhileOpen: true) !=
-                  _Discarded.wanted) {
+              (gone == _Discarded.failed || !transcript.isStill(messages))) {
+            onceFailed(() => discard(created, messages));
             return TemporaryChatSaveOutcome.failed;
           }
         }
@@ -333,16 +345,13 @@ enum _Discarded {
   /// Another device wrote in it: it is a chat of its own now.
   kept,
 
-  /// The temporary chat was left meanwhile, and this is all there is of it.
-  wanted,
-
   /// Neither the database nor the server took the delete.
   failed,
 }
 
 /// Deletes [chat], which the server made of [sent] and nobody will see: by the
 /// outbox, which asks until the server has done it, and no pull lists it
-/// meanwhile. [isWanted] is asked last, before it can't be taken back.
+/// meanwhile.
 Future<_Discarded> _discard(
   dynamic ref,
   ApiService api,
@@ -350,7 +359,6 @@ Future<_Discarded> _discard(
   Conversation chat,
   List<ChatMessage> sent, {
   required bool Function() sameSession,
-  required bool Function() isWanted,
 }) async {
   if (sameSession() && await _wroteElsewhere(api, chat, sent)) {
     return _Discarded.kept;
@@ -359,7 +367,7 @@ Future<_Discarded> _discard(
   if (database != null && account.mayStore) {
     try {
       final ConversationLocks locks = ref.read(chatLocksProvider);
-      final gone = await locks.runExclusive(
+      await locks.runExclusive(
         chat.id,
         () => database.transaction(() async {
           await database.chatsDao.upsertEnvelopeStub(
@@ -368,12 +376,9 @@ Future<_Discarded> _discard(
             createdAt: chat.createdAt.millisecondsSinceEpoch ~/ 1000,
             updatedAt: chat.updatedAt.millisecondsSinceEpoch ~/ 1000,
           );
-          if (isWanted()) return false;
           await database.chatsDao.tombstoneWithOutbox(chat.id);
-          return true;
         }),
       );
-      if (!gone) return _Discarded.wanted;
       if (sameSession()) {
         final SyncEngine sync = ref.read(syncEngineProvider.notifier);
         sync.drainNowForDatabase(database).ignore();
@@ -383,7 +388,6 @@ Future<_Discarded> _discard(
       _notDiscarded(error, stackTrace);
     }
   }
-  if (isWanted()) return _Discarded.wanted;
   if (!sameSession()) return _Discarded.failed;
   try {
     await api.deleteConversation(chat.id);
