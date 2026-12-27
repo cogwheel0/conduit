@@ -152,4 +152,46 @@ void main() {
         .equals(1762590000000);
     check(answer.answerEndedAt!.millisecondsSinceEpoch).equals(1762594000500);
   });
+
+  test('a time that no date can hold is not known, and the chat opens', () {
+    for (final time in [
+      1e100,
+      -1e100,
+      double.infinity,
+      double.nan,
+      9223372036854775807,
+      -9223372036854775808,
+      '9223372036854775807',
+      8640000000000001,
+      -8640000000001,
+    ]) {
+      final chat = parseFullConversation({
+        'id': 'c1',
+        'title': 'Tides',
+        'created_at': 1762590000,
+        'updated_at': time,
+        'chat': {
+          'history': {
+            'currentId': 'a1',
+            'messages': {
+              'a1': {
+                'id': 'a1',
+                'parentId': null,
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': 'At six',
+                'timestamp': time,
+                'meta': {'response_ended_at': time},
+              },
+            },
+          },
+        },
+      });
+      final answer = ChatMessage.fromJson(
+        (chat['messages'] as List).single as Map<String, dynamic>,
+      );
+      check(because: '$time', knownMessageTime(answer)).isNull();
+      check(because: '$time', answer.answerEndedAt).isNull();
+    }
+  });
 }
