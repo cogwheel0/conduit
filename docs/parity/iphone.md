@@ -40,6 +40,7 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| A page in an answer that can't turn into an empty one (`isOwnFrameDocument`) | No | `EmbedPolicy.swift` still lets a page go to `about:blank`, by itself or by a tapped link to a part of it. Allow `about:srcdoc` and its parts alone, only in the frame, and move the core's cases (`web_embed_policy_test.dart`) into `navigation.json`. |
 | Hermes's own speed in an answer's Info (`answer.usage.hermesRecentCallsPerSecond`) | No | A line of its own that says whose number it is and over what: Hermes's average over its last model calls, not this answer's speed. The turn's token counts show already, in the usual words. |
 | A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The native chat page to say so and to offer Sign In to Proxy Again, with the chat still open. Until then the connection issue page takes the chat's place where the native page is on: turn it on there too (`proxySignInShownByFlutter`). |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |

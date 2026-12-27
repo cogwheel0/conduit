@@ -184,7 +184,7 @@ void main() {
       WebContentEmbed.debugShouldAllowInlineFragmentNavigation(
         'about:blank#forecast',
       ),
-    ).isTrue();
+    ).isFalse();
     check(
       WebContentEmbed.debugShouldAllowInlineFragmentNavigation('about:srcdoc'),
     ).isFalse();
@@ -306,7 +306,7 @@ void main() {
       ),
     ).isTrue();
     check(WebContentEmbed.debugShouldAllowAutomaticNavigation('about:blank'))
-        .isTrue();
+        .isFalse();
     check(WebContentEmbed.debugShouldAllowAutomaticNavigation('about:srcdoc'))
         .isTrue();
     check(
