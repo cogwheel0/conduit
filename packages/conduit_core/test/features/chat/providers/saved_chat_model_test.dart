@@ -267,6 +267,31 @@ void main() {
   String? selected(ProviderContainer container) =>
       container.read(selectedModelProvider)?.id;
 
+  test('a turn takes its model without loading a list for it, and does not go '
+      'to one that has left the list it was on', () async {
+    var offered = listed;
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWithBuild((_, _) => _picked),
+        modelsProvider.overrideWithBuild((_, _) async => offered),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(TurnModel.chosenNow(container, null).now(container)).equals(_picked);
+    check(container.exists(modelsProvider)).isFalse();
+
+    container.listen(modelsProvider, (_, _) {});
+    await container.read(modelsProvider.future);
+    final turn = TurnModel.chosenNow(container, null);
+    check(turn.now(container)).equals(_picked);
+    offered = const [_accountDefault];
+    container.invalidate(modelsProvider);
+    await container.read(modelsProvider.future);
+    check(turn.now(container)).isNull();
+  });
+
   test('a chat opened while the models load runs on its own model, whichever '
       'of it and the default is found first', () async {
     final app = await signedIn();

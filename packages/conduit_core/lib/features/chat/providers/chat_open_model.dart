@@ -459,7 +459,7 @@ final class TurnModel {
   factory TurnModel.chosenNow(dynamic ref, Conversation? chat) =>
       TurnModel._(chat)
         .._connection = _readHermesConnectionId(ref)
-        .._choose(ref.read);
+        .._choose(ref);
 
   final Conversation? _chat;
 
@@ -477,25 +477,26 @@ final class TurnModel {
   /// The connection of a Direct model still to be found.
   DirectConnectionProfile? _profile;
 
-  void _choose(ChatModelRead read) {
+  void _choose(dynamic ref) {
+    final ChatModelRead read = ref.read;
     _pick = read(chatModelPickProvider);
     _known = _knownIn(read, _chat);
     _selected = read(selectedModelProvider);
     _model = null;
     if (chatModelOf(read, _chat, known: _known, selected: _selected)
         case UsesModel(:final model?)) {
-      _settle(read, model);
+      _settle(ref, model);
     } else {
       _profile = _profileNow(read);
     }
   }
 
-  void _settle(ChatModelRead read, Model model) {
+  void _settle(dynamic ref, Model model) {
     _model = model;
     _listed =
         directBindingOf(model) == null &&
         !isTerminalAgentModelId(model.id) &&
-        _listedNow(read, model.id) != null;
+        _listedNow(ref, model.id) != null;
   }
 
   DirectConnectionProfile? _profileNow(ChatModelRead read) {
@@ -515,8 +516,13 @@ final class TurnModel {
     return now == null || !asksDirectConnectionTheSame(then, now);
   }
 
-  static Model? _listedNow(ChatModelRead read, String id) =>
-      read(modelsProvider).value?.where((model) => model.id == id).firstOrNull;
+  /// Model [id] on the list there is. A turn does not load one to see that.
+  static Model? _listedNow(dynamic ref, String id) =>
+      ref.exists(modelsProvider) as bool
+      ? (ref.read(modelsProvider) as AsyncValue<List<Model>>).value
+            ?.where((model) => model.id == id)
+            .firstOrNull
+      : null;
 
   /// Nothing was chosen yet: a new chat's first model is waited for.
   bool get _isOpen =>
@@ -528,14 +534,15 @@ final class TurnModel {
   /// Another Hermes connection, once the person agreed to switch to it on the
   /// way, has models of its own: the chat's there is taken.
   void afterHermesOffer(dynamic ref) {
-    if (_readHermesConnectionId(ref) != _connection) _choose(ref.read);
+    if (_readHermesConnectionId(ref) != _connection) _choose(ref);
     _connection = _readHermesConnectionId(ref);
   }
 
-  ChatModel _now(ChatModelRead read) {
+  ChatModel _now(dynamic ref) {
+    final ChatModelRead read = ref.read;
     final model = _model;
     if (model == null) {
-      if (_isOpen) _choose(read);
+      if (_isOpen) _choose(ref);
       if (_connectionChanged(read)) return const NoModel();
       return _model == null
           ? chatModelOf(read, _chat, known: _known, selected: _selected)
@@ -552,7 +559,7 @@ final class TurnModel {
     }
     if (!_listed ||
         read(modelsProvider).isLoading ||
-        _listedNow(read, model.id) != null) {
+        _listedNow(ref, model.id) != null) {
       return UsesModel(model);
     }
     // Hidden from the picker since, or gone.
@@ -568,7 +575,7 @@ final class TurnModel {
 
   /// The model as far as it is known now; null while it is not, or when it is
   /// gone.
-  Model? now(dynamic ref) => switch (_now(ref.read)) {
+  Model? now(dynamic ref) => switch (_now(ref)) {
     UsesModel(:final model) => model,
     FindingModel(:final shown) => _model ?? shown,
     NoModel() => null,
@@ -589,7 +596,7 @@ final class TurnModel {
         if (!(wanted?.call() ?? true)) {
           throw ChatSendNotSent('No longer wanted.');
         }
-        return _now(read);
+        return _now(ref);
       },
       (model) {
         // The picker shows it, unless the person has picked for the next turn.
@@ -598,7 +605,7 @@ final class TurnModel {
           read(selectedModelProvider.notifier).show(model);
           _selected = model;
         }
-        if (model != null) _settle(read, model);
+        if (model != null) _settle(ref, model);
         return model;
       },
     );

@@ -194,7 +194,7 @@ Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes, TurnModel? turn]) {
   }
   final asked = yes.agreed._asked;
   // As it is listed now, should the list be read again.
-  return TurnModel._listedNow(ref.read, asked.id) ?? asked;
+  return TurnModel._listedNow(ref, asked.id) ?? asked;
 }
 
 /// A temporary chat a Direct or Apple model was asked in last, whose next turn
