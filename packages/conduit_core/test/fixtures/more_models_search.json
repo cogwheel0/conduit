@@ -1,0 +1,32 @@
+{
+  "about": "Shared cases for the list under More Models in the phones' model picker (the core's modelSelectorSearchLayout and modelSearchMatches, the iPhone's ModelSearch): without a search the models past the featured ones, for a search every match among all models, in the list's order. A model matches by its id, its name, the line under it or a tag, whatever the case and the accents. The models are the same in every case. Every name is invented.",
+  "models": [
+    {"id": "tide-tables", "name": "Tide Tables", "subtitle": "Knows the harbour", "tags": ["Coast"]},
+    {"id": "heron", "name": "Heron"},
+    {"id": "step", "name": "Step by Step"},
+    {"id": "resume-writer", "name": "Résumé Writer"},
+    {"id": "lodz-guide", "name": "Resume Helper", "subtitle": "Straße, İstanbul, Việt Nam, ελληνικά"},
+    {"id": "night", "name": "Ночной", "tags": ["Øresund"]}
+  ],
+  "featured": ["step", "resume-writer"],
+  "cases": [
+    {"name": "without a search, those past the featured ones", "query": "", "expected": ["tide-tables", "heron", "lodz-guide", "night"]},
+    {"name": "spaces are no search", "query": "  ", "expected": ["tide-tables", "heron", "lodz-guide", "night"]},
+    {"name": "a featured one is found, in any case", "query": "step BY", "expected": ["step"]},
+    {"name": "spaces around the words are left out", "query": " heron ", "expected": ["heron"]},
+    {"name": "found ones keep the list's order, featured or not", "query": "t", "expected": ["tide-tables", "step", "resume-writer", "lodz-guide", "night"]},
+    {"name": "by id", "query": "tide-t", "expected": ["tide-tables"]},
+    {"name": "by the line under the name", "query": "harbour", "expected": ["tide-tables"]},
+    {"name": "by a tag", "query": "coast", "expected": ["tide-tables"]},
+    {"name": "nothing", "query": "gull", "expected": []},
+    {"name": "without its accents", "query": "resume", "expected": ["resume-writer", "lodz-guide"]},
+    {"name": "with accents the name does not have", "query": "résumé h", "expected": ["lodz-guide"]},
+    {"name": "with accents written as marks of their own", "query": "re\u0301sume\u0301 w", "expected": ["resume-writer"]},
+    {"name": "a sharp s is two", "query": "strasse", "expected": ["lodz-guide"]},
+    {"name": "a capital with a dot", "query": "istanbul", "expected": ["lodz-guide"]},
+    {"name": "two accents on one letter", "query": "viet", "expected": ["lodz-guide"]},
+    {"name": "Greek", "query": "ΕΛΛΗΝΙΚΑ", "expected": ["lodz-guide"]},
+    {"name": "Cyrillic", "query": "ночнои", "expected": ["night"]},
+    {"name": "a letter of its own is no accent", "query": "oresund", "expected": []}
+  ]
+}
