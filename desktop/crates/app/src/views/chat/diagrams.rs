@@ -194,7 +194,7 @@ impl MarkdownPlugin for ChatCodePlugin {
         let kind = data.lang.as_deref().and_then(diagram_kind);
         match kind {
             Some(kind) if data.closed || !self.streaming => {
-                diagram_block(&self.key, kind, &data.code, window, cx)
+                diagram_block(&self.key, data.at, kind, &data.code, window, cx)
             }
             _ => code_block(
                 data.lang,
@@ -1109,6 +1109,7 @@ const FADE_IN: Duration = Duration::from_millis(180);
 /// drawn.
 pub fn diagram_block(
     message: &str,
+    at: usize,
     kind: DiagramKind,
     code: &str,
     window: &mut Window,
@@ -1123,7 +1124,8 @@ pub fn diagram_block(
     let show_key = (message.to_string(), code_hash);
     let failed = matches!(state, Drawn::Failed);
     let showing_code = failed || SHOWN_CODE.with(|s| s.borrow().contains(&show_key));
-    let id = |part: &str| ElementId::Name(format!("diagram-{message}-{code_hash:x}{part}").into());
+    let id =
+        |part: &str| ElementId::Name(format!("diagram-{message}-{at}-{code_hash:x}{part}").into());
     let lang = kind.name();
     let kind_label = match kind {
         DiagramKind::Mermaid => l10n.desktop_diagram(),

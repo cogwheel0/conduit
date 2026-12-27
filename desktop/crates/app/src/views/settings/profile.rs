@@ -1139,6 +1139,8 @@ mod tests {
         });
         let (view, vcx) =
             cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        // The details' note and the status's are both there at the end.
+        vcx.update(|window, _| window.simulate_a11y_activation());
         vcx.run_until_parked();
         let message = |vcx: &mut VisualTestContext| {
             view.read_with(vcx, |p, cx| p.status_message.read(cx).value().to_string())
