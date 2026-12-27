@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/network/network_address.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -1881,6 +1882,8 @@ final class HermesService {
           401 || 403 => ConduitErrorCodes.unauthorized,
           404 => ConduitErrorCodes.notFound,
           null => ConduitErrorCodes.connectionFailed,
+          // A proxy that can't reach the server behind it.
+          _ when gotNoAnswer(error) => ConduitErrorCodes.connectionFailed,
           _ => ConduitErrorCodes.serverError,
         },
         args: <String, String>{'status': '${status ?? ''}'},
