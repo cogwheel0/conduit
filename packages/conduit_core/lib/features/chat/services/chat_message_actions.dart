@@ -188,7 +188,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   if (!mayBeStored && (api == null || isTemporary)) {
     return ChatMessageDeleteOutcome.deleted;
   }
-  final deletedOnServer = <String>[];
+  final goneOnServer = <String>{};
   var chatId = updatedConversation.id;
   try {
     final here = mayBeStored
@@ -207,10 +207,8 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         server,
         chatId,
         orderedIds,
-        delete: (id) async {
-          await server.deleteConversationMessage(chatId, id);
-          deletedOnServer.add(id);
-        },
+        delete: (id) => server.deleteConversationMessage(chatId, id),
+        onGone: goneOnServer.addAll,
       );
     }
   } catch (error, stackTrace) {
@@ -223,15 +221,12 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     if (isStillCurrent != null && !isStillCurrent()) {
       return ChatMessageDeleteOutcome.persistFailed;
     }
-    // Put back only what the server still has: replay the confirmed deletes
-    // onto the transcript captured before this call.
-    var restoredMessages = latestMessages;
-    for (final id in deletedOnServer) {
-      restoredMessages = message_tree.deleteOpenWebUiMessageFromChatMessages(
-        restoredMessages,
-        id,
-      );
-    }
+    // Put back only what the server still has: a message's delete there can
+    // leave tool rows that the plan here takes along.
+    var restoredMessages = message_tree.chatMessagesWithout(
+      latestMessages,
+      goneOnServer,
+    );
     // The answers this delete stopped come back stopped: nothing streams them.
     final stoppedIds = {for (final message in removedStreaming) message.id};
     if (stoppedIds.isNotEmpty) {
@@ -249,7 +244,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
     final before = moved ? open! : activeConversation;
     final restoredConversation =
-        deletedOnServer.isEmpty && stoppedIds.isEmpty && !moved
+        goneOnServer.isEmpty && stoppedIds.isEmpty && !moved
         ? before
         : inheritNativeHermesConversationProvenance(
             before,
