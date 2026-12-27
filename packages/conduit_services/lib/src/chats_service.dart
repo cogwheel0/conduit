@@ -737,20 +737,16 @@ final class ChatsService {
               messages,
               _answerPlaces(window, botTitle: hermes.bot?.title),
             );
-      // The first row there was may have a time above it now.
-      final first = window
-          ?.where((m) => !messages.any((added) => added.id == m.id))
-          .firstOrNull
-          ?.id;
+      // So do those whose line with the time the page changes.
       final again = {
         ...across,
-        if (window != null &&
-            transcriptTimeLines(
-              window,
-              now: DateTime.now(),
-              followsUnloadedRows: page.hasOlder,
-            ).containsKey(first))
-          first!,
+        if (window != null)
+          ...transcriptTimeLinesChanged(
+            window,
+            older: {for (final m in messages) m.id},
+            now: DateTime.now(),
+            followsUnloadedRows: page.hasOlder,
+          ),
       };
       Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(
         of,

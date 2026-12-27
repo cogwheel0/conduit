@@ -116,6 +116,36 @@ void main() {
     },
   );
 
+  test(
+    'an older page changes the line of any message, not the first alone',
+    () {
+      Set<String> changed(
+        List<ChatMessage> messages,
+        Set<String> older, {
+        bool more = true,
+      }) => transcriptTimeLinesChanged(
+        messages,
+        older: older,
+        now: now,
+        followsUnloadedRows: more,
+      );
+
+      // The first goes on with an answer of the day before: its question's is
+      // the first of the day.
+      final midnight = [
+        row('u1', '7 23:50'),
+        row('a2', '7 23:59'),
+        row('a3', '8 00:01'),
+        row('u4', '8 00:05'),
+        row('u5', '8 00:06'),
+      ];
+      check(changed(midnight, {'u1', 'a2'})).deepEquals({'u4'});
+      check(changed(midnight, {'u1'}, more: false)).isEmpty();
+      check(changed([row('u1', '7 09:00'), row('u3', '8 09:00')], {'u1'}))
+          .deepEquals({'u3'});
+    },
+  );
+
   test('servers that give no time leave it unknown', () {
     ChatMessage at(int seconds) => row('u1', null).copyWith(
       timeUnknown: false,

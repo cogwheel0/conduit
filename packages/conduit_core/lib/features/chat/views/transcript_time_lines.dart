@@ -57,3 +57,29 @@ Map<String, DateTime> transcriptTimeLines(
         message.id: time,
   };
 }
+
+/// The messages of [messages], by id, whose line is another or gone since
+/// those in [older] joined them from above, or that have one only now: the
+/// first there was, or one after an answer that the older ones began.
+/// [followsUnloadedRows] is about [messages] as they are now.
+Set<String> transcriptTimeLinesChanged(
+  List<ChatMessage> messages, {
+  required Set<String> older,
+  required DateTime now,
+  required bool followsUnloadedRows,
+}) {
+  final held = [
+    for (final message in messages)
+      if (!older.contains(message.id)) message,
+  ];
+  final before = transcriptTimeLines(held, now: now, followsUnloadedRows: true);
+  final after = transcriptTimeLines(
+    messages,
+    now: now,
+    followsUnloadedRows: followsUnloadedRows,
+  );
+  return {
+    for (final message in held)
+      if (before[message.id] != after[message.id]) message.id,
+  };
+}
