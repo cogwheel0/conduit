@@ -72,6 +72,23 @@ fn a_commands_words_are_looked_up_until_nothing_came(cx: &mut TestAppContext) {
     wait(cx);
     ask("/model t", cx);
     assert!(says("/model t", cx), "another command");
+    wait(cx);
+    assert!(!says("/model t", cx), "nothing to complete there either");
+    ask(" /queue t", cx);
+    wait(cx);
+    assert!(!says(" /queue t", cx), "nothing to complete after a blank");
+    ask(" /model t", cx);
+    assert!(says(" /model t", cx), "another command after a blank");
+
+    // A lookup that failed is no answer.
+    daemon.once::<HermesCompleteSlash>(Err(conduit_daemon::RpcError::new(
+        conduit_protocol::ErrorCode::ConnectionFailed,
+    )));
+    ask("/tide t", cx);
+    wait(cx);
+    assert!(says("/tide t", cx), "it says that it failed");
+    ask("/tide t", cx);
+    assert!(says("/tide t", cx), "loading, as it is asked again");
 }
 
 /// Over a page in an answer the menu takes the page's clicks, so one beside
