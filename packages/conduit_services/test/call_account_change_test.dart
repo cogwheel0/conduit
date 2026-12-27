@@ -33,6 +33,8 @@ void main() {
   late AuthService auth;
   late CallsService calls;
   late CallWindow window;
+  late TurnsService turns;
+  late SpeechService speech;
   late String directModel;
   late DirectService direct;
   late ScriptedOpenAi provider;
@@ -53,13 +55,13 @@ void main() {
     provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     events = EventBus();
-    final turns = TurnsService(runtime.container, events);
+    turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     accounts = AccountsService(runtime.container, events: events, turns: turns);
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    final speech = SpeechService(
+    speech = SpeechService(
       runtime.container,
       events: events,
       voice: VoiceService(runtime.container),
@@ -159,6 +161,86 @@ void main() {
       expect(window.stopped, contains(heard));
     });
   }
+
+  group(
+    'two calls in one chat, the first ended while it stopped a reading:',
+    () {
+      late CallStart inChat;
+
+      /// Signs in, and makes a chat to call in. Answers the other account's id.
+      Future<String> chat() async {
+        final bob = await signIn('bob@example.com', 'pw-bob');
+        await signIn('ada@example.com', 'pw-ada');
+        final model = (await runtime.container.read(modelsProvider.future))
+            .firstWhere((model) => model.name == 'harbor-model');
+        final sent = await turns.send(
+          SendTurn(text: 'Herons?', model: model.id, temporary: true),
+        );
+        await turns.settled(sent.chatId);
+        inChat = CallStart(chatId: sent.chatId, model: model.id);
+        return bob;
+      }
+
+      /// Starts a call that waits for a reading to stop, until what it answers
+      /// with is completed.
+      Future<(Completer<void> quiet, Future<CallState> started)>
+      waiting() async {
+        window.holdSpeech = true;
+        await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+        await window.reaches(() => window.spoken.isNotEmpty);
+        final quiet = Completer<void>();
+        window.speechStopped = quiet.future;
+        final started = calls.start(inChat);
+        await window.reaches(() => window.speechStops == 1);
+        return (quiet, started);
+      }
+
+      test('a switch ends the second', () async {
+        final bob = await chat();
+        final (quiet, first) = await waiting();
+        expect((await calls.end()).phase, CallPhase.ended);
+        final second = calls.start(inChat);
+        await pumpEventQueue(times: 200);
+        quiet.complete();
+        await first;
+        await second;
+        await window.reaches(() => window.last?.phase == CallPhase.listening);
+        final heard = window.listens.last.listen;
+
+        await accounts.switchTo(AccountRef(accountId: bob));
+        await pumpEventQueue(times: 200);
+        expect(calls.get().phase, CallPhase.ended);
+        expect(window.stopped, contains(heard));
+      });
+
+      test('the first lets the chat go as it ends', () async {
+        await chat();
+        final (quiet, first) = await waiting();
+        turns.forgetIdle(inChat.chatId!);
+        expect(turns.scopeOf(inChat.chatId!), isNotNull);
+        await calls.end();
+        turns.forgetIdle(inChat.chatId!);
+        expect(turns.scopeOf(inChat.chatId!), isNull);
+        quiet.complete();
+        expect((await first).phase, CallPhase.ended);
+      });
+
+      test('the end of its hold leaves the other told', () async {
+        final bob = await chat();
+        final told = <String>[];
+        Future<CallScopeHold> hold(String name) async =>
+            await turns.holdForCall(chatId: inChat.chatId, model: inChat.model)
+              ..onClosed = () => told.add(name);
+        final first = await hold('first');
+        final second = await hold('second');
+        first.release();
+        await accounts.switchTo(AccountRef(accountId: bob));
+        await pumpEventQueue(times: 200);
+        expect(told, ['second']);
+        second.release();
+      });
+    },
+  );
 
   test('a switch ends a call with a Direct model whose chats the account '
       'keeps', () async {
