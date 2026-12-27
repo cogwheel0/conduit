@@ -7,5 +7,6 @@
     "tools",
     "vision"
   ],
-  "fromDevice": false
+  "fromDevice": false,
+  "comparable": false
 }

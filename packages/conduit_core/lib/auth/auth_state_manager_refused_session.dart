@@ -298,29 +298,33 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   }
 
   /// Clears what is left of the session that [ended] and shows its sign-in.
-  /// Nothing where the account has another session by now, or a sign-in is
-  /// replacing this one. What can't be cleared is logged, and said there.
-  Future<void> endRefusedSession(RefusedSessionEnded ended) async {
+  /// False, and nothing shown, where the account has another session by now, or
+  /// a sign-in is replacing this one. What can't be cleared is logged, and said
+  /// there.
+  Future<bool> endRefusedSession(RefusedSessionEnded ended) async {
     if (!_ref.mounted ||
         _sessionSafetyEpoch != ended._epoch ||
         _replacingAttempt == _authAttemptRevision ||
         _browserSignInsUnderWay > 0 ||
         _current.token != ended._token) {
-      return;
+      return false;
     }
     // A silent sign-in still running for this session has nothing to add.
     final attempt = _beginAuthAttempt();
+    var shown = false;
     await _handleSilentLoginFailure(
       ended._by,
       publishNetworkErrors: false,
       canCommit: () => !_authAttemptSuperseded(attempt),
       attemptedCredentials: ended._saved,
+      onEnded: () => shown = true,
     );
-    if (!_ref.mounted) return;
+    if (!_ref.mounted) return shown;
     await _dropRefusedToken(
       _ref.read(optimizedStorageServiceProvider),
       ended._token,
     );
+    return shown;
   }
 
   /// Signs a saved browser sign-in in again: with its saved session token

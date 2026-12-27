@@ -1202,6 +1202,11 @@ void main() {
       });
       tool('write_file', {'bytes_written': 12, 'path': 'notes.txt'});
       tool('custom_tool', 'Error: the service is offline');
+      tool('memory', {'error': false});
+      tool('todo', {'error': 0, 'count': 3});
+      // Hermes reads `error or message`, so a null error with a message is
+      // a failure there as well.
+      tool('cronjob', {'error': null, 'message': 'Job not found'});
       void subagent(String id, String status) =>
           harness.event('runtime-race', 'subagent.complete', {
             'goal': 'Check the plan',
@@ -1232,40 +1237,13 @@ void main() {
       ('read_file', false, ''),
       ('write_file', false, ''),
       ('custom_tool', true, 'Error: the service is offline'),
+      ('memory', false, ''),
+      ('todo', false, ''),
+      ('cronjob', true, 'Job not found'),
       ('subagent: a', true, 'Child failed'),
       ('subagent: b', true, 'Child timeout'),
       ('subagent: c', false, 'Child completed'),
       ('subagent: d', false, 'Child interrupted'),
-    ]);
-  });
-
-  test('tool errors read with Hermes truthiness', () async {
-    final turn = await _streamTurn((harness) {
-      harness.event('runtime-race', 'message.start');
-      void tool(String name, Object? result) =>
-          harness.event('runtime-race', 'tool.complete', {
-            'tool_id': 'call-$name',
-            'name': name,
-            'result': result,
-          });
-      tool('memory', {'error': false});
-      tool('todo', {'error': 0, 'count': 3});
-      // Hermes reads `error or message`, so a null error with a message is
-      // a failure there as well.
-      tool('cronjob', {'error': null, 'message': 'Job not found'});
-      harness.event('runtime-race', 'message.complete', {'text': 'Done.'});
-      harness.sessionInfo('runtime-race', running: false);
-    });
-
-    final finished = turn.events
-        .whereType<HermesToolProgress>()
-        .where((event) => event.done)
-        .map((event) => (event.toolName, event.failed, event.detail))
-        .toList();
-    check(finished).deepEquals([
-      ('memory', false, ''),
-      ('todo', false, ''),
-      ('cronjob', true, 'Job not found'),
     ]);
   });
 

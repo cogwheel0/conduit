@@ -14,6 +14,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         captureOpenWebUiReasoningPickTargetFor,
         chatModelOf,
         chatOwnsSelection,
+        comparisonOffers,
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,

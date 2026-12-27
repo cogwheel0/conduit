@@ -9,6 +9,8 @@ import 'package:conduit_core/auth/sign_in_failure.dart'
     show isConfirmedAuthFailure, turnedAwayByProxy;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show failedForHttps;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 
@@ -88,7 +90,11 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _seen = true;
     }
-    return await _putQuestion(api) == _Answer.server;
+    // Sent on, no proxy of its own is known to ask there: the refusal stands.
+    return switch (await _putQuestion(api)) {
+      _Answer.server || _Answer.sentOn => true,
+      _ => false,
+    };
   }
 
   Future<bool> _takesTheSession(ApiService? api) async {
@@ -126,7 +132,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
       final answer = await _askWho(api);
       if (!identical(question, _question)) return _Answer.none;
       _question = null;
-      if (answer != _Answer.none) {
+      if (answer != _Answer.none && answer != _Answer.sentOn) {
         state = answer == _Answer.proxy ? api.serverConfig.id : null;
       }
       _putQuestion(api).ignore();
@@ -139,6 +145,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
       await api.getCurrentUser();
       return _Answer.server;
     } catch (error) {
+      if (failedForHttps(error)) return _Answer.sentOn;
       if (turnedAwayByProxy(error)) return _Answer.proxy;
       return error is DioException && isConfirmedAuthFailure(error)
           ? _Answer.sessionRefused
@@ -158,6 +165,10 @@ enum _Answer {
 
   /// A proxy in its place.
   proxy,
+
+  /// Its http address, which leads to https at another port, where the question
+  /// may not follow.
+  sentOn,
 
   /// Nobody whose answer tells: none came, or the server is in trouble.
   none,

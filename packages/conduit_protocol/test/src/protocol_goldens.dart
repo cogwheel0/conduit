@@ -1105,7 +1105,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tools",
     "vision"
   ],
-  "fromDevice": false
+  "fromDevice": false,
+  "comparable": false
 }''',
 
   'modelList': r'''
@@ -1116,7 +1117,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "GPT-4o",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -1129,7 +1131,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "profileId": "home",
         "remoteModelId": "llama3"
       },
-      "logo": "meta"
+      "logo": "meta",
+      "comparable": false
     },
     {
       "id": "qwen3:8b",
@@ -1137,7 +1140,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
-      "device": "Studio Mac · Garage lab"
+      "device": "Studio Mac · Garage lab",
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -1584,6 +1588,22 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "serverId": "box",
   "path": "/home/demo/tides.html"
+}''',
+
+  'fileLinkRef': r'''
+{
+  "url": "/api/v1/files/file-2/content",
+  "accountId": "garden"
+}''',
+
+  'fileLinkTarget': r'''
+{
+  "file": {
+    "id": "file-2",
+    "name": "Tide table.pdf",
+    "image": false,
+    "contentType": "application/pdf"
+  }
 }''',
 
   'chatUsage': r'''
@@ -5994,7 +6014,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   'dictationTarget': r'''
 {
   "modelId": "fake-model",
-  "chatId": "chat-1"
+  "chatId": "chat-1",
+  "note": false
+}''',
+
+  'dictationTargetNote': r'''
+{
+  "note": true
 }''',
 
   'dictationStatus': r'''
@@ -10655,7 +10681,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": true,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -14165,7 +14192,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Kestrel 8B",
       "pinned": false,
       "capabilities": [],
-      "fromDevice": false
+      "fromDevice": false,
+      "comparable": false
     }
   ],
   "showImageGenerationModel": false,
@@ -14186,7 +14214,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "agent": "codex",
         "agentName": "Codex",
         "model": "gpt-5.1"
-      }
+      },
+      "comparable": false
     }
   ],
   "agentNames": {

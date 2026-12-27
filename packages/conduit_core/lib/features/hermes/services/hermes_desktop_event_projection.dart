@@ -128,6 +128,11 @@ bool _desktopFileWriteLanded(String toolName, Map data) {
 /// `interrupted` is a stop, not a failure.
 const Set<String> _failedSubagentStatuses = {'failed', 'error', 'timeout'};
 
+/// [value] of an event's payload as text: what holds others as JSON, as
+/// Hermes's transcript has a tool's arguments and result.
+String _desktopEventText(Object? value) =>
+    value is Map || value is List ? jsonEncode(value) : '${value ?? ''}';
+
 bool _projectHermesTurnEvent(
   HermesDesktopEvent event, {
   required void Function(HermesRunEvent) add,
@@ -176,6 +181,7 @@ bool _projectHermesTurnEvent(
         HermesToolProgress(
           toolName: toolName,
           detail: failure ?? '',
+          arguments: firstValue(const ['args_text', 'args', 'arguments']),
           result: firstValue(const ['result_text', 'result']),
           inlineDiff: value('inline_diff'),
           done: true,

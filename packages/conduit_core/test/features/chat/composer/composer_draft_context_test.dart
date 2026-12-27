@@ -51,13 +51,6 @@ class _Input implements ComposerDraftInput {
   }
 }
 
-class _Selected extends SelectedModel {
-  _Selected(this.model);
-  final Model? model;
-  @override
-  Model? build() => model;
-}
-
 String snapshot(String text) =>
     text.isEmpty ? '' : jsonEncode({'v': 1, 'text': text, 'mentions': const []});
 
@@ -127,6 +120,7 @@ void main() {
   late AppDatabase libreChat;
   late ProviderContainer container;
   late String libreChatUser;
+  late DirectModelRegistry models;
   late Model direct;
 
   setUp(() {
@@ -134,7 +128,7 @@ void main() {
     local = AppDatabase(NativeDatabase.memory());
     libreChat = AppDatabase(NativeDatabase.memory());
     libreChatUser = 'wren';
-    final models = DirectModelRegistry();
+    models = DirectModelRegistry();
     direct = models.replaceProfileModels(
       DirectConnectionProfile(
         id: 'shed',
@@ -378,7 +372,14 @@ void main() {
           activeServerProvider.overrideWith((ref) => accounts.future),
           currentUserProvider2.overrideWithValue(null),
           appDatabaseProvider.overrideWith((ref) => opened),
-          selectedModelProvider.overrideWith(() => _Selected(picked)),
+          selectedModelProvider.overrideWithBuild((_, _) => picked),
+          directModelRegistryProvider.overrideWithValue(models),
+          directModelDiscoveryProvider.overrideWithBuild(
+            (_, _) async => DirectModelDiscoveryState(models: const []),
+          ),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.needsLogin,
+          ),
           libreChatDatabaseProvider.overrideWithValue(null),
           directLocalDatabaseProvider.overrideWithValue(local),
           openWebUiAccountAvailableProvider.overrideWith((ref) => account),
@@ -469,6 +470,32 @@ void main() {
 
       accounts.complete(null);
       await starting.read(activeServerProvider.future);
+      expect(await savedIn(local, left.scope), snapshot('Pack the kite.'));
+    });
+
+    test('of an account signed out of goes to the device once a model of this '
+        'device is picked, whatever is on screen', () async {
+      account = false;
+      accounts = Completer()
+        ..complete(
+          const ServerConfig(
+            id: 'home',
+            name: 'Home',
+            url: 'https://chat.example.com',
+          ),
+        );
+      starting
+        ..invalidate(openWebUiAccountAvailableProvider)
+        ..invalidate(activeServerProvider);
+      await starting.read(activeServerProvider.future);
+      final left = newChat();
+      await binding.bind(left);
+      input.replacePlainText('Pack the kite.');
+      await binding.bind(newChat(hermes: true, temporary: true));
+      expect(await savedIn(local, left.scope), isNull);
+
+      picked = direct;
+      starting.invalidate(selectedModelProvider);
       expect(await savedIn(local, left.scope), snapshot('Pack the kite.'));
     });
 

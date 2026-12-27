@@ -72,6 +72,7 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
     final asked = response.requestOptions.uri;
     for (var hop = 0; ; hop++) {
       unawaited(_cancelPublicHealthResponse(response));
+      HttpsOnlyOrigins.note(response);
       if (leadsToHttpsOfItsHost(response)) break;
       final next = nextSameOriginRedirectRequest(
         options: response.requestOptions,

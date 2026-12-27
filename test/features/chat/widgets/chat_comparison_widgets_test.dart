@@ -932,6 +932,15 @@ void main() {
   group('refused comparisons are explained', () {
     final l10n = AppLocalizationsEn();
 
+    test('a model in no list any more has the name it was chosen by', () {
+      const error = ComparisonAdmissionException(
+        ComparisonAdmissionFailure.modelUnavailable,
+        modelIds: ['w:7b'],
+        chosen: [Model(id: 'w:7b', name: 'Wren')],
+      );
+      expect(comparisonAdmissionMessage(l10n, error), contains('Wren'));
+    });
+
     test('each reason has words, and a settings conflict names its cause', () {
       for (final reason in ComparisonAdmissionFailure.values) {
         final text = comparisonAdmissionMessage(

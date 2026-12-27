@@ -1,4 +1,4 @@
-//! The code interpreter's row in the + menu.
+//! The code interpreter's row in the + menu, and its chip.
 
 use super::*;
 
@@ -55,4 +55,61 @@ fn one_that_runs_or_is_not_offered_says_nothing(cx: &mut TestAppContext) {
         labels.eq(without.iter().map(|r| &r.0)),
         "{with:?} {without:?}"
     );
+}
+
+/// A chosen one is on in the + menu and on its chip, also where it can't run:
+/// there the chip says why.
+#[gpui_kit::test]
+fn a_chosen_one_is_on_in_the_menu_and_on_its_chip(cx: &mut TestAppContext) {
+    let l10n = L10n::new("en");
+    for (block, why) in [
+        (None, serde_json::Value::Null),
+        (
+            Some("unsupportedEngine"),
+            l10n.code_interpreter_browser_engine().into(),
+        ),
+    ] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::ComposerOptions>(ComposerOptions {
+            code_interpreter: true,
+            code_interpreter_block: block.map(String::from),
+            ..Default::default()
+        });
+        let (view, cx, _) = composer_on(daemon, cx);
+        cx.update(|window, _| window.simulate_a11y_activation());
+        view.update(cx, |c, cx| {
+            c.composer.update(cx, |s, cx| {
+                s.code_interpreter = true;
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let in_menu = cx.update(|window, cx| {
+            view.read(cx)
+                .plus_rows(window, cx)
+                .into_iter()
+                .find_map(|row| match row {
+                    PlusRow::Item { label, checked, .. } if label == l10n.code_interpreter() => {
+                        checked
+                    }
+                    _ => None,
+                })
+        });
+        assert_eq!(in_menu, Some(true), "{block:?}");
+        let tree = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .unwrap();
+        let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+        let chip = tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| &n["aria"])
+            .find(|a| a["role"] == "Switch" && a["label"] == l10n.code_interpreter())
+            .expect("the chip");
+        assert_eq!(chip["toggled"], "True", "{block:?}");
+        assert_eq!(chip["description"], why, "{block:?}");
+    }
 }

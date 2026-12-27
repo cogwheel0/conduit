@@ -21,6 +21,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesRunNoticeAction;
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 const int kHermesMaxHistoryMessageTextCharacters = 512 * 1024;
@@ -47,22 +48,6 @@ int? hermesChatMessageRowId(ChatMessage message) {
 }
 
 final Expando<bool> _trustedLocalDocumentDescriptors = Expando<bool>();
-
-ChatStatusItem? hermesToolDetailItem(
-  String title,
-  Object? value, {
-  String Function(String)? sanitize,
-}) {
-  if (value == null) return null;
-  final raw = value is String ? value : jsonEncode(value);
-  final safe = sanitize?.call(raw) ?? _persistedHermesToolDetail(raw);
-  if (safe == null || safe.trim().isEmpty) return null;
-  return ChatStatusItem(
-    title: title,
-    snippet: safe,
-    presentation: ChatStatusItemPresentation.detail,
-  );
-}
 
 /// Whether [descriptor] was reconstructed in this process from a separately
 /// verified local provenance record. The marker is object identity, so it is
@@ -134,8 +119,8 @@ List<ChatMessage> restoreHermesDesktopRunningMessage(
 /// Tolerant of the shape variations across Hermes versions: content may be a
 /// plain string or an array of typed text/image parts. System rows are skipped;
 /// persisted tool rows are folded into status history on the assistant row
-/// that requested them. An edit's stored diff is redacted of
-/// [sensitiveValues] (the connection's secrets), as a live one is. The row
+/// that requested them. Their arguments, results and diffs are redacted of
+/// [sensitiveValues] (the connection's secrets), as live ones are. The row
 /// Hermes writes to close a failed turn comes back as that turn's error
 /// card, its text checked against [sensitiveValues] too.
 List<ChatMessage> hermesMessagesToChatMessages(
@@ -202,6 +187,7 @@ List<ChatMessage> hermesMessagesToChatMessages(
             item,
             messageIndex: messages.length,
             pendingTools: pendingTools,
+            sensitiveValues: sensitiveValues,
           )
         : const <ChatStatusUpdate>[];
     if (content.isEmpty && files.isEmpty && statusHistory.isEmpty) continue;
@@ -297,6 +283,7 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
   Map<String, dynamic> item, {
   required int messageIndex,
   required Map<String, ({int messageIndex, int statusIndex})> pendingTools,
+  required Iterable<String> sensitiveValues,
 }) {
   final rawCalls = item['tool_calls'] ?? item['toolCalls'];
   if (rawCalls is! List) return const <ChatStatusUpdate>[];
@@ -315,7 +302,6 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
     final arguments = function is Map
         ? function['arguments']
         : rawCall['arguments'] ?? rawCall['args'];
-    final safeArguments = _persistedHermesToolDetail(arguments);
     final statusIndex = statuses.length;
     statuses.add(
       ChatStatusUpdate(
@@ -323,9 +309,9 @@ List<ChatStatusUpdate> _persistedHermesToolStarts(
         description: safeName,
         done: false,
         occurredAt: occurredAt,
-        items: safeArguments == null
-            ? const []
-            : [hermesToolDetailItem('Arguments', safeArguments)!],
+        items: [
+          ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
+        ],
       ),
     );
     final callId = validateHermesOpaqueIdentifier(
@@ -355,14 +341,6 @@ String _persistedHermesToolAction(String raw, String safeName) {
     return 'hermes_tool_$safeName';
   }
   return 'hermes_tool_opaque';
-}
-
-String? _persistedHermesToolDetail(Object? value) {
-  if (value == null) return null;
-  final text = value is String ? value : jsonEncode(value);
-  final safe = text.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '�');
-  if (safe.trim().isEmpty) return null;
-  return String.fromCharCodes(safe.runes.take(2048));
 }
 
 /// A stored row's `display_metadata`, which Hermes serves as JSON text or
@@ -442,9 +420,6 @@ void _completePersistedHermesTool(
   final message = messages[pending.messageIndex];
   if (pending.statusIndex >= message.statusHistory.length) return;
   final statuses = List<ChatStatusUpdate>.from(message.statusHistory);
-  final result = _persistedHermesToolDetail(
-    item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
-  );
   // Hermes 0.23 stores the diff with the row's display metadata; earlier
   // rows carried it at the top level.
   final rawDiff =
@@ -454,8 +429,11 @@ void _completePersistedHermesTool(
       : null;
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
-    if (result != null)
-      hermesToolDetailItem(item['error'] != null ? 'Error' : 'Result', result)!,
+    ?hermesStoredToolResultItem(
+      item['error'] != null ? 'Error' : 'Result',
+      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
+      sensitiveValues: sensitiveValues,
+    ),
     if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),
   ];
   statuses[pending.statusIndex] = statuses[pending.statusIndex].copyWith(
@@ -1253,7 +1231,7 @@ List<ChatMessage> keepHermesMessageIds(
         break;
       }
       if (askedHere != null &&
-          !_hermesSameQuestion(out[askedHere], source[askedThere!])) {
+          !hermesSameQuestion(out[askedHere], source[askedThere!])) {
         break;
       }
       final pairs = <(int, int, bool)>[
@@ -1400,7 +1378,7 @@ bool _hermesStagedAs(String staged, String name) {
 /// gateway's stand-ins for none read as none. A legacy gateway that
 /// renders a PDF's pages adds the PDF's text after the words (or in their
 /// place), then the pages.
-bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
+bool hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
   if (stored == typed) return true;

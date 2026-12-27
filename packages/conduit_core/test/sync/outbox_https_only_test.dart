@@ -84,6 +84,38 @@ void main() {
     }
   }
 
+  // The question who is signed in may not follow to another port, so no proxy's
+  // sign-in is found there.
+  test('to https on another port, with a proxy\'s session: the message says '
+      'why it waits, and nothing goes to that port', () async {
+    final server = _Server(
+      308,
+      (from) => ['${from.replace(scheme: 'https', port: 8443)}'],
+    );
+    final client = api('http://chat.example', server, cookie: true);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(client),
+        proxySignInShownInPlaceProvider.overrideWith((ref) => true),
+      ],
+    );
+    addTearDown(container.dispose);
+    final outbox = await _Outbox.withMessage();
+    await outbox
+        .drainer(
+          client,
+          serverAnswers: container
+              .read(proxySignInNeededProvider.notifier)
+              .serverAnswers,
+        )
+        .drain();
+
+    check((await outbox.shown())?.httpsOnly).equals(true);
+    check(server.asked).deepEquals(['http://chat.example/api/v1/auths/']);
+    check(server.saves).equals(0);
+    check(container.read(proxySignInNeededProvider)).isNull();
+  });
+
   for (final underWay in [false, true]) {
     test('a connection that returns ${underWay ? 'during' : 'after'} the try '
         'sends nothing more over http', () async {
@@ -111,6 +143,12 @@ void main() {
           308,
           'https on another port',
           (from) => ['${from.replace(scheme: 'https', port: 8443)}'],
+          true,
+        ),
+        (
+          308,
+          'a sign-in page on another port',
+          (_) => ['https://chat.example:8443/login'],
           false,
         ),
         (302, 'a sign-in page', (_) => ['https://chat.example/login'], false),
