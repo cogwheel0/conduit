@@ -1071,10 +1071,15 @@ void main() {
     var title = 'Seeds';
     var ops = (await notes.get(row.id))!.ops;
     late NoteDetail saved;
-    Future<void> save({String? line, String? rename}) async {
+    Future<void> save({
+      String? line,
+      String? rename,
+      List<Map<String, Object?>> above = const [],
+    }) async {
       final next = line == null
           ? ops
           : [
+              ...above,
               {'insert': '$line\n'},
             ];
       saved = await notes.save(
@@ -1110,6 +1115,17 @@ void main() {
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
     await save(line: 'Basil first', rename: 'Garden');
     expect(await stored(), ['Garden: Basil first']);
+
+    // What was not edited stays as it was stored, save after save.
+    const table = '| Herb | Row |\n|---|---|\n| Dill | 3 |\n\n- a\n  - b\n\n';
+    await syncPuts('Garden', '${table}Sown');
+    ops = (await notes.get(row.id))!.ops;
+    expect(ops.last, {'insert': 'Sown\n'});
+    final above = ops.sublist(0, ops.length - 1);
+    for (final line in ['Sown today', 'Sown today, late']) {
+      await save(line: line, above: above);
+      expect(await stored(), ['Garden: $table$line']);
+    }
 
     await syncPuts('Seeds', 'Chives, *then* dill');
     // Neither a rename in between nor a read whose answer isn't shown makes
@@ -1150,6 +1166,38 @@ void main() {
     ]);
     await notes.delete(copy.id);
     expect((await notes.get(row.id))!.conflictCopyId, isNull);
+
+    await syncPuts('Garden', '${table}Sown');
+    title = 'Garden';
+    ops = (await notes.get(row.id))!.ops;
+    // The form is kept also once a sync put other texts under the editor,
+    // which it was not shown.
+    for (final md in ['Leeks', 'Leeks, two rows']) {
+      await syncPuts('Garden', md);
+      await notes.get(row.id);
+    }
+    await save(line: 'Sown today, later', above: above);
+    expect(await stored(), [
+      'Garden: ${table}Sown today, later',
+      'Garden (conflict copy): Leeks, two rows',
+    ]);
+    // And in a note of its own: Save as My Own Note names no other, and one
+    // deleted meanwhile has nowhere else to go.
+    await notes.delete(row.id);
+    for (final id in [null, row.id]) {
+      final own = await notes.save(
+        NoteSave(
+          id: id,
+          title: 'Garden',
+          ops: [
+            ...above,
+            {'insert': 'Sown at last\n'},
+          ],
+          baseOps: ops,
+        ),
+      );
+      expect(own.markdown.trim(), '${table}Sown at last');
+    }
   });
 
   test('a recording kept while another account took charge is not this '

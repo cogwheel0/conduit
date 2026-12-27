@@ -85,6 +85,7 @@ class DeletedNoteDraftRecovery {
     required NoteAttachmentsController attachments,
     required Note? Function() currentNote,
     required NoteDraftSnapshot Function() readDraft,
+    String Function(String markdown)? kept,
     required String Function() untitledTitle,
     required bool Function() isOpen,
     required bool Function() hasUnsavedChanges,
@@ -104,6 +105,7 @@ class DeletedNoteDraftRecovery {
        _attachments = attachments,
        _currentNote = currentNote,
        _readDraft = readDraft,
+       _kept = kept ?? ((markdown) => markdown),
        _untitledTitle = untitledTitle,
        _isOpen = isOpen,
        _hasUnsavedChanges = hasUnsavedChanges,
@@ -118,6 +120,9 @@ class DeletedNoteDraftRecovery {
   final NoteAttachmentsController _attachments;
   final Note? Function() _currentNote;
   final NoteDraftSnapshot Function() _readDraft;
+
+  /// The draft's text as it is stored ([NoteEditorPersistence.kept]).
+  final String Function(String markdown) _kept;
   final String Function() _untitledTitle;
   final bool Function() _isOpen;
   final bool Function() _hasUnsavedChanges;
@@ -231,7 +236,7 @@ class DeletedNoteDraftRecovery {
         title: draft.title.trim().isEmpty
             ? _untitledTitle()
             : draft.title.trim(),
-        markdown: draft.markdown,
+        markdown: _kept(draft.markdown),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
