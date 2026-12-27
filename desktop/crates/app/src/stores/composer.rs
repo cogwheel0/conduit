@@ -821,6 +821,8 @@ pub enum ComposerEvent {
     /// Hermes didn't change its approval mode: the one it has, None when that
     /// can't be read either.
     ApprovalModeNotChanged { kept: Option<String> },
+    /// The chat's models couldn't be read, and none are held for it.
+    ModelsNotRead(conduit_protocol::ErrorCode),
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
     /// The new chat has a model by now: what was said of it goes.
@@ -1543,7 +1545,7 @@ impl ComposerStore {
                         // so (Send or the picker asks again). A dropped
                         // connection asks again itself once it is back.
                         if !s.list_answered() && !e.is(codes::DISCONNECTED) {
-                            cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
+                            cx.emit(ComposerEvent::ModelsNotRead(e.code.clone()));
                         }
                     }
                 });
@@ -1890,7 +1892,7 @@ impl ComposerStore {
                         Err(e) => {
                             log::warn!("models.setFastTier: {e}");
                             s.refresh_model_options(cx);
-                            cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
+                            cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
                         }
                     }
                 });

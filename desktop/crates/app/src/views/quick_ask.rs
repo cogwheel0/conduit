@@ -45,7 +45,7 @@ use crate::views::chat::composer::{
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::earlier::{Asker, send_asking};
-use crate::views::chat_pane::send_refusal::{action_failure_text, send_failure_text};
+use crate::views::chat_pane::send_refusal::{action_failure_text, or_by_code, send_failure_text};
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
 
 /// The connection subscription key for the Quick Ask window's chat.
@@ -701,18 +701,20 @@ impl QuickAskView {
                     // with nothing to say why.
                     ChatStoreEvent::Failed {
                         action,
+                        code,
                         reason,
                         args,
                         ..
                     } => {
                         let models = this.composer_store.read(cx).models.clone();
-                        this.notice = Some(action_failure_text(
+                        let said = action_failure_text(
                             *action,
                             reason.as_deref(),
                             args,
                             models.as_ref(),
                             cx.l10n(),
-                        ));
+                        );
+                        this.notice = Some(or_by_code(said, code.as_ref(), cx.l10n()));
                         cx.notify();
                     }
                     _ => {}
@@ -824,8 +826,8 @@ impl QuickAskView {
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
                             let models = this.composer_store.read(cx).models.clone();
-                            this.notice =
-                                Some(send_failure_text(&e.args, models.as_ref(), cx.l10n()));
+                            let said = send_failure_text(&e.args, models.as_ref(), cx.l10n());
+                            this.notice = Some(or_by_code(said, Some(&e.code), cx.l10n()));
                         }
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
@@ -1684,7 +1686,7 @@ mod tests {
             v.composer_store.update(cx, |c, cx| c.reconnected(cx))
         });
         vcx.run_until_parked();
-        let failed = vcx.update(|_, cx| cx.l10n().desktop_model_not_selected());
+        let failed = vcx.update(|_, cx| cx.l10n().unable_to_load_models());
         view.read_with(vcx, |v, _| {
             assert_eq!(v.notice.as_deref(), Some(failed.as_str()))
         });

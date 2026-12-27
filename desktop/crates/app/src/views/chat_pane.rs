@@ -248,6 +248,7 @@ pub struct ChatPane {
 pub mod earlier;
 mod first_message;
 pub mod more_items;
+mod not_loaded;
 mod queue;
 mod send_here;
 pub mod send_refusal;
@@ -1940,6 +1941,7 @@ impl ChatPane {
                         ChatStoreEvent::ArtifactCompleted { .. } => {}
                         ChatStoreEvent::Failed {
                             action,
+                            code,
                             reason,
                             args,
                             ..
@@ -1947,6 +1949,10 @@ impl ChatPane {
                             // Not read again: a held command stays in the draft.
                             if *action == ChatAction::Load {
                                 this.held_command = None;
+                                // The page says so itself.
+                                if store_for_finish.read(cx).load_failed.is_some() {
+                                    return;
+                                }
                             }
                             let models = this.composer_store.read(cx).models_to_name();
                             let text = send_refusal::action_failure_text(
@@ -1956,6 +1962,7 @@ impl ChatPane {
                                 models.as_ref(),
                                 &l10n,
                             );
+                            let text = send_refusal::or_by_code(text, code.as_ref(), &l10n);
                             this.tell_failure(text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -2120,7 +2127,8 @@ impl ChatPane {
                 }
             }
             ConnectionEvent::Reachable => {
-                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+                self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {}
         }
@@ -2366,6 +2374,7 @@ impl ChatPane {
                                 models.as_ref(),
                                 cx.l10n(),
                             );
+                            let msg = send_refusal::or_by_code(msg, Some(&e.code), cx.l10n());
                             this.toast(NoticeLevel::Warning, msg, cx);
                         }
                     }
@@ -5064,6 +5073,10 @@ impl Render for ChatPane {
                         .text_color(r.text_subtle)
                         .child(SharedString::from(l10n.desktop_chat_missing()))
                         .into_any_element()
+                } else if let Some(failed) =
+                    (self.chat.as_ref()).and_then(|chat| not_loaded::page(&chat.store, &t, cx))
+                {
+                    failed
                 } else {
                     self.handed_over(transcript.into_any_element(), &t, window, cx)
                 })
@@ -5927,6 +5940,7 @@ mod tests {
         mod chat_menu;
         mod keyboard;
         mod live_escape;
+        mod not_loaded;
         mod outside_text;
         mod picker;
         mod reading_order;
@@ -6135,7 +6149,7 @@ mod tests {
                 p.composer_store.update(cx, |c, cx| c.reconnected(cx))
             });
             vcx.run_until_parked();
-            let failed = vcx.update(|_, cx| cx.l10n().desktop_model_not_selected());
+            let failed = vcx.update(|_, cx| cx.l10n().unable_to_load_models());
             let toasts: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
                 t.toasts.iter().map(|t| t.message.clone()).collect()
             });

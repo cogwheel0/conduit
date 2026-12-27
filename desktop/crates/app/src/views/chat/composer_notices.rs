@@ -3,6 +3,7 @@
 
 use crate::stores::composer::{ComposerEvent, ComposerStore};
 use crate::views::chat::composer::approval_mode_label;
+use crate::views::chat_pane::send_refusal::or_by_code;
 
 /// What a composer notice is about: one file's chip (its id in the
 /// composer `store`), else the notice's kind. A newer notice about the same
@@ -28,6 +29,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
+        | ComposerEvent::ModelsNotRead(_)
         | ComposerEvent::NoModelChosen { .. }
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
@@ -84,6 +86,13 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             _ => l10n.desktop_attachment_failed(name),
         },
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
+        ComposerEvent::ModelsNotRead(code) => {
+            let plain = l10n.desktop_action_failed();
+            match or_by_code(plain.clone(), Some(code), l10n) {
+                why if why != plain => format!("{} {why}", l10n.unable_to_load_models()),
+                _ => l10n.unable_to_load_models(),
+            }
+        }
         ComposerEvent::NoModelChosen { any: true } => l10n.no_model_selected(),
         ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),

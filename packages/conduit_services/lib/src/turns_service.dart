@@ -155,6 +155,8 @@ import 'block_parser_worker.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
 import 'models_service.dart';
+import 'openwebui_answers.dart'
+    show answerFailures, failedOrNotReachedCode, toldInAnswer;
 import 'queued_completions_service.dart';
 import 'servers_service.dart' show AddressReplies;
 import 'settled.dart';
@@ -3885,6 +3887,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return start(onPlaceholder);
     }
 
+    final failures = answerFailures(session.scope.messages);
     Future<void> sending;
     try {
       sending = begin((handle) {
@@ -3948,7 +3951,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
                     args: <String, String>{'reason': 'closed'},
                     debugMessage: 'the app opened another chat',
                   )
-                : _rpcErrorFor(error),
+                : toldInAnswer(
+                    _rpcErrorFor(error),
+                    failures,
+                    session.scope.isDisposed ? null : session.scope.messages,
+                  ),
           );
         }
       },
@@ -6971,7 +6978,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final detail = _describe(error);
     return RpcError(
-      code: ConduitErrorCodes.serverError,
+      code: failedOrNotReachedCode(error),
       args: <String, String>{'detail': detail},
       debugMessage: detail,
     );
