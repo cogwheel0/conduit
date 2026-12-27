@@ -170,7 +170,7 @@ void main() {
         '${fails ? 'no page when it can not be set' : 'the page then'}', (
       tester,
     ) async {
-      final read = holdEmbedsAsAtStart(fails: fails, takesRules: true);
+      final read = holdEmbedsAsAtStart(fails: () => fails);
       final preview0 = TerminalPortPreview(
         port: 5173,
         // Set to Always: the page itself needs the rule.

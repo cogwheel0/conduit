@@ -561,6 +561,39 @@ void main() {
       }
     });
 
+    test('needs no rule where none was ever set and no server asks for '
+        'one', () {
+      for (final apply in [
+        () async => false,
+        () => Completer<bool>().future,
+      ]) {
+        fakeAsync((time) {
+          embeds(takes: WebViewRules.everyHost, apply: apply);
+          expect(ask(time)(), isTrue);
+          time.elapse(kTailscaleNodeWait * 2);
+        });
+      }
+    });
+
+    test('stays shut while an earlier rule may still be in force, until it '
+        'is known to be gone', () {
+      fakeAsync((time) {
+        var works = true;
+        final (router, _) = embeds(apply: () async => works);
+        router.setServerOverrides(always);
+        expect(ask(time)(), isTrue);
+
+        works = false;
+        router.setServerOverrides(const []);
+        expect(ask(time)(), isFalse);
+
+        works = true;
+        expect(ask(time)(), isTrue);
+        works = false;
+        expect(ask(time)(), isTrue);
+      });
+    });
+
     test('waits for a list that failed to read and is read again', () {
       fakeAsync((time) {
         final (router, rules) = embeds();
@@ -626,7 +659,8 @@ void main() {
         'none in force, and asks again for one that failed', () {
       fakeAsync((time) {
         var fails = true;
-        final (_, rules) = embeds(apply: () async => !fails);
+        final (router, rules) = embeds(apply: () async => !fails);
+        router.setServerOverrides(always);
         expect(ask(time)(), isFalse);
         final asked = rules.length;
         fails = false;

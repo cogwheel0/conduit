@@ -2487,7 +2487,7 @@ class ChartJsDiagram extends StatefulWidget {
   State<ChartJsDiagram> createState() => _ChartJsDiagramState();
 }
 
-class _ChartJsDiagramState extends State<ChartJsDiagram> {
+class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   InAppWebViewController? _controller;
   String? _script;
   bool _refused = false;
@@ -2664,6 +2664,9 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       setState(() {
         mayLoad ? _script = value : _refused = true;
       });
+      if (!mayLoad) {
+        openOnceRuleTaken(() => setState(() => _refused = false));
+      }
     } finally {
       _loadScheduled = false;
     }

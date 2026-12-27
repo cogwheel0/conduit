@@ -383,10 +383,9 @@ class WebContentFrame extends StatefulWidget {
        channel = null;
 
   /// An untrusted file's page, filling the space it is given and loading
-  /// nothing from the network. On Android it can still have a host looked up
-  /// or connected to ahead of a load, with no request: the web view has no
-  /// setting for that. [document] is the whole page, made ahead
-  /// (`htmlFilePage` in the core): a file's own text is never given here.
+  /// nothing from the network. Android's web view before version 152 may still
+  /// look up or connect to a host ahead of a load ([heldPageAnswer]). [document]
+  /// is the whole page, made by the core's `htmlFilePage`, never a file's text.
   const WebContentFrame.offline({
     super.key,
     required String document,
@@ -461,7 +460,7 @@ class WebContentFrame extends StatefulWidget {
   State<WebContentFrame> createState() => _WebContentFrameState();
 }
 
-class _WebContentFrameState extends State<WebContentFrame> {
+class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
   final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
       <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
@@ -711,6 +710,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;
+      openOnceRuleTaken(() {
+        if (requestId == _loadRequestId) unawaited(_initializeController());
+      });
       return setState(() {
         _isLoading = false;
         _loadError = const _EmbedLoadFailure();

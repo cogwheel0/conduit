@@ -59,7 +59,8 @@ class McpAppEmbed extends ConsumerStatefulWidget {
   ConsumerState<McpAppEmbed> createState() => _McpAppEmbedState();
 }
 
-class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
+class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
+    with OpensLater {
   bool _opened = false;
   bool _started = false;
   String? _failure;
@@ -248,7 +249,12 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;
       if (!held) return setState(() => _failure = l10n.webViewTooOldForPage);
-      if (!mayLoad) throw StateError('The web view rule is not in force');
+      if (!mayLoad) {
+        openOnceRuleTaken(() {
+          if (attempt == _attempt) unawaited(_open());
+        });
+        throw StateError('The web view rule is not in force');
+      }
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
           ? loaded.height

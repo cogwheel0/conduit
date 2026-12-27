@@ -373,8 +373,9 @@ void main() {
   });
 
   testWidgets('it says it could not be loaded, and makes no web view, when the '
-      'Tailscale rule failed', (tester) async {
-    holdEmbedsAsAtStart(fails: true)();
+      'Tailscale rule failed, and opens once the rule is set', (tester) async {
+    var fails = true;
+    holdEmbedsAsAtStart(fails: () => fails)();
     final webViews = _installWebViews();
     await tester.pumpWidget(_harness(_ServingApi()));
     await tester.pump();
@@ -382,6 +383,12 @@ void main() {
     final l10n = AppLocalizations.of(tester.element(find.byType(McpAppEmbed)))!;
     expect(find.text(l10n.mcpAppLoadFailed(l10n.errorMessage)), findsOneWidget);
     expect(webViews.built, isEmpty);
+
+    fails = false;
+    askForEmbedRule();
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.built, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
