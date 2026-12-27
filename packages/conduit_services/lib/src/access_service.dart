@@ -10,11 +10,13 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_grant_editor.dart';
 import 'package:conduit_core/features/workspace/models/workspace_grants.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'openwebui_answers.dart';
 import 'settled.dart';
 import 'workspace_service.dart';
 
@@ -261,33 +263,46 @@ final class AccessService {
       row.permission == WorkspaceGrantPermission.write;
 
   /// Users matching [query] (a user who may not search users still gets the
-  /// groups), and the account's groups.
+  /// groups), and the account's groups. A server that is not reached is told,
+  /// not taken for one that finds nobody: for one of the two lookups in
+  /// [AccessPrincipals.notReached], for all of them as an error.
   ///
   /// Asked and answered under one account: an answer that arrives after a
   /// switch is refused, never shown to the next account.
-  Future<AccessPrincipals> principals(AccessPrincipalQuery query) async {
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
+  Future<AccessPrincipals> principals(AccessPrincipalQuery query) =>
+      asOpenWebUiSession('people were found', () => _principals(query));
+
+  Future<AccessPrincipals> _principals(AccessPrincipalQuery query) async {
+    final session = _session();
     final api = _api();
     final text = query.query.trim().toLowerCase();
-    final groups = await api.getWorkspaceGroups().catchError(
-      (Object _) => <WorkspacePrincipalPreview>[],
-    );
-    final users = text.isEmpty
-        ? const <WorkspacePrincipalPreview>[]
-        : await api
-              .searchWorkspaceUsers(text)
-              .then((page) => page.items)
-              .catchError((Object _) => <WorkspacePrincipalPreview>[]);
-    if (!identical(
-          session,
-          _container.read(openWebUiAuthSessionEpochProvider),
-        ) ||
-        !identical(api, _container.read(apiServiceProvider))) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed',
-      );
+    final away = <String, Object>{};
+    Future<List<WorkspacePrincipalPreview>> found(
+      String kind,
+      Future<List<WorkspacePrincipalPreview>> Function() look,
+    ) async {
+      try {
+        return await look();
+      } on Object catch (error) {
+        if (gotNoAnswer(error)) away[kind] = error;
+        return const <WorkspacePrincipalPreview>[];
+      }
     }
+
+    final asked = <Future<List<WorkspacePrincipalPreview>>>[
+      found('group', api.getWorkspaceGroups),
+      if (text.isNotEmpty)
+        found('user', () async => (await api.searchWorkspaceUsers(text)).items),
+    ];
+    final answers = await Future.wait(asked);
+    // Before what failed: that was the account's that asked.
+    _sameAccount(session);
+    if (!identical(api, _container.read(apiServiceProvider))) {
+      throw _accountChanged;
+    }
+    if (away.length == asked.length) throw away.values.first;
+    final groups = answers.first;
+    final users = answers.skip(1).expand((found) => found);
     final me = _container.read(currentUserProvider2)?.id;
     return AccessPrincipals(
       items: <AccessPrincipal>[
@@ -303,6 +318,7 @@ final class AccessService {
               email: p.email,
             ),
       ],
+      notReached: away.keys.toList(),
     );
   }
 
@@ -310,13 +326,13 @@ final class AccessService {
 
   /// Refuses an answer read under [session] once another account is in use.
   void _sameAccount(Object session) {
-    if (!identical(session, _session())) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed',
-      );
-    }
+    if (!identical(session, _session())) throw _accountChanged;
   }
+
+  static const _accountChanged = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the account changed',
+  );
 
   /// [snapshot] as the window shows it, named. Read under [session]: once
   /// another account is in use (while the names are looked up, say), the
@@ -471,7 +487,7 @@ final class AccessService {
 
   static Future<T> _guard<T>(Future<T> Function() action) async {
     try {
-      return await action();
+      return await asOpenWebUiSession('who has access was read', action);
     } on ResourceAccessException catch (error) {
       throw RpcError(
         code: switch (error.failure) {

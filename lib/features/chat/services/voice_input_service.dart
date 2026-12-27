@@ -5,7 +5,8 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:riverpod/riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:vad/vad.dart' show VadHandler;
@@ -13,6 +14,8 @@ import 'package:vad/vad.dart' show VadHandler;
 import 'package:conduit_core/ports/audio_capture_port.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart'
@@ -200,11 +203,41 @@ final class _VadAdapter implements VoiceActivityPort {
   Future<void> dispose() => _vad.dispose();
 }
 
-final voiceInputServiceProvider = Provider<VoiceInputService>((ref) {
-  final service = VoiceInputService(
-    serverSpeech: () => ref.read(serverSpeechProviderProvider),
-    ref: ref,
-  );
+/// The open chat's voice input: a dictation into it, and its calls.
+final voiceInputServiceProvider = Provider<VoiceInputService>(
+  (ref) => _voiceInput(ref, () => openChatSpeech(ref.read)),
+);
+
+/// The voice input of what the Open WebUI account keeps beside its chats: its
+/// notes and channels. The model selected for a chat has no say in it.
+final accountVoiceInputServiceProvider = Provider<VoiceInputService>(
+  (ref) => _voiceInput(ref, () => accountSpeech(ref.read)),
+);
+
+/// The voice input of the message box this is read in.
+final composerVoiceInputServiceProvider = Provider<VoiceInputService>(
+  (ref) => ref.watch(voiceInputServiceProvider),
+);
+
+/// For a channel's or a thread's message box: its words go to the account's
+/// server, not to the open chat's service.
+List<Override> accountComposerSpeech(WidgetRef ref) {
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  return [
+    composerVoiceInputServiceProvider.overrideWithValue(
+      container.read(accountVoiceInputServiceProvider),
+    ),
+    composerSpeechProvider.overrideWithValue(
+      () => accountSpeech(container.read),
+    ),
+  ];
+}
+
+VoiceInputService _voiceInput(
+  Ref ref,
+  ServerSpeechProvider? Function() serverSpeech,
+) {
+  final service = VoiceInputService(serverSpeech: serverSpeech, ref: ref);
   final currentSettings = ref.read(appSettingsProvider);
   service.updatePreference(currentSettings.sttPreference);
   service.setLocale(currentSettings.voiceLocaleId);
@@ -218,7 +251,7 @@ final voiceInputServiceProvider = Provider<VoiceInputService>((ref) {
   });
   ref.onDispose(service.dispose);
   return service;
-});
+}
 
 @Riverpod(keepAlive: true)
 Future<bool> voiceInputAvailable(Ref ref) async {

@@ -182,7 +182,7 @@ Future<void> _sendMessageInternal(
   }
   if (resolvedDirectRoute != null &&
       choices == null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
+      !_directRouteIsCurrent(ref, resolvedDirectRoute)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -330,7 +330,7 @@ Future<void> _sendMessageInternal(
   }
   if (resolvedDirectRoute != null &&
       choices == null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
+      !_directRouteIsCurrent(ref, resolvedDirectRoute)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -520,7 +520,7 @@ Future<void> _sendMessageInternal(
   final DirectRunRegistry? directRegistry = directRoute == null
       ? null
       : ref.read(directRunRegistryProvider);
-  if (directRoute != null && !_directRouteIsStillSelected(ref, directRoute)) {
+  if (directRoute != null && !_directRouteIsCurrent(ref, directRoute)) {
     // No durable owner or run reservation exists yet. Roll back the complete
     // optimistic turn (including its parent edge) instead of leaving an empty,
     // apparently completed assistant behind.

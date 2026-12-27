@@ -358,6 +358,11 @@ final class DirectRunRegistry {
       !identical(_latest[reservation._key], reservation) ||
       reservation._cancelled;
 
+  /// Whether [reservation] was called off because its connection was changed or
+  /// removed ([cancelProfile]), and not by the person.
+  bool connectionChanged(DirectRunReservation reservation) =>
+      reservation._connectionChanged;
+
   /// Whether [reservation] is still the newest generation for its assistant.
   ///
   /// Explicit stop cancels transport ownership but deliberately leaves the
@@ -869,14 +874,14 @@ final class DirectRunRegistry {
       if (active?._profileId != profileId) continue;
       _runs.remove(entry.key);
       _active.remove(entry.key);
-      _cancelReservation(active!);
+      _cancelReservation(active!.._connectionChanged = true);
       futures.add(entry.value.cancel('profile changed'));
     }
     for (final entry in _pending.entries) {
       if (entry.value._profileId != profileId || entry.value._cancelled) {
         continue;
       }
-      _cancelReservation(entry.value);
+      _cancelReservation(entry.value.._connectionChanged = true);
       futures.add(Future<void>.value());
     }
     return futures;
@@ -984,6 +989,7 @@ final class DirectRunReservation {
   DirectRunKey _key;
   final String _profileId;
   bool _cancelled = false;
+  bool _connectionChanged = false;
   bool _outputFinalized = false;
   bool _durablyPersisted = false;
   String? _persistenceOwnerId;

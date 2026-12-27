@@ -408,6 +408,63 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     await _dropRefusedToken(storage, token);
   }
 
+  /// Clears the saved sign-in the server refused and shows the sign-in for it,
+  /// each only while nothing newer has taken over.
+  Future<void> _endRefusedSignIn(
+    OptimizedStorageService storage, {
+    required String errorMessage,
+    required Map<String, String>? attemptedCredentials,
+    required bool Function()? canCommit,
+    required void Function()? onEnded,
+  }) async {
+    // Only clear credentials if this is a real auth failure, not a network
+    // issue — and only the exact credentials we attempted, so a concurrent
+    // login that saved fresh credentials during this attempt isn't clobbered.
+    try {
+      // Atomic compare-and-delete: clear only the exact credentials we tried,
+      // so a concurrent login that saved fresh credentials isn't clobbered.
+      final bool cleared;
+      if (attemptedCredentials == null) {
+        await storage.deleteSavedCredentials();
+        cleared = true;
+      } else {
+        cleared = await _clearRefusedSignIn(storage, attemptedCredentials);
+      }
+      DebugLogger.auth(
+        cleared ? 'Cleared invalid credentials after auth failure' : 'Skipped clearing credentials that changed during the auth attempt',
+      );
+    } catch (deleteError) {
+      _logAuthenticationFailure(
+        'silent-login-credential-clear-failed',
+        deleteError,
+      );
+      errorMessage =
+          '$errorMessage. Also failed to clear saved '
+          'credentials; please clear Conduit credentials from '
+          'system settings.';
+    }
+
+    // The bad credential is gone regardless; only publish the error state if a
+    // newer auth attempt hasn't started during the delete await.
+    if (!_canCommitAuth(canCommit)) {
+      DebugLogger.auth(
+        'Silent login cleared bad credentials but skipped stale state commit',
+      );
+      return;
+    }
+
+    // Set credential error status to trigger login page
+    onEnded?.call();
+    _update(
+      (current) => current.copyWith(
+        status: AuthStatus.credentialError,
+        error: errorMessage,
+        isLoading: false,
+        clearToken: true,
+      ),
+    );
+  }
+
   /// The saved sign-in ended for good: the refused [token] goes with it.
   Future<void> _dropRefusedToken(
     OptimizedStorageService storage,

@@ -10698,6 +10698,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "group-1",
       "name": "Gardeners"
     }
+  ],
+  "notReached": [
+    "user"
   ]
 }''',
 

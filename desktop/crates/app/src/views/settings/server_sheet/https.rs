@@ -16,11 +16,14 @@ use crate::views::privacy;
 /// What was asked for one saved address, and what there is to offer.
 pub(super) struct Offer {
     saved: ServerAddressDto,
+    /// None also when that couldn't be told: it is asked for again.
     address: Option<String>,
+    asking: bool,
 }
 
 impl ServerSheet {
-    /// Asks for each `http` address, once as it is saved.
+    /// Asks for each `http` address there is nothing to offer for yet, as it is
+    /// saved.
     pub(super) fn ask_https(&mut self, cx: &mut Context<Self>) {
         let Some(addresses) = &self.addresses else {
             return;
@@ -36,7 +39,10 @@ impl ServerSheet {
             .retain(|o| saved.iter().any(|a| same(a, &o.saved)));
         let new: Vec<ServerAddressDto> = saved
             .iter()
-            .filter(|a| is_http(&a.url) && !self.offers.iter().any(|o| same(a, &o.saved)))
+            .filter(|a| {
+                let known = |o: &Offer| same(a, &o.saved) && (o.asking || o.address.is_some());
+                is_http(&a.url) && !self.offers.iter().any(known)
+            })
             .cloned()
             .collect();
         for saved in new {
@@ -49,15 +55,18 @@ impl ServerSheet {
                     server_id: Some(self.server_id.clone()),
                     endpoint_id: Some(saved.id.clone()),
                 });
+            self.offers.retain(|o| !same(&saved, &o.saved));
             self.offers.push(Offer {
                 saved: saved.clone(),
                 address: None,
+                asking: true,
             });
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let Ok(offer) = call.await else { return };
+                let address = call.await.ok().and_then(|offer| offer.address);
                 let _ = this.update(cx, |s, cx| {
                     if let Some(o) = s.offers.iter_mut().find(|o| same(&saved, &o.saved)) {
-                        o.address = offer.address;
+                        o.address = address;
+                        o.asking = false;
                         cx.notify();
                     }
                 });
@@ -105,6 +114,8 @@ impl ServerSheet {
                 }));
                 div()
                     .pt(px(8.))
+                    // As the section's rows and its footnote.
+                    .px(px(12.))
                     .flex()
                     .items_center()
                     .gap(px(12.))

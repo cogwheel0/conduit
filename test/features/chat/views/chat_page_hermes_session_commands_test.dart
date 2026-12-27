@@ -117,11 +117,16 @@ class _Sessions extends HermesSessionsController {
       calls.add('setArchived ${session.id} $archived');
 
   @override
-  Future<void> setUnread(
+  Future<bool> setUnread(
     HermesSessionSummary session,
     bool unread, {
     Future<List<DeliveredNotification>>? shown,
-  }) async => calls.add('setUnread ${session.id} $unread');
+    int? asOf,
+    bool automatic = false,
+  }) async {
+    calls.add('setUnread ${session.id} $unread');
+    return true;
+  }
 
   @override
   Future<void> rename(String id, String title) async =>

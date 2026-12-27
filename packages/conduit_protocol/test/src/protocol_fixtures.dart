@@ -4212,6 +4212,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     items: <AccessPrincipal>[
       AccessPrincipal(type: 'group', id: 'group-1', name: 'Gardeners'),
     ],
+    notReached: <String>['user'],
   ),
   'modelListFeatured': const ModelList(
     models: <ModelSummary>[

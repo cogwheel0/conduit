@@ -538,7 +538,8 @@ extension TurnsQueue on TurnsService {
       );
     }
     final sent = Completer<void>();
-    unawaited(() async {
+    // On its way as it waits for the chat, too.
+    final going = onItsWay(_container, () async {
       try {
         // Stored copies already given their time, for every retry below.
         final waitedOut = <Future<void>>{};
@@ -604,7 +605,8 @@ extension TurnsQueue on TurnsService {
       } on Object catch (error, stackTrace) {
         if (!sent.isCompleted) sent.completeError(error, stackTrace);
       }
-    }());
+    });
+    unawaited(going);
     return sent.future;
   }
 

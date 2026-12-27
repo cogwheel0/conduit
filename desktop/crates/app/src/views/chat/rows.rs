@@ -49,6 +49,7 @@ use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, 
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
+use queued::{QueuedAction, queued_actions};
 
 /// The view a row reports to: the "Copied" toast and follow-up questions.
 #[derive(Clone)]
@@ -800,14 +801,6 @@ struct Leaving {
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
     follow_ups: Option<Vec<String>>,
     start: Instant,
-}
-
-/// What a queued answer's button does.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum QueuedAction {
-    Retry,
-    RetryWithout,
-    Remove,
 }
 
 /// Every answer view's own motion key.
@@ -2368,13 +2361,9 @@ impl AssistantRow {
                 ElementId::Name(format!("queued-{id}-{key}").into()),
                 label,
             )
-            .disabled(busy)
-            .on_click(std::rc::Rc::new(move |_, _, cx| {
-                let _ = store.update(cx, |s, cx| match run {
-                    QueuedAction::Retry => s.retry_queued(&message, false, cx),
-                    QueuedAction::RetryWithout => s.retry_queued(&message, true, cx),
-                    QueuedAction::Remove => s.remove_queued(&message, cx),
-                });
+            .disabled(busy || run == QueuedAction::UseHttps && queued::moving(&self.host.store, cx))
+            .on_click(std::rc::Rc::new(move |_, window, cx| {
+                queued::press(run, &store, &message, window, cx)
             }));
             if let Some(g) = glyph {
                 b = b.icon(g);
@@ -2395,6 +2384,12 @@ impl AssistantRow {
                     l10n.retry_without_reasoning_effort(),
                     None,
                     QueuedAction::RetryWithout,
+                ),
+                QueuedAction::UseHttps => button(
+                    "use-https",
+                    l10n.server_https_offer_accept(),
+                    None,
+                    QueuedAction::UseHttps,
                 ),
                 QueuedAction::Remove => button(
                     "remove",
@@ -3610,10 +3605,7 @@ pub fn queued_words(
             l10n.chat_queued_pending_message(),
         ),
         Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
-        Q::HttpsOnly => (
-            l10n.chat_queued_pending_title(),
-            l10n.server_takes_https_only(),
-        ),
+        Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
@@ -3641,25 +3633,6 @@ fn queued_said(title: &str, message: &str) -> String {
     } else {
         format!("{title}. {message}")
     }
-}
-
-/// The buttons an answer waiting to go out offers, in order: Retry (and
-/// Retry Without Reasoning Effort, when the provider refused the effort),
-/// then Remove; only Remove when its parent is gone, where Retry would be
-/// refused again.
-fn queued_actions(
-    state: crate::stores::chat::QueuedState,
-    reasoning_effort_rejected: bool,
-) -> Vec<QueuedAction> {
-    if state == crate::stores::chat::QueuedState::ParentGone {
-        return vec![QueuedAction::Remove];
-    }
-    let mut actions = vec![QueuedAction::Retry];
-    if reasoning_effort_rejected {
-        actions.push(QueuedAction::RetryWithout);
-    }
-    actions.push(QueuedAction::Remove);
-    actions
 }
 
 /// Whether a column's answer can be stopped alone here: the chat offers it
@@ -4293,6 +4266,7 @@ pub mod rhythm {
 
 mod again;
 mod hover;
+pub mod queued;
 mod row_view;
 
 #[cfg(test)]

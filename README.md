@@ -214,6 +214,7 @@ settings navigation. Sections you don't have permission for simply don't appear.
 | Channels | Threads and reactions, when your server enables them |
 | Voice | Voice input with on-device or server speech recognition, plus a full voice-call mode |
 | Home screen | Widgets on iOS and Android for new chat, mic, camera, photos, and clipboard; app quick actions; iOS App Intents and Shortcuts |
+| Links | `conduit://chat/<id>` opens a chat of the account in use; `conduit://new?q=<text>` starts a new chat with the text in the message box, never sent by itself |
 | Sharing | Share-sheet ingestion from other apps straight into a prompt; the link of an Open WebUI chat, shared or your own, tapped in a chat, a channel or a note, or shared to Conduit, opens it here |
 | Terminal | Interactive sessions over WebSocket with a file browser, shown only when your server exposes it |
 | Personalization | Light, dark, and system themes; five accent palettes; adaptive Material and Cupertino UI; haptics |

@@ -21,7 +21,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto AccessGrantDto': 0xf65d01ccefe1,
   'dto AccessPrincipal': 0xa2e8a45554be,
   'dto AccessPrincipalQuery': 0xc4d3394e9cdc,
-  'dto AccessPrincipals': 0x0728594b89ed,
+  'dto AccessPrincipals': 0x5535f85f0f11,
   'dto AccessRef': 0xd82194a89a74,
   'dto AccessState': 0x0cbe958e6070,
   'dto AccountChangeRef': 0x38687c4836d7,

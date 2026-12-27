@@ -386,6 +386,10 @@ class AuthStateManager extends _$AuthStateManager {
   /// browser sign-in, so a burst of refused requests renews once.
   String? _renewingRejectedToken;
 
+  /// The token of a session that is over and ends once the messages on their
+  /// way are sent: refused meanwhile, it is not asked about again.
+  String? _endOwedFor;
+
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
   bool _renewingTokenRefused = false;
@@ -4486,71 +4490,37 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Silent login ignored stale credential auth failure');
         return false;
       }
-      // Not awaited: a message's own request can be waiting for this answer.
-      // The server is asked again then, as by any refusal.
-      final token = _current.isAuthenticated ? _current.token : null;
-      if (token != null) {
-        final sent = ref.read(messagesOnTheirWayProvider).sent;
-        if (sent != null) {
-          DebugLogger.auth('Session end waits for messages on their way');
-          unawaited(
-            sent.then((_) {
-              if (ref.mounted && _current.token == token) {
-                onAuthIssue(AuthFailureKind.sessionRejected);
-              }
-            }),
-          );
-          return false;
-        }
-      }
-
-      // Only clear credentials if this is a real auth failure, not a network
-      // issue — and only the exact credentials we attempted, so a concurrent
-      // login that saved fresh credentials during this attempt isn't clobbered.
       final storage = ref.read(optimizedStorageServiceProvider);
-      try {
-        // Atomic compare-and-delete: clear only the exact credentials we tried,
-        // so a concurrent login that saved fresh credentials isn't clobbered.
-        final bool cleared;
-        if (attemptedCredentials == null) {
-          await storage.deleteSavedCredentials();
-          cleared = true;
-        } else {
-          cleared = await _clearRefusedSignIn(storage, attemptedCredentials);
-        }
-        DebugLogger.auth(
-          cleared ? 'Cleared invalid credentials after auth failure' : 'Skipped clearing credentials that changed during the auth attempt',
-        );
-      } catch (deleteError) {
-        _logAuthenticationFailure(
-          'silent-login-credential-clear-failed',
-          deleteError,
-        );
-        errorMessage =
-            '$errorMessage. Also failed to clear saved '
-            'credentials; please clear Conduit credentials from '
-            'system settings.';
-      }
-
-      // The bad credential is gone regardless; only publish the error state if a
-      // newer auth attempt hasn't started during the delete await.
-      if (!_canCommitAuth(canCommit)) {
-        DebugLogger.auth(
-          'Silent login cleared bad credentials but skipped stale state commit',
+      Future<void> end() => _endRefusedSignIn(
+        storage,
+        errorMessage: errorMessage,
+        attemptedCredentials: attemptedCredentials,
+        canCommit: canCommit,
+        onEnded: onEnded,
+      );
+      final token = _current.isAuthenticated ? _current.token : null;
+      final sent = token == null
+          ? null
+          : ref.read(messagesOnTheirWayProvider).sent;
+      if (token != null && sent != null) {
+        DebugLogger.auth('Session end waits for messages on their way');
+        _endOwedFor = token;
+        // Not awaited: a message's own request can be waiting for this answer.
+        unawaited(
+          sent.then((_) async {
+            if (_endOwedFor == token) _endOwedFor = null;
+            if (!ref.mounted ||
+                _current.token != token ||
+                !_canCommitAuth(canCommit)) {
+              return;
+            }
+            await end();
+            await _dropRefusedToken(storage, token);
+          }),
         );
         return false;
       }
-
-      // Set credential error status to trigger login page
-      onEnded?.call();
-      _update(
-        (current) => current.copyWith(
-          status: AuthStatus.credentialError,
-          error: errorMessage,
-          isLoading: false,
-          clearToken: true,
-        ),
-      );
+      await end();
       return false;
     } else if (isNetworkError) {
       DebugLogger.auth(

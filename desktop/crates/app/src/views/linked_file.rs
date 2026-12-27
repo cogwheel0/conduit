@@ -14,7 +14,7 @@ use gpui_kit::{App, AsyncApp};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::files::{FileRef, mark_downloaded, stage_file};
+use crate::stores::files::{FileRef, mark_downloaded, save_marked, stage_file};
 use crate::stores::media::ServerOrigin;
 use crate::views::channels::link::Click;
 use crate::views::chat::markdown::open_web_link;
@@ -240,16 +240,6 @@ fn save(asked: Asked, file: FileRef, name: String, cx: &mut App) {
     .detach();
 }
 
-/// Copies `from` to `target` and marks it.
-fn save_marked(from: &Path, target: &Path) -> std::io::Result<()> {
-    std::fs::copy(from, target)?;
-    // A disk that keeps no such mark still gets the file the user asked for.
-    if let Err(e) = mark_downloaded(target) {
-        log::warn!("a saved file was not marked as downloaded: {e}");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -426,28 +416,5 @@ mod tests {
             assert_eq!(target.exists(), !switched);
         }
         assert!(stores.toasts.read_with(vcx, |t, _| t.toasts.is_empty()));
-    }
-
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn a_saved_file_is_marked_as_downloaded() {
-        let temp = crate::temp_dir_for_test();
-        let (from, target) = (
-            temp.path().join("staged"),
-            temp.path().join("tides.command"),
-        );
-        std::fs::write(&from, "echo tides").unwrap();
-        save_marked(&from, &target).unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), b"echo tides");
-        let mark = std::process::Command::new("/usr/bin/xattr")
-            .args(["-p", "com.apple.quarantine"])
-            .arg(&target)
-            .output()
-            .unwrap();
-        let mark = String::from_utf8(mark.stdout).unwrap();
-        assert!(
-            mark.starts_with("0081;") && mark.contains(";Conduit;"),
-            "{mark}"
-        );
     }
 }

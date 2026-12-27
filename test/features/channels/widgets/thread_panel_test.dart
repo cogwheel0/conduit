@@ -1,4 +1,6 @@
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/chat/services/voice_input_service.dart';
+import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -6,6 +8,8 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/user_avatar.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -137,6 +141,28 @@ void main() {
     expect(find.text('Birch'), findsNothing);
     expect(pictures(tester).toSet(), {_picture});
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('what is dictated into a channel or a thread goes to its '
+      'account, not to the open chat\'s service', (tester) async {
+    for (final thread in [null, 'm1']) {
+      final app = await pump(
+        tester,
+        ChannelPage(channelId: 'c1', openThreadId: thread),
+      );
+      final box = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput).last),
+      );
+      expect(
+        box.read(composerVoiceInputServiceProvider),
+        same(app.read(accountVoiceInputServiceProvider)),
+      );
+      expect(
+        box.read(composerSpeechProvider)()?.source,
+        ServerSpeechSource.openWebUi,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 }
 

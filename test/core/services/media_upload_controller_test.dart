@@ -1692,7 +1692,9 @@ void main() {
       );
       await uploadStarted.future.timeout(const Duration(seconds: 1));
 
-      final clearing = controller.clearAttachments();
+      final clearing = controller.retireAttachmentOwnership(
+        controller.captureAttachmentOwnership(),
+      );
       expect(container.read(attachedFilesProvider), isEmpty);
       await cleanupEntered.future.timeout(const Duration(seconds: 1));
 
@@ -2149,7 +2151,9 @@ void main() {
       ];
 
       if (cleared) {
-        await controller.clearAttachments();
+        await controller.retireAttachmentOwnership(
+        controller.captureAttachmentOwnership(),
+      );
       } else {
         await controller.removeAttachment(document.path);
       }

@@ -252,8 +252,10 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
           outcome = await save(stopReplies: true);
         }
         notice = switch (outcome) {
-          LibreChatRoutingOutcome.unreachable => l10n.libreChatUnreachable,
-          LibreChatRoutingOutcome.notLibreChat => l10n.libreChatNotLibreChat,
+          LibreChatRoutingOutcome.unreachable =>
+            l10n.libreChatRoutingNotSavedUnreachable,
+          LibreChatRoutingOutcome.notLibreChat =>
+            l10n.libreChatRoutingNotSavedNotLibreChat,
           LibreChatRoutingOutcome.saved ||
           LibreChatRoutingOutcome.replyRunning ||
           LibreChatRoutingOutcome.left ||

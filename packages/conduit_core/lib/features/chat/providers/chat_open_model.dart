@@ -842,6 +842,11 @@ bool _leavesHermesConnection(dynamic ref, Conversation? chat) {
           (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
 }
 
+/// Whether [chat]'s Hermes session is on another gateway than the one in use;
+/// false when it can't be told.
+bool hermesChatIsElsewhere(ChatModelRead read, Conversation? chat) =>
+    _leavesHermesConnection((read: read), chat);
+
 /// [history]'s words alone, which is all a session's create takes.
 List<Map<String, String>> _hermesHistoryAsText(
   List<Map<String, dynamic>> history,

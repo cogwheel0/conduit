@@ -393,28 +393,36 @@ public struct AccessPrincipalQuery: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `access.principals`.
+/// Reply to `access.principals`. Users and groups are looked up apart: the
+/// kinds (`user`, `group`) whose lookup didn't reach the server are in
+/// [notReached], beside what the other one found.
 public struct AccessPrincipals: Codable, Equatable, Sendable {
   public var items: [AccessPrincipal]
+  public var notReached: [String]
 
   public init(
-    items: [AccessPrincipal] = []
+    items: [AccessPrincipal] = [],
+    notReached: [String] = []
   ) {
     self.items = items
+    self.notReached = notReached
   }
 
   private enum CodingKeys: String, CodingKey {
     case items
+    case notReached
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.items = try container.decodeIfPresent([AccessPrincipal].self, forKey: .items) ?? []
+    self.notReached = try container.decodeIfPresent([String].self, forKey: .notReached) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.items, forKey: .items)
+    try container.encode(self.notReached, forKey: .notReached)
   }
 }
 
@@ -59871,7 +59879,7 @@ let wireEntries: [UInt64] = [
   0xf65d01ccefe1, // dto AccessGrantDto
   0xa2e8a45554be, // dto AccessPrincipal
   0xc4d3394e9cdc, // dto AccessPrincipalQuery
-  0x0728594b89ed, // dto AccessPrincipals
+  0x5535f85f0f11, // dto AccessPrincipals
   0xd82194a89a74, // dto AccessRef
   0x0cbe958e6070, // dto AccessState
   0x38687c4836d7, // dto AccountChangeRef

@@ -359,15 +359,29 @@ void main() {
     await following.future;
     check(running()).isTrue();
 
+    var waits = 0;
     check(
-      await saveLibreChatRouting(
-        container,
-        accountId: container.read(activeLibreChatAccountProvider)!.id,
-        routing: ServerTailscaleRouting.never,
-        stopReplies: true,
+      await runZoned(
+        () => saveLibreChatRouting(
+          container,
+          accountId: container.read(activeLibreChatAccountProvider)!.id,
+          routing: ServerTailscaleRouting.never,
+          stopReplies: true,
+        ),
+        zoneSpecification: ZoneSpecification(
+          // The wait for the server's last frame, which never runs out here.
+          createTimer: (self, parent, zone, duration, run) {
+            if (duration != stopWait) {
+              return parent.createTimer(zone, duration, run);
+            }
+            waits++;
+            return parent.createTimer(zone, Duration.zero, () {});
+          },
+        ),
       ),
     ).equals(LibreChatRoutingOutcome.saved);
 
+    check(waits).equals(1);
     check(running()).isFalse();
   });
 

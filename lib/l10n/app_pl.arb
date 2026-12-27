@@ -1173,6 +1173,9 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Oznacz wszystkie jako przeczytane",
+  "hermesMarkAllReadPartly": "{count, plural, one{Nie udało się oznaczyć {count} czatu jako przeczytanego.} other{Nie udało się oznaczyć {count} czatów jako przeczytanych.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {
@@ -9155,6 +9158,8 @@
   "libreChatInvalidAddress": "Wpisz adres serwera, np. chat.example.com.",
   "libreChatUnreachable": "Nie udało się połączyć z serwerem. Sprawdź adres i połączenie.",
   "libreChatNotLibreChat": "Ten serwer to nie LibreChat. Sprawdź adres.",
+  "libreChatRoutingNotSavedUnreachable": "Nie zmieniono: z tym ustawieniem nie udało się połączyć z serwerem. Sprawdź połączenie.",
+  "libreChatRoutingNotSavedNotLibreChat": "Nie zmieniono: z tym ustawieniem pod tym adresem nie odpowiada żaden serwer LibreChat.",
   "libreChatIsOpenWebUi": "To serwer Open WebUI. Dodaj go na karcie Open WebUI.",
   "libreChatPasswordSignInOff": "Ten serwer pozwala logować się tylko przez jednokrotne logowanie (SSO).",
   "libreChatGoogleUnsupported": "Google nie pozwala logować się wewnątrz aplikacji. Zaloguj się w inny sposób.",
@@ -11102,6 +11107,7 @@
   "commandLost": "Utracono połączenie z poleceniem",
   "commandNoOutput": "Brak wyjścia",
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
+  "queuedNeedsHttps": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https.",
   "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
