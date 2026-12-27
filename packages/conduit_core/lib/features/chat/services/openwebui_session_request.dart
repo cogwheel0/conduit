@@ -5,6 +5,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart'
     show DatabaseLifetimeLease;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/unanswered.dart';
@@ -35,7 +37,9 @@ final class OpenWebUiNotConnectedException implements Exception {
 /// Whether [error] says that the account's server was not reached: no
 /// connection to it, or no answer from it.
 bool openWebUiNotReached(Object error) =>
-    error is OpenWebUiNotConnectedException || gotNoAnswer(error);
+    error is OpenWebUiNotConnectedException ||
+    error is ChatBranchException && error.notReached ||
+    gotNoAnswer(error);
 
 /// Whether the Open WebUI account has no server any more: signed out of, or
 /// another kind of account in its place. Without a client alone it may only be

@@ -385,6 +385,15 @@ bool _mayRedirect(String url) {
   return typed.isScheme('http') && typed.port == 80;
 }
 
+/// [url], a server's http address, at https on the same host: where one that
+/// sends its requests on has to be reached. Null for any other address. Not
+/// asked for: [moveSavedAddressToHttps] checks what answers there.
+String? httpsOfHttpAddress(String url) => _mayRedirect(url)
+    ? Uri.parse(
+        url.split(RegExp('[?#]')).first,
+      ).replace(scheme: 'https').toString()
+    : null;
+
 /// Where [url] redirects on its host, at https and its default port.
 Future<String?> _redirectTarget(String typed, AddressCheckRoute route) async {
   // A query or fragment is no part of a server's address.

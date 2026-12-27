@@ -255,7 +255,7 @@ void _whenGone(
 /// Stores the cookies [result] brought in place, so an expired proxy session
 /// is renewed without signing out of Conduit (issues #690, #698). Returns why
 /// it failed, null when it did not, or when the session it was for is no longer
-/// [inUse].
+/// [inUse], where that would mean nothing.
 Future<String?> renewProxySignIn(
   ProviderContainer container,
   ServerConfig server,
@@ -281,8 +281,6 @@ Future<String?> renewProxySignIn(
     );
     return null;
   } catch (error) {
-    // Left for another account meanwhile, where it would mean nothing.
-    if (!inUse()) return null;
     DebugLogger.error(
       'proxy-reauth-failed',
       scope: 'auth/connection',

@@ -245,16 +245,16 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed>
         ),
       );
       final mayLoad = await TailscaleWebViewGate.embedReady();
+      if (!mayLoad && mounted && attempt == _attempt) {
+        openOnceRuleTaken(() {
+          if (attempt == _attempt) unawaited(_open());
+        });
+      }
       final held =
           await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;
       if (!held) return setState(() => _failure = l10n.webViewTooOldForPage);
-      if (!mayLoad) {
-        openOnceRuleTaken(() {
-          if (attempt == _attempt) unawaited(_open());
-        });
-        throw StateError('The web view rule is not in force');
-      }
+      if (!mayLoad) throw StateError('The web view rule is not in force');
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
           ? loaded.height

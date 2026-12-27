@@ -303,6 +303,7 @@ Future<AdapterPullResult> runPullFor(
         maxSeen,
         readAt: watermark,
       );
+  if (written) memo?.keepAfter(maxSeen - adapter.pullOverlap);
   return AdapterPullResult(
     success: success,
     changed: toFetch.length,

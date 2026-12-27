@@ -220,30 +220,6 @@ class FloatingAppBarTitle extends StatelessWidget {
   }
 }
 
-/// Helper to build a standard floating app bar back button.
-class FloatingAppBarBackButton extends StatelessWidget {
-  final VoidCallback? onTap;
-  final IconData? icon;
-
-  const FloatingAppBarBackButton({super.key, this.onTap, this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    final conduitTheme = context.conduitTheme;
-    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
-
-    return FloatingAppBarButton(
-      onTap: onTap ?? () => Navigator.of(context).maybePop(),
-      isCircular: true,
-      child: Icon(
-        icon ?? (isIOS ? Icons.arrow_back_ios_new : Icons.arrow_back),
-        color: conduitTheme.textPrimary,
-        size: IconSize.appBar,
-      ),
-    );
-  }
-}
-
 /// Focusable/tappable wrapper for floating app bar pills.
 class FloatingAppBarButton extends StatelessWidget {
   final Widget child;
@@ -442,7 +418,11 @@ class ConduitGlassSearchField extends StatelessWidget {
             minHeight: TouchTarget.minimum,
           ),
           suffixIcon: query.isNotEmpty
-              ? IconButton(onPressed: onClear, icon: clearIcon)
+              ? IconButton(
+                  onPressed: onClear,
+                  tooltip: MaterialLocalizations.of(context).clearButtonTooltip,
+                  icon: clearIcon,
+                )
               : null,
           suffixIconConstraints: const BoxConstraints(
             minWidth: TouchTarget.minimum,
@@ -1009,6 +989,9 @@ class ConduitIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
   final String? tooltip;
+
+  /// Whether it is drawn in the primary color. A look, not a state: a screen
+  /// reader isn't told.
   final bool isActive;
   final Color? backgroundColor;
   final Color? iconColor;
@@ -1045,11 +1028,6 @@ class ConduitIconButton extends StatelessWidget {
             ? variant.background.withValues(alpha: Alpha.highlight)
             : Colors.transparent);
 
-    String semanticLabel = tooltip ?? 'Button';
-    if (isActive) {
-      semanticLabel = '$semanticLabel, active';
-    }
-
     final double size = isCompact
         ? TouchTarget.minimum
         : TouchTarget.comfortable;
@@ -1062,7 +1040,7 @@ class ConduitIconButton extends StatelessWidget {
       dimension: size,
       child: AdaptiveTooltip(
         message: tooltip ?? '',
-        excludeFromSemantics: useNativeGlass ? true : null,
+        excludeFromSemantics: true,
         child: useNativeGlass
             ? AdaptiveButton.icon(
                 onPressed: onPressed != null
@@ -1074,7 +1052,7 @@ class ConduitIconButton extends StatelessWidget {
                 icon: icon,
                 iconSize: isCompact ? IconSize.small : IconSize.medium,
                 iconColor: effectiveIconColor,
-                semanticLabel: semanticLabel,
+                semanticLabel: tooltip,
                 style: AdaptiveButtonStyle.clearGlass,
                 minSize: Size.square(size),
                 padding: EdgeInsets.zero,
@@ -1112,7 +1090,6 @@ class ConduitIconButton extends StatelessWidget {
                         icon,
                         size: isCompact ? IconSize.small : IconSize.medium,
                         color: effectiveIconColor,
-                        semanticLabel: tooltip,
                       ),
                     ),
                   ),
@@ -1122,11 +1099,15 @@ class ConduitIconButton extends StatelessWidget {
     );
     return useNativeGlass
         ? button
-        : Semantics(
-            label: semanticLabel,
-            button: true,
-            enabled: onPressed != null,
-            child: button,
+        // Merged: the button inside tells its focus.
+        : MergeSemantics(
+            child: Semantics(
+              label: tooltip,
+              button: true,
+              enabled: onPressed != null,
+              excludeSemantics: onPressed == null,
+              child: button,
+            ),
           );
   }
 }

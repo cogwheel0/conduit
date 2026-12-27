@@ -355,6 +355,7 @@ Widget sidebarTestBuildHarness({
         () => SidebarTestTestFolders(
           folders,
           savedExpansions: controllers.savedFolderExpansions,
+          changeFails: () => controllers.folderChangeFails,
         ),
       ),
       // ignore: scoped_providers_should_specify_dependencies
@@ -584,6 +585,9 @@ class SidebarTestSidebarHarnessControllers {
   /// Folders the user opened or closed, with the choice, in the order the
   /// sidebar asked for them to be kept on the server.
   final savedFolderExpansions = <(String, bool)>[];
+
+  /// What a change of a folder fails with, when it does.
+  Object? folderChangeFails;
   Completer<void>? _pendingChatRefresh;
   Completer<void>? _pendingNoteRefresh;
 
@@ -872,13 +876,36 @@ class SidebarTestTestModels extends Models {
 }
 
 class SidebarTestTestFolders extends Folders {
-  SidebarTestTestFolders(this.folders, {required this.savedExpansions});
+  SidebarTestTestFolders(
+    this.folders, {
+    required this.savedExpansions,
+    this.changeFails,
+  });
 
   final List<Folder> folders;
   final List<(String, bool)> savedExpansions;
 
+  final Object? Function()? changeFails;
+
+  Future<T> _change<T>(Future<T> Function() change) async {
+    if (changeFails?.call() case final error?) throw error;
+    return change();
+  }
+
   @override
   Future<List<Folder>> build() async => folders;
+
+  @override
+  Future<bool> renameFolder(String id, String name) =>
+      _change(() => super.renameFolder(id, name));
+
+  @override
+  Future<bool> moveFolder(String id, String? parentId) =>
+      _change(() => super.moveFolder(id, parentId));
+
+  @override
+  Future<void> deleteFolder(String id) =>
+      _change(() => super.deleteFolder(id));
 
   @override
   Future<void> saveFolderExpanded(String folderId, bool isExpanded) async {

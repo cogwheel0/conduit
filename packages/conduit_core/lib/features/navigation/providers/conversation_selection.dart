@@ -39,10 +39,10 @@ class ConversationSelectionState {
 
 enum ConversationSelectionDisposition { committed, canceled, failed }
 
-/// What came of opening a shared chat's link
-/// ([ConversationSelectionController.selectShared]).
+/// What came of opening a chat's link
+/// ([ConversationSelectionController.selectLink]).
 enum SharedLinkOpening {
-  /// The shared chat is open, or the account's own chat it goes on in.
+  /// The linked chat is open, or the account's own chat a share goes on in.
   opened,
 
   /// Something else was opened meanwhile, or another account is in charge.
@@ -99,7 +99,7 @@ class ConversationSelectionController
   /// Links asked about so far: only the last one opens.
   int _sharedAsked = 0;
 
-  /// The generation a shared chat is being opened under.
+  /// The generation a linked chat is being opened under.
   int? _sharedGeneration;
 
   @override
@@ -131,7 +131,7 @@ class ConversationSelectionController
     }
   }
 
-  /// Supersedes the shared chat being opened ([selectShared]), if one is: the
+  /// Supersedes the linked chat being opened ([selectLink]), if one is: the
   /// person went elsewhere meanwhile. Another chat's opening goes on.
   void cancelShared() {
     _sharedAsked++;
@@ -248,15 +248,16 @@ class ConversationSelectionController
     }
   }
 
-  /// Opens the shared chat [link] names, read through the account in charge,
-  /// as [select] opens one of its own: whatever is opened last stays open.
+  /// Opens the chat [link] names, through the account in charge: a shared one
+  /// read-only, one of the account's own as [select] does, from this device
+  /// when it is here. Whatever is opened last stays open.
   ///
   /// Nothing is asked of a server the account in charge is not on; what kept
   /// it from opening is the answer.
-  Future<SharedLinkOpening> selectShared(chat.SharedChatLink link) async {
+  Future<SharedLinkOpening> selectLink(chat.ChatLink link) async {
     final asked = ++_sharedAsked;
     final before = state.generation;
-    final account = await chat.sharedChatLinkAccount(ref, link);
+    final account = await chat.chatLinkAccount(ref, link);
     if (!ref.mounted || asked != _sharedAsked || state.generation != before) {
       return SharedLinkOpening.canceled;
     }
@@ -267,6 +268,13 @@ class ConversationSelectionController
         return SharedLinkOpening.otherAccount;
       case chat.SharedLinkAccountKind.inCharge:
     }
+    return switch (link) {
+      chat.SharedChatLink() => _openShared(link),
+      chat.OwnChatLink(:final chatId) => _openOwn(chatId),
+    };
+  }
+
+  Future<SharedLinkOpening> _openShared(chat.SharedChatLink link) async {
     final owner = captureOpenWebUiConversationSelectionOwner(ref);
     if (owner == null) return SharedLinkOpening.failed;
 
@@ -299,12 +307,7 @@ class ConversationSelectionController
       }
     } on DioException catch (error) {
       if (!_ownsIntent(generation, owner)) return SharedLinkOpening.canceled;
-      return switch (chat.sharedChatRefusal(error)) {
-        chat.SharedChatRefusal.unavailable => SharedLinkOpening.unavailable,
-        chat.SharedChatRefusal.signedOut => SharedLinkOpening.signedOut,
-        null when error.response == null => SharedLinkOpening.offline,
-        null => SharedLinkOpening.failed,
-      };
+      return _whyNot(error);
     } catch (error, stackTrace) {
       if (!_ownsIntent(generation, owner)) return SharedLinkOpening.canceled;
       DebugLogger.error(
@@ -323,23 +326,44 @@ class ConversationSelectionController
       if (identical(_superseded, cancellation)) _superseded = null;
     }
     // The share goes on in a chat the account may write in: that chat.
-    final selecting = select(
-      withChatStorageProvenance(
-        Conversation(
-          id: own!,
-          title: '',
-          createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-        ),
-        ChatStorageKind.openWebUi,
+    return _openOwn(own!);
+  }
+
+  Future<SharedLinkOpening> _openOwn(String id) async {
+    final summary = withChatStorageProvenance(
+      Conversation(
+        id: id,
+        title: '',
+        createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       ),
+      ChatStorageKind.openWebUi,
     );
+    // Read again, the chat on screen would lose what is not stored yet.
+    if (isSameStoredConversation(
+      ref.read(activeConversationProvider),
+      summary,
+    )) {
+      cancel();
+      return SharedLinkOpening.opened;
+    }
+    final selecting = select(summary);
     _sharedGeneration = state.generation;
     final result = await selecting;
     return switch (result.disposition) {
       ConversationSelectionDisposition.committed => SharedLinkOpening.opened,
       ConversationSelectionDisposition.canceled => SharedLinkOpening.canceled,
-      ConversationSelectionDisposition.failed => SharedLinkOpening.failed,
+      ConversationSelectionDisposition.failed => _whyNot(result.error),
+    };
+  }
+
+  SharedLinkOpening _whyNot(Object? error) {
+    if (error is! DioException) return SharedLinkOpening.failed;
+    return switch (chat.sharedChatRefusal(error)) {
+      chat.SharedChatRefusal.unavailable => SharedLinkOpening.unavailable,
+      chat.SharedChatRefusal.signedOut => SharedLinkOpening.signedOut,
+      null when error.response == null => SharedLinkOpening.offline,
+      null => SharedLinkOpening.failed,
     };
   }
 
@@ -640,9 +664,10 @@ class ConversationSelectionController
   }) async {
     Timer? timer;
     final futures = <Future<Conversation?>>[
-      ref
-          .read(loadConversationProvider(scopedId).future)
-          .then<Conversation?>((conversation) => conversation),
+      loadConversationOnce(
+        ref.container,
+        scopedId,
+      ).then<Conversation?>((conversation) => conversation),
       canceled.then<Conversation?>((_) => null),
     ];
 

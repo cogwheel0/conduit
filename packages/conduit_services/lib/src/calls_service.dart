@@ -138,16 +138,18 @@ final class CallsService {
       _publish(CallState(call: call));
       rethrow;
     }
-    // The call owns the speaker from here on: a reading stops. Not before, as
-    // a start that is refused, or asked about first, leaves it alone.
-    hold.onClosed = () => _ended(call);
-    if (wanted()) await _stopReading();
     if (!wanted()) {
-      // Ended while the chat opened, or the reading stopped.
+      // Ended while the chat opened.
       hold.release();
       return _state;
     }
     _hold = hold;
+    hold.onClosed = () => _ended(call);
+    // The call owns the speaker from here on: a reading stops. Not before, as
+    // a start that is refused, or asked about first, leaves it alone.
+    await _stopReading();
+    // Ended meanwhile: its end let the chat go.
+    if (!wanted()) return _state;
     final scope = hold.scope.container;
     final controller = scope.read(chatVoiceModeControllerProvider.notifier);
     _controller = controller;
@@ -233,7 +235,8 @@ final class CallsService {
     final controller = _controller;
     final call = _call;
     if (controller == null) {
-      if (_active) _publish(_state.copyWith(phase: CallPhase.ended));
+      // Not begun yet: a chat it holds already is let go at once.
+      if (_active) _ended(call);
       return _state;
     }
     try {

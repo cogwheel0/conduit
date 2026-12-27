@@ -21,10 +21,23 @@ enum QueuedCardLine {
   pending,
 }
 
-/// What a queued answer's card says. The desktop and the native iPhone page
-/// have the same rule over the protocol's `QueuedCompletionDto`; the cases in
-/// `test/fixtures/transcript/queued_card.json` hold all of them to it.
-({QueuedCardTitle title, QueuedCardLine line}) queuedCard({
+/// What its card offers beside Cancel.
+enum QueuedCardButton {
+  /// The message it follows is gone.
+  none,
+  retry,
+
+  /// Moves the server's saved address to https, which sends the answer's
+  /// request, in place of a Retry that http would only send on again.
+  useHttps,
+}
+
+/// What a queued answer's card says, and offers. The desktop and the native
+/// iPhone page have the same rule over the protocol's `QueuedCompletionDto`;
+/// the cases in `test/fixtures/transcript/queued_card.json` hold all of them
+/// to it.
+({QueuedCardTitle title, QueuedCardLine line, QueuedCardButton button})
+queuedCard({
   required bool failed,
   required bool parentGone,
   required bool offline,
@@ -33,7 +46,11 @@ enum QueuedCardLine {
   required TailscaleRefusalReason? alwaysRefused,
 }) {
   if (parentGone) {
-    return (title: QueuedCardTitle.failed, line: QueuedCardLine.none);
+    return (
+      title: QueuedCardTitle.failed,
+      line: QueuedCardLine.none,
+      button: QueuedCardButton.none,
+    );
   }
   if (failed) {
     return (
@@ -41,20 +58,25 @@ enum QueuedCardLine {
       line: settingsUnread
           ? QueuedCardLine.settingsUnread
           : QueuedCardLine.failed,
+      button: QueuedCardButton.retry,
     );
   }
+  final line = switch (alwaysRefused) {
+    TailscaleRefusalReason.notInBuild => QueuedCardLine.tailscaleNotInBuild,
+    TailscaleRefusalReason.noRoute => QueuedCardLine.tailscaleNoRoute,
+    TailscaleRefusalReason.savedServersUnread =>
+      QueuedCardLine.savedServersUnread,
+    _? => QueuedCardLine.tailscaleNotConnected,
+    null when offline => QueuedCardLine.offline,
+    null when httpsOnly => QueuedCardLine.httpsOnly,
+    null when settingsUnread => QueuedCardLine.settingsUnread,
+    null => QueuedCardLine.pending,
+  };
   return (
     title: offline ? QueuedCardTitle.offline : QueuedCardTitle.pending,
-    line: switch (alwaysRefused) {
-      TailscaleRefusalReason.notInBuild => QueuedCardLine.tailscaleNotInBuild,
-      TailscaleRefusalReason.noRoute => QueuedCardLine.tailscaleNoRoute,
-      TailscaleRefusalReason.savedServersUnread =>
-        QueuedCardLine.savedServersUnread,
-      _? => QueuedCardLine.tailscaleNotConnected,
-      null when offline => QueuedCardLine.offline,
-      null when httpsOnly => QueuedCardLine.httpsOnly,
-      null when settingsUnread => QueuedCardLine.settingsUnread,
-      null => QueuedCardLine.pending,
-    },
+    line: line,
+    button: line == QueuedCardLine.httpsOnly
+        ? QueuedCardButton.useHttps
+        : QueuedCardButton.retry,
   );
 }

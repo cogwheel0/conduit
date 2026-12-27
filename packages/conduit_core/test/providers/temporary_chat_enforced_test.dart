@@ -465,6 +465,8 @@ void main() {
       check(on()).isFalse();
       // Deleted, say.
       active.clear();
+      await c.pump();
+      check(on()).isTrue();
       pick(_direct(DirectModelSource.device));
       await c.pump();
       check(on()).isTrue();

@@ -58,6 +58,12 @@ class _RecordingApi extends ApiService {
     }
     deleted.add(messageId);
   }
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => null;
 }
 
 class _TestMessagesNotifier extends ChatMessagesNotifier {
@@ -103,19 +109,31 @@ List<ChatMessage> _linearChat() => [
 
 void main() {
   group('chatMessageIdsRemovedByDelete', () {
-    test('counts the message and its direct children, as Open WebUI does', () {
-      check(chatMessageIdsRemovedByDelete(_linearChat(), ['u2']))
-          .deepEquals({'u2', 'a2'});
+    test('counts a question with its answers, and an answer alone, whether '
+        'the answer lists the next question or not', () {
+      for (final chat in [
+        _linearChat(),
+        [
+          for (final message in _linearChat())
+            _message(
+              message.id,
+              message.role,
+              parentId: message.metadata?['parentId'] as String?,
+            ),
+        ],
+      ]) {
+        check(chatMessageIdsRemovedByDelete(chat, ['u2']))
+            .deepEquals({'u2', 'a2'});
+        check(chatMessageIdsRemovedByDelete(chat, ['a1'])).deepEquals({'a1'});
+      }
     });
 
     test('unions a grouped response and ignores unknown ids', () {
       check(chatMessageIdsRemovedByDelete(_linearChat(), ['a2', 'missing']))
           .deepEquals({'a2'});
     });
-    test('counts what the delete removes: a grouped response is deleted part '
-        'by part, the later first, each from the tree the last one left', () {
-      // a1 -> a2 -> u2 -> b: deleting a2 takes u2 and gives b to a1, so
-      // deleting a1 then takes b too.
+    test('counts the parts of a grouped response and not the question after '
+        'it', () {
       final chat = [
         _message('u1', 'user', childrenIds: ['a1']),
         _message('a1', 'assistant', parentId: 'u1', childrenIds: ['a2']),
@@ -124,9 +142,8 @@ void main() {
         _message('b', 'assistant', parentId: 'u2'),
       ];
       check(chatMessageIdsRemovedByDelete(chat, ['a1', 'a2']))
-          .deepEquals({'a1', 'a2', 'u2', 'b'});
-      check(chatMessageIdsRemovedByDelete(chat, ['a2']))
-          .deepEquals({'a2', 'u2'});
+          .deepEquals({'a1', 'a2'});
+      check(chatMessageIdsRemovedByDelete(chat, ['a2'])).deepEquals({'a2'});
     });
   });
 

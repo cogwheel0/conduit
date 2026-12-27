@@ -35,15 +35,17 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
+import 'package:conduit_core/sync/kept_replies.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
 /// Every message id that deleting [messageIds] from [messages] removes
-/// (Open WebUI deletes a message with its direct children and reparents the
-/// grandchildren). Hosts show its length in the confirmation prompt: it is
-/// what [deleteChatMessageGroup] removes, by the same plan.
+/// (a question goes with its answers, an answer alone). Hosts show its length in
+/// the confirmation prompt: it is what [deleteChatMessageGroup] removes, by the
+/// same plan.
 Set<String> chatMessageIdsRemovedByDelete(
   List<ChatMessage> messages,
   List<String> messageIds,
@@ -200,10 +202,16 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     if (here != null) {
       chatId = here;
     } else if (!isTemporary) {
-      for (final id in orderedIds) {
-        await api.deleteConversationMessage(chatId, id);
-        deletedOnServer.add(id);
-      }
+      final ApiService server = api;
+      await deleteKeepingRepliesWith(
+        server,
+        chatId,
+        orderedIds,
+        delete: (id) async {
+          await server.deleteConversationMessage(chatId, id);
+          deletedOnServer.add(id);
+        },
+      );
     }
   } catch (error, stackTrace) {
     DebugLogger.error(

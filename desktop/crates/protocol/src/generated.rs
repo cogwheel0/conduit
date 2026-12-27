@@ -8838,9 +8838,13 @@ pub struct DiagramGradientDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationTarget {
-    /// The chat's model, or null for the account's default.
+    /// The chat's model, or null for the one stored chat `chatId` was saved
+    /// with, else the account's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The stored chat, for a window that shows no model in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
 }
 
 /// Why transcribing on the device cannot run here now
@@ -9140,6 +9144,11 @@ pub struct DirectConnectionEdit {
     pub private_key_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
+    /// The user agreed to send this connection's key or headers unencrypted
+    /// (asked when the daemon refuses with `invalidParams` and
+    /// `reason: plainHttpConsent`).
+    #[serde(default)]
+    pub allow_plain_http: bool,
     /// The connection as the window was given it when its form was filled.
     /// The edit is refused (`resource.conflict`) once anything the form can
     /// edit is saved otherwise by now. Null asks nothing.
@@ -18260,8 +18269,8 @@ pub enum SharedLinkOutcome {
     /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
     #[serde(rename = "opened")]
     Opened,
-    /// The link is to a chat of the account's own that it may write in (its
-    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    /// The link is to a chat of the account's own, or to a share that goes on
+    /// in one it may write in: `SharedLinkOpened.chatId` opens as any chat.
     #[serde(rename = "ownChat")]
     OwnChat,
     /// The server is one another of the user's accounts is on
@@ -23720,10 +23729,11 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
-    /// A shared chat's link (`https://server/s/{id}`): for a server the
-    /// account in charge is on, the chat read-only under a `shared:` id
-    /// (`chats.get` reads it); otherwise what keeps it from opening here.
-    /// Nothing is fetched from a server no account is on.
+    /// A link to a chat. For a server the account in charge is on: a shared
+    /// one (`https://server/s/{id}`) read-only under a `shared:` id
+    /// (`chats.get` reads it), one of its own (`https://server/c/{id}`) under
+    /// its id; otherwise what keeps it from opening here. Nothing is fetched
+    /// from a server no account is on.
     ///
     /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -34305,10 +34315,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xefda541974e2, // dto DiagramQuery
     0x2d33ee41b8f6, // dto DiagramSceneDto
     0x26a13bf65f1b, // dto DictationStatus
-    0x94c74b64d5e5, // dto DictationTarget
+    0x785606d4823a, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
-    0xe0e259967dce, // dto DirectConnectionEdit
+    0x3dde62c49084, // dto DirectConnectionEdit
     0x0785edf50bce, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit

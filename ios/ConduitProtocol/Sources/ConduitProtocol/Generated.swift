@@ -20521,27 +20521,35 @@ public struct DiagramGradientDto: Codable, Equatable, Sendable {
 /// models, the Voice Provider for Direct and Apple models, a Hermes
 /// gateway for Hermes, a LibreChat server for its own.
 public struct DictationTarget: Codable, Equatable, Sendable {
-  /// The chat's model, or null for the account's default.
+  /// The chat's model, or null for the one stored chat [chatId] was saved
+  /// with, else the account's default.
   public var modelId: String?
+  /// The stored chat, for a window that shows no model in it.
+  public var chatId: String?
 
   public init(
-    modelId: String? = nil
+    modelId: String? = nil,
+    chatId: String? = nil
   ) {
     self.modelId = modelId
+    self.chatId = chatId
   }
 
   private enum CodingKeys: String, CodingKey {
     case modelId
+    case chatId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
   }
 }
 
@@ -21047,6 +21055,10 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var privateKeyPem: String?
   public var privateKeyLabel: String?
   public var privateKeyPassword: String?
+  /// The user agreed to send this connection's key or headers unencrypted
+  /// (asked when the daemon refuses with `invalidParams` and
+  /// `reason: plainHttpConsent`).
+  public var allowPlainHttp: Bool
   /// The connection as the window was given it when its form was filled.
   /// The edit is refused (`resource.conflict`) once anything the form can
   /// edit is saved otherwise by now. Null asks nothing.
@@ -21074,6 +21086,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     privateKeyPem: String? = nil,
     privateKeyLabel: String? = nil,
     privateKeyPassword: String? = nil,
+    allowPlainHttp: Bool = false,
     filledWith: DirectConnectionSummary? = nil
   ) {
     self.id = id
@@ -21097,6 +21110,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = privateKeyPem
     self.privateKeyLabel = privateKeyLabel
     self.privateKeyPassword = privateKeyPassword
+    self.allowPlainHttp = allowPlainHttp
     self.filledWith = filledWith
   }
 
@@ -21122,6 +21136,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     case privateKeyPem
     case privateKeyLabel
     case privateKeyPassword
+    case allowPlainHttp
     case filledWith
   }
 
@@ -21148,6 +21163,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = try container.decodeIfPresent(String.self, forKey: .privateKeyPem)
     self.privateKeyLabel = try container.decodeIfPresent(String.self, forKey: .privateKeyLabel)
     self.privateKeyPassword = try container.decodeIfPresent(String.self, forKey: .privateKeyPassword)
+    self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
     self.filledWith = try container.decodeIfPresent(DirectConnectionSummary.self, forKey: .filledWith)
   }
 
@@ -21174,6 +21190,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.privateKeyPem, forKey: .privateKeyPem)
     try container.encodeIfPresent(self.privateKeyLabel, forKey: .privateKeyLabel)
     try container.encodeIfPresent(self.privateKeyPassword, forKey: .privateKeyPassword)
+    try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
     try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
@@ -43096,8 +43113,8 @@ public struct SharedLinkRef: Codable, Equatable, Sendable {
 public enum SharedLinkOutcome: Codable, Hashable, Sendable {
   /// The shared chat, read-only, under [SharedLinkOpened.chatId].
   case opened
-  /// The link is to a chat of the account's own that it may write in (its
-  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  /// The link is to a chat of the account's own, or to a share that goes on
+  /// in one it may write in: [SharedLinkOpened.chatId] opens as any chat.
   case ownChat
   /// The server is one another of the user's accounts is on
   /// ([SharedLinkOpened.accountId]); nothing was fetched.
@@ -52877,10 +52894,11 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
-  /// A shared chat's link (`https://server/s/{id}`): for a server the
-  /// account in charge is on, the chat read-only under a `shared:` id
-  /// (`chats.get` reads it); otherwise what keeps it from opening here.
-  /// Nothing is fetched from a server no account is on.
+  /// A link to a chat. For a server the account in charge is on: a shared
+  /// one (`https://server/s/{id}`) read-only under a `shared:` id
+  /// (`chats.get` reads it), one of its own (`https://server/c/{id}`) under
+  /// its id; otherwise what keeps it from opening here. Nothing is fetched
+  /// from a server no account is on.
   ///
   /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
   public enum ChatsOpenShared: ConduitMethod {
@@ -59827,10 +59845,10 @@ let wireEntries: [UInt64] = [
   0xefda541974e2, // dto DiagramQuery
   0x2d33ee41b8f6, // dto DiagramSceneDto
   0x26a13bf65f1b, // dto DictationStatus
-  0x94c74b64d5e5, // dto DictationTarget
+  0x785606d4823a, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
-  0xe0e259967dce, // dto DirectConnectionEdit
+  0x3dde62c49084, // dto DirectConnectionEdit
   0x0785edf50bce, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit

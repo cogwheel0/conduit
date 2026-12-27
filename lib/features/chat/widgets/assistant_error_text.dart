@@ -15,7 +15,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
   // a model can keep asking for tools after Conduit stopped offering them.
   // So does a failed relay to one of the user's Tether devices.
   return switch (assistantErrorWording(error)) {
-    AssistantErrorWording.failure => _failureText(l10n, error.failure!),
+    AssistantErrorWording.failure => _failureText(l10n, error),
     AssistantErrorWording.directModelToolsUnsupported =>
       l10n.directModelToolsUnsupported,
     AssistantErrorWording.directModelTooManyImages =>
@@ -46,14 +46,16 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
 
 /// The sentence for why an answer failed, naming the connection, with what the
 /// server said on a line of its own.
-String _failureText(AppLocalizations l10n, AnswerFailure failure) {
+String _failureText(AppLocalizations l10n, ChatMessageError error) {
+  final failure = error.failure!;
+  final code = failure.known!;
   final name = switch (failure.name) {
     // Read from a server's copy of the answer, its account not at hand.
     null => 'Open WebUI',
     AnswerSource.genericKind => l10n.answerErrorProvider,
     final name => name,
   };
-  final sentence = switch (failure.known!) {
+  final sentence = switch (code) {
     AnswerErrorCode.unreachable => l10n.answerErrorUnreachable(name),
     AnswerErrorCode.timedOut => l10n.answerErrorTimedOut(name),
     AnswerErrorCode.cutOff => l10n.answerErrorCutOff,
@@ -83,7 +85,11 @@ String _failureText(AppLocalizations l10n, AnswerFailure failure) {
     AnswerErrorCode.toolsUnsupported => l10n.directModelToolsUnsupported,
     AnswerErrorCode.tooManyImages => l10n.directModelTooManyImages,
   };
-  final words = answerServerWords(failure.words);
+  final words = answerServerWords(
+    // Such a copy has the words only in what the server said.
+    failure.words ??
+        (failure.name == null && code.showsWords ? error.content : null),
+  );
   return [
     sentence,
     if (words != null) l10n.answerErrorServerSays(name, words),

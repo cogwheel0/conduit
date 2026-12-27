@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiNotConnectedException;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -18,8 +20,10 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -445,7 +449,7 @@ void main() {
     // on the section title's line.
     final newFolderSymbol = tester.getCenter(
       find.descendant(
-        of: find.byTooltip(AppLocalizationsEn().newFolder),
+        of: find.bySemanticsLabel(AppLocalizationsEn().newFolder),
         matching: find.byType(Icon),
       ),
     );
@@ -515,7 +519,7 @@ void main() {
       const Size.square(TouchTarget.minimum),
     );
     expect(
-      tester.getSize(find.byTooltip(AppLocalizationsEn().newFolder)),
+      tester.getSize(find.bySemanticsLabel(AppLocalizationsEn().newFolder)),
       const Size.square(TouchTarget.minimum),
     );
 
@@ -527,6 +531,58 @@ void main() {
     expect(NavigationService.currentRoute, '/chat');
     expect(find.text('Child Folder'), findsOneWidget);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a chat row is one stop, and a folder row one more for its '
+        'arrow (${platform.name})', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final semantics = tester.ensureSemantics();
+      final timestamp = DateTime(2026, 1, 1);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          conversations: [
+            Conversation(
+              id: 'chat',
+              title: 'Sketch Chat',
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              messages: const [],
+            ),
+          ],
+          folders: const [
+            Folder(id: 'parent-folder', name: 'Harbour', isExpanded: false),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The rows' stops, and any that takes a tap without a name.
+      Set<(String, String)> stops() => {
+        for (final node
+            in find.semantics.byAction(SemanticsAction.tap).evaluate())
+          if (node.getSemanticsData() case final data
+              when !node.isMergedIntoParent && data.tooltip.isEmpty)
+            if (data.label.split('\n').first case final name
+                when const {'', 'Harbour', 'Sketch Chat'}.contains(name))
+              (name, data.value),
+      };
+
+      expect(stops(), {
+        ('Sketch Chat', ''),
+        ('Harbour', ''),
+        ('Harbour', 'Collapsed'),
+      });
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('folder-expand-parent-folder')),
+      );
+      await tester.pumpAndSettle();
+      expect(stops(), contains(('Harbour', 'Expanded')));
+      semantics.dispose();
+    });
+  }
 
   // The server kept the state the folder was last left in on the web; a tap
   // here only lasted until the app was closed.
@@ -598,6 +654,65 @@ void main() {
     expect(find.text('Child Folder'), findsOneWidget);
     expect(controllers.savedFolderExpansions, isEmpty);
   });
+
+  for (final (action, failed) in [
+    ('Rename', 'Failed to rename folder'),
+    ('Move', 'Failed to move folder'),
+    ('Delete', 'Failed to delete folder'),
+  ]) {
+    testWidgets('$action of a folder says when the server is away, and that it '
+        'failed when the server refused', (tester) async {
+      final controllers = SidebarTestSidebarHarnessControllers();
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: controllers,
+          folders: const [
+            Folder(id: 'parent-folder', name: 'Parent Folder'),
+            Folder(id: 'other-folder', name: 'Other Folder'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final menu = tester.widget<ConduitContextMenu>(
+        find
+            .ancestor(
+              of: find.byKey(
+                const ValueKey<String>('folder-open-parent-folder'),
+              ),
+              matching: find.byType(ConduitContextMenu),
+            )
+            .first,
+      );
+      for (final (error, said) in [
+        (
+          const OpenWebUiNotConnectedException(),
+          'Unable to connect to server. Please check your connection.',
+        ),
+        (StateError('refused'), failed),
+      ]) {
+        controllers.folderChangeFails = error;
+        final changing = menu.actions
+            .singleWhere((offered) => offered.label == action)
+            .onSelected();
+        await tester.pumpAndSettle();
+        switch (action) {
+          case 'Rename':
+            await tester.enterText(find.byType(EditableText).last, 'Shed');
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Save'));
+          case 'Delete':
+            await tester.tap(find.text('Delete').last);
+          default:
+            await tester.tap(find.text('Other Folder').last);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(said), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await changing;
+      }
+    });
+  }
 
   testWidgets('folders with missing parents fall back to the root level', (
     tester,

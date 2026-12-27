@@ -609,8 +609,8 @@ void main() {
         DeleteMessages(chatId: chatId, messageIds: [first, second]),
       ),
     );
-    // The question under the first answer goes with it, as on Open WebUI.
-    expect(deleted, 3);
+    // The question under the first answer stays.
+    expect(deleted, 2);
     expect(told, greaterThan(0));
     final shown = (await ChatsService(
       runtime.container,

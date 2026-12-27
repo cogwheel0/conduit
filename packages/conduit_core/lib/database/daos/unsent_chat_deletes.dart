@@ -20,9 +20,9 @@ import 'outbox_dao.dart';
 /// The caller holds the chat's lock, which a create holds from reading the
 /// rows until the chat has its server id: no create is out meanwhile.
 extension UnsentChatDeletes on ChatsDao {
-  /// Deletes the messages [shown] as deleted, and what Open WebUI's delete of
-  /// [messageIds], in order, takes from the stored copy: a question's earlier
-  /// answers are not messages of their own on screen. What followed a deleted
+  /// Deletes the messages [shown] as deleted, and what the delete of
+  /// [messageIds] takes from the stored copy: a question's earlier answers are
+  /// not messages of their own on screen. What followed a deleted
   /// message follows the last one kept before it. The requests for the deleted
   /// answers go too, and the chat is created as what is left.
   ///

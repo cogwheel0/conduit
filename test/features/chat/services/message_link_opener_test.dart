@@ -18,7 +18,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show SharedChatLink;
+    show ChatLink;
 import 'package:conduit_core/models/channel_app.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -54,7 +54,7 @@ class _HeldShare extends ConversationSelection {
   final opening = Completer<SharedLinkOpening>();
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) => opening.future;
+  Future<SharedLinkOpening> selectLink(ChatLink link) => opening.future;
 
   @override
   void cancelShared() {

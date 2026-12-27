@@ -42,6 +42,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
+import '../../../shared/utils/not_reached_message.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/uncovered_page.dart';
 import '../../../core/services/media_upload_controller.dart';
@@ -1380,7 +1381,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.errorMessage);
+          UiUtils.showMessage(context, l10n.unableToConnectServer);
           return;
         }
         final trimmedName = (result?.values['folder-name'] as String? ?? '')
@@ -1416,9 +1417,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
               .upsertFolderFromRemote(updatedFolder);
           if (!mounted) return;
           UiUtils.showMessage(context, l10n.saved);
-        } catch (_) {
+        } catch (error) {
           if (!mounted) return;
-          UiUtils.showMessage(context, l10n.errorMessage);
+          UiUtils.showMessage(
+            context,
+            failedOrNotReached(l10n, error, l10n.errorMessage),
+          );
         }
         return;
       } catch (_) {
@@ -1487,7 +1491,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.errorMessage);
+          UiUtils.showMessage(context, l10n.unableToConnectServer);
           return;
         }
         final nextData = Map<String, dynamic>.from(
@@ -1507,9 +1511,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
               .upsertFolderFromRemote(updatedFolder);
           if (!mounted) return;
           UiUtils.showMessage(context, l10n.saved);
-        } catch (_) {
+        } catch (error) {
           if (!mounted) return;
-          UiUtils.showMessage(context, l10n.errorMessage);
+          UiUtils.showMessage(
+            context,
+            failedOrNotReached(l10n, error, l10n.errorMessage),
+          );
         }
         return;
       } catch (_) {
@@ -2178,7 +2185,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      _showSnackBar(l10n.errorMessage);
+      _showSnackBar(l10n.unableToConnectServer);
       return;
     }
 
@@ -2216,12 +2223,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
           AdaptiveSnackBar.show(overlay!.context, message: l10n.saved);
         }
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() => _isSaving = false);
-      _showSnackBar(l10n.errorMessage);
+      _showSnackBar(failedOrNotReached(l10n, error, l10n.errorMessage));
     }
   }
 
@@ -2446,7 +2453,7 @@ class _FolderSystemPromptSheetState
     final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+      AdaptiveSnackBar.show(context, message: l10n.unableToConnectServer);
       return;
     }
 
@@ -2473,12 +2480,15 @@ class _FolderSystemPromptSheetState
           AdaptiveSnackBar.show(overlay!.context, message: l10n.saved);
         }
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() => _isSaving = false);
-      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+      AdaptiveSnackBar.show(
+        context,
+        message: failedOrNotReached(l10n, error, l10n.errorMessage),
+      );
     }
   }
 

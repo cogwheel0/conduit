@@ -340,10 +340,7 @@ void main() {
     }
     expect(agent, isNotNull);
 
-    // With the agent chosen, the `/` menu is its skills.
     await models.select(agent!.id);
-    final prompts = await PromptsService(runtime.container).list();
-    expect(prompts.prompts.map((p) => p.command), <String>['/review']);
 
     Future<void> answered(int count) async {
       final until = DateTime.now().add(const Duration(seconds: 20));

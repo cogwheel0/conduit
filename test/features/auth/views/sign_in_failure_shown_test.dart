@@ -297,7 +297,7 @@ void main() {
                       'authentication-password-visibility',
                     ),
                   )
-                : find.byTooltip('Show Password'),
+                : find.bySemanticsLabel('Show Password'),
           );
       }
       await tester.pumpAndSettle();

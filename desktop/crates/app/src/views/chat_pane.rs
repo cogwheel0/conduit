@@ -3483,10 +3483,11 @@ impl ChatPane {
         if self.settings_key.as_ref() == Some(&key) {
             return;
         }
-        // Nothing to ask before the models are known, and nothing offered
-        // meanwhile (not the last account's or model's). An open chat whose
-        // model is gone keeps its settings.
-        if key.model_id.is_none() && !(key.chat_id.is_some() && composer.list_answered()) {
+        let draft = composer.draft_params();
+        // Before the models are known nothing is offered that was the last
+        // account's or model's.
+        let new_chat = key.chat_id.is_none();
+        if key.model_id.is_none() && (new_chat || !composer.list_answered()) {
             self.settings_key = None;
             self._offer = None;
             if self.settings_offer != SettingsOffer::default() {
@@ -3494,11 +3495,14 @@ impl ChatPane {
                 cx.defer(crate::menus::refresh_menus);
                 cx.notify();
             }
-            return;
+            // An open chat is asked about all the same: it says itself whose
+            // it is, also when its model stays unknown.
+            if new_chat {
+                return;
+            }
         }
         self.settings_key = Some(key.clone());
         let rpc = self.stores.connection.read(cx).rpc();
-        let draft = composer.draft_params();
         let settings = rpc.call::<methods::ChatSettingsGet>(&conduit_protocol::ChatSettingsQuery {
             chat_id: key.chat_id.clone(),
             model_id: key.model_id.clone(),

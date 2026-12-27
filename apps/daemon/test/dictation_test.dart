@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -289,6 +290,108 @@ void main() {
       RecordingRef(id: id, folderId: 'dictation-folder'),
     );
     expect(after.recordings, isEmpty);
+  });
+
+  test('audio goes to its own chat\'s or note\'s backend when no model is '
+      'named, or to none, whatever is selected elsewhere', () async {
+    final direct = DirectService(runtime.container);
+    final other = await FakeOpenAi.start();
+    addTearDown(other.close);
+    final listed = await direct.save(
+      DirectConnectionEdit(
+        name: 'Other',
+        kind: DirectKind.openai,
+        baseUrl: other.baseUrl,
+        manualModelIds: const <String>['other-model'],
+      ),
+    );
+    final otherConnection = listed.connections
+        .firstWhere((c) => c.name == 'Other')
+        .id;
+    await settings().setDirectVoiceProvider(
+      DirectVoiceProviderSettings(
+        profileId: connectionId,
+        transcriptionModel: 'whisper-1',
+      ),
+    );
+    final models = ModelsService(runtime.container);
+    final otherModel = (await models.list()).models
+        .firstWhere((m) => m.connection == 'Other')
+        .id;
+    final turns = TurnsService(runtime.container, EventBus());
+    addTearDown(turns.dispose);
+    Future<RecordingTranscribe> recordedIn(String model) async {
+      final chatId = (await turns.send(
+        SendTurn(model: model, text: 'Any herons?'),
+      )).chatId;
+      final target = RecordingTarget(chatId: chatId);
+      final id = (await recordings.begin(target, sessionId: 'w')).id!;
+      await recordings.append(
+        RecordingChunk(id: id, pcm: base64Encode(pcm(1))),
+      );
+      await recordings.close(RecordingRef(id: id));
+      return RecordingTranscribe(id: id, chatId: chatId);
+    }
+
+    final refused = throwsA(
+      isA<RpcError>().having(
+        (e) => e.code,
+        'code',
+        ConduitErrorCodes.unsupported,
+      ),
+    );
+
+    // Try Again on a recording, the words said just now, and what the window
+    // is offered before.
+    Future<void> heardBy(FakeOpenAi? backend, RecordingTranscribe kept) async {
+      final before = [
+        provider.transcriptions.length,
+        other.transcriptions.length,
+      ];
+      for (final transcribe in [
+        () => recordings.transcribe(kept),
+        () => dictation.transcribe(
+          pcm16Wav(pcm(0.5)),
+          engine: 'server',
+          chatId: kept.chatId,
+        ),
+      ]) {
+        if (backend != null) {
+          expect((await transcribe()).text, 'A fake transcript.');
+        } else {
+          await expectLater(transcribe(), refused);
+        }
+      }
+      expect(
+        [provider.transcriptions.length, other.transcriptions.length],
+        [before[0] + (backend == provider ? 2 : 0), before[1]],
+      );
+      final offered = await dictation.status(
+        DictationTarget(chatId: kept.chatId),
+      );
+      expect(offered.serverAvailable, backend != null);
+    }
+
+    final here = await recordedIn(modelId);
+    final gone = await recordedIn(otherModel);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'elsewhere', name: 'Elsewhere'));
+    addTearDown(() => models.select(modelId));
+    await heardBy(provider, here);
+
+    // Its connection is removed, and another chat's model is selected.
+    await direct.remove(otherConnection);
+    await models.select(modelId);
+    await heardBy(null, gone);
+
+    // A note is its Open WebUI server's, and none is signed in to.
+    final heard = provider.transcriptions.length;
+    await expectLater(
+      dictation.transcribe(pcm16Wav(pcm(0.5)), engine: 'server', forNote: true),
+      refused,
+    );
+    expect(provider.transcriptions.length, heard);
   });
 
   test('an empty recording is not kept', () async {

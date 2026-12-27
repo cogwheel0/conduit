@@ -342,7 +342,18 @@ mixin _ChatsRawApi on _ApiServiceBase {
         if (again) rethrow;
       }
     }
-    return _keepsAnswersLeftOut;
+    return ServerVersionCompat.keepsAnswersLeftOut(_saidVersion);
+  }
+
+  /// [ServerVersionCompat.keepsMessagesLeftOut] of the server, asked now as the
+  /// session of [authSnapshot]. Null as well when it can't be asked.
+  Future<bool?> keepsMessagesLeftOut({ApiAuthSnapshot? authSnapshot}) async {
+    try {
+      await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
+      return ServerVersionCompat.keepsMessagesLeftOut(_saidVersion);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// [ServerVersionCompat.mergesMessageFields] of the server, asked now as the
@@ -350,7 +361,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   Future<bool> mergesMessageFields({ApiAuthSnapshot? authSnapshot}) async {
     try {
       await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
-      return _mergesMessageFields;
+      return ServerVersionCompat.mergesMessageFields(_saidVersion);
     } catch (_) {
       return false;
     }

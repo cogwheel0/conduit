@@ -125,7 +125,7 @@ void main() {
     );
 
     expect(find.text('Child'), findsOneWidget);
-    expect(find.byType(GestureDetector), findsOneWidget);
+    expect(find.byType(AdaptiveContextMenu), findsOneWidget);
   });
 
   testWidgets('secondary click opens and runs the existing action on iOS', (

@@ -185,7 +185,7 @@ void main() {
 
     expect(find.text('Loose chat'), findsOneWidget);
     expect(find.text(l10n.folders), findsOneWidget);
-    expect(find.byTooltip(l10n.newFolder), findsOneWidget);
+    expect(find.bySemanticsLabel(l10n.newFolder), findsOneWidget);
     // Nothing to collapse yet, so no chevron, but the title keeps its
     // column and starts where the other section titles do.
     expect(
@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(l10n.folders), findsOneWidget);
-    expect(find.byTooltip(l10n.newFolder), findsOneWidget);
+    expect(find.bySemanticsLabel(l10n.newFolder), findsOneWidget);
     expect(find.text('Trips'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('folders-section-chevron')),

@@ -2405,7 +2405,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'voiceModelRef': const VoiceModelRef(id: 'tiny.en'),
   // dictation.*, recordings.* (1.60.0)
-  'dictationTarget': const DictationTarget(modelId: 'fake-model'),
+  'dictationTarget': const DictationTarget(
+    modelId: 'fake-model',
+    chatId: 'chat-1',
+  ),
   'dictationStatus': const DictationStatus(
     engine: 'server',
     serverAvailable: true,

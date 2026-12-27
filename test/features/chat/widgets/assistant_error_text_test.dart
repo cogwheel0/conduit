@@ -54,6 +54,26 @@ void main() {
     });
   }
 
+  for (final saved
+      in (file['savedFailures'] as List).cast<Map<String, dynamic>>()) {
+    test('read without its account: ${saved['name']}', () {
+      final said = assistantErrorText(
+        l10n,
+        ChatMessageError(
+          content: saved['content'] as String,
+          failure: AnswerFailure(
+            AnswerErrorCode.parse(saved['code'] as String)!,
+          ),
+        ),
+      ).split('\n');
+      final words = saved['words'] as String?;
+      check(said.skip(1)).deepEquals([
+        if (words != null)
+          l10n.answerErrorServerSays('Open WebUI', words),
+      ]);
+    });
+  }
+
   test('an answer without a code this version knows keeps its text', () {
     final newer = file['unknownFailure'] as Map<String, dynamic>;
     final content = newer['content'] as String;

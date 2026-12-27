@@ -354,9 +354,7 @@ impl ComposerStore {
             if self.aside.as_ref().is_some_and(Aside::unread) {
                 self.read_aside(cx);
             }
-            self.follow_model_options(cx);
-            // Its effort can have been answered while it waited.
-            self.refresh_model_options(cx);
+            self.ask_what_is_back(cx);
             return true;
         }
         let Some(mut aside) = self.aside.take() else {
@@ -370,9 +368,7 @@ impl ComposerStore {
         let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
-        self.follow_model_options(cx);
-        // Its effort can have been answered while it was aside.
-        self.refresh_model_options(cx);
+        self.ask_what_is_back(cx);
         cx.notify();
         match aside.text {
             Some(text) => cx.emit(ComposerEvent::DraftBack(text, mentions)),
@@ -383,6 +379,13 @@ impl ComposerStore {
             self.read_draft(key, cx);
         }
         true
+    }
+
+    /// What the model offers what is back. Its effort can have been answered
+    /// while it waited, and a read for what was shown can still be on its way.
+    fn ask_what_is_back(&mut self, cx: &mut Context<Self>) {
+        self.refresh_model_options(cx);
+        self.follow_model_options(cx);
     }
 
     /// The draft put aside, and the composition from outside while another chat

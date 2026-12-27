@@ -407,7 +407,10 @@ Future<String> cloneChatOnServer(
 
   await refuseWhileOneIsOwed();
   if (ref.read(isOnlineProvider) == false) {
-    throw const ChatBranchException(ChatBranchFailure.offline);
+    throw const ChatBranchException(
+      ChatBranchFailure.offline,
+      notReached: true,
+    );
   }
   if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);

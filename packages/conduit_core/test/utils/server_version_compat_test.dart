@@ -120,6 +120,25 @@ void main() {
       }
     });
 
+    test('only a plain version tells whether a server keeps the messages an '
+        'update leaves out', () {
+      for (final (version, keeps) in [
+        ('0.9.6', false),
+        ('0.10.0', true),
+        ('0.14.3', true),
+        ('0.9.6-harbour', null),
+        ('0.10.0-dev', null),
+        ('main', null),
+        ('', null),
+        (null, null),
+      ]) {
+        check(
+          because: '$version',
+          ServerVersionCompat.keepsMessagesLeftOut(version),
+        ).equals(keeps);
+      }
+    });
+
     test('isUnsupported is the inverse of isSupported', () {
       check(ServerVersionCompat.isUnsupported('0.14.4')).isTrue();
       check(ServerVersionCompat.isUnsupported('0.14.3')).isFalse();

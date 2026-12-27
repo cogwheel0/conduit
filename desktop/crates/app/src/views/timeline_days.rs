@@ -2,7 +2,7 @@
 //! rule for them, the label between two days, and the day being read, which
 //! stays at the top while the list moves.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike as _, Local, NaiveDate, TimeZone};
 use conduit_components::ActiveConduitTheme as _;
@@ -134,8 +134,8 @@ pub struct StuckDay {
     /// Each row's day, and whether the row is that day's own label.
     rows: Vec<(Option<NaiveDate>, bool)>,
     phase: Phase,
-    /// The list moved since the wait for its rest began.
-    moved: bool,
+    /// When the list last moved: it rests from then on.
+    moved: Instant,
     _rest: Option<Task<()>>,
     _day: Task<()>,
 }
@@ -169,7 +169,7 @@ impl StuckDay {
             list,
             rows: vec![],
             phase: Phase::Hidden,
-            moved: false,
+            moved: cx.background_executor().now(),
             _rest: None,
             _day: watch,
         }
@@ -189,28 +189,28 @@ impl StuckDay {
     /// The user moved the list.
     pub fn moved(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        self.moved = true;
+        self.moved = cx.background_executor().now();
         if self.phase == Phase::Shown {
             return;
         }
         self.phase = Phase::Shown;
         self._rest = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                loop {
-                    cx.background_executor().timer(REST).await;
-                    let rests = this.update(cx, |s, cx| {
-                        let rests = !std::mem::take(&mut s.moved);
-                        if rests {
+                let mut left = REST;
+                while !left.is_zero() {
+                    cx.background_executor().timer(left).await;
+                    let now = cx.background_executor().now();
+                    let Ok(more) = this.update(cx, |s, cx| {
+                        let more = (s.moved + REST).saturating_duration_since(now);
+                        if more.is_zero() {
                             s.phase = Phase::Fading;
                             cx.notify();
                         }
-                        rests
-                    });
-                    match rests {
-                        Ok(true) => break,
-                        Ok(false) => {}
-                        Err(_) => return,
-                    }
+                        more
+                    }) else {
+                        return;
+                    };
+                    left = more;
                 }
                 cx.background_executor().timer(FADE).await;
                 let _ = this.update(cx, |s, cx| {
@@ -305,6 +305,38 @@ mod tests {
     fn at(text: &str) -> DateTime<Local> {
         let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").unwrap();
         Local.from_local_datetime(&naive).earliest().unwrap()
+    }
+
+    /// The day being read stays for one rest after the last movement, however
+    /// long the list moved before.
+    #[gpui_kit::test]
+    fn the_day_goes_one_rest_after_the_last_movement(cx: &mut gpui_kit::TestAppContext) {
+        let list = ListState::new(0, gpui_kit::ListAlignment::Top, px(100.));
+        let stuck = cx.new(|cx| StuckDay::new(list, cx));
+        let after = |ms: u64, cx: &mut gpui_kit::TestAppContext| {
+            cx.executor().advance_clock(Duration::from_millis(ms));
+            cx.run_until_parked();
+            stuck.read_with(cx, |s, _| s.phase)
+        };
+        let rest = REST.as_millis() as u64;
+        // Once, and as it goes; then several times, the last just before the
+        // first one's rest would have ended.
+        for pauses in [vec![], vec![400, 600, 90]] {
+            stuck.update(cx, |s, cx| s.moved(cx));
+            for pause in pauses {
+                assert_eq!(after(pause, cx), Phase::Shown);
+                stuck.update(cx, |s, cx| s.moved(cx));
+            }
+            assert_eq!(after(rest - 1, cx), Phase::Shown);
+            assert_eq!(after(1, cx), Phase::Fading);
+            assert_eq!(after(FADE.as_millis() as u64, cx), Phase::Hidden);
+        }
+        // Moved while it fades: it is back for a whole rest.
+        stuck.update(cx, |s, cx| s.moved(cx));
+        assert_eq!(after(rest + 10, cx), Phase::Fading);
+        stuck.update(cx, |s, cx| s.moved(cx));
+        assert_eq!(after(rest - 1, cx), Phase::Shown);
+        assert_eq!(after(1, cx), Phase::Fading);
     }
 
     #[test]

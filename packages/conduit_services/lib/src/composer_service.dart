@@ -399,8 +399,12 @@ final class ComposerService {
               documentExtensions: directLimits.documentExtensions,
             ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
-      compareModels:
-          !agentChat && _container.read(comparisonCommandAvailableProvider),
+      compareModels: comparisonCommandAvailableFor(
+        read,
+        model: answersFor,
+        chat: conversation,
+        temporary: query.temporary,
+      ),
       quickPills: <QuickPillOption>[
         for (final pill in quickPills)
           QuickPillOption(

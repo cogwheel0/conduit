@@ -25,46 +25,23 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use conduit_daemon::RpcError;
-use conduit_daemon::http::HttpClient;
+use conduit_daemon::http::{HttpClient, TranscribeFor};
 use conduit_protocol::{
-    DictationStatus, DictationTarget, RecordingChunk, RecordingDto, RecordingRef, RecordingTarget,
-    RecordingTranscribe, VoiceTranscript, methods,
+    DictationStatus, RecordingChunk, RecordingDto, RecordingRef, RecordingTranscribe,
+    VoiceTranscript, methods,
 };
 use futures::StreamExt as _;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 mod call_words;
 mod failures;
+mod target;
+
+pub use target::Target;
 
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
 use crate::voice::{self, EndReason, InputError, InputOverride, SessionError, SessionEvent};
-
-/// Which draft dictation is for, and with which model.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Target {
-    pub chat_id: Option<String>,
-    pub folder_id: Option<String>,
-    pub model_id: Option<String>,
-    /// The draft keeps recordings (not a temporary chat, not Quick Ask).
-    pub keeps_recordings: bool,
-}
-
-impl Target {
-    fn recordings(&self) -> RecordingTarget {
-        RecordingTarget {
-            chat_id: self.chat_id.clone(),
-            folder_id: self.folder_id.clone(),
-            open_chat: false,
-        }
-    }
-
-    fn same_draft(&self, other: &Target) -> bool {
-        self.chat_id == other.chat_id
-            && self.folder_id == other.folder_id
-            && self.keeps_recordings == other.keeps_recordings
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
@@ -451,9 +428,9 @@ impl DictationStore {
         {
             speech.update(cx, |s, cx| s.yield_to_dictation(cx));
         }
-        let status = self.rpc.call::<methods::DictationStatus>(&DictationTarget {
-            model_id: self.target.model_id.clone(),
-        });
+        let status = self
+            .rpc
+            .call::<methods::DictationStatus>(&self.target.spoken_to());
         let input = self.input.clone();
         self._run = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -777,6 +754,7 @@ impl DictationStore {
         let http = self.http(cx);
         let engine = self.engine.clone();
         let model = self.target.model_id.clone();
+        let chat_id = self.target.chat_id.clone();
         self._run = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result: Result<VoiceTranscript, String> = match http {
@@ -784,7 +762,10 @@ impl DictationStore {
                         http.transcribe(
                             bytes::Bytes::from(voice::pcm::wav(&pcm)),
                             Some(&engine),
-                            model.as_deref(),
+                            TranscribeFor::Chat {
+                                model: model.as_deref(),
+                                chat_id: chat_id.as_deref(),
+                            },
                         )
                         .await
                         .map_err(|e| e.to_string())
@@ -922,9 +903,9 @@ impl DictationStore {
         self.daemon_failure = None;
         cx.notify();
         let id = id.to_string();
-        let status = self.rpc.call::<methods::DictationStatus>(&DictationTarget {
-            model_id: self.target.model_id.clone(),
-        });
+        let status = self
+            .rpc
+            .call::<methods::DictationStatus>(&self.target.spoken_to());
         let rpc = self.rpc.clone();
         let reference = self.reference(&id);
         let draft = self.target.recordings();
@@ -1452,7 +1433,15 @@ mod tests {
         let store = cx.new(|_| DictationStore::new(daemon.rpc(), None));
         store.update(cx, |s, cx| {
             s.set_input(Some(InputOverride::Denied));
-            s.set_target(chat("c1"), cx);
+            // A chat whose model is gone shows none: the chat says whose
+            // backend may hear it.
+            s.set_target(
+                Target {
+                    model_id: None,
+                    ..chat("c1")
+                },
+                cx,
+            );
             s.toggle(cx);
         });
         cx.run_until_parked();
@@ -1460,6 +1449,10 @@ mod tests {
             assert_eq!(s.notice, Some(Notice::WhisperNeedsModel));
             assert_eq!(s.phase, Phase::Idle);
         });
+        assert_eq!(
+            daemon.calls::<methods::DictationStatus>(),
+            [serde_json::json!({"chatId": "c1"})]
+        );
         assert!(daemon.calls::<methods::RecordingsBegin>().is_empty());
     }
 

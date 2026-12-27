@@ -19,7 +19,8 @@ use super::defaults::Leave;
 use super::group_permissions_view::SwitchesPane;
 use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
 use super::model_list_view;
-use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
+use super::panes::{failed_pane, message_pane};
+use super::{AdminWindow, GroupTab, Section, clear, edit_field, note, set};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
@@ -1818,27 +1819,6 @@ fn share_choices(l: &L10n) -> Vec<Choice> {
         Choice::new("members", l.desktop_admin_group_share_members()),
         Choice::new("anyone", l.desktop_admin_group_share_anyone()),
     ]
-}
-
-/// A failed read in place of what it would have shown. Not-admin draws
-/// nothing here: the whole panel gives way to it.
-pub(super) fn failed_pane(
-    failed: ReadFailed,
-    server: &str,
-    retry: conduit_components::views::kit::ClickHandler,
-    l: &L10n,
-    t: &conduit_components::theme::ConduitTheme,
-) -> AnyElement {
-    match failed {
-        ReadFailed::NotAdmin => div().into_any_element(),
-        ReadFailed::Gone => message_pane(l.desktop_admin_group_gone(), None, t).into_any_element(),
-        ReadFailed::Unreachable => message_pane(
-            l.desktop_admin_unreachable(server),
-            Some((l.desktop_try_again(), retry)),
-            t,
-        )
-        .into_any_element(),
-    }
 }
 
 /// What a group notice says.

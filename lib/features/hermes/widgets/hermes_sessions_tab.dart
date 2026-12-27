@@ -16,8 +16,7 @@ import '../../navigation/providers/sidebar_tab_scroll_registry.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 
-import '../../navigation/widgets/chats_drawer.dart'
-    show sidebarSectionDisclosureIcon;
+import '../../navigation/widgets/sidebar_disclosure.dart';
 
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/providers/app_providers.dart'

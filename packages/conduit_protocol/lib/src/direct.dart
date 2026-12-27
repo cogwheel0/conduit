@@ -155,6 +155,11 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     String? privateKeyLabel,
     String? privateKeyPassword,
 
+    /// The user agreed to send this connection's key or headers unencrypted
+    /// (asked when the daemon refuses with `invalidParams` and
+    /// `reason: plainHttpConsent`).
+    @Default(false) bool allowPlainHttp,
+
     /// The connection as the window was given it when its form was filled.
     /// The edit is refused (`resource.conflict`) once anything the form can
     /// edit is saved otherwise by now. Null asks nothing.
