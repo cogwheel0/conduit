@@ -710,6 +710,24 @@ after''';
         'So [[1]](/1)[[2]](/2).',
         'So [1][2].',
       ),
+      (
+        'So [1][] and [the table][1].\n\n[1]: /1',
+        'So [[1]](/1) and [the table](/1).',
+        'So [1] and the table.',
+      ),
+      // Indented code stays as written, wherever it stands.
+      ('a\n\n    x = y[t]$table', 'a\n\n    x = y[t]', null),
+      ('a\n\n\tx [t]\n\n    [t][t]$table', 'a\n\n\tx [t]\n\n    [t][t]', null),
+      ('- a\n\n      [t]$table', '- a\n\n      [t]', null),
+      ('> a\n>\n>     [t]$table', '> a\n>\n>     [t]', null),
+      ('```\nx\n```\n    [t]$table', '```\nx\n```\n    [t]', null),
+      // Set in as far, but text.
+      ('a\n    [t]$table', 'a\n    [t](https://a.example/table)', null),
+      (
+        '- a\n    - [t]$table',
+        '- a\n    - [t](https://a.example/table)',
+        null,
+      ),
       ('[the table][1]\n\n[1]: /1', '[the table](/1)', 'the table'),
       // Addresses and titles, as the same link has them inline.
       ('[a][t]\n\n[t]: javascript:go()', '[a](javascript:go%28%29)', 'a'),

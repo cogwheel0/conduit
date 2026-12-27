@@ -1,3 +1,4 @@
+import 'markdown_code_regions.dart' show offsetsInCode;
 import 'math_spans.dart';
 
 /// Where a definition line `[name]: address "title"` leads, both as written.
@@ -9,8 +10,8 @@ String referenceName(String label) =>
 
 /// [text] with each link that names one of [references], by [referenceName], as
 /// a link with that address of its own: a renderer that reads an answer block by
-/// block finds no definition in another one. No picture, footnote, checkbox or
-/// tag is changed. [unmask] gives the code that stands masked in a name.
+/// block finds no definition in another one. No picture, footnote, checkbox, tag
+/// or line of indented code is changed. [unmask] gives the code that stands masked in a name.
 ///
 /// A number alone (`[1]`) keeps its brackets as the link's words: only the
 /// renderer knows whether a source has it.
@@ -33,6 +34,7 @@ String linkByReference(
       ? null
       : references[referenceName(unmask(math.restore(label)))];
 
+  final code = _bracketsInCode(prose);
   final out = StringBuffer();
   var written = 0;
   var tagBudget = _tagBudget;
@@ -53,7 +55,11 @@ String linkByReference(
       case 0x0A: // No link goes past its paragraph.
         final blank = _blankLine.matchAsPrefix(prose, index);
         if (blank != null) open.clear();
-      case 0x5B: // [
+      case 0x5B when code.contains(index): // [
+        final end = prose.indexOf('\n', index);
+        index = end < 0 ? prose.length : end;
+        continue;
+      case 0x5B:
         if (open.isNotEmpty) open.last.holdsBrackets = true;
         open.add(
           _Bracket(
@@ -69,6 +75,7 @@ String linkByReference(
         var end = index + 1;
         final inline = _inlineTarget.matchAsPrefix(prose, index);
         Reference? reference;
+        var byItself = false;
         if (inline != null) {
           end = inline.end;
         } else {
@@ -85,6 +92,7 @@ String linkByReference(
                   _numbers.hasMatch(own)) {
             if (own != null && _names(prose, bracket.start, end, own)) {
               reference = named(own);
+              byItself = reference != null;
             }
             if (reference != null && given != null && given.trim().isEmpty) {
               end = full!.end;
@@ -102,10 +110,7 @@ String linkByReference(
         if (!bracket.picture) {
           if (reference != null) {
             final words = prose.substring(bracket.start + 1, index);
-            final number =
-                !bracket.holdsBrackets &&
-                end == index + 1 &&
-                _numbers.hasMatch(words);
+            final number = byItself && _numbers.hasMatch(words);
             out.write(prose.substring(written, bracket.start));
             if (wordsOnly) {
               out.write(number ? '[$words]' : words);
@@ -176,6 +181,35 @@ final _inlineTarget = RegExp(
 final _numbers = RegExp(r'^\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*$');
 final _listMarker = RegExp(r'^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+$');
 final _lineStart = RegExp(r'^[ \t>]*$');
+
+/// The first bracket of each line of [text] that is indented code, in a list or
+/// a quote too. The parser is asked only where a line is set in that far.
+Set<int> _bracketsInCode(String text) {
+  final deep = <int>[];
+  for (var at = text.indexOf('['); at >= 0;) {
+    var start = at;
+    while (start > 0 && text.codeUnitAt(start - 1) != 0x0A) {
+      start--;
+    }
+    if (_mayBeCode.matchAsPrefix(text, start) != null) deep.add(at);
+    final end = text.indexOf('\n', at);
+    at = end < 0 ? -1 : text.indexOf('[', end);
+  }
+  return deep.isEmpty
+      ? const {}
+      // A block of code put away ends a paragraph, as a heading does.
+      : offsetsInCode(
+          text.replaceAllMapped(
+            _blockPutAway,
+            (block) => '# '.padRight(block[0]!.length, 'x'),
+          ),
+          deep,
+          blocksOnly: true,
+        );
+}
+
+final _mayBeCode = RegExp(r'(?:[>*+\-\d.)]| (?!   ))*(?: {4}| {0,3}\t)');
+final _blockPutAway = RegExp('\u0000[^\u0000\\n]*\u0001\u0000');
 
 /// Whether the bracket at [start], up to [end], can name a definition by its
 /// own [words].
