@@ -884,6 +884,17 @@ void main() {
       check(container.read(selectedModelProvider)).equals(other);
     });
 
+    test('goes into it, though new chats have got a folder by then', () async {
+      final container = await signingIn();
+      final sent = durableSend(container, 'Any herons?', null);
+      await pumpEventQueue();
+      // As the account's folders are read: the message box stays where it is.
+      container.read(pendingFolderIdProvider.notifier).fileIn('folder-1');
+      opens(container);
+      await sent;
+      check(await store.select(store.outboxOps).get()).isNotEmpty();
+    });
+
     for (final (what, change) in <(String, void Function(ProviderContainer))>[
       (
         'the account\'s address changes',

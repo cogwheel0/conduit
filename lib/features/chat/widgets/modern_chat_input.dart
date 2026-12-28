@@ -3644,7 +3644,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(
     ComposerDraftContext target,
   ) {
-    final targetFolderId = ref.read(pendingFolderIdProvider);
+    final targetFolderId = ref.read(newChatDraftFolderProvider);
     final targetServerId = ref.read(activeServerProvider).value?.id;
     final targetUserId = ref.read(currentUserProvider2)?.id;
     final targetAuthSession = ref.read(openWebUiAuthSessionEpochProvider);
@@ -3659,7 +3659,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (target.chatId.isNotEmpty || current.chatId.isNotEmpty) return false;
       if (target.owner.backend == current.owner.backend) return false;
       if (!isNewScope(target.scope) || !isNewScope(current.scope)) return false;
-      return ref.read(pendingFolderIdProvider) == targetFolderId &&
+      return ref.read(newChatDraftFolderProvider) == targetFolderId &&
           ref.read(activeServerProvider).value?.id == targetServerId &&
           ref.read(currentUserProvider2)?.id == targetUserId &&
           identical(

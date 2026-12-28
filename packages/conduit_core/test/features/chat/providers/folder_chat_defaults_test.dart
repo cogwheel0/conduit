@@ -25,6 +25,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -981,6 +982,29 @@ void main() {
         check(because: '$saved, $picked', c.read(selectedModelProvider))
             .identicalTo(takes);
       }
+    });
+
+    test('takes the new chat of a shared text, which is in the message box of '
+        'New Chat, on the folder\'s model', () async {
+      final c = await newChat(saved: ['m-b']);
+      modelsGate.complete(_offered);
+      final typed = c.read(composerDraftContextProvider).scope;
+      c.read(pendingFolderIdProvider.notifier).set('f-2');
+
+      final result = await c
+          .read(shareImportProvider)
+          .process(
+            const IncomingShare(id: 'share-1', text: 'High tide at noon'),
+            attachmentsAvailable: () => true,
+            uploads: () => throw StateError('No files.'),
+          );
+      await settle();
+
+      check(result).equals(SharedPayloadProcessResult.processed);
+      check(c.read(prefilledInputTextProvider)).equals('High tide at noon');
+      check(c.read(pendingFolderIdProvider)).equals('f-1');
+      check(c.read(composerDraftContextProvider).scope).equals(typed);
+      check(c.read(selectedModelProvider)).identicalTo(_modelB);
     });
 
     test('takes the chat shown at launch once the folders are read, on the '
