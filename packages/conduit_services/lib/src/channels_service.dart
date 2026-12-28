@@ -40,6 +40,7 @@ import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 
+part 'channels_reads.dart';
 part 'channels_thread_roots.dart';
 
 /// Implements `channels.*` over the core's channel providers.
@@ -423,30 +424,6 @@ final class ChannelsService {
     _container.read(channelSocketHandlerProvider.notifier).subscribe(channelId);
   }
 
-  /// What the list [key] holds, and whether there is more. One that was read
-  /// before answers with what is known at once. It is read again if a message
-  /// may have been missed, and what changed is announced.
-  Future<(List<ChannelMessage>, bool)> _readList(
-    String key,
-    LiveMessages list,
-    AsyncValue<List<ChannelMessage>> known,
-    ProviderListenable<Future<List<ChannelMessage>>> read, {
-    required bool older,
-  }) async {
-    // One whose read failed is tried again meanwhile: nothing to wait for.
-    final settled = !known.isLoading || known.retrying;
-    final reopened =
-        !older && settled && known.hasValue && list.holdsOwnMessages;
-    if (older) await list.loadMore();
-    final messages = reopened
-        ? known.requireValue
-        : await readSettled(_container, read);
-    final hasOlder = list.hasMore();
-    _snapshots[key] = messages;
-    if (reopened && list.mayHaveMissed) list.readAgain();
-    return (messages, hasOlder);
-  }
-
   /// A channel's messages or a thread's, starting to listen to them.
   Future<ChannelMessages> messages(ChannelMessagesQuery query) async {
     final session = _session();
@@ -459,13 +436,13 @@ final class ChannelsService {
         return _container.read(provider.notifier).hasMore();
       });
       final (messages, hasOlder) = await _readList(
+        session,
         channelId,
         _container.read(provider.notifier),
         _container.read(provider),
         provider.future,
         older: query.older,
       );
-      _sameAccount(session);
       return ChannelMessages(
         channelId: channelId,
         messages: messages.map(_message).toList(growable: false),
@@ -478,13 +455,13 @@ final class ChannelsService {
       return _container.read(provider.notifier).hasMore();
     });
     final (messages, hasOlder) = await _readList(
+      session,
       key,
       _container.read(provider.notifier),
       _container.read(provider),
       provider.future,
       older: query.older,
     );
-    _sameAccount(session);
     return ChannelMessages(
       channelId: channelId,
       parentId: parentId,

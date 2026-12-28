@@ -47,6 +47,9 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   final Map<String, Timer> _typingTimers = {};
   int _subscriptionGeneration = 0;
 
+  /// One stretch of listening to a channel without a break.
+  Object? _stretch;
+
   /// The replies a model is writing in the channel, by message id. Open
   /// WebUI 0.14.0 sends each as `message:response:completion` events, one
   /// per piece of text, and a `message:update` once it has all of it.
@@ -74,6 +77,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     final socket = ref.watch(socketServiceProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     final activeChannelId = _activeChannelId;
+    _stretch = null;
     final replacingOwner = _subscriptionSocket != null;
     _disposeSubscription(clearActiveChannel: false);
     if (activeChannelId != null && socket != null) {
@@ -95,10 +99,17 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   ///
   /// Any previous subscription is cleaned up before registering the new one.
   void subscribe(String channelId) {
-    unsubscribe(next: channelId);
-    _activeChannelId = channelId;
-
     final socket = ref.read(socketServiceProvider);
+    // Listened to again at once: that is no break.
+    final goesOn =
+        _activeChannelId == channelId &&
+        _subscriptionSocket != null &&
+        identical(_subscriptionSocket, socket);
+    final stretch = goesOn ? _stretch : null;
+    unsubscribe();
+    _activeChannelId = channelId;
+    _stretch = stretch;
+
     if (socket == null) return;
     _bindSubscription(
       channelId,
@@ -113,6 +124,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     Object authSessionEpoch,
   ) {
     final generation = _subscriptionGeneration;
+    _stretch ??= Object();
     _subscriptionSocket = socket;
     _subscriptionAuthSessionEpoch = authSessionEpoch;
 
@@ -130,18 +142,39 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     );
   }
 
-  /// Unsubscribes from the current channel's socket events, whose lists may
-  /// miss messages from now on, unless it is the [next] one too.
-  void unsubscribe({String? next}) {
-    final left = _activeChannelId;
-    if (left != null && left != next) {
-      final channel = channelMessagesProvider(left);
-      if (ref.read(channel.exists)) ref.read(channel.notifier).noteUnheard();
-      for (final rootId in {...?ref.read(loadedThreadRootsProvider)[left]}) {
-        final thread = threadMessagesProvider(left, rootId);
-        if (ref.read(thread.exists)) ref.read(thread.notifier).noteUnheard();
-      }
+  /// What [channelId] is heard by now: an equal answer for as long as no
+  /// message in it, or in its threads, can have been missed. Null while it is
+  /// not the channel listened to, or the connection is not in its room.
+  Object? hearing(String channelId) {
+    final socket = _subscriptionSocket;
+    if (_activeChannelId != channelId || !_isInRooms(socket)) return null;
+    return (_stretch, socket!.sessionId);
+  }
+
+  static bool _isInRooms(SocketService? socket) =>
+      socket?.signedInUserId != null && socket!.isConnected;
+
+  /// [hearing] for a page of [channelId] that is asked for now. A page on the
+  /// screen begins to listen in the turn after it asks, before the server can
+  /// have answered: over a connection that is there already, that misses
+  /// nothing.
+  Object? Function() hearingFromNow(String channelId) {
+    var heard = hearing(channelId);
+    final socket = ref.read(socketServiceProvider);
+    if (heard == null && _isInRooms(socket)) {
+      final ref = this.ref;
+      Timer.run(() {
+        if (ref.mounted && identical(ref.read(socketServiceProvider), socket)) {
+          heard = hearing(channelId);
+        }
+      });
     }
+    return () => heard;
+  }
+
+  /// Unsubscribes from the current channel's socket events.
+  void unsubscribe() {
+    _stretch = null;
     _disposeSubscription(clearActiveChannel: true);
     ref.read(channelTypingUsersProvider.notifier).clear();
   }

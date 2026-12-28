@@ -41,10 +41,16 @@ void main() {
   void show(String? id) =>
       container.read(shownChannelsProvider.notifier).show('page', id);
 
-  /// As a channel's page does while it is there.
-  void watch() => addTearDown(
-    container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
-  );
+  /// As a channel's page does while it is there: it reads the messages, and
+  /// begins to listen in the turn after.
+  void watch() {
+    Timer.run(
+      () => container.read(channelSocketHandlerProvider.notifier).subscribe('c1'),
+    );
+    addTearDown(
+      container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
+    );
+  }
 
   /// As a channel page's load does.
   void read() {
@@ -69,6 +75,8 @@ void main() {
     show('c1');
     read();
     await container.read(channelMessagesProvider('c1').future);
+    // It listens by then.
+    await pumpEventQueue();
   }
 
   for (final (name, connected) in [

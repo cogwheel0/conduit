@@ -16,31 +16,32 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/channel_fakes.dart';
+
 /// What `channels.*` adds to the core's channel providers for a window:
 /// how the list names and permits each channel, the unread count and the
 /// `channels.posted` notice a message from someone else gets (mobile's
 /// notification rules), and a list's changes sent as what changed.
 void main() {
-  late _Socket socket;
+  late FakeChannelSocket socket;
   late ProviderContainer container;
   late EventBus events;
   late List<EventEnvelope> heard;
   late ChannelsService channels;
 
   setUp(() {
-    socket = _Socket();
+    socket = FakeChannelSocket();
     container = ProviderContainer(
       overrides: [
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(null),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(
           const User(
@@ -51,7 +52,7 @@ void main() {
             role: 'user',
           ),
         ),
-        channelsListProvider.overrideWith(_Listed.new),
+        channelsListProvider.overrideWith(ListedChannels.new),
         userPermissionsProvider.overrideWith(
           (ref) async => <String, dynamic>{
             'features': <String, dynamic>{'channels': true},
@@ -77,7 +78,7 @@ void main() {
     'channels.changed includes a refresh that keeps the previous list',
     () async {
       await container.read(channelsListProvider.future);
-      final listed = container.read(channelsListProvider.notifier) as _Listed;
+      final listed = container.read(channelsListProvider.notifier) as ListedChannels;
       final changes = heard.where(
         (e) => e.event == ConduitEvents.channelsChanged,
       );
@@ -106,13 +107,13 @@ void main() {
       container = ProviderContainer(
         retry: (_, _) => null,
         overrides: [
-          socketServiceProvider.overrideWithValue(_Socket()),
+          socketServiceProvider.overrideWithValue(FakeChannelSocket()),
           apiServiceProvider.overrideWith((ref) => back ? api : null),
           activeServerProvider.overrideWith((ref) => configRead.future),
           openWebUiAuthSessionEpochProvider.overrideWithValue(session),
-          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
           currentUserProvider2.overrideWithValue(null),
-          channelsListProvider.overrideWith(_Listed.new),
+          channelsListProvider.overrideWith(ListedChannels.new),
           userPermissionsProvider.overrideWith(
             (ref) async => const <String, dynamic>{},
           ),
@@ -204,14 +205,14 @@ void main() {
         container.updateOverrides([
           socketServiceProvider.overrideWithValue(socket),
           apiServiceProvider.overrideWithValue(api),
-          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
           openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
           currentUserProvider2.overrideWithValue(null),
-          channelsListProvider.overrideWith(_Listed.new),
+          channelsListProvider.overrideWith(ListedChannels.new),
           userPermissionsProvider.overrideWith((ref) async => const {}),
         ]);
         await container.read(channelsListProvider.future);
-        (container.read(channelsListProvider.notifier) as _Listed).publish(
+        (container.read(channelsListProvider.notifier) as ListedChannels).publish(
           AsyncData([Channel.fromJson(_EditedChannel.stored)]),
         );
 
@@ -329,7 +330,7 @@ void main() {
     expect(shown(), 3);
 
     // The connection joins its rooms: the list is read again, to tell reads.
-    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    final listed = container.read(channelsListProvider.notifier) as ListedChannels;
     final before = listed.refreshes;
     socket.roomsJoinedHandler!();
     expect(listed.refreshes, before + 1);
@@ -390,7 +391,7 @@ void main() {
     Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
     final account =
         container.read(settledActiveAccountIdProvider.notifier)
-            as _SettledAccount;
+            as SettledAccount;
     await container.read(channelsListProvider.future);
     await channels.focus('c1');
     account
@@ -448,7 +449,7 @@ void main() {
   test('Mark as Read on a channel that is not open covers what the list has '
       'of it, once the connection is back too', () async {
     await container.read(channelsListProvider.future);
-    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    final listed = container.read(channelsListProvider.notifier) as ListedChannels;
     listed.publish(
       const AsyncData([
         Channel(id: 'c1', name: 'garden-club', unreadCount: 2, lastMessageAt: 7),
@@ -529,7 +530,7 @@ void main() {
         overrides: [
           socketServiceProvider.overrideWithValue(socket),
           apiServiceProvider.overrideWithValue(api),
-          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
           openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
           currentUserProvider2.overrideWithValue(
             const User(
@@ -539,7 +540,7 @@ void main() {
               role: 'user',
             ),
           ),
-          channelsListProvider.overrideWith(_Listed.new),
+          channelsListProvider.overrideWith(ListedChannels.new),
           userPermissionsProvider.overrideWith((ref) async => const {}),
         ],
       );
@@ -652,140 +653,6 @@ void main() {
     });
   });
 
-  for (final (name, thread) in [('a channel', null), ('a thread', 'm1')]) {
-    final key = thread == null ? 'c1' : 'c1/$thread';
-
-    group('$name opened again', () {
-      late _Posts api;
-
-      void signIn() => container.updateOverrides([
-        socketServiceProvider.overrideWithValue(socket),
-        apiServiceProvider.overrideWithValue(api),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        currentUserProvider2.overrideWithValue(null),
-        channelsListProvider.overrideWith(_Listed.new),
-        userPermissionsProvider.overrideWith((ref) async => const {}),
-      ]);
-
-      setUp(() async {
-        api = _Posts()..post('c1', 'm1');
-        if (thread != null) api.post('c1', 'r1', thread: thread);
-        signIn();
-        await container.read(channelsListProvider.future);
-      });
-
-      /// As a window opens it: the channel, and the thread beside it.
-      Future<List<String>> open(String channelId) async {
-        await channels.open(channelId);
-        var shown = await channels.messages(
-          ChannelMessagesQuery(channelId: channelId),
-        );
-        if (thread != null && channelId == 'c1') {
-          shown = await channels.messages(
-            ChannelMessagesQuery(channelId: channelId, parentId: thread),
-          );
-        }
-        return [for (final message in shown.messages) message.id];
-      }
-
-      List<ChannelMessagesChanged> changes() => [
-        for (final event in heard)
-          if (event.event == ConduitEvents.channelsMessage)
-            if (ChannelMessagesChanged.fromJson(event.payload) case final change
-                when change.parentId == thread)
-              change,
-      ];
-
-      test('shows what was posted while another was open', () async {
-        final first = await open('c1');
-        await open('c2');
-        socket.channel(api.post('c1', 'missed', thread: thread));
-        await pumpEventQueue();
-        heard.clear();
-
-        // What was known at once, then what was missed.
-        final held = api.held = Completer<void>();
-        expect(await open('c1'), first);
-        held.complete();
-        await pumpEventQueue();
-        expect(changes().single.full, isFalse);
-        expect(changes().single.upserts.map((m) => m.id), ['missed']);
-        expect(changes().single.removed, isEmpty);
-        expect(await open('c1'), ['missed', ...first]);
-      });
-
-      test('keeps what was known when it cannot be read, and reads it the next '
-          'time', () async {
-        final first = await open('c1');
-        await open('c2');
-        api.post('c1', 'missed', thread: thread);
-        final held = api.held = Completer<void>();
-        expect(await open('c1'), first);
-        await pumpEventQueue();
-        held.completeError(TimeoutException('the page'));
-        await pumpEventQueue();
-        api.held = null;
-
-        expect(await open('c1'), first);
-        await pumpEventQueue();
-        expect(await open('c1'), ['missed', ...first]);
-      });
-
-      test('shows nothing the account before had read', () async {
-        await open('c1');
-        final held = api.held = Completer<void>();
-        signIn();
-        var answered = false;
-        unawaited(
-          channels
-              .messages(ChannelMessagesQuery(channelId: 'c1', parentId: thread))
-              .then((_) => answered = true, onError: (_) => answered = false),
-        );
-        await pumpEventQueue();
-        held.completeError(TimeoutException('the page'));
-        await pumpEventQueue();
-        final again = channels.messages(
-          ChannelMessagesQuery(channelId: 'c1', parentId: thread),
-        );
-        unawaited(
-          again.then((_) => answered = true, onError: (_) => answered = false),
-        );
-        await pumpEventQueue();
-        expect(answered, isFalse);
-      });
-
-      test(
-        'shows what was posted after it was left while it was read',
-        () async {
-          final held = api.held = Completer<void>();
-          final first = open('c1');
-          await pumpEventQueue();
-          final other = channels.open('c2');
-          await pumpEventQueue();
-          socket.channel(api.post('c1', 'missed', thread: thread));
-          held.complete();
-          await first;
-          await other;
-          await open('c1');
-          await pumpEventQueue();
-          expect(await open('c1'), contains('missed'));
-        },
-      );
-
-      test('is not read again when it was listened to all along', () async {
-        await open('c1');
-        await pumpEventQueue();
-        api.asked.clear();
-        socket.channel(api.post('c1', 'heard', thread: thread));
-        await pumpEventQueue();
-        expect(await open('c1'), contains('heard'));
-        await pumpEventQueue();
-        expect(api.asked, isNot(contains(key)));
-      });
-    });
-  }
-
   test('an app answering the user alone reaches the channel', () async {
     socket.app(<String, dynamic>{
       'app_id': 'a1',
@@ -825,12 +692,12 @@ void main() {
     final container = ProviderContainer(
       retry: daemonProviderRetry,
       overrides: [
-        socketServiceProvider.overrideWithValue(_Socket()),
+        socketServiceProvider.overrideWithValue(FakeChannelSocket()),
         apiServiceProvider.overrideWithValue(api),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(null),
-        channelsListProvider.overrideWith(_Listed.new),
+        channelsListProvider.overrideWith(ListedChannels.new),
       ],
     );
     addTearDown(container.dispose);
@@ -853,12 +720,12 @@ void main() {
     final api = _Api();
     // The account's permissions, read once the test says.
     final permissions = Completer<Map<String, dynamic>>();
-    final socket = _Socket();
+    final socket = FakeChannelSocket();
     final container = ProviderContainer(
       overrides: [
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(api),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
         currentUserProvider2.overrideWithValue(
@@ -870,7 +737,7 @@ void main() {
             role: 'user',
           ),
         ),
-        channelsListProvider.overrideWith(_Listed.new),
+        channelsListProvider.overrideWith(ListedChannels.new),
         userPermissionsProvider.overrideWith((ref) => permissions.future),
       ],
     );
@@ -975,12 +842,12 @@ void main() {
   test('channel work waiting on the server when the service is disposed '
       'neither announces nor watches', () async {
     final api = _Api();
-    final socket = _Socket();
+    final socket = FakeChannelSocket();
     final container = ProviderContainer(
       overrides: [
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(api),
-        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(
           const User(
@@ -991,7 +858,7 @@ void main() {
             role: 'user',
           ),
         ),
-        channelsListProvider.overrideWith(_Listed.new),
+        channelsListProvider.overrideWith(ListedChannels.new),
         userPermissionsProvider.overrideWith(
           (ref) async => <String, dynamic>{
             'features': <String, dynamic>{'channels': true},
@@ -1266,158 +1133,4 @@ class _NewChannels extends ApiService {
     created.add(name);
     return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
   }
-}
-
-/// Channels whose posts are pages of messages, or a thread's when named
-/// `channel/thread`, newest first. Counts the pages asked for.
-final class _Posts extends ApiService {
-  _Posts() : super(serverConfig: _server, workerManager: WorkerManager());
-
-  final posts = <String, List<Map<String, dynamic>>>{};
-  final asked = <String>[];
-
-  /// Holds the next pages until completed, or fails them.
-  Completer<void>? held;
-
-  Map<String, dynamic> post(String channelId, String id, {String? thread}) {
-    final list = posts[thread == null ? channelId : '$channelId/$thread'] ??=
-        <Map<String, dynamic>>[];
-    final json = <String, dynamic>{
-      'id': id,
-      'channel_id': channelId,
-      'parent_id': thread,
-      'content': id,
-      'created_at': list.length + 1,
-      'user': <String, dynamic>{'id': 'u2', 'name': 'Juniper'},
-    };
-    list.insert(0, json);
-    return <String, dynamic>{
-      'channel_id': channelId,
-      'data': <String, dynamic>{'type': 'message', 'data': json},
-    };
-  }
-
-  Future<List<Map<String, dynamic>>> _page(String key) async {
-    asked.add(key);
-    final page = [...?posts[key]];
-    await held?.future;
-    return page;
-  }
-
-  @override
-  Future<Map<String, dynamic>> getChannel(
-    String channelId, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async => <String, dynamic>{'id': channelId, 'name': channelId};
-
-  @override
-  Future<List<Map<String, dynamic>>> getChannelMessages(
-    String channelId, {
-    int skip = 0,
-    int limit = 50,
-  }) => _page(channelId);
-
-  @override
-  Future<List<Map<String, dynamic>>> getMessageThread(
-    String channelId,
-    String messageId, {
-    int skip = 0,
-    int limit = 50,
-  }) => _page('$channelId/$messageId');
-}
-
-class _Listed extends ChannelsList {
-  int refreshes = 0;
-
-  void publish(AsyncValue<List<Channel>> next) => state = next;
-
-  @override
-  Future<void> refresh({bool quiet = false}) async => refreshes += 1;
-
-  @override
-  Future<List<Channel>> build() async => const <Channel>[
-    Channel(id: 'c1', name: 'garden-club', type: 'group', userId: 'me'),
-    Channel(
-      id: 'c2',
-      name: 'allotment',
-      type: 'group',
-      userId: 'u2',
-      isChannelMuted: true,
-    ),
-    Channel(
-      id: 'dm1',
-      name: '',
-      type: 'dm',
-      users: <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'me', 'name': 'Robin'},
-        <String, dynamic>{'id': 'u2', 'name': 'Juniper'},
-      ],
-    ),
-  ];
-}
-
-class _Socket implements SocketService {
-  final List<(String?, SocketChannelEventHandler)> _channel =
-      <(String?, SocketChannelEventHandler)>[];
-  final List<SocketAppEventHandler> _app = <SocketAppEventHandler>[];
-  final StreamController<void> _reconnects = StreamController<void>.broadcast();
-  final List<String> emitted = <String>[];
-
-  @override
-  void Function()? roomsJoinedHandler;
-
-  @override
-  bool get isConnected => true;
-
-  @override
-  String? get signedInUserId => 'me';
-
-  void channel(Map<String, dynamic> event) {
-    for (final (channelId, handler) in List.of(_channel)) {
-      if (channelId != null && channelId != event['channel_id']) continue;
-      handler(event, null);
-    }
-  }
-
-  void app(Map<String, dynamic> event) {
-    for (final handler in List.of(_app)) {
-      handler(event);
-    }
-  }
-
-  @override
-  SocketEventSubscription addChannelEventHandler({
-    String? conversationId,
-    String? sessionId,
-    bool requireFocus = true,
-    required SocketChannelEventHandler handler,
-  }) {
-    final entry = (conversationId, handler);
-    _channel.add(entry);
-    return SocketEventSubscription(() => _channel.remove(entry));
-  }
-
-  @override
-  SocketEventSubscription addAppEventHandler(SocketAppEventHandler handler) {
-    _app.add(handler);
-    return SocketEventSubscription(() => _app.remove(handler));
-  }
-
-  @override
-  Stream<void> get onReconnect => _reconnects.stream;
-
-  @override
-  void emit(String event, dynamic data) => emitted.add(event);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// The account the socket belongs to, settled: notifications carry its
-/// scope.
-class _SettledAccount extends SettledActiveAccountId {
-  @override
-  String? build() => 'account-robin';
-
-  void settle(String? id) => state = id;
 }

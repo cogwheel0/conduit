@@ -12,6 +12,8 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 
+import 'channel_socket_handler.dart';
+
 part 'channel_providers.g.dart';
 
 /// How far each channel is read this session, by the server's clock
@@ -354,9 +356,11 @@ class ChannelRoomsJoined extends _$ChannelRoomsJoined {
   void joined() => state += 1;
 }
 
-/// What a list of messages knows of its live connection.
+/// What a list of messages knows of whether it holds all there is. Whether its
+/// channel is heard, [ChannelSocketHandler.hearing] alone says.
 mixin LiveMessages {
   Ref get ref;
+  String get channelId;
 
   Object? _readIn;
 
@@ -366,34 +370,30 @@ mixin LiveMessages {
       _readIn != null &&
       identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
-  /// The connection that has brought every message since the page was read;
-  /// null when some may have been missed, as before it was in the channel's
-  /// room, or while another channel was listened to.
-  SocketService? _liveOn;
+  /// The hearing that has brought every message since the page was read; none
+  /// where some may have been missed ([ChannelSocketHandler.hearingFromNow]).
+  Object? Function()? _heard;
 
-  /// The same since the page being read was asked for.
-  SocketService? _readOn;
+  ChannelSocketHandler get _listener =>
+      ref.read(channelSocketHandlerProvider.notifier);
 
-  /// The live connection, once it is in the channels' rooms.
-  SocketService? _joinedSocket() {
-    final socket = ref.read(socketServiceProvider);
-    return socket?.signedInUserId != null && socket!.isConnected
-        ? socket
-        : null;
-  }
+  Object? get _hearing => _listener.hearing(channelId);
 
   /// Whether a message may have been missed since the page was read.
-  bool get mayHaveMissed =>
-      _liveOn == null || !identical(_liveOn, _joinedSocket());
+  bool get mayHaveMissed {
+    final heard = _heard?.call();
+    return heard == null || heard != _hearing;
+  }
+
+  /// Whether another read would bring what was missed, and all after it: the
+  /// channel is heard now, as it was not since the page was read.
+  bool get canCatchUp => _hearing != null && mayHaveMissed;
 
   bool hasMore();
   Future<void> loadMore();
 
   /// Reads the newest page again; the messages there stay meanwhile.
   void readAgain() => ref.invalidateSelf();
-
-  /// The channel is no longer listened to.
-  void noteUnheard() => _liveOn = _readOn = null;
 }
 
 /// Fetches paginated messages for a channel using skip/limit
@@ -434,13 +434,13 @@ class ChannelMessages extends _$ChannelMessages with LiveMessages {
   /// the channel as read: only when none before it can have been missed.
   /// Otherwise the list starts over from the newest page, once, and tells.
   void _noteArrived(ChannelMessage message) {
-    final socket = _joinedSocket();
+    final socket = ref.read(socketServiceProvider);
     if (socket == null || mayHaveMissed) {
       _whole = false;
-      _liveOn = null;
+      _heard = null;
       // One being read is read again for the message anyway, and a connection
       // that comes back reads it.
-      if (socket == null || _buildRequestsInFlight != 0) return;
+      if (_hearing == null || _buildRequestsInFlight != 0) return;
       unawaited(
         Future<void>.microtask(() {
           if (ref.mounted) ref.invalidateSelf();
@@ -491,13 +491,14 @@ class ChannelMessages extends _$ChannelMessages with LiveMessages {
       if (!shown.containsValue(channelId)) _coming.clear();
       _noteShown();
     });
-    // A sign-in renewed on the same connection has missed nothing.
+    // A sign-in renewed on the same connection has missed nothing, and a
+    // channel that nobody listens to is read when it is opened again.
     ref.listen(channelRoomsJoinedProvider, (_, _) {
-      if (!identical(_joinedSocket(), _liveOn)) ref.invalidateSelf();
+      if (canCatchUp) ref.invalidateSelf();
     });
     _whole = false;
-    _liveOn = null;
-    _readOn = _joinedSocket();
+    _heard = null;
+    final heard = _listener.hearingFromNow(channelId);
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;
@@ -511,7 +512,7 @@ class ChannelMessages extends _$ChannelMessages with LiveMessages {
     if (api == null) {
       _buildRequestsInFlight -= 1;
       _whole = true;
-      _liveOn = _readOn;
+      _heard = heard;
       return [];
     }
     try {
@@ -527,7 +528,7 @@ class ChannelMessages extends _$ChannelMessages with LiveMessages {
           .toList();
       if (messages.length < _pageSize) _hasMore = false;
       _whole = true;
-      _liveOn = _readOn;
+      _heard = heard;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
@@ -783,8 +784,8 @@ class ThreadMessages extends _$ThreadMessages with LiveMessages {
     final roots = ref.read(loadedThreadRootsProvider);
     (roots[channelId] ??= <String>{}).add(parentMessageId);
     ref.onDispose(() => roots[channelId]?.remove(parentMessageId));
-    _liveOn = null;
-    _readOn = _joinedSocket();
+    _heard = null;
+    final heard = _listener.hearingFromNow(channelId);
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;
@@ -811,7 +812,7 @@ class ThreadMessages extends _$ThreadMessages with LiveMessages {
       if (messages.length < _pageSize) {
         _hasMore = false;
       }
-      _liveOn = _readOn;
+      _heard = heard;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
