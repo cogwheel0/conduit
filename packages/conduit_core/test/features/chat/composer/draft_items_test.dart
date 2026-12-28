@@ -264,6 +264,43 @@ void main() {
     check(await db.attachmentQueueDao.getAll()).isEmpty();
   });
 
+  test('Save Chat stores what the temporary chat held, before it is sent',
+      () async {
+    await start();
+    final temporary = Conversation(
+      id: 'local:quiet',
+      title: 'Quiet',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    app.container.read(draftBoxesProvider).opening(temporary);
+    app.container.read(activeConversationProvider.notifier).set(temporary);
+    await items().settled;
+    await attach('tides.txt');
+    note('pier');
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+
+    app.container
+        .read(draftBoxesProvider)
+        .moved(
+          conversationScopedId(temporary),
+          const ChatStorageIdentity(
+            rawId: 'saved',
+            storage: ChatStorageKind.openWebUi,
+          ).scopedId,
+        );
+    await open('saved');
+    check(shown()).deepEquals(['tides.txt']);
+    await stored('saved');
+    await pumpEventQueue();
+    app.container.dispose();
+    await start();
+    check(shown()).isEmpty();
+    await open('saved');
+    check(shown()).deepEquals(['tides.txt']);
+    check(notes()).deepEquals(['pier']);
+  });
+
   test('what a chat holds that is only just being stored is stored with it',
       () async {
     await start();

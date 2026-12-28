@@ -6,6 +6,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -73,7 +75,12 @@ class DraftItems implements DraftBoxesWatcher {
   /// Drafts that could not be read: not tried again, nor written over, until
   /// another draft is shown.
   final _unread = <BoxDraft>{};
+  /// Files that came back and go on by themselves, once their draft is shown
+  /// with a model of the place they were attached for.
   final _waiting = <FileUploadState>[];
+
+  /// By its path, what is stored of a file that is gone from this device.
+  final _missing = <String, String>{};
   final _awaited = <ComposerDraftStore>{};
 
   /// By its path, the name under which a file is kept.
@@ -248,7 +255,8 @@ class DraftItems implements DraftBoxesWatcher {
       final (held, beside) = ([...?files[draft]], [...?contexts[draft]]);
       _then(() async {
         final items = [
-          for (final file in held) ?(await _fileOf(file))?.encode(),
+          for (final file in held)
+            ?(await _fileOf(file))?.encode() ?? _missing[file.file.path],
           for (final attachment in beside)
             StoredComposerContext(attachment).encode(),
         ];
@@ -309,9 +317,13 @@ class DraftItems implements DraftBoxesWatcher {
   /// Null for a file that can't be kept.
   Future<StoredComposerFile?> _fileOf(FileUploadState file) async {
     final to = file.attachedFor;
-    // Another backend's id names what is only in this run's memory.
+    // Another backend's id names what is only in this run's memory. LibreChat
+    // deletes a file that isn't sent within the hour, and a message that names
+    // it then goes out without it, unsaid.
     final uploaded = switch (to?.destination) {
-      AttachmentDestination.hermes || AttachmentDestination.device => false,
+      AttachmentDestination.hermes ||
+      AttachmentDestination.device ||
+      AttachmentDestination.libreChat => false,
       _ => file.fileId != null,
     };
     final at = file.file.path;
@@ -360,6 +372,9 @@ class DraftItems implements DraftBoxesWatcher {
           case final StoredComposerFile file:
             final (state, :goesOn, :rows) = await _back(file, uploads);
             files.add(state);
+            if (state.refusedForGood && !state.file.existsSync()) {
+              _missing[state.file.path] = payload;
+            }
             if (rows.isNotEmpty) {
               now[at] = (await _fileOf(state))?.encode() ?? payload;
               settledUploads.addAll(rows);
@@ -442,7 +457,10 @@ class DraftItems implements DraftBoxesWatcher {
     }
     final rows = <String>[];
     var fileId = file.fileId;
-    var failed = file.failed;
+    // One that found another model went nowhere: it goes on with its own.
+    var failed =
+        file.failed &&
+        file.refusal?.reason != FileRefusalReason.attachedForAnotherModel;
     var error = file.error;
     if (fileId == null) {
       final names = {
@@ -468,8 +486,9 @@ class DraftItems implements DraftBoxesWatcher {
         failed = true;
         error = kUploadOutcomeUnknownError;
       }
-      failed = failed || !at.existsSync();
     }
+    final missing = fileId == null && !at.existsSync();
+    failed = failed || missing;
     final uploaded = fileId != null;
     final refused = uploadRefusalIn(error);
     final state = FileUploadState(
@@ -485,8 +504,8 @@ class DraftItems implements DraftBoxesWatcher {
       fileId: fileId,
       error: uploaded ? null : error,
       serverReason: refused?.reason,
-      refusal: uploaded ? null : file.refusal,
-      refusedForGood: refused != null,
+      refusal: uploaded || !failed ? null : file.refusal,
+      refusedForGood: refused != null || missing,
       isImage: file.isImage,
       attachedFor: switch (file.destination) {
         final destination? => AttachedFor(destination, account: file.account),
@@ -496,14 +515,44 @@ class DraftItems implements DraftBoxesWatcher {
     return (state, goesOn: !uploaded && !failed, rows: rows);
   }
 
-  /// Files that came back go on once their draft is shown with a model.
+  /// Files that came back go on once their draft is shown with a model of their
+  /// place. With another they say so, as they would if they were sent on.
   void _resumeWaiting() {
-    if (_waiting.isEmpty || _ref.read(selectedModelProvider) == null) return;
+    final model = _ref.read(selectedModelProvider);
+    if (_waiting.isEmpty || model == null) return;
+    final now = attachedForNow(_ref.read, model);
+    final box = _ref.read(attachedFilesProvider.notifier);
     final shown = _ref.read(attachedFilesProvider);
     for (final file in [..._waiting]) {
       if (!shown.any((held) => identical(held, file))) continue;
+      final elsewhere = file.attachedFor?.isElsewhere(now) ?? false;
+      final said = file.status == FileUploadStatus.failed;
+      if (elsewhere && said) continue;
       _waiting.remove(file);
-      resume?.call(file);
+      var goes = file;
+      if (elsewhere != said) {
+        goes = FileUploadState(
+          file: file.file,
+          fileName: file.fileName,
+          fileSize: file.fileSize,
+          progress: 0,
+          status: elsewhere ? FileUploadStatus.failed : FileUploadStatus.pending,
+          refusal: elsewhere
+              ? FileRefusal(
+                  FileRefusalReason.attachedForAnotherModel,
+                  name: file.fileName,
+                )
+              : null,
+          isImage: file.isImage,
+          attachedFor: file.attachedFor,
+        );
+        box.updateFileState(file.file.path, goes, of: file);
+      }
+      if (elsewhere) {
+        _waiting.add(goes);
+      } else {
+        resume?.call(goes);
+      }
     }
   }
 }
