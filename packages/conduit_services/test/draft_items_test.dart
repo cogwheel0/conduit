@@ -6,17 +6,23 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
-import 'package:conduit_core/database/app_database.dart' show ChatsCompanion;
+import 'package:conduit_core/database/app_database.dart'
+    show AppDatabase, ChatsCompanion;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseManagerProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show keptFilesDirectoryName;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -31,6 +37,13 @@ final class _Session extends Notifier<Object> {
 }
 
 final _sessionProvider = NotifierProvider<_Session, Object>(_Session.new);
+
+/// The storage of a LibreChat account that is signed in, too.
+final class _Parked {
+  AppDatabase? database;
+}
+
+final _parked = _Parked();
 
 final class _KeptIn extends NoNativeShareStaging {
   const _KeptIn(this.root);
@@ -55,12 +68,14 @@ void main() {
     final before = ShareStagingPort.hostDefault;
     ShareStagingPort.hostDefault = _KeptIn(root);
     addTearDown(() => ShareStagingPort.hostDefault = before);
+    _parked.database = null;
     runtime = await startTestCore(
       root,
       overrides: [
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_sessionProvider),
         ),
+        libreChatDatabaseProvider.overrideWith((ref) => _parked.database),
         hermesActiveConnectionIdProvider.overrideWithValue('shed'),
         hermesConnectionsProvider.overrideWithValue(const [
           HermesConnectionProfile(
@@ -127,7 +142,7 @@ void main() {
       ConduitHttpRoutes.draftFiles,
       chat: chat,
     );
-    expect(answer.status, 200, reason: '${answer.body}');
+    check(because: '${answer.body}', answer.status).equals(200);
     return KeptDraftFile.fromJson(
       jsonDecode(answer.body! as String) as Map<String, dynamic>,
     ).name;
@@ -174,21 +189,23 @@ void main() {
     final (next, nextRoutes) = run();
     await next.draftItems!.sweep();
     final draft = await next.drafts.get(const DraftRef());
-    expect(draft.text, 'When is high tide?');
-    expect(draft.items, [file(kept), note]);
-    expect(
-      utf8.decode((await read(nextRoutes, kept)).body! as List<int>),
-      'High at noon',
-    );
+    check(draft.text).equals('When is high tide?');
+    check(draft.items).isNotNull().deepEquals([file(kept), note]);
+    check(utf8.decode((await read(nextRoutes, kept)).body! as List<int>))
+        .equals('High at noon');
 
     await next.drafts.save(const DraftSave(text: 'And low tide?'));
-    expect((await next.drafts.get(const DraftRef())).items, hasLength(2));
+    check((await next.drafts.get(const DraftRef())).items)
+        .isNotNull()
+        .length
+        .equals(2);
     await next.drafts.save(const DraftSave(items: [note]));
     final left = await next.drafts.get(const DraftRef());
-    expect(left.text, 'And low tide?');
-    expect(left.items, [note]);
-    expect(copies(), isEmpty, reason: 'its copy went with the file');
-    expect((await read(nextRoutes, kept)).status, 404);
+    check(left.text).equals('And low tide?');
+    check(left.items).isNotNull().deepEquals([note]);
+    await next.draftItems!.sweep();
+    check(because: 'its copy went with the file', copies()).isEmpty();
+    check((await read(nextRoutes, kept)).status).equals(404);
   });
 
   test('what a later version of the app stored stays', () async {
@@ -202,28 +219,31 @@ void main() {
     ]) {
       await services.drafts.save(DraftSave(items: items));
       final stored = await draft.store!.readItems(draft.scope, draft.chatId);
-      expect(stored, hasLength(items.length + 1));
-      expect(stored.last, later);
+      check(stored).isNotNull().length.equals(items.length + 1);
+      check(stored.last).equals(later);
     }
   });
 
   test('gives out only the copies that the draft asked for names', () async {
     final (services, routes) = run();
     final kept = await keep(routes);
-    expect((await read(routes, kept)).status, 404, reason: 'not named yet');
+    check(
+      because: 'not named yet',
+      (await read(routes, kept)).status,
+    ).equals(404);
     await services.drafts.save(DraftSave(items: [file(kept)]));
     final outside = File('${root.path}/secret.txt')..writeAsStringSync('No');
     for (final name in ['..%2Fsecret.txt', 'x']) {
-      expect((await read(routes, name)).status, 404, reason: name);
+      check(because: name, (await read(routes, name)).status).equals(404);
     }
-    expect(outside.existsSync(), isTrue);
+    check(outside.existsSync()).isTrue();
     final elsewhere = await ask(
       routes,
       'GET',
       '${ConduitHttpRoutes.draftFiles}/$kept',
       chat: 'direct-local:another',
     );
-    expect(elsewhere.status, 404);
+    check(elsewhere.status).equals(404);
   });
 
   test('a temporary chat keeps none, and its file is not read', () async {
@@ -239,8 +259,8 @@ void main() {
         return const Stream.empty();
       },
     );
-    expect((answer.status, reads), (409, 0));
-    expect(copies(), isEmpty);
+    check((answer.status, reads)).equals((409, 0));
+    check(copies()).isEmpty();
   });
 
   test('what an upload cut short leaves, or a file taken out before its copy '
@@ -257,14 +277,14 @@ void main() {
       ConduitHttpRoutes.draftFiles,
       body: cut,
     );
-    expect(answer.status, 502);
-    expect(copies(), isEmpty);
+    check(answer.status).equals(502);
+    check(copies()).isEmpty();
 
     final named = await keep(routes);
     await services.drafts.save(DraftSave(items: [file(named)]));
     final unnamed = await keep(routes);
     await services.draftItems!.letGo([unnamed, named, 'direct-held-1']);
-    expect(copies(), [named]);
+    check(copies()).deepEquals([named]);
   });
 
   test(
@@ -274,7 +294,7 @@ void main() {
       final named = await keep(routes);
       await services.drafts.save(DraftSave(items: [file(named)]));
       final left = await keep(routes);
-      expect(copies(), unorderedEquals([named, left]));
+      check({...copies()}).deepEquals({named, left});
       // The clock of the file system may be coarser than Dart's.
       await Process.run('touch', [
         '-t',
@@ -284,7 +304,7 @@ void main() {
 
       final (next, _) = run();
       await next.draftItems!.sweep();
-      expect(copies(), [named]);
+      check(copies()).deepEquals([named]);
     },
   );
 
@@ -321,16 +341,120 @@ void main() {
       await services.drafts.save(
         DraftSave(chatId: chatId, items: [file(ofChat)]),
       );
-      expect(copies(), unorderedEquals([ofChat, ofNewChat]));
+      check({...copies()}).deepEquals({ofChat, ofNewChat});
       final deleted = folder.watch(events: FileSystemEvent.delete).first;
       await window.sendRequest(method, request);
       await deleted;
-      expect(copies(), [ofNewChat], reason: method);
+      check(because: method, copies()).deepEquals([ofNewChat]);
     }
 
     await container.read(directLocalDatabasePurgeProvider)();
     await services.draftItems!.sweep();
-    expect(copies(), isEmpty);
+    check(copies()).isEmpty();
+  });
+
+  test('a copy goes once its row does, whoever deleted that', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final draft = await services.drafts.contextFor(null, null);
+    final deleted = folder.watch(events: FileSystemEvent.delete).first;
+    await runtime.container
+        .read(directLocalDatabaseProvider)
+        .composerDraftsDao
+        .deleteDraft(draft.scope, draft.chatId);
+    await deleted;
+    check(copies()).isEmpty();
+  });
+
+  test('a copy stays while an item of a later version names it', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final other = await services.drafts.contextFor(null, 'quay');
+    await other.store!.saveItems(other.scope, other.chatId, [
+      '{"kind":"later","kept":"$kept"}',
+    ]);
+    await services.drafts.save(const DraftSave(items: []));
+    await services.draftItems!.sweep();
+    check(copies()).deepEquals([kept]);
+  });
+
+  test('a copy that no draft named goes with its account', () async {
+    final (_, routes) = run();
+    final mine = await keep(routes);
+    final deleted = folder.watch(events: FileSystemEvent.delete).first;
+    runtime.container.read(_sessionProvider.notifier).next();
+    await deleted;
+    check(copies()).isEmpty();
+    final next = await keep(routes);
+    check(copies()).deepEquals([next]);
+    check(next).not((it) => it.equals(mine));
+  });
+
+  test('a file of the account that is not in charge is not named', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final parked = runtime.container
+        .read(libreChatDatabaseManagerProvider)
+        .openForServerId('librechat-1');
+    // Its row moves to the account that is signed in beside this one.
+    await parked.composerItemsDao.replace('new:', '', [
+      StoredComposerFile(name: 'tide table.txt', size: 12, kept: kept).encode(),
+    ]);
+    _parked.database = parked;
+    runtime.container.invalidate(libreChatDatabaseProvider);
+    await services.drafts.save(const DraftSave(items: []));
+    await services.draftItems!.sweep();
+    check(because: 'its own account needs it', copies()).deepEquals([kept]);
+
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    // Told as gone, without the other account's copy.
+    final item = (await services.drafts.get(const DraftRef())).items!.single;
+    check((item.file!.kept, item.file!.failed)).equals((null, true));
+    check((await read(routes, kept)).status).equals(404);
+  });
+
+  test('a draft of another account is refused, also before it is known which '
+      'one is in charge', () async {
+    final (services, _) = run();
+    runtime.container.invalidate(activeServerProvider);
+    check(runtime.container.read(activeServerProvider).isLoading).isTrue();
+    for (final request in [
+      const DraftSave(items: [note], account: 'marsh'),
+      const DraftSave(text: 'Mine', account: 'marsh'),
+    ]) {
+      await check(services.drafts.save(request)).throws<RpcError>(
+        (it) => it
+            .has((error) => error.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
+      );
+    }
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.text).equals('');
+    check(draft.items).isNotNull().isEmpty();
+  });
+
+  test('a chat deleted here stores nothing more, and says so', () async {
+    const chatId = 'direct-local:pier';
+    final (services, _) = run();
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    await database
+        .into(database.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: chatId,
+            title: 'Pier',
+            createdAt: 1,
+            updatedAt: 1,
+            deleted: const Value(true),
+          ),
+        );
+    final saved = await services.drafts.save(
+      const DraftSave(chatId: chatId, items: [note]),
+    );
+    check(saved.stored).isFalse();
   });
 
   test("a Hermes chat's is there in the next run, too", () async {
@@ -343,8 +467,8 @@ void main() {
     final (next, nextRoutes) = run();
     await next.draftItems!.sweep();
     final draft = await next.drafts.get(const DraftRef(chatId: chatId));
-    expect(draft.items, [file(kept), note]);
-    expect((await read(nextRoutes, kept, chat: chatId)).status, 200);
+    check(draft.items).isNotNull().deepEquals([file(kept), note]);
+    check((await read(nextRoutes, kept, chat: chatId)).status).equals(200);
   });
 
   test('a copy made under another account is not named, nor is its draft '
@@ -361,34 +485,33 @@ void main() {
       ),
     );
     final draft = await services.drafts.get(const DraftRef());
-    expect(draft.items, [file(null, fileId: 'file-1')]);
-    expect((await read(routes, kept)).status, 404);
+    check(draft.items)
+        .isNotNull()
+        .deepEquals([file(null), file(null, fileId: 'file-1')]);
+    check((await read(routes, kept)).status).equals(404);
 
     // Another account's server is in use, or none.
     await runtime.container.read(activeServerProvider.future);
-    await expectLater(
+    await check(
       services.drafts.save(
         const DraftSave(text: 'Mine', items: [note], account: 'marsh'),
       ),
-      throwsA(
-        isA<RpcError>().having(
-          (error) => error.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
-        ),
-      ),
+    ).throws<RpcError>(
+      (it) => it
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
     );
   });
 
   test('is not kept by a host whose app has its own composer', () async {
     final (services, routes) = run(shared: true);
     final answer = await ask(routes, 'POST', ConduitHttpRoutes.draftFiles);
-    expect(answer.status, 501);
+    check(answer.status).equals(501);
     const chatId = 'direct-local:pier';
     await services.drafts.save(const DraftSave(chatId: chatId, items: [note]));
     final draft = await services.drafts.get(const DraftRef(chatId: chatId));
-    expect((draft.stored, draft.items), (true, null));
+    check((draft.stored, draft.items)).equals((true, null));
     final database = runtime.container.read(directLocalDatabaseProvider);
-    expect(await database.composerItemsDao.everyPayload(), isEmpty);
+    check(await database.composerItemsDao.everyPayload()).isEmpty();
   });
 }

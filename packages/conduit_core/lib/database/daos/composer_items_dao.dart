@@ -41,9 +41,9 @@ class ComposerItemsDao extends DatabaseAccessor<AppDatabase>
       );
 
   /// Draft [scope]/[chatId] holds exactly [payloads] now. A deleted chat's
-  /// holds none. Throws, as its words do, where the chat isn't stored: what it
-  /// held would stay for good, and its files with it.
-  Future<void> replace(String scope, String chatId, List<String> payloads) =>
+  /// holds none: then this is false. Throws, as its words do, where the chat
+  /// isn't stored: what it held would stay for good, and its files with it.
+  Future<bool> replace(String scope, String chatId, List<String> payloads) =>
       attachedDatabase.transaction(() async {
         final resolved = await _resolve(scope, chatId);
         final chat = scope == 'chat' && payloads.isNotEmpty
@@ -52,11 +52,9 @@ class ComposerItemsDao extends DatabaseAccessor<AppDatabase>
         if (scope == 'chat' && payloads.isNotEmpty && chat == null) {
           throw StateError('The chat is no longer stored');
         }
-        await _put(
-          scope,
-          resolved,
-          chat?.deleted ?? false ? const [] : payloads,
-        );
+        final deleted = chat?.deleted ?? false;
+        await _put(scope, resolved, deleted ? const [] : payloads);
+        return !deleted;
       });
 
   Future<void> discardChat(String scope, String chatId) => (delete(

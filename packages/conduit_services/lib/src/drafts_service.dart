@@ -72,18 +72,24 @@ final class DraftsService {
 
   Future<Draft> save(DraftSave request) async {
     final DraftSave(:text, :items, :account) = request;
-    if (account != null && !_mayBe(account)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the draft is of another account',
-      );
+    if (account != null) {
+      // The place found from here on is this account's ([_checkAccount]).
+      if (_account().id == null) await _serverKnown();
+      if (_account().id != account) {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          debugMessage: 'the draft is of another account',
+        );
+      }
     }
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) return Draft(text: text ?? '', stored: false);
     try {
       if (text != null) await store.save(context.scope, context.chatId, text);
-      if (items != null) await _items?.save(context, items);
+      if (items != null && await _items?.save(context, items) == false) {
+        return Draft(text: text ?? '', stored: false);
+      }
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -251,16 +257,6 @@ final class DraftsService {
       id: server.isLoading ? null : server.value?.id,
       session: _container.read(openWebUiAuthSessionEpochProvider),
     );
-  }
-
-  /// Whether [id] has the chats, or it isn't known yet who does.
-  bool _mayBe(String id) {
-    final now = _account();
-    if (now.id != null || now.kind == PrimaryAccountKind.libreChat) {
-      return now.id == null || now.id == id;
-    }
-    final server = _container.read(activeServerProvider);
-    return server.isLoading || !server.hasValue;
   }
 
   /// The account that has the chats now. Throws once that is another than

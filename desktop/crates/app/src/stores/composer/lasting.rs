@@ -12,22 +12,38 @@ use conduit_protocol::{ContextAttachmentKind, DraftFileDto, DraftItemDto, method
 
 use super::*;
 
-type Answer<T> = Pin<Box<dyn Future<Output = Option<T>> + Send>>;
+type Answer<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-type Keep = Box<dyn Fn(DraftKey, String, Arc<Vec<u8>>) -> Answer<String>>;
-type Read = Box<dyn Fn(DraftKey, String) -> Answer<Vec<u8>>>;
+type Keep = Box<dyn Fn(DraftKey, String, Arc<Vec<u8>>) -> Answer<Option<String>>>;
+type Read = Box<dyn Fn(DraftKey, String) -> Answer<Result<Vec<u8>, NoCopy>>>;
 
-/// The daemon's copies of files, by the draft they are for. None: the file
-/// can't be kept, or is gone.
+/// The daemon's copies of files, by the draft they are for. `keep` gives none
+/// where the file can't be kept.
 pub struct Copies {
     pub keep: Keep,
     pub read: Read,
 }
 
+/// Why a copy could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCopy {
+    /// It is not there any more.
+    Gone,
+    /// It may be: the daemon did not say.
+    NotNow,
+}
+
+type Making = futures::future::Shared<Answer<Option<String>>>;
+
+/// A copy that is being made, and its file as it is stored then, but for the
+/// copy's name.
+type Coming = (Making, DraftFileDto);
+
 enum FileCopy {
-    Making,
+    /// Also waited for as the app quits.
+    Making(Making),
     Kept(String),
-    /// Not to be had: the file lasts as long as the app runs.
+    /// Not to be had: the next start says that the file is gone.
     None,
     /// It is gone, as is the file. What is stored of it stays until the file is
     /// taken out.
@@ -42,6 +58,9 @@ pub(super) struct Lasting {
     of: HashMap<u64, FileCopy>,
     /// Files that are back, while their bytes are read: as they are stored.
     coming: HashMap<u64, DraftFileDto>,
+    /// Those of them whose copy could not be read just now: the draft that
+    /// names it, and its name.
+    unread: HashMap<u64, (DraftKey, String)>,
     /// What is stored of the drafts read in this run.
     stored: HashMap<DraftKey, Vec<DraftItemDto>>,
     /// What was refused: not tried again as it is, until the daemon is back.
@@ -57,10 +76,6 @@ impl Lasting {
             copies,
             ..Self::default()
         };
-    }
-
-    pub(super) fn try_again(&mut self) {
-        self.refused.clear();
     }
 
     pub(super) fn moved(&mut self, now: impl Fn(&DraftKey) -> DraftKey) {
@@ -112,8 +127,14 @@ struct Message<'a> {
 /// become of its upload.
 fn same_thing(one: &DraftItemDto, other: &DraftItemDto) -> bool {
     let same = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
+    // One stored before its copy was made.
+    let bare = |file: &DraftFileDto| file.kept.is_none() && file.file_id.is_none();
     match (&one.file, &other.file, &one.context, &other.context) {
-        (Some(a), Some(b), ..) => same(&a.kept, &b.kept) || same(&a.file_id, &b.file_id),
+        (Some(a), Some(b), ..) => {
+            same(&a.kept, &b.kept)
+                || same(&a.file_id, &b.file_id)
+                || (bare(a) || bare(b)) && (&a.name, a.size) == (&b.name, b.size)
+        }
         (None, None, Some(a), Some(b)) => (a.kind, &a.id) == (b.kind, &b.id),
         _ => false,
     }
@@ -124,6 +145,12 @@ fn of_file(file: DraftFileDto) -> DraftItemDto {
         file: Some(file),
         context: None,
     }
+}
+
+/// The copies that `items` name.
+fn copies_of(items: &[DraftItemDto]) -> HashSet<String> {
+    let files = items.iter().filter_map(|item| item.file.as_ref());
+    files.filter_map(|file| file.kept.clone()).collect()
 }
 
 fn of_context(context: &ContextAttachmentDto) -> DraftItemDto {
@@ -208,14 +235,11 @@ impl ComposerStore {
     /// stored words do. The rest is given back.
     pub(super) fn part_unstored(&self, key: &DraftKey, used: &mut OneShot) -> OneShot {
         let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
-        let has = |item: Option<DraftItemDto>| {
-            item.is_some_and(|item| stored.iter().any(|stored| same_thing(stored, &item)))
-        };
-        let gone = |file: &mut Attachment| !has(self.file_item(self.by_now(file)).map(of_file));
+        let has = |item: DraftItemDto| stored.iter().any(|stored| same_thing(stored, &item));
+        let gone = |file: &mut Attachment| !has(of_file(self.file_item(self.by_now(file))));
         let files = used.attachments.extract_if(.., gone).collect();
-        used.knowledge
-            .retain(|base| has(Some(knowledge_item(base))));
-        (used.context).retain(|context| has(Some(of_context(context))));
+        used.knowledge.retain(|base| has(knowledge_item(base)));
+        used.context.retain(|context| has(of_context(context)));
         (used.mention, used.compare_with) = (None, vec![]);
         OneShot {
             scope: used.scope,
@@ -239,29 +263,30 @@ impl ComposerStore {
         parked.unwrap_or(file)
     }
 
-    fn file_item(&self, file: &Attachment) -> Option<DraftFileDto> {
+    /// `file` as it is stored: also before it has a copy, and without one, so
+    /// that the next start says at least what is missing.
+    fn file_item(&self, file: &Attachment) -> DraftFileDto {
         if let Some(coming) = self.lasting.coming.get(&file.local_id) {
-            return Some(coming.clone());
+            return coming.clone();
         }
-        if let Some(FileCopy::Gone(stored)) = self.lasting.of.get(&file.local_id) {
-            return Some(stored.clone());
+        match self.lasting.of.get(&file.local_id) {
+            Some(FileCopy::Gone(stored)) => stored.clone(),
+            Some(FileCopy::Kept(name)) => self.file_item_with(file, Some(name.clone())),
+            _ => self.file_item_with(file, None),
         }
-        let kept = match self.lasting.of.get(&file.local_id) {
-            Some(FileCopy::Kept(name)) => Some(name.clone()),
-            _ => None,
-        };
+    }
+
+    fn file_item_with(&self, file: &Attachment, kept: Option<String>) -> DraftFileDto {
         // Another backend's id is only this daemon's.
         let file_id = match (&file.to, &file.state) {
             (Some(UploadTo::OpenWebUi), UploadState::Done { file_id }) => Some(file_id.clone()),
             (Some(UploadTo::OpenWebUi), _) => file.kept_file_id.clone(),
             _ => None,
         };
-        if kept.is_none() && file_id.is_none() {
-            return None;
-        }
         let on_a_server = matches!(file.to, Some(UploadTo::OpenWebUi | UploadTo::LibreChat));
         let error = match &file.state {
             _ if file_id.is_some() => None,
+            _ if kept.is_none() => Some("its copy was not finished".into()),
             UploadState::Failed { error, .. } => Some(error.clone()),
             // May be on the server when the app ends: never sent again by itself.
             UploadState::Uploading { .. } | UploadState::Done { .. } if on_a_server => {
@@ -269,7 +294,7 @@ impl ComposerStore {
             }
             _ => None,
         };
-        Some(DraftFileDto {
+        DraftFileDto {
             name: file.name.clone(),
             size: file.size as i64,
             kept,
@@ -278,26 +303,41 @@ impl ComposerStore {
             account: file.to.and_then(|to| self.accounts.of(to)),
             failed: error.is_some(),
             error,
-        })
+        }
     }
 
     fn items(&self, key: &DraftKey) -> Vec<DraftItemDto> {
+        let items = self.items_with_copies(key).into_iter();
+        items.map(|(item, _)| item).collect()
+    }
+
+    /// What is to be stored of `key`; with a file whose copy is still being made
+    /// that, and the file as it is stored then.
+    fn items_with_copies(&self, key: &DraftKey) -> Vec<(DraftItemDto, Option<Coming>)> {
         let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
-        let mut items: Vec<DraftItemDto> = vec![];
+        let mut items = vec![];
         for message in self.unsent_messages() {
             if message.key != key {
                 continue;
             }
             let held = message.held;
-            let files = held.files.iter().map(|file| self.by_now(file));
-            let files = files.filter_map(|file| self.file_item(file));
-            let its = (files.map(of_file))
-                .chain(held.knowledge.iter().map(knowledge_item))
-                .chain(held.context.iter().map(of_context));
+            let files = held.files.iter().map(|file| {
+                let file = self.by_now(file);
+                let coming = match self.lasting.of.get(&file.local_id) {
+                    Some(FileCopy::Making(copy)) => {
+                        Some((copy.clone(), self.file_item_with(file, Some(String::new()))))
+                    }
+                    _ => None,
+                };
+                (of_file(self.file_item(file)), coming)
+            });
+            let knowledge = held.knowledge.iter().map(knowledge_item);
+            let beside = knowledge.chain(held.context.iter().map(of_context));
+            let its = files.chain(beside.map(|item| (item, None)));
             // Nothing of a temporary chat is stored. Where the account's rule
             // alone made it one, what was before stays until it is sent or taken
             // out, as its words do.
-            items.extend(its.filter(|item| {
+            items.extend(its.filter(|(item, _)| {
                 !message.temporary || stored.iter().any(|stored| same_thing(stored, item))
             }));
         }
@@ -312,10 +352,6 @@ impl ComposerStore {
         if self.lasting.saving {
             return;
         }
-        let kept = |items: &[DraftItemDto]| -> HashSet<String> {
-            let files = items.iter().filter_map(|item| item.file.as_ref());
-            files.filter_map(|file| file.kept.clone()).collect()
-        };
         let mut next: Option<(DraftKey, Vec<DraftItemDto>)> = None;
         for (key, stored) in &self.lasting.stored {
             if self.leaves_stored(key) {
@@ -326,8 +362,13 @@ impl ComposerStore {
                 continue;
             }
             // A file that moves from one draft to another is named by the new
-            // one first: a copy no draft names is deleted.
-            let names_more = !kept(&items).is_subset(&kept(stored));
+            // one first, and by the old one until that is stored: a copy no
+            // draft names is deleted.
+            let (now, before) = (copies_of(&items), copies_of(stored));
+            if self.needed_elsewhere(key, before.difference(&now)) {
+                continue;
+            }
+            let names_more = !now.is_subset(&before);
             if next.is_none() || names_more {
                 next = Some((key.clone(), items));
             }
@@ -364,13 +405,107 @@ impl ComposerStore {
                 };
                 if !kept {
                     s.lasting.refused.insert(key, items);
-                } else if let Some(stored) = s.lasting.stored.get_mut(&key) {
-                    *stored = items;
+                } else {
+                    // Refused once, a list can be stored later all the same.
+                    s.lasting.refused.remove(&key);
+                    if let Some(stored) = s.lasting.stored.get_mut(&key) {
+                        *stored = items;
+                    }
                 }
                 s.store_items(cx);
             });
         })
         .detach();
+    }
+
+    /// Whether another draft than `key`'s holds one of `copies`, and is not
+    /// stored with it yet.
+    fn needed_elsewhere<'a>(
+        &self,
+        key: &DraftKey,
+        mut copies: impl Iterator<Item = &'a String>,
+    ) -> bool {
+        let others: HashSet<_> = (self.unsent_messages().iter())
+            .map(|message| message.key.clone())
+            .filter(|other| other != key)
+            .collect();
+        let mut needed = HashSet::new();
+        for other in others {
+            let stored = self.lasting.stored.get(&other);
+            let stored = stored.map(|items| copies_of(items)).unwrap_or_default();
+            let wanted = copies_of(&self.items(&other));
+            needed.extend(wanted.difference(&stored).cloned());
+        }
+        copies.any(|name| needed.contains(name))
+    }
+
+    /// The app quits: what the drafts hold is stored as it is, at once, and
+    /// again with every copy that is made while the quit waits. A file whose copy
+    /// is not is said to be gone at the next start. All of it runs in what is
+    /// given back: the store's own tasks have ended by then.
+    pub(super) fn store_items_on_quit(
+        &self,
+    ) -> Option<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
+        use futures::FutureExt as _;
+        self.lasting.copies.as_ref()?;
+        let mut drafts = vec![];
+        for (key, stored) in &self.lasting.stored {
+            if self.leaves_stored(key) {
+                continue;
+            }
+            let items = self.items_with_copies(key);
+            let now: Vec<_> = items.iter().map(|(item, _)| item.clone()).collect();
+            if now != *stored || items.iter().any(|(_, coming)| coming.is_some()) {
+                let names_more = !copies_of(&now).is_subset(&copies_of(stored));
+                drafts.push((key.clone(), names_more, now, items));
+            }
+        }
+        if drafts.is_empty() {
+            return None;
+        }
+        // As ever: what names a copy anew comes first. When that fails, the
+        // others stay as they are stored.
+        drafts.sort_by_key(|(_, names_more, ..)| !names_more);
+        let (rpc, account) = (self.rpc.clone(), self.accounts.in_charge.clone());
+        let save = move |key: &DraftKey, items: Vec<DraftItemDto>| {
+            let saved = rpc.call::<methods::DraftsSave>(&DraftSave {
+                chat_id: key.chat_id.clone(),
+                folder_id: key.folder_id.clone(),
+                text: None,
+                items: Some(items),
+                account: account.clone(),
+            });
+            async move {
+                match saved.await?.stored {
+                    true => Ok(()),
+                    false => Err(conduit_daemon::protocol::error("drafts.notStored", "")),
+                }
+            }
+        };
+        let work = async move {
+            for (key, _, now, _) in &drafts {
+                save(key, now.clone()).await?;
+            }
+            for (key, _, _, items) in drafts {
+                if items.iter().all(|(_, coming)| coming.is_none()) {
+                    continue;
+                }
+                let made = items.into_iter().map(|(item, coming)| async move {
+                    let Some((copy, mut file)) = coming else {
+                        return item;
+                    };
+                    file.kept = copy.await;
+                    if file.kept.is_some() {
+                        of_file(file)
+                    } else {
+                        item
+                    }
+                });
+                save(&key, futures::future::join_all(made).await).await?;
+            }
+            Ok(())
+        };
+        Some(work.boxed())
     }
 
     /// Asks for a copy of every file that a draft can name and that has none,
@@ -393,17 +528,21 @@ impl ComposerStore {
         }
         self.lasting.of.retain(|id, _| there.contains(id));
         self.lasting.coming.retain(|id, _| there.contains(id));
+        self.lasting.unread.retain(|id, _| there.contains(id));
         let Some(copies) = &self.lasting.copies else {
             return;
         };
         for (key, id, name, bytes) in copied {
-            self.lasting.of.insert(id, FileCopy::Making);
-            let copy = (copies.keep)(key, name, bytes);
+            use futures::FutureExt as _;
+            let copy = (copies.keep)(key, name, bytes).shared();
+            self.lasting.of.insert(id, FileCopy::Making(copy.clone()));
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let name = copy.await;
                 let _ = this.update(cx, |s, cx| {
                     match (s.lasting.of.get_mut(&id), name) {
-                        (Some(copy @ FileCopy::Making), Some(name)) => *copy = FileCopy::Kept(name),
+                        (Some(copy @ FileCopy::Making(_)), Some(name)) => {
+                            *copy = FileCopy::Kept(name)
+                        }
                         (Some(copy), None) => *copy = FileCopy::None,
                         // The file was sent or taken out meanwhile.
                         (_, Some(name)) => s.release_held_ids(vec![name], cx),
@@ -504,15 +643,50 @@ impl ComposerStore {
         if uploaded.is_none() {
             self.parked.push(back.clone());
         }
-        if let Some(copies) = &self.lasting.copies {
-            let copy = (copies.read)(key.clone(), name);
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let bytes = copy.await;
-                let _ = this.update(cx, |s, cx| s.copy_read(id, bytes, cx));
-            })
-            .detach();
-        }
+        self.read_copy(id, key.clone(), name, cx);
         back
+    }
+
+    fn read_copy(&mut self, id: u64, key: DraftKey, name: String, cx: &mut Context<Self>) {
+        let Some(copies) = &self.lasting.copies else {
+            return;
+        };
+        let copy = (copies.read)(key.clone(), name.clone());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let bytes = copy.await;
+            let _ = this.update(cx, |s, cx| {
+                if bytes != Err(NoCopy::NotNow) {
+                    s.copy_read(id, bytes.ok(), cx);
+                } else if s.lasting.coming.contains_key(&id) {
+                    s.lasting.unread.insert(id, (key, name));
+                    s.fail(id, "its copy could not be read".into(), true, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Reads the copy of file `id` again, if it could not be read before.
+    pub(super) fn read_copy_again(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
+        let Some((key, name)) = self.lasting.unread.remove(&id) else {
+            return false;
+        };
+        if let Some(file) = self.get(id) {
+            file.state = UploadState::Reading;
+        }
+        // What was said about it no longer holds.
+        cx.emit(ComposerEvent::FileGone { id });
+        self.read_copy(id, self.owed.now(&key), name, cx);
+        cx.notify();
+        true
+    }
+
+    /// The daemon is back: what it refused, or did not say, is asked again.
+    pub(super) fn ask_copies_again(&mut self, cx: &mut Context<Self>) {
+        self.lasting.refused.clear();
+        for id in self.lasting.unread.keys().copied().collect::<Vec<_>>() {
+            self.read_copy_again(id, cx);
+        }
     }
 
     fn copy_read(&mut self, id: u64, bytes: Option<Vec<u8>>, cx: &mut Context<Self>) {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use conduit_protocol::{DraftItemDto, KnowledgeSummary};
 
-use super::super::lasting::Copies;
+use super::super::lasting::{Copies, NoCopy};
 use super::*;
 
 type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
@@ -17,6 +17,8 @@ struct Disk {
     kept: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Takes no copy, as a full disk.
     full: Arc<std::sync::atomic::AtomicBool>,
+    /// The daemon doesn't answer who asks for a copy.
+    silent: Arc<std::sync::atomic::AtomicBool>,
     uploads: Arc<Mutex<Vec<String>>>,
 }
 
@@ -61,6 +63,7 @@ impl Disk {
 
     fn copies(&self) -> Copies {
         let (copies, full, read) = (self.kept.clone(), self.full.clone(), self.kept.clone());
+        let silent = self.silent.clone();
         Copies {
             keep: Box::new(move |_, name, bytes| {
                 let mut copies = copies.lock().unwrap();
@@ -73,7 +76,13 @@ impl Disk {
             }),
             read: Box::new(move |_, name| {
                 let bytes = read.lock().unwrap().get(&name).cloned();
-                Box::pin(async move { bytes })
+                let silent = silent.load(std::sync::atomic::Ordering::SeqCst);
+                let read = match bytes {
+                    _ if silent => Err(NoCopy::NotNow),
+                    Some(bytes) => Ok(bytes),
+                    None => Err(NoCopy::Gone),
+                };
+                Box::pin(async move { read })
             }),
         }
     }
@@ -331,14 +340,15 @@ fn what_a_temporary_chat_holds_is_stored_once_it_is_saved(cx: &mut TestAppContex
     }
 }
 
-/// Without a copy a file is used as ever, and only doesn't outlast the app.
+/// Without a copy a file is used as ever, and the next start says that it is
+/// gone, unless the server has it by then.
 #[gpui_kit::test]
 fn a_full_disk_takes_no_file_away(cx: &mut TestAppContext) {
     let disk = Disk::default();
     disk.full.store(true, std::sync::atomic::Ordering::SeqCst);
     let (_daemon, store, slow) = disk.run(chat("a"), cx);
     add(&store, "Slow.txt", cx);
-    assert!(disk.items("a").is_empty());
+    assert_eq!(disk.files("a"), [("Slow.txt".into(), false, None, true)]);
     slow.send(uploaded("f1")).unwrap();
     cx.run_until_parked();
     assert_eq!(files(&store, cx), [("Slow.txt".into(), Ok("f1".into()))]);
@@ -433,7 +443,7 @@ fn a_copy_that_comes_too_late_goes(cx: &mut TestAppContext) {
                     let rx = copy.lock().unwrap().take().unwrap();
                     Box::pin(async move { rx.await.unwrap() })
                 }),
-                read: Box::new(|_, _| Box::pin(async { None })),
+                read: Box::new(|_, _| Box::pin(async { Err(NoCopy::Gone) })),
             },
             cx,
         );
@@ -641,4 +651,171 @@ fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.save_typed("Back", cx));
     cx.run_until_parked();
     assert!(saves(&daemon) > before);
+}
+
+/// The daemon refuses to store a chat's draft: the one its file comes from goes
+/// on naming the copy, which is deleted once no draft does.
+#[gpui_kit::test]
+fn a_file_stays_where_it_was_until_its_new_place_is_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "a.txt", cx);
+    let named = disk.files("new");
+    assert!(named[0].1);
+    let refuses = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (drafts, refused) = (disk.drafts.clone(), refuses.clone());
+    daemon.on::<methods::DraftsSave>(move |p| {
+        if p["chatId"] == "a" && refused.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(RpcError::new(conduit_protocol::ErrorCode::Timeout));
+        }
+        if !p["items"].is_null() {
+            drafts.lock().unwrap().insert(at(p), p["items"].clone());
+        }
+        Ok(serde_json::json!({"text": ""}))
+    });
+    store.update(cx, |s, cx| s.adopt_draft(chat("a").unwrap(), "", cx));
+    cx.run_until_parked();
+    assert_eq!(disk.files("new"), named, "nothing names the copy now");
+
+    refuses.store(false, std::sync::atomic::Ordering::SeqCst);
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(disk.files("a"), named);
+    assert!(disk.items("new").is_empty());
+}
+
+/// The app quits while a file's copy is still made: the quit waits for it, and
+/// the file is back at the next start. One it could not wait for is told of
+/// there.
+#[gpui_kit::test]
+fn a_quit_stores_a_file_with_the_copy_it_waits_for(cx: &mut TestAppContext) {
+    for made in [true, false] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+        let (tx, rx) = futures::channel::oneshot::channel::<Option<String>>();
+        let copy = Mutex::new(Some(rx));
+        store.update(cx, |s, cx| {
+            let read = disk.copies().read;
+            let keep = Box::new(
+                move |_, _, _| -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+                    let rx = copy.lock().unwrap().take().unwrap();
+                    Box::pin(async move { rx.await.ok().flatten() })
+                },
+            );
+            s.keep_items(Copies { keep, read }, cx);
+        });
+        let path = a_file("Slow.txt");
+        let quit = store.update(cx, |s, cx| {
+            s.add_paths(std::slice::from_ref(&path), cx);
+            s.save_on_quit("", cx)
+        });
+        cx.run_until_parked();
+        let quit = store.update(cx, |s, cx| {
+            drop(quit);
+            s.save_on_quit("", cx)
+        });
+        let ended = cx.background_spawn(futures::future::join_all(quit));
+        cx.run_until_parked();
+        assert_eq!(disk.files("a"), [("Slow.txt".into(), false, None, true)]);
+        if made {
+            disk.kept
+                .lock()
+                .unwrap()
+                .insert("0-Slow.txt".into(), b"High".to_vec());
+            tx.send(Some("0-Slow.txt".into())).unwrap();
+            for saved in cx.foreground_executor().block_test(ended) {
+                saved.unwrap();
+            }
+            assert!(disk.files("a")[0].1, "stored without its copy");
+        } else {
+            drop(ended);
+        }
+        let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+        assert_eq!(files(&store, cx), [("Slow.txt".into(), Err(made))]);
+    }
+}
+
+/// A copy the daemon can't give just now is no copy that is gone: it is asked
+/// for again by Try Again, and once the daemon is back.
+#[gpui_kit::test]
+fn a_copy_that_cannot_be_read_now_is_asked_for_again(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "Slow.txt", cx);
+    let stored = disk.items("a");
+    for by_hand in [true, false] {
+        disk.silent.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+        assert_eq!(files(&store, cx), [("Slow.txt".into(), Err(true))]);
+        assert_eq!(disk.items("a"), stored, "stored as if it were gone");
+        disk.silent
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        store.update(cx, |s, cx| match by_hand {
+            true => s.retry_attachment(s.attachments[0].local_id, cx),
+            false => s.reconnected(cx),
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.attachments[0].bytes.is_some()));
+        assert_eq!(disk.items("a"), stored);
+    }
+}
+
+/// What was refused once is stored when it is held again after something else
+/// was stored.
+#[gpui_kit::test]
+fn a_list_refused_once_is_stored_later(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let page = |id: &str| -> ContextAttachmentDto {
+        let page = serde_json::json!({"id": id, "kind": "web", "name": id, "content": "High."});
+        serde_json::from_value(page).unwrap()
+    };
+    daemon.once::<methods::DraftsSave>(Err(RpcError::new(conduit_protocol::ErrorCode::Timeout)));
+    let set = |pages: &[&str], cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| {
+            s.context = pages.iter().map(|id| page(id)).collect();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        disk.items("a").len()
+    };
+    assert_eq!(set(&["tides"], cx), 0);
+    assert_eq!(set(&["tides", "moon"], cx), 2);
+    assert_eq!(set(&["tides"], cx), 1);
+}
+
+/// A new chat that was temporary by a rule has a draft of its own. Left while
+/// Save Chat is on its way for it, what it holds waits for the saved chat.
+#[gpui_kit::test]
+fn what_is_being_saved_is_not_let_go(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("local:t"), cx);
+    store.update(cx, |s, _| s.temporary = true);
+    add(&store, "t.txt", cx);
+    store.update(cx, |s, _| s.saving("local:t", ""));
+    show(&store, chat("b"), cx);
+    store.update(cx, |s, cx| s.rekey_chat("local:t", "a", cx));
+    show(&store, chat("a"), cx);
+    assert_eq!(names(&store, cx), ["t.txt"]);
+    assert_eq!(disk.files("a").len(), 1);
+}
+
+/// Words and files alike are saved for the account they were written under.
+#[gpui_kit::test]
+fn a_draft_says_whose_it_is(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    store.update(cx, |s, _| s.accounts.in_charge = Some("reef".into()));
+    add(&store, "a.txt", cx);
+    let quit = store.update(cx, |s, cx| {
+        s.save_typed("High tide?", cx);
+        s.save_on_quit("High tide?", cx)
+    });
+    cx.run_until_parked();
+    drop(quit);
+    let saves = daemon.calls::<methods::DraftsSave>();
+    assert!(saves.iter().any(|save| save["text"] == "High tide?"));
+    for save in &saves {
+        assert_eq!(save["account"], "reef", "{save}");
+    }
 }

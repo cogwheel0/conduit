@@ -22,7 +22,7 @@ extension _HermesSessionHandlers on RpcSession {
           debugMessage: 'a delete names its Hermes connection',
         );
       }
-      return _thenSweep(_hermesOf(p.connection).delete(p.id));
+      return _hermesOf(p.connection).delete(p.id);
     });
     _on(
       ConduitMethodSpecs.hermesForkSession,

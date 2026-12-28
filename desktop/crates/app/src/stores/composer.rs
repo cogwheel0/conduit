@@ -62,7 +62,7 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
-pub use lasting::Copies;
+pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
@@ -1499,7 +1499,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
-        self.lasting.try_again();
+        self.ask_copies_again(cx);
         self.save_owed(cx);
         self.hold_gateway_files_again();
         self.forget_models();
@@ -4147,6 +4147,9 @@ impl ComposerStore {
 
     /// Try Again on a failed upload: from the first try.
     pub fn retry_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
+        if self.read_copy_again(local_id, cx) {
+            return;
+        }
         let Some(a) = self.get(local_id) else {
             return;
         };

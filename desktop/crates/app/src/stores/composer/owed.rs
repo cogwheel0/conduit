@@ -186,7 +186,7 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
             text: Some(text.to_string()),
             items: None,
-            account: None,
+            account: self.accounts.in_charge.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -233,10 +233,11 @@ impl ComposerStore {
                 folder_id: key.folder_id.clone(),
                 text: Some(text.clone()),
                 items: None,
-                account: None,
+                account: self.accounts.in_charge.clone(),
             });
             async move { call.await.map(|_| ()) }.boxed()
         })
+        .chain(self.store_items_on_quit())
         .collect()
     }
 
@@ -413,8 +414,11 @@ impl ComposerStore {
     pub(super) fn leave_message(&mut self, cx: &mut Context<Self>) {
         let home = self.home();
         let mut used = self.take_draft(cx);
+        // One that is being saved keeps it all, for the saved chat.
+        let saved_soon = self.chat_id().is_some_and(|chat| self.is_saving(&chat));
         if let Some(home) = home.as_ref().filter(|home| self.temporary && !home.outside)
             && self.draft.is_some()
+            && !saved_soon
         {
             let gone = self.part_unstored(&home.draft, &mut used);
             self.let_go_left(gone, cx);
