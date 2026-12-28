@@ -544,10 +544,10 @@ pub enum Place {
     /// In a chat, which knows whose it is, and the account it was opened for: a
     /// window that waits for the rule can outlast the chat.
     Chat(WeakEntity<ChatStore>, AccountMark),
-    /// In something else of the account's server: a channel, a report.
-    Account,
-    /// In a Hermes Group Chat, which no Open WebUI server has.
-    Hermes,
+    /// In something else of that account's server: a channel, a report.
+    Account(AccountMark),
+    /// In what no Open WebUI server has: a Hermes Group Chat, a Direct chat.
+    Elsewhere,
 }
 
 impl Place {
@@ -555,8 +555,82 @@ impl Place {
     pub fn of(chat: Option<Entity<ChatStore>>, cx: &App) -> Self {
         match chat {
             Some(chat) => Self::Chat(chat.downgrade(), chat.read(cx).account()),
-            None => Self::Account,
+            None => Self::Account(AccountMark::now(cx)),
         }
+    }
+
+    /// Itself, or whose its chat turned out to be: that stays, whatever becomes of
+    /// the chat.
+    fn settled(self, cx: &App) -> Self {
+        match self {
+            Self::Chat(chat, account) => match chat.upgrade() {
+                Some(live) => match server_rule::is_servers(live.read(cx), cx) {
+                    Some(true) => Self::Account(account),
+                    Some(false) => Self::Elsewhere,
+                    None => Self::Chat(chat, account),
+                },
+                // It wasn't known to be another's than the server's.
+                None => Self::Account(account),
+            },
+            known => known,
+        }
+    }
+
+    /// Whether its account is still in charge, for one that has any.
+    fn lasts(&self, cx: &App) -> bool {
+        match self {
+            Self::Chat(_, account) | Self::Account(account) => *account == AccountMark::now(cx),
+            Self::Elsewhere => true,
+        }
+    }
+}
+
+/// The rule a Preview window's page is under. It follows the rule of the account
+/// the page is of, and takes none of another: once that account is no longer in
+/// charge, it stays as it is.
+pub struct PageRule {
+    place: Place,
+    rule: Option<String>,
+}
+
+impl PageRule {
+    pub fn new(kind: PreviewKind, code: &str, place: Place, cx: &App) -> Self {
+        let mut page = Self {
+            place: place.settled(cx),
+            rule: None,
+        };
+        page.look(kind, code, cx);
+        page
+    }
+
+    /// `None` while it isn't known: such a page is not shown then.
+    pub fn rule(&self) -> Option<&str> {
+        self.rule.as_deref()
+    }
+
+    /// The chat that has yet to say whose it is.
+    pub fn chat(&self) -> Option<Entity<ChatStore>> {
+        match &self.place {
+            Place::Chat(chat, _) => chat.upgrade(),
+            _ => None,
+        }
+    }
+
+    /// Whether the page waits for a rule that can still come.
+    pub fn waits(&self, cx: &App) -> bool {
+        self.rule.is_none() && self.place.lasts(cx)
+    }
+
+    /// Looks again. True when the page is under another rule now. While the rule
+    /// is read again, the page keeps its last one.
+    pub fn look(&mut self, kind: PreviewKind, code: &str, cx: &App) -> bool {
+        self.place = self.place.clone().settled(cx);
+        let now = rule_for(kind, code, &self.place, cx);
+        if now.is_none() || now == self.rule {
+            return false;
+        }
+        self.rule = now;
+        true
     }
 }
 
@@ -565,10 +639,10 @@ impl Place {
 fn shown_place(cx: &App) -> Place {
     use crate::stores::navigation::{AreaItem, Selection};
     let Some(state) = cx.try_global::<crate::AppState>() else {
-        return Place::Account;
+        return Place::Account(AccountMark::now(cx));
     };
     match state.stores.navigation.read(cx).selection() {
-        Selection::Area(AreaItem::HermesRoom(_)) => Place::Hermes,
+        Selection::Area(AreaItem::HermesRoom(_)) => Place::Elsewhere,
         shown if shown.is_chat() => {
             let chat = state.main_view.as_ref().and_then(|view| {
                 let pane = view.read(cx).chat_pane.read(cx);
@@ -576,7 +650,7 @@ fn shown_place(cx: &App) -> Place {
             });
             Place::of(chat, cx)
         }
-        _ => Place::Account,
+        _ => Place::Account(AccountMark::now(cx)),
     }
 }
 
@@ -648,10 +722,10 @@ pub fn open_preview_themed(
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let kind = preview_kind(lang)?;
-    let rule = rule_for(kind, code, &place, cx);
+    let page = PageRule::new(kind, code, place, cx);
     // The browser would keep a page that says so: Preview is pressed again.
     #[cfg(not(target_os = "macos"))]
-    if rule.is_none() {
+    if page.rule().is_none() {
         if let Some(state) = cx.try_global::<crate::AppState>() {
             let toasts = state.stores.toasts.clone();
             let said = crate::l10n::ActiveL10n::l10n(cx).we_couldnt_reach_server();
@@ -661,7 +735,7 @@ pub fn open_preview_themed(
         }
         return None;
     }
-    let html = shown_document(kind, code, rule.clone(), &theme, cx);
+    let html = shown_document(kind, code, page.rule(), &theme, cx);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
         PreviewKind::Html => l10n.desktop_preview_html_title(),
@@ -679,8 +753,7 @@ pub fn open_preview_themed(
             macos::Opened {
                 title,
                 subtitle,
-                place,
-                rule,
+                page,
                 kind,
                 code: code.to_string(),
                 html,
@@ -694,7 +767,7 @@ pub fn open_preview_themed(
     // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (subtitle, place, rule, theme);
+        let _ = (subtitle, page, theme);
         open_in_browser(&title, &html, cx);
         None
     }
@@ -716,16 +789,12 @@ pub fn rule_for(kind: PreviewKind, code: &str, place: &Place, cx: &App) -> Optio
     if !runs_its_own(kind, code) {
         return Some(String::new());
     }
-    match place {
-        Place::Chat(chat, account) => match chat.upgrade() {
-            Some(chat) => server_rule::of_chat(chat.read(cx), cx),
-            // It wasn't known to be another's than the server's.
-            None => (*account == AccountMark::now(cx))
-                .then(|| server_rule::of_account(cx))
-                .flatten(),
-        },
-        Place::Account => server_rule::of_account(cx),
-        Place::Hermes => Some(String::new()),
+    match place.clone().settled(cx) {
+        Place::Elsewhere => Some(String::new()),
+        place => place
+            .lasts(cx)
+            .then(|| server_rule::of_account(cx))
+            .flatten(),
     }
 }
 
@@ -733,12 +802,12 @@ pub fn rule_for(kind: PreviewKind, code: &str, place: &Place, cx: &App) -> Optio
 fn shown_document(
     kind: PreviewKind,
     code: &str,
-    rule: Option<String>,
+    rule: Option<&str>,
     theme: &PreviewTheme,
     cx: &App,
 ) -> String {
     match rule {
-        Some(rule) => preview_document(kind, code, &rule, theme),
+        Some(rule) => preview_document(kind, code, rule, theme),
         None => page(
             theme,
             "",
@@ -959,6 +1028,91 @@ mod tests {
             .expect("the rule is in the frame's page");
         assert!(at < page.find("getElementById(&#39;tides&#39;)").unwrap());
         assert!(!preview_document(chart, script, "", &theme).contains("script-src &amp;"));
+    }
+
+    /// Sets the rule the account in charge has now.
+    fn say(rule: Option<&str>, cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            let session = cx.global::<crate::AppState>().stores.session.clone();
+            session.update(cx, |s, _| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    embed_rule: rule.map(Into::into),
+                    ..Default::default()
+                });
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_window_follows_the_rule_of_its_own_account_alone(cx: &mut gpui_kit::TestAppContext) {
+        use super::*;
+        use crate::stores::rpc::fake::FakeDaemon;
+        let html = PreviewKind::Html;
+        let strict = "script-src 'none'";
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+
+        // A channel's, before the rule is known, and one that is under a rule.
+        say(None, cx);
+        let channel = |cx: &App| Place::Account(AccountMark::now(cx));
+        let mut waiting = cx.update(|cx| PageRule::new(html, "", channel(cx), cx));
+        assert!(cx.update(|cx| waiting.waits(cx)) && waiting.rule().is_none());
+        say(Some(""), cx);
+        let mut open = cx.update(|cx| PageRule::new(html, "", channel(cx), cx));
+        assert_eq!(open.rule(), Some(""));
+        say(Some(strict), cx);
+        assert!(cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+        // Read again, it stays as it is.
+        say(None, cx);
+        assert!(!cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+
+        // Another account, whose rule is no business of either.
+        cx.update(crate::stores::chat::forget_held_edits);
+        say(Some(""), cx);
+        assert!(!cx.update(|cx| waiting.look(html, "", cx)));
+        assert!(waiting.rule().is_none() && !cx.update(|cx| waiting.waits(cx)));
+        assert!(!cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+    }
+
+    #[gpui_kit::test]
+    fn a_direct_chats_window_stays_without_a_rule_once_the_chat_is_gone(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::*;
+        use crate::stores::rpc::fake::FakeDaemon;
+        use conduit_protocol::{ChatResult, methods};
+        use gpui_kit::AppContext as _;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(ChatResult {
+            chat: serde_json::from_value(serde_json::json!({
+                "summary": {"id": "tides", "title": "Tides", "updatedAtMs": 1},
+                "messages": [],
+            }))
+            .unwrap(),
+        });
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        say(Some("script-src 'none'"), cx);
+        let subscribe: crate::stores::chat::Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let chat = cx.new(|cx| ChatStore::new(rpc, subscribe, "tides".into(), cx));
+        cx.run_until_parked();
+        let html = PreviewKind::Html;
+        let mut page = cx.update(|cx| {
+            let place = Place::of(Some(chat.clone()), cx);
+            PageRule::new(html, "", place, cx)
+        });
+        assert_eq!(page.rule(), Some(""));
+        drop(chat);
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| page.look(html, "", cx)));
+        assert_eq!(page.rule(), Some(""));
     }
 
     #[test]

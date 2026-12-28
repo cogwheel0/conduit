@@ -28,22 +28,27 @@ pub fn of_account(cx: &App) -> Option<String> {
         .clone()
 }
 
-/// [`of_account`] for a page in `chat`: none for one of a Direct connection,
-/// an Apple model, Hermes or LibreChat, which no Open WebUI server has.
-/// `None` too for a chat of an account that is no longer in charge.
-pub fn of_chat(chat: &ChatStore, cx: &App) -> Option<String> {
+/// Whether `chat` is the account's server's, and not a Direct connection's, an
+/// Apple model's, Hermes's or LibreChat's; `None` while that isn't known.
+pub fn is_servers(chat: &ChatStore, cx: &App) -> Option<bool> {
     let id = chat.chat_id();
+    if is_hermes_chat(id) {
+        return Some(false);
+    }
     // The list says it of a chat that isn't read yet; a temporary one is in
     // no list.
-    let others = is_hermes_chat(id)
-        || match chat.is_open_web_ui() {
-            Some(open_web_ui) => !open_web_ui,
-            None => cx.try_global::<crate::AppState>().is_some_and(|state| {
-                let list = state.stores.chat_list.read(cx);
-                list.find(id).is_some_and(|chat| chat.on_device)
-            }),
-        };
-    if others {
+    chat.is_open_web_ui().or_else(|| {
+        let state = cx.try_global::<crate::AppState>()?;
+        let on_device = state.stores.chat_list.read(cx).find(id)?.on_device;
+        on_device.then_some(false)
+    })
+}
+
+/// [`of_account`] for a page in `chat`: none where its server has no such chat
+/// ([`is_servers`]). `None` too for a chat of an account that is no longer in
+/// charge.
+pub fn of_chat(chat: &ChatStore, cx: &App) -> Option<String> {
+    if is_servers(chat, cx) == Some(false) {
         return Some(String::new());
     }
     chat.same_account(cx).then(|| of_account(cx)).flatten()

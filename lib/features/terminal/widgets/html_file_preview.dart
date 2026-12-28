@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeServerProvider, settledServerAnswer;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
@@ -39,23 +41,42 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
   /// The page, and the rule of the server's admin it was made under.
   HtmlFilePage? _page;
   String? _rule;
+
+  /// The server the file is of: another one's rule is none for it.
+  String? _server;
   bool _showsSource = false;
   bool _failed = false;
   bool _webViewTooOld = false;
+
+  /// The try to make the page that counts: the same rule and text can come back
+  /// while an earlier one is out.
+  int _attempt = 0;
 
   bool get _tooLong => widget.html.length > kHtmlFilePageMaxLength;
 
   @override
   void initState() {
     super.initState();
-    ref.listenManual(webEmbedServerRuleProvider, (_, rule) {
-      setState(() {
-        _rule = rule;
-        _page = null;
-        _failed = false;
-      });
-      if (rule != null) _makePage();
-    }, fireImmediately: true);
+    ref
+      ..listenManual(activeServerProvider, (_, _) => _look())
+      ..listenManual(webEmbedServerRuleProvider, (_, _) => _look());
+    _look();
+  }
+
+  /// Takes the rule of the file's own server as it is now.
+  void _look() {
+    final server = settledServerAnswer(ref.read(activeServerProvider))?.id;
+    _server ??= server;
+    final rule = server == _server
+        ? ref.read(webEmbedServerRuleProvider)
+        : null;
+    if (rule == _rule) return;
+    setState(() {
+      _rule = rule;
+      _page = null;
+      _failed = false;
+    });
+    _makePage();
   }
 
   @override
@@ -68,11 +89,11 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
   }
 
   Future<void> _makePage() async {
+    final attempt = ++_attempt;
     final rule = _rule;
     if (_tooLong || rule == null) return;
     final html = widget.html;
-    bool current() =>
-        mounted && identical(html, widget.html) && rule == _rule;
+    bool current() => mounted && attempt == _attempt;
     try {
       // What keeps the page in runs before its own scripts, or the page does
       // not run at all.

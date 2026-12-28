@@ -623,6 +623,7 @@ impl SidePane {
                     )
                     .size(28., 15.)
                     .round()
+                    .disabled(browser_rule.is_none())
                     .on_click(Rc::new(move |_, _, cx| {
                         let Some(rule) = &browser_rule else {
                             return;
@@ -673,6 +674,9 @@ impl SidePane {
         // palette over the window, or the edge being dragged (the mouse
         // must reach GPUI, not the page).
         let covered = self.stores.palette.read(cx).open || self.resizing;
+        if shown.is_none() {
+            self._asks = None;
+        }
         let body: AnyElement = match &shown {
             Some(shown) if !covered => match self.page(shown, window, cx) {
                 Some(web) => inline_web_fill(web),

@@ -432,10 +432,9 @@ impl EmbedView {
 
     /// The rule of the server's admin a tool's page is under.
     fn rule(&self, cx: &App) -> Option<String> {
-        match self.store.upgrade() {
-            Some(store) => server_rule::of_chat(store.read(cx), cx),
-            None => server_rule::of_account(cx),
-        }
+        // Its chat gone, nobody knows whose page it is.
+        let store = self.store.upgrade()?;
+        server_rule::of_chat(store.read(cx), cx)
     }
 
     /// Says that the server wasn't reached, and opens once its rule is known.

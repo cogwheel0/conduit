@@ -238,6 +238,13 @@ void main() {
     });
 
     test('an embed with no page of its own is refused', () {
+      // At once: it waits for no rule.
+      rule = null;
+      runtime.container.invalidate(webEmbedServerRuleProvider);
+      addTearDown(() {
+        rule = '';
+        runtime.container.invalidate(webEmbedServerRuleProvider);
+      });
       for (final embed in <EmbedDto>[
         const EmbedDto(
           kind: EmbedKind.mcpApp,

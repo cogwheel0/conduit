@@ -296,14 +296,13 @@ final class McpAppsService {
   Future<EmbedDocument> embedDocument(EmbedDocumentQuery request) async {
     final embed = request.embed;
     final source = embed.source ?? '';
-    final rule = embed.kind == EmbedKind.html ? await _serverRule() : '';
     final page = switch (embed.kind) {
       EmbedKind.html when source.trim().isNotEmpty &&
           !isRemoteWebEmbedSource(source) =>
         webEmbedPage(
           source,
           argsText: embed.argsText,
-          serverRule: rule,
+          serverRule: await _serverRule(),
           network: embedNetwork,
           fillAvailableHeight: true,
         ),
@@ -342,17 +341,23 @@ final class McpAppsService {
   /// The rule the server's admin set for embedded pages. No page is made while it
   /// isn't known: whoever asks for one waits, for [ruleWait] at most, and is the
   /// page that waits ([webEmbedServerRuleWaitProvider]). A window whose page still
-  /// waits then asks again.
+  /// waits then asks again. What another server says meanwhile is no rule for it.
   Future<String> _serverRule() async {
     if (_container.read(webEmbedServerRuleProvider) case final rule?) {
       return rule;
     }
+    String? server() =>
+        settledServerAnswer(_container.read(activeServerProvider))?.id;
+    var asked = server();
     final said = Completer<String?>();
     final heard = _container.listen<String?>(webEmbedServerRuleProvider, (
       _,
       rule,
     ) {
-      if (rule != null && !said.isCompleted) said.complete(rule);
+      final now = server();
+      asked ??= now;
+      if (rule == null || said.isCompleted) return;
+      said.complete(now == asked ? rule : null);
     });
     final limit = Timer(ruleWait, () {
       if (!said.isCompleted) said.complete(null);

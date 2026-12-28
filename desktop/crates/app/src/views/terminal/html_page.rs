@@ -16,6 +16,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, SharedString, Task, WeakEntity, Window};
 
 use crate::stores::accounts::InSession;
+use crate::stores::chat::AccountMark;
 use crate::views::chat::embed::{PageMessage, page_message};
 use crate::views::chat::inline_web::{InlineWebView, inline_web};
 use crate::views::chat::link_question::LinkQuestion;
@@ -45,6 +46,7 @@ pub struct HtmlPage {
     /// The rule of the server's admin it is under; the source stands alone
     /// while it isn't known.
     rule: Option<String>,
+    account: AccountMark,
     _asks: Option<Task<()>>,
     web: Option<Rc<InlineWebView>>,
     question: LinkQuestion,
@@ -70,6 +72,7 @@ impl HtmlPage {
             side: Side::Page,
             failed: !InlineWebView::HELD,
             rule: server_rule::of_account(cx),
+            account: AccountMark::now(cx),
             _asks: None,
             web: None,
             question: LinkQuestion::new(began),
@@ -82,6 +85,11 @@ impl HtmlPage {
         if let Some(state) = cx.try_global::<crate::AppState>() {
             let session = state.stores.session.clone();
             cx.observe_in(&session, window, |page, _, window, cx| {
+                // Another account's rule is none for it.
+                if page.account != AccountMark::now(cx) {
+                    page._asks = None;
+                    return;
+                }
                 let rule = server_rule::of_account(cx);
                 if rule != page.rule {
                     page.rule = rule;

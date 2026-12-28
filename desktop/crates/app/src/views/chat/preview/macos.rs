@@ -25,10 +25,8 @@ pub struct Opened {
     pub title: String,
     /// The chat it came from.
     pub subtitle: Option<String>,
-    pub place: super::Place,
-    /// The rule the page is under, for good once it is known: the window
-    /// outlasts its chat and the account.
-    pub rule: Option<String>,
+    /// The rule its page is under, by where it stood.
+    pub page: super::PageRule,
     pub kind: PreviewKind,
     /// The block's code (Copy Code, Save…).
     pub code: String,
@@ -63,19 +61,19 @@ struct PreviewWindow {
 
 impl PreviewWindow {
     fn document(&self, theme: &super::PreviewTheme, cx: &App) -> String {
-        let rule = self.opened.rule.clone();
+        let rule = self.opened.page.rule();
         super::shown_document(self.opened.kind, &self.opened.code, rule, theme, cx)
     }
 
-    /// The account's server may have said its rule, or the chat its kind.
+    /// The account's server may have said its rule, or another one, or the chat
+    /// its kind.
     fn look_for_rule(&mut self, cx: &mut Context<Self>) {
-        if self.opened.rule.is_some() {
-            return;
-        }
-        let opened = &self.opened;
-        self.opened.rule = super::rule_for(opened.kind, &opened.code, &opened.place, cx);
-        if self.opened.rule.is_some() {
+        let opened = &mut self.opened;
+        let changed = opened.page.look(opened.kind, &opened.code, cx);
+        if !self.opened.page.waits(cx) {
             self._asks = None;
+        }
+        if changed {
             let html = self.document(&self.drawn_in, cx);
             self.page.load(&html);
             self.opened.html = html;
@@ -131,6 +129,10 @@ impl PreviewWindow {
 
     /// Open in Browser: the same sandboxed, network-less page.
     fn open_in_browser(&mut self, cx: &mut Context<Self>) {
+        // There is no page yet, and the browser's would stay without one.
+        if self.opened.page.rule().is_none() {
+            return;
+        }
         self.browser_failed = !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
         cx.notify();
     }
@@ -246,6 +248,7 @@ impl Render for PreviewWindow {
                 )
                 .size(30., 16.)
                 .round()
+                .disabled(self.opened.page.rule().is_none())
                 .on_click(act(Self::open_in_browser)),
             );
         div()
@@ -326,13 +329,10 @@ pub fn open(
         let session = cx
             .try_global::<crate::AppState>()
             .map(|state| state.stores.session.clone());
-        let chat = match &opened.place {
-            super::Place::Chat(chat, _) => chat.upgrade(),
-            _ => None,
-        };
+        let chat = opened.page.chat();
         let asks = opened
-            .rule
-            .is_none()
+            .page
+            .waits(cx)
             .then(|| super::server_rule::wait(cx))
             .flatten();
         cx.new(|cx| PreviewWindow {
