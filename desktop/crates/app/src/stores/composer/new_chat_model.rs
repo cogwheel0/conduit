@@ -45,7 +45,9 @@ enum FolderModel {
     #[default]
     None,
     /// Not known yet.
-    Asked(Task<()>),
+    Asked {
+        _task: Task<()>,
+    },
     Is(String),
 }
 
@@ -97,7 +99,7 @@ impl ComposerStore {
     /// sent, and no file goes anywhere, before that is known.
     pub(super) fn folder_model_out(&self) -> bool {
         self.new_chat_model.own == OwnModel::None
-            && matches!(self.new_chat_model.folder, FolderModel::Asked(_))
+            && matches!(self.new_chat_model.folder, FolderModel::Asked { .. })
     }
 
     /// The new chat keeps the model it shows, whatever its folder says later.
@@ -168,6 +170,6 @@ impl ComposerStore {
                 cx.notify();
             });
         });
-        self.new_chat_model.folder = FolderModel::Asked(asked);
+        self.new_chat_model.folder = FolderModel::Asked { _task: asked };
     }
 }
