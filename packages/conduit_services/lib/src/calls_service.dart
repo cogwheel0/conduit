@@ -530,6 +530,7 @@ final class CallsService {
         ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
         ChatVoiceModeError.onDeviceSttFailed ||
         ChatVoiceModeError.onDeviceSttFailedUseServer ||
+        ChatVoiceModeError.onDeviceSttLanguageMissing ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
         ChatVoiceModeError.callCutOff => CallErrorKind.callCutOff,
         ChatVoiceModeError.callRefused => CallErrorKind.callRefused,

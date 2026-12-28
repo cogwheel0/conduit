@@ -27,6 +27,10 @@ void main() {
         ChatVoiceModeError.onDeviceSttPowerSaveUseServer,
       ),
       (
+        VoiceInputLanguageMissingException('missing'),
+        ChatVoiceModeError.onDeviceSttLanguageMissing,
+      ),
+      (
         VoiceInputMicrophoneRefusedException(),
         ChatVoiceModeError.microphoneDenied,
       ),

@@ -5968,6 +5968,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "本機語音識別在此設備上無法使用。請在「設定 → 語音」中將「語音轉文字」切換為「服務器」。",
+  "onDeviceSpeechLanguageMissing": "此設備上沒有該語言的語音識別。請在 Android 設定中下載，或選擇其他辨識語言。",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },
