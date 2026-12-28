@@ -255,6 +255,12 @@ erDiagram
       ('%%{init: {$dark}}%%\n', false, 0xff333333),
       // Its lines are dark, and the badges with them.
       ('%%{init: {"themeVariables": {"lineColor": "#223"}}}%%\n', true, 0),
+      // Light badges, on a ground that isn't transparent.
+      (
+        '%%{init: {"themeVariables": {"lineColor": "#ffee99"}}}%%\n',
+        false,
+        0xffffffff,
+      ),
       // A ground it asks for stays.
       (
         '%%{init: {"themeVariables": {"background": "#000000"}}}%%\n',
@@ -381,6 +387,48 @@ erDiagram
       final ground = ops[said - 1].fill ?? ops[said - 1].stroke!;
       expect(ground >>> 24, 0xff, reason: look);
       expect(_contrast(ground, ops[said].fill!), greaterThan(4), reason: look);
+    }
+  });
+
+  test('a transparent ground is none, and an unknown theme is the default one',
+      () {
+    for (final page in [false, true]) {
+      for (final own in [
+        for (final none in [
+          'transparent',
+          '#00000000',
+          'rgba(10, 20, 30, 0)',
+          'none',
+          'notacolour',
+        ])
+          for (final theme in ['', '"theme": "default", ', '"theme": "dark", '])
+            '$theme"themeVariables": {"background": "$none"}',
+        '"theme": "darkly"',
+      ]) {
+        final scene = DiagramsService.layOut(
+          '%%{init: {$own}}%%\nsequenceDiagram\n  Dock->>Ferry: Cast off',
+          dark: page,
+        );
+        final paper = page ? 0xff000000 : 0xffffffff;
+        final ground = (scene.background ?? 0) >>> 24 == 0
+            ? paper
+            : scene.background!;
+        expect(
+          _contrast(
+            scene.ops.singleWhere((op) => op.text == 'Cast off').fill!,
+            ground,
+          ),
+          greaterThan(4),
+          reason: '$own on $page',
+        );
+        // One of its own only where the theme it names isn't made for the page.
+        if (!own.contains('theme"')) {
+          expect(_contrast(ground, paper), 1, reason: '$own on $page');
+        }
+        if (own.contains('darkly')) {
+          expect(_contrast(ground, 0xffffffff), 1, reason: '$own on $page');
+        }
+      }
     }
   });
 

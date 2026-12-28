@@ -323,7 +323,8 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
                  <script>(async()=>{{try{{\
                  const pre=document.querySelector('pre.mermaid');\
                  const ground=await conduitDiagramTheme(pre.textContent,{colours});\
-                 if(ground)document.body.style.backgroundColor=ground;\
+                 if(ground)for(const part of [document.documentElement,document.body])\
+                 part.style.backgroundColor=ground;\
                  await mermaid.run({{nodes:[pre]}});}}catch(e){{\
                  document.body.innerHTML='<p class=error></p>';\
                  document.querySelector('.error').textContent=String(e);}}}})();</script>",
@@ -1390,6 +1391,8 @@ mod tests {
         // Monochrome: the window's greys, never Mermaid's lavender.
         assert!(m.contains("\"dark\":true") && m.contains("\"fill\":\"#1c1c1c\""));
         assert!(m.contains("A--&gt;B"));
+        // The ground a diagram brings goes on below a tall one.
+        assert!(m.contains("[document.documentElement,document.body]"));
         assert!(m.len() > 1_000_000, "mermaid is inlined");
         let c = preview_document(
             PreviewKind::Chart,

@@ -26,9 +26,9 @@ mermaid.RenderScene layOutMermaid(
       _ => code,
     },
   );
-  // The dark theme has no ground of its own: on a light page it needs one.
-  final background = !dark && own.background.alpha == 0
-      ? _darkGround
+  // A transparent ground is none: a theme made for the other page needs one.
+  final background = own.background.alpha == 0 && forDark != dark
+      ? (forDark ? _darkGround : mermaid.Color.white)
       : scene.background;
   mermaid.RenderScene drawn(List<mermaid.SceneNode> nodes) =>
       mermaid.RenderScene(
@@ -63,11 +63,7 @@ mermaid.RenderScene layOutMermaid(
             : null,
       ),
     ),
-    // The engine writes a sequence's numbers in the theme's background, which
-    // is transparent in the dark one.
-    mermaid.DiagramType.sequence when own.background.alpha == 0 => each(
-      (node) => _numberOnBadge(node, own),
-    ),
+    mermaid.DiagramType.sequence => each((node) => _numberOnBadge(node, own)),
     _ => drawn(scene.nodes),
   };
 }
@@ -130,7 +126,8 @@ mermaid.SceneNode _band(mermaid.SceneNode node, {required bool dark}) {
 }
 
 /// A sequence's number in black or white, whichever can be read on its badge,
-/// which has the colour of the [theme]'s lines.
+/// which has the colour of the [theme]'s lines. The engine writes it in the
+/// theme's background, which can be transparent, or as light as the badge.
 mermaid.SceneNode _numberOnBadge(
   mermaid.SceneNode node,
   mermaid.MermaidTheme theme,
@@ -147,11 +144,14 @@ mermaid.SceneNode _numberOnBadge(
         for (final child in node.children) _numberOnBadge(child, theme),
       ],
     ),
-    mermaid.SceneText() when node.color.alpha == 0 => node.copyWith(
-      color: _isLight(theme.lineColor)
-          ? mermaid.Color.black
-          : mermaid.Color.white,
-    ),
+    mermaid.SceneText()
+        when node.color == theme.background &&
+            int.tryParse(node.text) != null =>
+      node.copyWith(
+        color: _isLight(theme.lineColor)
+            ? mermaid.Color.black
+            : mermaid.Color.white,
+      ),
     _ => node,
   };
 }
