@@ -404,6 +404,15 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     _picked = value;
     state = value;
   }
+
+  /// As [ImageGenerationEnabledNotifier.pick].
+  bool? get pick => _picked;
+
+  /// As [ImageGenerationEnabledNotifier.restorePick].
+  void restorePick(bool? pick) {
+    _picked = pick;
+    state = pick ?? ref.read(_chatFeatureDefaultsProvider).webSearchEnabled;
+  }
 }
 
 /// Image generation for the chat on screen, kept as [WebSearchEnabledNotifier]
