@@ -972,6 +972,7 @@ final class ModelsService {
   /// chat: with no regular model left, the turn is refused.
   Future<String> modelFor(String? chatId, {bool temporary = false}) async {
     final account = AccountScope.capture(_container);
+    final left = beginDefaultModelWait();
     Future<_Resolved?> resolve() async {
       try {
         return await _resolve(chatId, account, temporary: temporary);
@@ -987,10 +988,7 @@ final class ModelsService {
     var answer = await resolve();
     if (answer?.refusal == null &&
         answer?.runs == null &&
-        await readOpenWebUiModelsAnew(
-          _container.read,
-          limit: kDefaultModelWait,
-        )) {
+        await readOpenWebUiModelsAnew(_container.read, limit: left())) {
       account.require('the models are read again');
       answer = await resolve();
     }

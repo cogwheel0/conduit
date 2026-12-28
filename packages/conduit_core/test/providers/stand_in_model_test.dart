@@ -451,7 +451,7 @@ void main() {
 
   test('each send after a list that could not be read asks for it once more, '
       'waits for that answer and goes by it', () async {
-    final c = await app(_List.refused);
+    final c = await app(_List.refused, directModels: const []);
     Future<ModelForSend> send() =>
         takeModelForSend(c, captureChatSendOwner(c), stillSends: () => true);
     for (var tries = 0; tries < 2; tries++) {
@@ -489,29 +489,37 @@ void main() {
     check((await c.read(call)()).model?.id).equals('tide');
   });
 
-  test('a send says that the list was not read while the first one is still on '
-      'its way behind the one kept on the device', () {
+  test('while the list is unread and another service or the device offers one, '
+      'a send asks to choose', () {
     onFakeTime(() async {
-      final c = await app(
-        _List.one,
-        kept: const [Model(id: 'ebb', name: 'Ebb')],
-      );
-      c.listen(defaultModelProvider, (_, _) {});
-      final list = server.held = Completer<void>();
-      final standard = server.heldDefault = Completer<void>();
-      ModelForSend? found;
-      unawaited(
-        takeModelForSend(
-          c,
-          captureChatSendOwner(c),
-          stillSends: () => true,
-        ).then((model) => found = model),
-      );
-      await Future<void>.delayed(const Duration(seconds: 6));
-      check(found).equals(ModelForSend.unread);
-      list.complete();
-      standard.complete();
-      await Future<void>.delayed(const Duration(seconds: 1));
+      for (final kept in const [
+        <Model>[],
+        [Model(id: 'ebb', name: 'Ebb')],
+      ]) {
+        final c = await app(
+          kept.isEmpty ? _List.refused : _List.one,
+          directModels: kept.isEmpty ? null : const [],
+          kept: kept,
+        );
+        c.listen(defaultModelProvider, (_, _) {});
+        final list = server.held = Completer<void>();
+        final standard = server.heldDefault = Completer<void>();
+        ModelForSend? found;
+        unawaited(
+          takeModelForSend(
+            c,
+            captureChatSendOwner(c),
+            stillSends: () => true,
+          ).then((model) => found = model),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+        if (kept.isEmpty) list.complete();
+        await Future<void>.delayed(const Duration(seconds: 6));
+        check(found).equals(ModelForSend.none);
+        if (!list.isCompleted) list.complete();
+        standard.complete();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
     });
   });
 

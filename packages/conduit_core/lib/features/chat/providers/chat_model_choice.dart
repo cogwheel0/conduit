@@ -225,7 +225,7 @@ Future<ModelForSend> takeModelForSend(
   }
   final model = container.read(selectedModelProvider) ?? fallback;
   if (model == null) {
-    return accountModelsUnread(container.read)
+    return accountModelsUnreadAndNoneOffered(container.read)
         ? ModelForSend.unread
         : ModelForSend.none;
   }

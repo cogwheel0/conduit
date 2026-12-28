@@ -834,6 +834,12 @@ Model? resolveSafeRemoteDefaultModel(
 /// used on this device.
 const kDefaultModelWait = Duration(seconds: 5);
 
+/// Begins a [kDefaultModelWait] that several waits share: gives what is left.
+Duration Function() beginDefaultModelWait() {
+  final began = clock.now();
+  return () => kDefaultModelWait - clock.now().difference(began);
+}
+
 /// Waits for LibreChat's catalog for a send, where it is unread
 /// ([libreChatCatalogUnread]): asked for again at once after a try that failed,
 /// which may have been the last. Throws when this try fails too, or takes longer
@@ -889,13 +895,10 @@ Future<Model?> modelForUnpickedSend(
       // A Direct or Hermes model may still be the default.
     }
   }
-  final began = clock.now();
+  final left = beginDefaultModelWait();
   final model = await _defaultForSend(read);
   if (model != null ||
-      !await readOpenWebUiModelsAnew(
-        read,
-        limit: kDefaultModelWait - clock.now().difference(began),
-      )) {
+      !await readOpenWebUiModelsAnew(read, limit: left())) {
     return model;
   }
   return _defaultForSend(read);
@@ -913,6 +916,23 @@ Future<bool> readOpenWebUiModelsAnew(
       .readAgain(asked: true)
       .timeout(limit, onTimeout: () {});
   return !openWebUiModelsUnread(read);
+}
+
+/// The same for the list of the account in charge, whichever server it is on.
+Future<bool> readAccountModelsAnew(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required Duration limit,
+}) async {
+  if (!libreChatModelsUnread(read)) {
+    return readOpenWebUiModelsAnew(read, limit: limit);
+  }
+  if (limit <= Duration.zero) return false;
+  try {
+    await read(libreChatCatalogForSendProvider)().timeout(limit);
+  } catch (_) {
+    // Still unread, then.
+  }
+  return !libreChatModelsUnread(read);
 }
 
 Future<Model?> _defaultForSend(
@@ -952,6 +972,14 @@ bool libreChatModelsUnread(
 bool accountModelsUnread(
   T Function<T>(ProviderListenable<T> provider) read,
 ) => libreChatModelsUnread(read) || openWebUiModelsUnread(read);
+
+/// The same where no other service offers a model either: there is none to
+/// choose, and trying again is all that helps.
+bool accountModelsUnreadAndNoneOffered(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    accountModelsUnread(read) &&
+    !(read(modelsProvider).value?.any((model) => !model.isHidden) ?? false);
 
 /// The same of Open WebUI, for the account signed in there.
 bool openWebUiModelsUnread(

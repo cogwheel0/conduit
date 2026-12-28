@@ -16,6 +16,7 @@ extension _TurnModels on TurnsService {
     bool mayLeave = false,
   }) async {
     final account = AccountScope.capture(_container);
+    final left = beginDefaultModelWait();
     List<Model> models;
     try {
       // Awaited, not read: a turn sent before anything loaded the list
@@ -81,10 +82,7 @@ extension _TurnModels on TurnsService {
         ? hermesChatModelNow(_container.read)
         : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
-    if (await readOpenWebUiModelsAnew(
-      _container.read,
-      limit: kDefaultModelWait,
-    )) {
+    if (await readOpenWebUiModelsAnew(_container.read, limit: left())) {
       account.require('the models are read again');
       return _resolveModel(requested, asked: asked, mayLeave: mayLeave);
     }

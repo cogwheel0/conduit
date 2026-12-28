@@ -310,7 +310,9 @@ Model? _callModel(Ref ref, bool newChat) {
 VoiceCallEligibility _callEligibility(Ref ref, bool newChat) {
   final model = _callModel(ref, newChat);
   // Nobody can choose from a list that was not read.
-  if (model == null && accountModelsUnread(ref.read)) {
+  if (model == null &&
+      (openWebUiModelsUnread(ref.read) ||
+          accountModelsUnreadAndNoneOffered(ref.read))) {
     return const VoiceCallEligibility.blocked(
       reason: VoiceCallEligibilityReason.backendUnavailable,
       refusal: VoiceCallRefusal.modelsUnread,
@@ -387,7 +389,7 @@ Future<void> _resolveDefaultModelIfNeeded(
     await resolved();
     if (_callModel(ref, newChat) == null &&
         await cancellation.wait(
-          readOpenWebUiModelsAnew(
+          readAccountModelsAnew(
             ref.read,
             limit: _remainingReadinessTime(deadline),
           ),
