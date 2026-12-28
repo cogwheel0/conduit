@@ -2158,7 +2158,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "127.0.0.1",
     "::1"
   ],
-  "pageScript": ""
+  "pageScript": "",
+  "serversUnread": false
 }''',
 
   'settingsValueFlag': r'''

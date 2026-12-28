@@ -25,8 +25,8 @@ use crate::views::words;
 pub enum Renewal {
     /// The window was closed, or nobody waits for it any more.
     Cancelled,
-    /// The proxy's page failed.
-    Failed,
+    /// The proxy's window failed, or never opened: [`SsoOutcome::why`] says why.
+    Failed(SsoOutcome),
     Answered(Box<Result<AuthSnapshot, RpcError>>),
 }
 
@@ -51,7 +51,7 @@ pub async fn renew(
             account,
         },
         SsoOutcome::Cancelled => return Renewal::Cancelled,
-        _ => return Renewal::Failed,
+        failed => return Renewal::Failed(failed),
     };
     if !wanted() {
         return Renewal::Cancelled;
@@ -152,21 +152,22 @@ impl ProxySignInAgain {
     fn settle(&mut self, renewal: Renewal, cx: &mut Context<Self>) {
         self.trying = None;
         cx.notify();
+        let l10n = cx.l10n();
+        let failed = l10n.desktop_proxy_sign_in_failed();
         let answer = match renewal {
             Renewal::Cancelled => return,
-            Renewal::Failed => None,
-            Renewal::Answered(answer) => Some(*answer),
+            Renewal::Failed(outcome) => {
+                self.failed = Some(outcome.why(failed, l10n));
+                return;
+            }
+            Renewal::Answered(answer) => *answer,
         };
-        let l10n = cx.l10n();
         self.failed = match &answer {
-            Some(Ok(snapshot)) if snapshot.is_authenticated && !snapshot.proxy_asks => None,
-            Some(Err(e)) => Some(
-                words::tailscale_always_refusal(e, l10n)
-                    .unwrap_or_else(|| l10n.desktop_proxy_sign_in_failed()),
-            ),
-            _ => Some(l10n.desktop_proxy_sign_in_failed()),
+            Ok(snapshot) if snapshot.is_authenticated && !snapshot.proxy_asks => None,
+            Err(e) => Some(words::tailscale_always_refusal(e, l10n).unwrap_or(failed)),
+            Ok(_) => Some(failed),
         };
-        if let Some(Ok(snapshot)) = answer {
+        if let Ok(snapshot) = answer {
             self.stores
                 .session
                 .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
@@ -284,6 +285,15 @@ mod tests {
         assert!(shows(vcx));
         let failed = vcx.update(|_, cx| cx.l10n().desktop_proxy_sign_in_failed());
         assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(failed));
+
+        // No window opens while the saved servers can't be read: it says that.
+        view.update_in(vcx, |v, window, cx| {
+            v.follow(Task::ready(SsoOutcome::ServersUnread), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(shows(vcx));
+        let unread = vcx.update(|_, cx| cx.l10n().desktop_embed_servers_unread());
+        assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(unread));
 
         daemon.returns::<methods::AuthStatus>(snapshot(false));
         view.update_in(vcx, |v, window, cx| {

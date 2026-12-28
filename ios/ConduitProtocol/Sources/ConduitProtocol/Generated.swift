@@ -45989,6 +45989,9 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
   /// a server set to Always off WebRTC, which the proxy doesn't carry.
   /// Empty when no server is.
   public var pageScript: String
+  /// The request's page is not shown because a list of saved servers could not
+  /// be read, and for nothing else: the window says so.
+  public var serversUnread: Bool
 
   public init(
     enabled: Bool = false,
@@ -45998,7 +46001,8 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     password: String = "",
     matchDomains: [String] = [],
     excludedDomains: [String] = [],
-    pageScript: String = ""
+    pageScript: String = "",
+    serversUnread: Bool = false
   ) {
     self.enabled = enabled
     self.host = host
@@ -46008,6 +46012,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.matchDomains = matchDomains
     self.excludedDomains = excludedDomains
     self.pageScript = pageScript
+    self.serversUnread = serversUnread
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -46019,6 +46024,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     case matchDomains
     case excludedDomains
     case pageScript
+    case serversUnread
   }
 
   public init(from decoder: Decoder) throws {
@@ -46031,6 +46037,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
     self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
     self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
+    self.serversUnread = try container.decodeIfPresent(Bool.self, forKey: .serversUnread) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -46043,6 +46050,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     try container.encode(self.matchDomains, forKey: .matchDomains)
     try container.encode(self.excludedDomains, forKey: .excludedDomains)
     try container.encode(self.pageScript, forKey: .pageScript)
+    try container.encode(self.serversUnread, forKey: .serversUnread)
   }
 }
 
@@ -61421,7 +61429,7 @@ let wireEntries: [UInt64] = [
   0x1bf8655acbea, // dto TailscalePeerDto
   0xa6a28a568ab1, // dto TailscaleSnapshotDto
   0x1ca43c120a97, // dto TailscaleStatusDto
-  0x75f666920a9d, // dto TailscaleWebViewProxyDto
+  0x4d56b0f8601b, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
   0x7a62b805dabb, // dto TerminalAttach

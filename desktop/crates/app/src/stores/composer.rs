@@ -858,6 +858,9 @@ pub enum ComposerEvent {
     FileGone { id: u64 },
     /// A tool's sign-in did not finish (no error: no window to show it in).
     ToolSignInFailed(Option<RpcError>),
+    /// A tool's sign-in page can't be shown: a list of saved servers could
+    /// not be read.
+    ToolSignInServersUnread,
     /// Another sign-in began: what was said about the last goes.
     ToolSignInBegun,
     /// `models.setControl` or `models.setReasoningEffort` was refused: the

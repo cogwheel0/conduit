@@ -222,7 +222,18 @@ pub enum WebSignInOutcome {
     /// The user closed the window; its request ended.
     Cancelled,
     TimedOut,
+    /// As [`super::SsoOutcome::ServersUnread`].
+    ServersUnread,
     Failed(String),
+}
+
+impl From<super::NoPage> for WebSignInOutcome {
+    fn from(why: super::NoPage) -> Self {
+        match why {
+            super::NoPage::ServersUnread => Self::ServersUnread,
+            super::NoPage::Rule(why) => Self::Failed(why),
+        }
+    }
 }
 
 /// What a sign-in whose window closed (or ran out of time) while its code

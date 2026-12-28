@@ -19609,6 +19609,10 @@ pub struct TailscaleWebViewProxyDto {
     /// Empty when no server is.
     #[serde(default)]
     pub page_script: String,
+    /// The request's page is not shown because a list of saved servers could not
+    /// be read, and for nothing else: the window says so.
+    #[serde(default)]
+    pub servers_unread: bool,
 }
 
 impl std::fmt::Debug for TailscaleWebViewProxyDto {
@@ -19628,6 +19632,7 @@ impl Default for TailscaleWebViewProxyDto {
             match_domains: Default::default(),
             excluded_domains: Default::default(),
             page_script: Default::default(),
+            servers_unread: Default::default(),
         }
     }
 }
@@ -35386,7 +35391,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1bf8655acbea, // dto TailscalePeerDto
     0xa6a28a568ab1, // dto TailscaleSnapshotDto
     0x1ca43c120a97, // dto TailscaleStatusDto
-    0x75f666920a9d, // dto TailscaleWebViewProxyDto
+    0x4d56b0f8601b, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x7a62b805dabb, // dto TerminalAttach
