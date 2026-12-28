@@ -132,6 +132,8 @@ void main() {
     'meta': ?meta,
   };
 
+  const started = '<think>Which markers?</think>\nStarted a sub-agent.';
+
   /// A chat with a question, its answer, a sub-agent's report and the
   /// answer to it, a timer and the answer to it, then a command's result
   /// with no answer yet, pulled here.
@@ -140,7 +142,7 @@ void main() {
     final messages = <String, dynamic>{
       for (final m in [
         msg('q1', null, 'user', 'Count the markers in the background.'),
-        msg('a1', 'q1', 'assistant', 'Started a sub-agent.'),
+        msg('a1', 'q1', 'assistant', started),
         msg(
           's1',
           'a1',
@@ -313,16 +315,21 @@ void main() {
       'a3': ['a1', 'a2', 'a3'],
       'p1': null,
     });
+    // The thinking is the first reply's, and the row's to copy.
+    check([
+      for (final m in detail.messages)
+        if (m.answer?.footerActions.any((a) => a.id == 'copy-with-thinking') ??
+            false)
+          m.id,
+    ]).deepEquals(['a1', 'a3']);
     // Each reply is written again from itself: it answers the server's.
     check([for (final m in detail.messages) ?m.regenerateFrom]).isEmpty();
 
     // Read Aloud on the row reads the whole answer; the first reply alone
     // is still its own words.
-    check((await chats.answerFor(chatId, 'a3')).content).equals(
-      'Started a sub-agent.\n\nNine markers so far.\n\nThe gauge reads 2.1 m.',
-    );
-    check((await chats.answerFor(chatId, 'a1')).content)
-        .equals('Started a sub-agent.');
+    check((await chats.answerFor(chatId, 'a3')).content)
+        .equals('$started\n\nNine markers so far.\n\nThe gauge reads 2.1 m.');
+    check((await chats.answerFor(chatId, 'a1')).content).equals(started);
 
     final tree = await chats.tree(chatId);
     check({for (final node in tree.nodes) node.id: node.serverRows})

@@ -1421,6 +1421,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopiuj z myśleniem",
   "ttsSkipBackward": "Cofnij o 15 sekund",
   "ttsSkipForward": "Przewiń do przodu o 15 sekund",
   "ttsListen": "Odsłuchaj",
