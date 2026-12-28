@@ -83,6 +83,9 @@ class _Profiles extends AccountProfile {
   Completer<AccountMetadata?>? pending;
   var refreshes = 0;
 
+  /// The app has [profile] by now, whoever asked for it.
+  void hold(AccountMetadata profile) => state = AsyncData(profile);
+
   /// Keeps a failed request in the state and returns normally, as the real
   /// [AccountProfile.refresh] does with `AsyncValue.guard`.
   var storesErrors = false;
@@ -377,7 +380,7 @@ void main() {
     check(about.subtitle).equals('New');
   });
 
-  testWidgets('an unchanged profile keeps the sheet copy and fills in the '
+  testWidgets('an unchanged profile is handed over too, and fills in the '
       'Profile page', (tester) async {
     final harness = await _pump(tester, cached: _profile(bio: 'Same'));
 
@@ -387,7 +390,7 @@ void main() {
     await tester.pump();
 
     check(harness.presented).length.equals(1);
-    check(harness.profileUpdates).isEmpty();
+    check(harness.profileUpdates.single['bio']).equals('Same');
     final profilePage = harness.patches.singleWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
@@ -443,7 +446,12 @@ void main() {
         (patch) => patch.detailId == NativeSheetRoutes.profile,
       );
       check(open.title).equals(french.profileTitle);
-      check(harness.profileUpdates.last['editProfileSheet'])
+      check(
+            [
+              for (final update in harness.profileUpdates)
+                ?update['editProfileSheet'],
+            ].last,
+          )
           .isA<Map<Object?, Object?>>()
           .has((copy) => copy['nameLabel'], 'nameLabel')
           .equals(french.name);
@@ -467,9 +475,12 @@ void main() {
     await _tapAvatar(tester);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
+    List<Object> bios() => [
+      for (final update in harness.profileUpdates) ?update['bio'],
+    ];
     harness.profiles.pending!.complete(_profile(bio: 'New'));
     await tester.pump();
-    check(harness.profileUpdates).isEmpty();
+    check(bios()).deepEquals(['Old']);
 
     await harness.container
         .read(appLocaleProvider.notifier)
@@ -487,8 +498,7 @@ void main() {
           .singleWhere((row) => row.id == 'profile-about')
           .subtitle,
     ).equals('New');
-    check([for (final update in harness.profileUpdates) ?update['bio']])
-        .deepEquals(['New']);
+    check(bios()).deepEquals(['Old', 'New']);
   });
 
   group('a language refresh ends with the sheet it was for:', () {
@@ -597,7 +607,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    check(harness.profileUpdates).isEmpty();
+    check(harness.profileUpdates.single['bio']).equals('Old');
     final profilePage = harness.patches.singleWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
@@ -616,7 +626,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    check(harness.profileUpdates).isEmpty();
+    check(harness.profileUpdates.single['bio']).equals('Old');
     final profilePage = harness.patches.singleWhere(
       (patch) => patch.detailId == NativeSheetRoutes.profile,
     );
@@ -752,6 +762,31 @@ void main() {
 
     check(harness.profileUpdates).isEmpty();
     check(profilePageNow(harness)).deepEquals(unavailable);
+  });
+
+  testWidgets('asked for again while the sheet is up, which keeps what it was '
+      'opened with: it takes the profile before the editors come', (
+    tester,
+  ) async {
+    final harness = await _pump(tester, cached: null);
+    var pagesAtUpdate = -1;
+    harness.takes = (_) async {
+      pagesAtUpdate = harness.patches.length;
+      return true;
+    };
+    await _tapAvatar(tester);
+    final first = harness.profiles.pending!;
+    harness.profiles.hold(_profile(bio: 'Loaded'));
+    await _tapAvatar(tester);
+    harness.profiles.pending!.complete(_profile(bio: 'Loaded'));
+    await tester.pump();
+    await tester.pump();
+
+    check(harness.profileUpdates.single['bio']).equals('Loaded');
+    check(profilePageNow(harness)).contains('profile-details');
+    check(pagesAtUpdate).equals(0);
+    first.complete(null);
+    await tester.pump();
   });
 
   testWidgets('a sheet that does not take the profile says so, with Retry', (

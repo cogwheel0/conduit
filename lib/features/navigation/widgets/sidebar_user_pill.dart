@@ -201,18 +201,6 @@ final sidebarNativeProfilePresenterProvider =
 /// one opening never reaches the next.
 int _nativeProfileSheetGeneration = 0;
 
-/// Whether [next] changes anything the native Settings sheet shows or its
-/// profile editors save back.
-@visibleForTesting
-bool nativeProfileSheetFieldsDiffer(
-  AccountMetadata shown,
-  AccountMetadata next,
-) =>
-    shown.bio != next.bio ||
-    shown.gender != next.gender ||
-    shown.dateOfBirth != next.dateOfBirth ||
-    shown.profileImageUrl != next.profileImageUrl;
-
 typedef SidebarNativeAvatarRequest = ({ApiService api, String avatarUrl});
 
 @immutable
@@ -816,30 +804,34 @@ final class NativeSettingsSheet {
               ? latest ?? accountProfile
               : accountProfile;
           final name = profile?.name.trim() ?? '';
+          // The sheet's editors save every field of the profile it holds, so
+          // it takes the one its page shows, and has no editors without.
+          final handed =
+              profile == null ||
+                  profileState != NativeProfilePageState.shown ||
+                  !ref.context.mounted
+              ? null
+              : _nativeAccountProfileUser(
+                  ref,
+                  l10n: l10n,
+                  user: user,
+                  api: api,
+                  displayName: name.isEmpty ? displayName : name,
+                  initials: initial,
+                  accountProfile: profile,
+                );
           return (
-            // The sheet's editors save every field of the profile it
-            // holds, so it takes the one its page shows.
-            profile:
-                profile == null ||
-                    profileState != NativeProfilePageState.shown ||
-                    !ref.context.mounted
-                ? null
-                : _nativeAccountProfileUser(
-                    ref,
-                    l10n: l10n,
-                    user: user,
-                    api: api,
-                    displayName: name.isEmpty ? displayName : name,
-                    initials: initial,
-                    accountProfile: profile,
-                  ),
+            profile: handed,
             details: buildSettingsRootDetails(
               l10n,
               container.read,
               hasOpenWebUiUser: user != null,
               displayName: name.isEmpty ? displayName : name,
               accountProfile: profile,
-              profileState: profileState,
+              profileState:
+                  handed == null && profileState == NativeProfilePageState.shown
+                  ? NativeProfilePageState.unavailable
+                  : profileState,
             ),
             editors: _profileEditors(l10n),
           );
@@ -904,8 +896,8 @@ final class NativeSettingsSheet {
   }
 
   /// Refreshes the account profile after the Settings sheet opened on the
-  /// cached [shown] copy, hands the sheet the newer one when it differs, and
-  /// then fills in its Profile page, which waited on a loading row.
+  /// cached [shown] copy, hands the sheet the newer one, and then fills in its
+  /// Profile page, which waited on a loading row.
   ///
   /// The page's editors save every field, so they only become reachable once
   /// the sheet holds the copy the server has now; one opened on the cached
@@ -970,22 +962,20 @@ final class NativeSettingsSheet {
     }
 
     if (profile == null) return sayUnavailable();
-    if (fresh != null &&
-        (shown == null || nativeProfileSheetFieldsDiffer(shown, fresh))) {
-      final updated = await bridge.updateProfile(
-        _nativeAccountProfileUser(
-          ref,
-          l10n: l10n,
-          user: user,
-          api: api,
-          displayName: displayName,
-          initials: initials,
-          accountProfile: fresh,
-        ),
-      );
-      // The editors would still read the cached copy, or none.
-      if (!updated) return sayUnavailable();
-    }
+    // Always, the same one too: a sheet asked for again while it is up keeps
+    // what it was opened with, which may be no profile.
+    final taken = await bridge.updateProfile(
+      _nativeAccountProfileUser(
+        ref,
+        l10n: l10n,
+        user: user,
+        api: api,
+        displayName: displayName,
+        initials: initials,
+        accountProfile: profile,
+      ),
+    );
+    if (!taken) return sayUnavailable();
     onState(NativeProfilePageState.shown);
     await bridge.applyDetailPatch(
       detailId: NativeSheetRoutes.profile,
