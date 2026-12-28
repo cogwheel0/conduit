@@ -584,6 +584,15 @@ fn core_words_read_in_every_language() {
         ..status(StatusPhrase::Searching, None, None)
     };
     assert_eq!(status_text(&bare, &L10n::new("de")), "Searched the web");
+    // The window draws no details: the line of a failed tool ends with why.
+    let failed = MessageStatusDto {
+        description: "Failed write_file: No room".into(),
+        ..status(StatusPhrase::HermesToolFailed, None, None)
+    };
+    assert_eq!(
+        status_text(&failed, &L10n::new("de")),
+        "write_file fehlgeschlagen: No room"
+    );
     assert_eq!(apple_error_text("serverOverloaded", &L10n::new("de")), None);
 }
 

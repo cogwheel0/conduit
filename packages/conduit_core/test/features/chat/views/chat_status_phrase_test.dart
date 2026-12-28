@@ -85,19 +85,37 @@ void main() {
 
     test('is named by its line or its error, and no other is', () {
       final error = item('Error', 'No room');
-      for (final (update, name) in [
-        (tool('write_file failed: No room'), 'write_file'),
-        (tool('write_file failed'), 'write_file'),
-        (tool('write_file failed: one\ntwo failed: three'), 'write_file'),
+      for (final (update, name, reason) in [
+        (tool('write_file failed: No room'), 'write_file', ': No room'),
+        (tool('write_file failed'), 'write_file', ''),
+        (
+          tool('write_file failed: one\ntwo failed: three'),
+          'write_file',
+          ': one two failed: three',
+        ),
         (
           tool('Tide lookup failed: x', action: 'hermes_tool_opaque_1'),
           'Tide lookup',
+          ': x',
         ),
-        (tool('write_file', items: [arguments, error]), 'write_file'),
-        (tool('write_file · 2 files', items: [error]), 'write_file'),
-        (tool('write_file', items: [arguments]), null),
-        (tool('terminal · make failed: 2'), null),
-        (tool('write_file failed: No room', action: 'web_search'), null),
+        (
+          tool('write_file', items: [arguments, error]),
+          'write_file',
+          ': No room',
+        ),
+        (
+          tool('write_file', items: [item('Error', '{"error": "No\\nroom"}')]),
+          'write_file',
+          ': No room',
+        ),
+        (
+          tool('write_file · 2 files', items: [error]),
+          'write_file',
+          ': No room',
+        ),
+        (tool('write_file', items: [arguments]), null, ''),
+        (tool('terminal · make failed: 2'), null, ''),
+        (tool('write_file failed: No room', action: 'web_search'), null, ''),
       ]) {
         check(because: '$update', failedHermesTool(update)).equals(name);
         if (name == null) continue;
@@ -108,7 +126,7 @@ void main() {
         check(
           because: '$update',
           resolveStatusDescription(update),
-        ).equals('Failed $name');
+        ).equals('Failed $name$reason');
       }
     });
 
@@ -123,6 +141,28 @@ void main() {
         ('Refusing — "tides.md" ex…', [arguments, told], [arguments, told]),
         // Told by its line alone.
         ('No room', [arguments], [arguments, item('Error', 'No room')]),
+        // A backslash of its own, as it stands and escaped.
+        (
+          r'No room at C:\new',
+          [item('Error', r'No room at C:\new')],
+          [item('Error', r'No room at C:\new')],
+        ),
+        (
+          r'No room at C:\new',
+          [item('Error', r'{"error": "No room at C:\\new"}')],
+          [item('Error', r'{"error": "No room at C:\\new"}')],
+        ),
+        // Kept as its result.
+        (
+          'No room',
+          [arguments, item('Result', '{"error": "No room"}')],
+          [arguments, item('Error', '{"error": "No room"}')],
+        ),
+        (
+          'No room',
+          [item('Result', 'No room'), item('Error', 'No room')],
+          [item('Error', 'No room')],
+        ),
         // What it gave says something else.
         (
           'exit 2',

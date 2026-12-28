@@ -7696,7 +7696,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'messageStatusToolFailed': r'''
 {
-  "description": "Failed write_file",
+  "description": "Failed write_file: No room",
   "phrase": "hermesToolFailed",
   "tool": "write_file",
   "action": "hermes_tool_write_file",

@@ -561,7 +561,8 @@ enum StatusPhrase {
   /// not be sent again.
   hermesSavedMessage,
 
-  /// "Failed write_file", with [MessageStatusDto.tool].
+  /// "Failed write_file", with [MessageStatusDto.tool]. The description goes on
+  /// with ": " and the error, for a window that doesn't draw the details.
   hermesToolFailed,
   processing,
 }

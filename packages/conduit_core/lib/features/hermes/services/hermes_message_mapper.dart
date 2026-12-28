@@ -437,7 +437,7 @@ void _completePersistedHermesTool(
     '',
   );
   final failed =
-      item['error'] != null || hermesToolFailure(tool, result) != null;
+      item['error'] != null || storedHermesToolFailed(tool, result);
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
     ?hermesStoredToolResultItem(

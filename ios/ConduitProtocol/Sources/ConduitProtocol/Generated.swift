@@ -7872,7 +7872,8 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// Hermes saved the message during a restart and runs it later: it must
   /// not be sent again.
   case hermesSavedMessage
-  /// "Failed write_file", with [MessageStatusDto.tool].
+  /// "Failed write_file", with [MessageStatusDto.tool]. The description goes on
+  /// with ": " and the error, for a window that doesn't draw the details.
   case hermesToolFailed
   case processing
   /// A value this build does not know, from a newer core, kept as it came.

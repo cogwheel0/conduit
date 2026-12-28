@@ -2960,7 +2960,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     count: 3,
   ),
   'messageStatusToolFailed': const MessageStatusDto(
-    description: 'Failed write_file',
+    description: 'Failed write_file: No room',
     action: 'hermes_tool_write_file',
     done: true,
     phrase: StatusPhrase.hermesToolFailed,
