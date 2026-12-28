@@ -9,6 +9,8 @@ import 'package:conduit_core/models/chat_message.dart';
 import '../../utils/ask_conduit_context_menu.dart';
 import '../horizontal_gesture_ownership.dart';
 import 'compiled_markdown_document.dart';
+import '../deferred_embedded_preview.dart'
+    show scheduleEmbeddedPreviewEligibilityRecheck;
 import 'markdown_config.dart';
 import 'markdown_compile_service.dart';
 import 'markdown_display_part.dart';

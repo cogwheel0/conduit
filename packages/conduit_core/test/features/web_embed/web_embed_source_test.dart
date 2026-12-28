@@ -6,6 +6,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:html/parser.dart' as html;
 import 'package:test/test.dart';
 
+import '../../support/composed_page.dart';
 import '../../support/run_node.dart';
 
 void main() {
@@ -559,6 +560,105 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
         [kWebEmbedPartHandler, null],
       ],
       <Object?>[],
+    ]);
+  });
+
+  test('a held page tells of a load that was stopped, once by itself and once '
+      'after a touch', () {
+    const rule = "img-src 'none'";
+    final page = wrapSandboxedHtmlDocument(
+      '<p>Tides</p>',
+      network: WebEmbedNetwork.blocked,
+      serverRule: rule,
+      tellsStoppedLoads: true,
+    );
+    final frame = ComposedPage(page).frame;
+    check(frame).startsWith('<script nonce="conduit">');
+    final script = RegExp(
+      '<script nonce="conduit">(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(frame)![1]!;
+    // What it says of [stops], in order: an address, the policy that stopped
+    // it, and whether it was a touch or the time that came before.
+    String says(List<(String, String, String)> stops) => '''
+(() => {
+  const hears = {}, waits = [], said = [];
+  let touched = false;
+  const hear = (type, run) => (hears[type] ??= []).push(run);
+  const document = {addEventListener: hear};
+  const window = {addEventListener: hear};
+  new Function('window', 'document', 'addEventListener', 'parent', 'navigator',
+    'setTimeout', ${jsonEncode(script)})(window, document, hear,
+    {postMessage: (data) => said.push([data.type, data.early])},
+    {userActivation: {get hasBeenActive() { return touched; }}},
+    (run) => waits.push(run));
+  for (const [blockedURI, originalPolicy, before] of ${jsonEncode([
+      for (final (address, policy, before) in stops) [address, policy, before],
+    ])}) {
+    if (before === 'touch') touched = true;
+    if (before === 'time') {
+      for (const run of hears.load ?? []) run();
+      for (const run of waits.splice(0)) run();
+    }
+    for (const run of hears.securitypolicyviolation ?? []) {
+      run({blockedURI, originalPolicy});
+    }
+    if (before) for (const run of waits.splice(0)) run();
+  }
+  for (const run of waits.splice(0)) run();
+  return said;
+})()''';
+    const own = "default-src 'none'";
+    final said = runNode(
+      'console.log(JSON.stringify([${[
+        says([('https://cdn.example/a.js', own, ''), ('https://cdn.example/b', own, '')]),
+        says([('https://api.example/x', own, 'touch')]),
+        says([('wss://live.example', own, 'time')]),
+        says([('http://cdn.example/a', own, ''), ('https://api.example/x', own, 'touch')]),
+        // No address of the web, and what the server's admin forbids: opening it
+        // with everything would not bring these.
+        says([('inline', own, ''), ('data', own, ''), ('https://cdn.example/a.png', rule, '')]),
+        says([('https://cdn.example/a.png', own, ''), ('https://cdn.example/a.png', rule, '')]),
+      ].join(', ')}]));',
+    );
+    if (said == null) return;
+    const stopped = 'conduit-embed-stopped';
+    check(said as List<Object?>).deepEquals([
+      [[stopped, true]],
+      [[stopped, false]],
+      [[stopped, false]],
+      [[stopped, true], [stopped, false]],
+      <Object?>[],
+      <Object?>[],
+    ]);
+    check(
+      ComposedPage(
+        wrapSandboxedHtmlDocument('<p>Tides</p>', network: WebEmbedNetwork.blocked),
+      ).frame,
+    ).not((it) => it.contains(stopped));
+  });
+
+  test('the page around a held one hands on what it tells of stopped loads', () {
+    final told = runNode('''
+const hears = [], told = [];
+const window = {addEventListener: (_, hear) => hears.push(hear),
+  flutter_inappwebview: {callHandler: (...what) => told.push(what)}};
+const frame = {contentWindow: {}, style: {}};
+new Function('window', 'document', ${jsonEncode(_frameScript())})(
+  window, {getElementById: () => frame});
+for (const [source, early] of [
+  [frame.contentWindow, true], [{}, true], [frame.contentWindow, 'x'],
+]) {
+  for (const hear of hears) {
+    hear({source, data: {type: 'conduit-embed-stopped', early}});
+  }
+}
+console.log(JSON.stringify(told));
+''');
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      [kWebEmbedStoppedHandler, true],
+      [kWebEmbedStoppedHandler, false],
     ]);
   });
 

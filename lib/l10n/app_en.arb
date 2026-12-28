@@ -13909,6 +13909,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "This page wants to load something from the internet. Open Preview lets it load everything it asks for.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Unable to load embedded content.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."

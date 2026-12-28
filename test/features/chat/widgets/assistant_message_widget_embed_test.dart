@@ -96,6 +96,7 @@ Future<void> _pumpReply(
                   {'src': _page},
                 ],
               ),
+              isStreaming: metadata['responseDone'] == false,
               showFollowUps: false,
               animateOnMount: false,
               onCopy: () {},
@@ -123,6 +124,19 @@ void main() {
     check(_framePage(tester))
       ..contains('<h3>Clip</h3>')
       ..not((it) => it.contains('/api/v1/files/'));
+  });
+
+  testWidgets('its page is drawn by itself once the reply is finished', (
+    tester,
+  ) async {
+    bool opensItself() => tester
+        .widget<WebContentEmbed>(find.byType(WebContentEmbed))
+        .opensItself;
+
+    await _pumpReply(tester, _chat('c1'), metadata: {'responseDone': false});
+    check(opensItself()).isFalse();
+    await _pumpReply(tester, _chat('c1'));
+    check(opensItself()).isTrue();
   });
 
   testWidgets("another backend's reply keeps its page as written", (

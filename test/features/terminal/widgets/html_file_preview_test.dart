@@ -261,7 +261,8 @@ void main() {
     expect(find.text('The source'), findsNothing);
   });
 
-  testWidgets("a page is not under the rule of another account's server", (
+  testWidgets("a page is not under the rule of another account's server, and "
+      "waits for none", (
     tester,
   ) async {
     await show(tester, preview('<h1>Tides</h1>'));
@@ -277,6 +278,14 @@ void main() {
     }
     expect(webViews.shown, isEmpty);
     expect(find.text('The source'), findsOneWidget);
+    expect(note("couldn't reach the server"), findsNothing);
+    expect(waits.pages, 0);
+
+    container.read(_server.notifier).set('harbour');
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, hasLength(1));
   });
 
   testWidgets('the page reaches the web view with the network blocked, also '

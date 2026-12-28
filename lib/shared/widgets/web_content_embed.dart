@@ -19,6 +19,7 @@ import '../../features/direct_connections/widgets/direct_mcp_app_view.dart'
     show directMcpAppBridgeMessageAllowed;
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
+import 'deferred_embedded_preview.dart';
 import 'held_web_view.dart';
 import 'horizontal_gesture_ownership.dart';
 import 'page_touches.dart';
@@ -28,6 +29,7 @@ import 'web_embed_scope.dart';
 import 'webview_content_height.dart';
 
 part 'web_content_embed_cards.dart';
+part 'web_content_embed_opening.dart';
 
 const _embedDefaultHeight = kWebEmbedDefaultHeight;
 const _embedFallbackHeight = kWebEmbedFallbackHeight;
@@ -43,6 +45,9 @@ class WebContentEmbed extends StatefulWidget {
     this.fillAvailableHeight = false,
     this.previewTitle,
     this.previewDescription,
+    this.opensItself = false,
+    this.onResize,
+    this.placeId,
     @visibleForTesting this.debugTreatAsSupported,
     @visibleForTesting this.debugSeedControllerForTesting = false,
     @visibleForTesting this.debugOnControllerReset,
@@ -56,6 +61,16 @@ class WebContentEmbed extends StatefulWidget {
   final bool fillAvailableHeight;
   final String? previewTitle;
   final String? previewDescription;
+
+  /// Whether HTML is drawn without anybody having opened it, as a page that
+  /// loads nothing. A web address, and a page that needs more, wait for a tap.
+  final bool opensItself;
+
+  /// Told by a page that opened itself how much higher it gets, before it does.
+  final void Function(BuildContext context, double by)? onResize;
+
+  /// Where such a page stands, to give it the room it had when it comes back.
+  final String? placeId;
   @visibleForTesting
   final bool? debugTreatAsSupported;
   @visibleForTesting
@@ -191,20 +206,35 @@ class _WebContentEmbedState extends State<WebContentEmbed> {
     return _media = extractWebEmbedServerMedia(widget.source, server: server);
   }
 
-  WebContentFrame _frame(String source, String? rule) => WebContentFrame(
-    source: source,
-    serverRule: rule,
-    argsText: widget.argsText,
-    deferUntilExpanded: widget.deferUntilExpanded,
-    initiallyExpanded: widget.initiallyExpanded,
-    showChrome: widget.showChrome,
-    fillAvailableHeight: widget.fillAvailableHeight,
-    previewTitle: widget.previewTitle,
-    previewDescription: widget.previewDescription,
-    debugTreatAsSupported: widget.debugTreatAsSupported,
-    debugSeedControllerForTesting: widget.debugSeedControllerForTesting,
-    debugOnControllerReset: widget.debugOnControllerReset,
-  );
+  Widget _frame(String source, String? rule) =>
+      widget.opensItself && !isRemoteWebEmbedSource(source)
+      ? _SelfOpeningPage(
+          source: source,
+          serverRule: rule,
+          argsText: widget.argsText,
+          placeId: widget.placeId,
+          onResize: widget.onResize,
+          debugTreatAsSupported: widget.debugTreatAsSupported,
+          asked: ({required open}) => _askedFrame(source, rule, open: open),
+        )
+      : _askedFrame(source, rule);
+
+  /// The page as somebody opens it, with all it asks for. [open], they have.
+  Widget _askedFrame(String source, String? rule, {bool open = false}) =>
+      WebContentFrame(
+        source: source,
+        serverRule: rule,
+        argsText: widget.argsText,
+        deferUntilExpanded: widget.deferUntilExpanded,
+        initiallyExpanded: open || widget.initiallyExpanded,
+        showChrome: widget.showChrome,
+        fillAvailableHeight: widget.fillAvailableHeight,
+        previewTitle: widget.previewTitle,
+        previewDescription: widget.previewDescription,
+        debugTreatAsSupported: widget.debugTreatAsSupported,
+        debugSeedControllerForTesting: widget.debugSeedControllerForTesting,
+        debugOnControllerReset: widget.debugOnControllerReset,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -353,7 +383,11 @@ class WebContentFrame extends StatefulWidget {
        anySite = false,
        address = null,
        onLink = null,
-       channel = null;
+       channel = null,
+       initialHeight = null,
+       onHeight = null,
+       onStopped = null,
+       onFailure = null;
 
   /// An untrusted file's page, filling the space it is given and loading
   /// nothing from the network. Android's web view before version 152 may still
@@ -379,13 +413,22 @@ class WebContentFrame extends StatefulWidget {
        anySite = false,
        address = null,
        onLink = null,
-       channel = null;
+       channel = null,
+       initialHeight = null,
+       onHeight = null,
+       onStopped = null,
+       onFailure = null;
 
   /// As [WebContentFrame.offline], as high as the page is, for one that is drawn
   /// among other things.
   const WebContentFrame.drawn({
     super.key,
     required String document,
+    this.showChrome = false,
+    this.initialHeight,
+    this.onHeight,
+    this.onStopped,
+    this.onFailure,
     this.debugTreatAsSupported,
   }) : source = document,
        offline = true,
@@ -393,7 +436,6 @@ class WebContentFrame extends StatefulWidget {
        serverRule = '',
        deferUntilExpanded = false,
        initiallyExpanded = true,
-       showChrome = false,
        fillAvailableHeight = false,
        previewTitle = null,
        previewDescription = null,
@@ -431,7 +473,11 @@ class WebContentFrame extends StatefulWidget {
        previewTitle = null,
        previewDescription = null,
        debugSeedControllerForTesting = false,
-       debugOnControllerReset = null;
+       debugOnControllerReset = null,
+       initialHeight = null,
+       onHeight = null,
+       onStopped = null,
+       onFailure = null;
 
   final String source;
 
@@ -456,6 +502,19 @@ class WebContentFrame extends StatefulWidget {
   final bool fillAvailableHeight;
   final String? previewTitle;
   final String? previewDescription;
+
+  /// How high it is until its page is measured.
+  final double? initialHeight;
+
+  /// Told a new height of the page, and by how much, before it takes it.
+  final void Function(BuildContext context, double height, double by)? onHeight;
+
+  /// Told that a load of the page was stopped, and whether it was one of its
+  /// start ([kWebEmbedStoppedHandler]).
+  final void Function(bool atStart)? onStopped;
+
+  /// Told in place of saying it here that the page can't be shown.
+  final VoidCallback? onFailure;
   final bool? debugTreatAsSupported;
   final bool debugSeedControllerForTesting;
   final VoidCallback? debugOnControllerReset;
@@ -474,7 +533,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
   InAppWebViewController? _controller;
   final Set<HeadlessInAppWebView> _popupWebViews = {};
   final Set<String> _remoteFrameDocumentUrls = {};
-  double _height = _embedDefaultHeight;
+  late double _height = _startHeight;
   bool _isLoading = true;
   bool _loadScheduled = false;
   bool _retryLoadScheduled = false;
@@ -509,6 +568,8 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       _ => false,
     };
   }
+
+  double get _startHeight => widget.initialHeight ?? _embedDefaultHeight;
 
   /// Whether an offline page may reach a server all the same.
   bool get _hasHosts => widget.hosts.isNotEmpty;
@@ -567,7 +628,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
 
   /// Said again once the page is there: one still loading doesn't hear it.
   Future<void> _tellDark() async {
-    if (widget.offline || _isRemoteUrl) return;
+    if (_isRemoteUrl) return;
     await _controller?.evaluateJavascript(
       source: 'window.$kWebEmbedDarkFunction?.($_dark);',
     );
@@ -608,7 +669,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         _controller = null;
         _debugHasSeededController = false;
         _shouldRenderWebView = false;
-        _height = _embedDefaultHeight;
+        _height = _startHeight;
         _isLoading = isLoading;
         _loadError = null;
       });
@@ -617,7 +678,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       _controller = null;
       _debugHasSeededController = false;
       _shouldRenderWebView = false;
-      _height = _embedDefaultHeight;
+      _height = _startHeight;
       _isLoading = isLoading;
       _loadError = null;
     }
@@ -733,7 +794,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         _controller = null;
         _debugHasSeededController = false;
         _shouldRenderWebView = true;
-        _height = _embedDefaultHeight;
+        _height = _startHeight;
         _isLoading = true;
         _loadError = null;
       });
@@ -792,15 +853,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         historyUrl: baseUrl,
       );
     } catch (_) {
-      if (!mounted || requestId != _loadRequestId) {
-        return;
-      }
-      setState(() {
-        _controller = null;
-        _shouldRenderWebView = false;
-        _isLoading = false;
-        _loadError = const _EmbedLoadFailure();
-      });
+      _surfaceLoadError(requestId, const _EmbedLoadFailure());
     }
   }
 
@@ -976,6 +1029,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     if (!mounted || requestId != _loadRequestId) {
       return;
     }
+    if (widget.onFailure case final onFailure?) return onFailure();
     setState(() {
       _controller = null;
       _shouldRenderWebView = false;
@@ -1041,6 +1095,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           ? _height
           : webEmbedShownHeight(measuredHeight);
       if (shownHeight == _height && !_isLoading) return;
+      widget.onHeight?.call(context, shownHeight, shownHeight - _height);
       setState(() {
         _height = shownHeight;
         _isLoading = false;
@@ -1106,7 +1161,9 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       if (!widget.showChrome) {
         return const Center(child: AdaptiveProgressIndicator());
       }
-      return const _EmbedLoadingCard();
+      return _EmbedLoadingCard(
+        height: widget.initialHeight ?? _embedFallbackHeight,
+      );
     }
 
     final requestId = _loadRequestId;
@@ -1187,6 +1244,16 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           controller.addJavaScriptHandler(
             handlerName: kWebEmbedHeightHandler,
             callback: (_) => _heightChanged(controller, requestId),
+          );
+        }
+        if (widget.onStopped case final onStopped?) {
+          controller.addJavaScriptHandler(
+            handlerName: kWebEmbedStoppedHandler,
+            callback: (List<dynamic> arguments) {
+              if (mounted && requestId == _loadRequestId) {
+                onStopped(arguments.firstOrNull == true);
+              }
+            },
           );
         }
         unawaited(_handleWebViewCreated(controller, requestId));
@@ -1398,61 +1465,5 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       return launcher(normalizedUrl);
     }
     return launchExternalLink(normalizedUrl, scope: 'embeds/navigation');
-  }
-}
-
-class _EmbedDeferredCard extends StatelessWidget {
-  const _EmbedDeferredCard({
-    required this.title,
-    required this.description,
-    required this.onOpen,
-  });
-
-  final String title;
-  final String description;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-    final l10n = AppLocalizations.of(context);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.cardBackground,
-        border: Border.all(color: theme.cardBorder),
-        borderRadius: BorderRadius.circular(AppBorderRadius.md),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(Spacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: AppTypography.bodyMediumStyle.copyWith(
-                color: theme.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: Spacing.xs),
-            Text(
-              description,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
-              ),
-            ),
-            const SizedBox(height: Spacing.sm),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: onOpen,
-                child: Text(l10n?.openPreview ?? 'Open preview'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

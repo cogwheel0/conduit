@@ -14,14 +14,34 @@ final class PagesOfHeight extends InAppWebViewPlatform {
   final pages = <PageOfHeight>[];
   double nextHeight = 0;
 
+  /// Android's web view, none for a device that has no such package.
+  String? webViewVersion;
+
   @override
   PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
       TestWebViewFeatures(scriptsFirst: true);
 
   @override
+  PlatformInAppWebViewController createPlatformInAppWebViewControllerStatic() =>
+      _Package(webViewVersion);
+
+  @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) => _PageOfHeightView(params, this);
+}
+
+final class _Package extends PlatformInAppWebViewController {
+  _Package(this.version)
+    : super.implementation(
+        const PlatformInAppWebViewControllerCreationParams(id: null),
+      );
+
+  final String? version;
+
+  @override
+  Future<WebViewPackageInfo?> getCurrentWebViewPackage() async =>
+      version == null ? null : WebViewPackageInfo(versionName: version);
 }
 
 final class _PageOfHeightView extends PlatformInAppWebViewWidget {

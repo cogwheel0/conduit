@@ -17,6 +17,7 @@ import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_render_gate.dart';
 
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
@@ -769,6 +770,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                 argsText: data.argumentsText,
                 previewTitle: l10n.toolCallEmbeddedOutput,
                 previewDescription: l10n.toolCallEmbeddedOutputDescription,
+                opensItself: true,
+                onResize: ChatTimelineViewport.preserveMcpAppScrollPosition,
+                placeId: widget.mcpAppCacheId == null
+                    ? null
+                    : '${widget.mcpAppCacheId}|embed:$index',
               ),
             ),
           ],

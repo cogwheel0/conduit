@@ -140,6 +140,8 @@ import 'context_compaction_line.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart'
+    show ChatTimelineViewport;
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/question_ran_out_line.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
@@ -154,6 +156,7 @@ import 'use_https_button.dart';
 
 part 'assistant_message_attachments.dart';
 part 'assistant_message_footer_action.dart';
+
 // Handle both URL formats: /api/v1/files/{id} and /api/v1/files/{id}/content
 final _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
 
@@ -2210,7 +2213,15 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           }
           return KeyedSubtree(
             key: ValueKey('message-embed-$index-$source'),
-            child: RepaintBoundary(child: WebContentEmbed(source: source)),
+            child: RepaintBoundary(
+              child: WebContentEmbed(
+                source: source,
+                // One still being written may change its page yet.
+                opensItself: !_uiTreatsAsStreaming && _responseCompleted,
+                onResize: ChatTimelineViewport.preserveMcpAppScrollPosition,
+                placeId: '${_markdownStateScopeId()}|embed:$index',
+              ),
+            ),
           );
         })
         .whereType<Widget>()
