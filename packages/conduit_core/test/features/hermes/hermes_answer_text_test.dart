@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
@@ -14,6 +15,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show fencedCodeBlocks, fencedCodeLines;
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -231,6 +234,8 @@ void main() {
         ('words that came only with the end', 'I look.|',
             'I looked.\n\nLow at six.', 'I looked.\n\n|Low at six.'),
         ('one after the last word', 'One.|', 'One and two.', '|One and two.'),
+        ('a paragraph taken out before it', 'One.\n\nTwo.\n\nThree| here.\n\nFour.',
+            'Uno.\n\nTres!\n\nFour.', 'Uno.\n\n|Tres!\n\nFour.'),
         ('half an emoji', 'Low 🌊| six', 'Low 🌋 seven', '|Low 🌋 seven'),
         ('nothing left', 'One. |Two.', '', '|'),
       ]) {
@@ -262,51 +267,130 @@ void main() {
       }
     });
 
-    test('stands after the code block it came in', () {
-      const block = '```python\nx = 1\n';
-      for (final (name, before, after, settled, streamed) in [
-        ('closed', block, 'y = 2\n```\nDone.', true, true),
-        ('with a longer fence', '~~~~\n~~~\n', 'a\n~~~~\nDone.', true, true),
-        ('never closed', block, 'y = 2', false, null),
+    test('stands where a paragraph begins, and outside code', () {
+      const code = '```python\nx = 1\n\ny = 2\n```';
+      for (final (name, text, settled, streamed) in [
+        ('at a paragraph', 'So.^\n\nLow at six.', 'So.\n\n|Low at six.', true),
+        ('in a paragraph', 'So. ^It is.\n\nLow.', 'So. It is.\n\n|Low.', true),
+        ('in the last', 'So. ^It is.', 'So. It is.|', false),
+        ('before code', 'So:^\n\n$code', 'So:\n\n|$code', true),
+        ('in code', 'So:\n\n${code.replaceFirst('\ny', '^\ny')}\n\nLow.',
+            'So:\n\n$code\n\n|Low.', true),
+        ('in code that never ends', 'So.\n\n```\nx = ^1', 'So.\n\n|```\nx = 1', false),
+        ('in code by indentation', 'So:\n\n    x = 1^\n\n    y = 2\n\nLow.',
+            'So:\n\n    x = 1\n\n    y = 2\n\n|Low.', true),
+        ('in a list with code', '- So:\n\n  ```\n  x^\n  ```\n\nLow.',
+            '- So:\n\n  ```\n  x\n  ```\n\n|Low.', true),
       ]) {
-        final text = 'So:\n\n$before$after';
+        final written = text.replaceFirst('^', '');
         final metadata = withHermesThoughts(null, [
-          (at: text.length - after.length, text: 'Weigh it.'),
+          (at: text.indexOf('^'), text: 'Weigh it.'),
         ]);
-        // Whether it follows the block; null when it is not there yet.
-        bool? follows(bool streaming) {
-          final shown = answerWithThoughts(
-            text,
-            chatId: chat,
-            model: null,
-            metadata: metadata,
-            streaming: streaming,
-          );
-          check(because: name, shown).contains('$before${after.split('Done.').first}'.trimRight());
-          check(because: name, messageCopyText([shown]))
-              .not((it) => it.contains('Weigh'));
-          final at = shown.indexOf('<details');
-          return at < 0 ? null : at > shown.indexOf(before);
-        }
-
-        check(because: name, follows(false)).equals(settled);
-        check(because: name, follows(true)).equals(streamed);
+        String shown({required bool streaming}) => answerWithThoughts(
+          written,
+          chatId: chat,
+          model: null,
+          metadata: metadata,
+          streaming: streaming,
+        ).replaceAll(RegExp(r'\n*<details.*?</details>\n*', dotAll: true), '|');
+        String joined(String text) => text.replaceAll(RegExp(r'\n*\|\n*'), '|');
+        check(because: name, shown(streaming: false)).equals(joined(settled));
+        check(because: name, shown(streaming: true))
+            .equals(streamed ? joined(settled) : written);
       }
     });
 
-    test('is not in the words alone, however long it is', () {
+    test('is not in the words alone, which are as Hermes wrote them', () {
+      const written = 'I look it up.They leave at six.\n```dart\nmain();\n```';
       final message = _answer().copyWith(
-        content: 'I look it up.They leave at six.',
+        content: written,
         versions: const [],
         metadata: withHermesThoughts(null, [
           (at: 0, text: 'Tides. ' * 1000),
           (at: 13, text: 'It is after five.'),
+          (at: 34, text: 'In the fence.'),
         ]),
       );
       final words = withWordsAlone(message, chat).content;
-      check(words).equals('I look it up.\n\nThey leave at six.');
+      check(words).equals(written);
+      check(messageCopyText([words])).contains('```dart\nmain();\n```');
       check(notificationPreviewText(words))
-          .equals('I look it up. They leave at six.');
+          .equals('I look it up.They leave at six.');
+    });
+
+    // Odd texts, the same ones each time.
+    test('stands in no code block and changes no word, wherever it came', () {
+      final random = Random(3110);
+      const pieces = [
+        '```', '```dart', '````', '~~~', '~~~~ x', '``', '`', ' ```', '    ```',
+        'x ```', '```a`b', '- ```', '\n', '\n', '\n', '\n\n', ' ', 'Low', 'tide',
+        'at six.', '🌊', 'don’t', 'x = 1',
+      ];
+      String odd() => [
+        for (var i = random.nextInt(14); i >= 0; i--)
+          pieces[random.nextInt(pieces.length)],
+      ].join();
+      String bare(String text) => text.replaceAll(RegExp(r'\s'), '');
+      List<String> code(String text) {
+        final lines = text.split('\n');
+        return [
+          for (final it in fencedCodeBlocks(lines))
+            lines.sublist(it.first, it.last + 1).join('\n').trimRight(),
+        ];
+      }
+
+      for (var round = 0; round < 6000; round++) {
+        final text = odd();
+        final places = [
+          for (var i = random.nextInt(3); i >= 0; i--)
+            random.nextInt(text.length + 1),
+        ]..sort();
+        var message = _answer().copyWith(
+          content: text,
+          versions: const [],
+          metadata: withHermesThoughts(null, [
+            for (final at in places) (at: at, text: 'Weigh it.'),
+          ]),
+        );
+        if (round.isOdd) message = withCorrectedText(message, odd());
+        final written = message.content;
+        final because = '$round ${jsonEncode(written)} '
+            '${hermesThoughtsOf(message.metadata).map((it) => it.at)}';
+        check(because: because, withWordsAlone(message, chat).content)
+            .equals(written);
+        for (final streaming in [false, true]) {
+          final shown = answerWithThoughts(
+            written,
+            chatId: chat,
+            model: null,
+            metadata: message.metadata,
+            streaming: streaming,
+          );
+          final lines = shown.split('\n');
+          final fenced = fencedCodeLines(lines);
+          final thoughts = [
+            for (final (index, line) in lines.indexed)
+              if (line.contains('<details')) index,
+          ];
+          if (!streaming) {
+            check(because: because, thoughts).length.equals(places.length);
+          }
+          // Before each: nothing, or an empty line. After it as well.
+          check(because: because, [
+            for (final index in thoughts)
+              if (fenced[index] ||
+                  !lines[index].startsWith('<details') ||
+                  index > 0 && lines[index - 1].isNotEmpty)
+                index,
+          ]).isEmpty();
+          final without = shown.replaceAll(
+            RegExp(r'<details.*?</details>', dotAll: true),
+            '',
+          );
+          check(because: because, bare(without)).equals(bare(written));
+          check(because: because, code(without)).deepEquals(code(written));
+        }
+      }
     });
 
     test('cut short with the stream, moves with the text the run ended '

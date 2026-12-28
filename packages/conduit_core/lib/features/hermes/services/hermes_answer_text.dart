@@ -10,7 +10,7 @@ import 'package:conduit_core/services/semantic_message_builder.dart'
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show fencedCodeLines, readableHermesLines;
+    show fencedCodeBlocks, fencedCodeLines, readableHermesLines;
 
 /// Metadata key of what a Hermes agent thought on the way to its answer: a
 /// list of `{at, text}`, [at] being the place in the message's own text.
@@ -193,20 +193,26 @@ List<HermesThought> _movedThoughts(
     // What followed the last thought may not have come before the end.
     final last = before.substring(at).trim().isEmpty;
     if (!last && before.length - at <= end && fits(fromEnd)) return fromEnd;
-    final next = _nextWords.firstMatch(before.substring(at))?[1];
-    if (next != null) {
-      final found = after.indexOf(next, from);
+    final words = _nextWords.firstMatch(before.substring(at))?[1];
+    if (words != null) {
+      final found = after.indexOf(words, from);
       if (found >= 0 &&
-          after.indexOf(next, found + 1) < 0 &&
+          after.indexOf(words, found + 1) < 0 &&
           fits(found) &&
-          !_isInsideWord(after, found + next.length)) {
+          !_isInsideWord(after, found + words.length)) {
         return found;
       }
     }
+    final paragraphs = _paragraphs(before);
     final paragraph =
-        _paragraphs(before).lastIndexWhere((it) => it <= at) + (last ? 1 : 0);
+        paragraphs.lastIndexWhere((it) => it <= at) + (last ? 1 : 0);
     final places = _paragraphs(after);
-    return max(from, places[min(paragraph, places.length - 1)]);
+    // Counted from the end where all that follows it is the same.
+    final next = paragraphs.elementAtOrNull(paragraph + 1);
+    final index = next != null && before.length - next <= end
+        ? places.length - (paragraphs.length - paragraph)
+        : min(paragraph, places.length - 1);
+    return max(from, places[max(index, 0)]);
   }
 
   return [
@@ -273,7 +279,7 @@ final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
 /// What an answer by [model] in chat [chatId] says, and nothing of what was
 /// thought: for a notification, Copy, a voice. Hermes's lines for its own app's
 /// widgets are readable ([readableHermesLines]) in its session, or in an answer
-/// of its in another chat. Where [metadata] places a thought, a paragraph ends.
+/// of its in another chat.
 ///
 /// The message keeps what Hermes wrote, which is how a copy of it from the
 /// server is known again.
@@ -281,16 +287,14 @@ String answerWordsAlone(
   String text, {
   required String? chatId,
   required String? model,
-  Map<String, dynamic>? metadata,
   bool streaming = false,
-}) => _answerText(
-  text,
-  chatId,
-  model,
-  metadata,
-  streaming: streaming,
-  thinking: false,
-);
+}) => _isOfHermes(chatId, model)
+    ? readableHermesLines(text, streaming: streaming)
+    : text;
+
+bool _isOfHermes(String? chatId, String? model) =>
+    (chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false) ||
+    (model?.startsWith(kHermesModelIdPrefix) ?? false);
 
 /// The same with what Hermes thought where [metadata] places it, as any
 /// backend's thinking stands in an answer: for a page that shows both. Whoever
@@ -301,29 +305,16 @@ String answerWithThoughts(
   required String? model,
   Map<String, dynamic>? metadata,
   bool streaming = false,
-}) => _answerText(
-  text,
-  chatId,
-  model,
-  metadata,
-  streaming: streaming,
-  thinking: true,
-);
-
-String _answerText(
-  String text,
-  String? chatId,
-  String? model,
-  Map<String, dynamic>? metadata, {
-  required bool streaming,
-  required bool thinking,
 }) {
-  if (!(chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false) &&
-      !(model?.startsWith(kHermesModelIdPrefix) ?? false)) {
-    return text;
-  }
   final thoughts = hermesThoughtsOf(metadata);
-  if (thoughts.isEmpty) return readableHermesLines(text, streaming: streaming);
+  if (thoughts.isEmpty || !_isOfHermes(chatId, model)) {
+    return answerWordsAlone(
+      text,
+      chatId: chatId,
+      model: model,
+      streaming: streaming,
+    );
+  }
   final shown = StringBuffer();
   void add(String part) {
     if (part.trim().isEmpty) return;
@@ -331,20 +322,16 @@ String _answerText(
     shown.write(shown.isEmpty ? part : part.replaceFirst(_leadingLines, ''));
   }
 
+  final placeFor = _placesIn(text, streaming: streaming);
   var from = 0;
   for (final thought in thoughts) {
-    final at = _outsideCode(
-      text,
-      thought.at.clamp(from, text.length),
-      streaming: streaming,
-    );
-    // Its block is still being written: the thought follows it.
+    final at = placeFor(thought.at);
+    // Its paragraph is still being written: the thought follows it.
     if (at == null) break;
     if (at > from) {
-      add(readableHermesLines(text.substring(from, at)));
+      add(readableHermesLines(text.substring(from, at)).trimRight());
       from = at;
     }
-    if (!thinking) continue;
     add(
       renderSemanticMessageBlocks([
         SemanticDetailsBlock.reasoning(text: thought.text, done: true),
@@ -355,32 +342,28 @@ String _answerText(
   return shown.toString();
 }
 
-/// Whether [text] ends inside a code block.
-bool _endsInCode(String text) =>
-    fencedCodeLines([...text.split('\n'), '']).last;
-
-/// [at] in [text], or the end of the code block it is in: a thought put there
-/// would be code. Of a block that never ends, its start; null while it is still
-/// [streaming].
-int? _outsideCode(String text, int at, {required bool streaming}) {
-  if (!text.contains('```') && !text.contains('~~~')) return at;
-  if (!_endsInCode(text.substring(0, at))) return at;
-  for (final fence in _fence.allMatches(text)) {
-    if (fence.end > at && !_endsInCode(text.substring(0, fence.end))) {
-      return fence.end;
+/// Where in [text] a thought from any place in it stands: before the next
+/// paragraph, or at the end. So it is never in code, and splits no line. Null
+/// while [text] is still [streaming] and that place isn't there yet.
+int? Function(int at) _placesIn(String text, {required bool streaming}) {
+  final starts = [
+    for (final start in _paragraphs(text))
+      // An indented one can be code, or belong to a list with code in it.
+      if (start == 0 || !text.startsWith(_indent, start)) start,
+  ];
+  final endsInCode = fencedCodeBlocks(text.split('\n')).lastOrNull?.closed == false;
+  return (at) {
+    for (final start in starts) {
+      if (start >= at) return start;
     }
-  }
-  if (streaming) return null;
-  return _fence
-      .allMatches(text)
-      .map((fence) => fence.start)
-      .lastWhere(
-        (start) => start <= at && !_endsInCode(text.substring(0, start)),
-      );
+    final isLast = at >= text.length || text.substring(at).trim().isEmpty;
+    if (streaming && (endsInCode || !isLast)) return null;
+    // After a block that never ends a thought would be code.
+    return endsInCode ? starts.last : text.length;
+  };
 }
 
-/// A line that can begin or end a code block.
-final RegExp _fence = RegExp(r'^ {0,3}(?:```|~~~).*$', multiLine: true);
+final RegExp _indent = RegExp(r'[ \t]');
 
 final RegExp _leadingLines = RegExp(r'^\s*\n');
 
@@ -399,13 +382,12 @@ ChatMessage _withAnswerText(
   required bool thinking,
 }) {
   if (message.role != 'assistant') return message;
-  final text = _answerText(
+  final text = answerWithThoughts(
     message.content,
-    chatId,
-    message.model,
-    message.metadata,
+    chatId: chatId,
+    model: message.model,
+    metadata: thinking ? message.metadata : null,
     streaming: message.isStreaming,
-    thinking: thinking,
   );
   var changed = text != message.content;
   final versions = [

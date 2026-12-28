@@ -83,7 +83,8 @@ final class _Gateway {
   WebSocketChannel connect() {
     final socket = _Socket({
       'session_authority': authority,
-      if (epoch != null) 'replay_epoch': epoch,
+      // A session authority says it of each session.
+      if (epoch != null && !authority) 'replay_epoch': epoch,
     });
     when(() => socket.sink.add(any())).thenAnswer((invocation) {
       final frame = Map<String, dynamic>.from(
@@ -132,6 +133,7 @@ final class _Gateway {
             'revision': 5,
             'execution_generation': 2,
             'subscription_id': 'sub-1',
+            'replay_epoch': ?epoch,
           },
         },
         'prompt.submit' =>
@@ -467,22 +469,76 @@ void main() {
         display = 'hide';
         silent = 'config.set';
         check(say()).deepEquals(['ask', 'off', '!']);
-        check(say()).deepEquals(['off']);
+        check(say()).deepEquals(['ask']);
         // Not twice while one is still out.
         check(say()).deepEquals([]);
         async.elapse(const Duration(seconds: 5));
+        // Turned on again since: what was told before is not said again.
+        display = 'show';
         silent = '';
-        check(say().first).equals('off');
+        final before = asked(gateway).length;
         check(say()).deepEquals(['ask']);
-        check(asked(gateway).last['value']).equals('off');
+        check([for (final it in asked(gateway).skip(before)) it['value']])
+            .deepEquals(['on']);
+        check(say()).deepEquals(['ask']);
+        check(asked(gateway)).length.equals(before + 1);
         // Nor is a question without an answer the last one.
         silent = 'config.get';
         check(say()).deepEquals(['ask', '!']);
-        display = 'show';
+        display = 'hide';
         silent = '';
-        check(say().first).equals('ask');
-        check(asked(gateway).last['value']).equals('on');
         check(say()).deepEquals(['ask']);
+        check(asked(gateway).last['value']).equals('off');
+        check(say()).deepEquals(['ask']);
+      });
+    });
+
+    test('is asked for again of a gateway that started again', () async {
+      final gateway = _Gateway(authority: true, epoch: 'p1');
+      final service = _service(gateway);
+      Future<List<Object?>> say() async {
+        final before = asked(gateway).length;
+        gateway.handler = (method, _) => method == 'config.get'
+            ? {'value': 'medium', 'display': 'show'}
+            : null;
+        await turn(service, gateway);
+        return [for (final it in asked(gateway).skip(before)) it['value']];
+      }
+
+      check(await say()).deepEquals(['on']);
+      await gateway.drop();
+      check(because: 'the same process', await say()).deepEquals([]);
+      gateway.epoch = 'p2';
+      await gateway.drop();
+      check(await say()).deepEquals(['on']);
+    });
+
+    test('is one question for messages sent at once, and all wait for it', () {
+      fakeAsync((async) {
+        final gateway = _Gateway(authority: true);
+        final service = _service(gateway);
+        Iterable<Object> asks() => gateway
+            .calls('config.get')
+            .where((params) => params.containsKey('session_id'));
+        gateway.handler = (method, params) =>
+            method == 'config.get' && params.containsKey('session_id')
+            ? _Gateway.silent
+            : null;
+        for (var i = 0; i < 2; i++) {
+          service
+              .streamDesktopResponse(
+                HermesChatInput.text('Tide tables for Saturday?'),
+                sessionId: 'stored-1',
+                options: const HermesDesktopSessionOptions(),
+              )
+              .ignore();
+        }
+        async.elapse(const Duration(seconds: 4));
+        check(asks()).length.equals(1);
+        check(gateway.calls('prompt.submit')).isEmpty();
+        async.elapse(const Duration(seconds: 2));
+        check(asks()).length.equals(1);
+        check(gateway.calls('prompt.submit')).isNotEmpty();
       });
     });
 

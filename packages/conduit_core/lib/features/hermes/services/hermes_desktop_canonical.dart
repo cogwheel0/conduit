@@ -9,6 +9,9 @@ final class _HermesCanonicalSession {
   int? generation;
   String? subscriptionId;
   int? subscriptionSocket;
+
+  /// The gateway process that this session's numbers are of.
+  String? epoch;
 }
 
 /// The most sessions whose fences are kept; the least recently used go.
@@ -216,6 +219,9 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       _canonicalSession(sessionId)
         ..subscriptionId = subscription
         ..subscriptionSocket = _rpc.socketGeneration;
+    }
+    if (validateHermesOpaqueIdentifier(snapshot['replay_epoch']) case final epoch?) {
+      _canonicalSession(sessionId).epoch = epoch;
     }
     _rpc.replayCanonicalPrompts(
       sessionId,
@@ -692,19 +698,30 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   Future<void> _followThinkingSetting(HermesSessionBinding binding) async {
     if (!_canonical) return;
     final waits = _thinking.unansweredOn != _rpc.socketGeneration;
-    final asked = _askForThinking(binding, again: !waits);
+    final asked = _askForThinking(binding);
     if (waits) return asked;
     unawaited(asked);
   }
 
-  Future<void> _askForThinking(
-    HermesSessionBinding binding, {
-    required bool again,
-  }) async {
-    final connection = _rpc.socketGeneration;
+  /// Asks what the setting is now, and tells the session where that isn't what it
+  /// confirmed last. What it was told before and left unanswered is not repeated:
+  /// the setting can have changed since.
+  ///
+  /// Messages sent at once share one question.
+  Future<void> _askForThinking(HermesSessionBinding binding) {
     // A gateway that started again knows nothing of it.
-    final key = '${_rpc.readyPayload['replay_epoch']} ${binding.runtimeId}';
-    if (!_thinking.asking.add(key)) return;
+    final epoch = _canonicalSessions[binding.runtimeId]?.epoch;
+    final key = '$epoch ${binding.runtimeId}';
+    return _thinking.asking[key] ??= _askThinkingOf(binding, key).whenComplete(
+      // Not returned: it is this very future, which would wait for itself.
+      () {
+        _thinking.asking.remove(key);
+      },
+    );
+  }
+
+  Future<void> _askThinkingOf(HermesSessionBinding binding, String key) async {
+    final connection = _rpc.socketGeneration;
     final session = {
       'session_id': binding.runtimeId,
       ..._sessionScope(binding.storedId),
@@ -713,7 +730,6 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
     Future<void> tell(bool shown) async {
       // Until it is confirmed, the session can be at either.
       _thinking.told.remove(key);
-      _thinking.unconfirmed[key] = shown;
       await _rpc.request<Object?>(
         'config.set',
         params: {
@@ -723,15 +739,10 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         },
         timeout: timeout,
       );
-      _thinking.unconfirmed.remove(key);
       _thinking.told[key] = shown;
     }
 
     try {
-      // Goes out before the message it is asked beside.
-      if (_thinking.unconfirmed[key] case final shown? when again) {
-        await tell(shown);
-      }
       final display = _object(
         await _rpc.request<Object?>(
           'config.get',
@@ -757,8 +768,6 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         scope: 'hermes/desktop/ws',
         data: {'errorType': error.runtimeType.toString()},
       );
-    } finally {
-      _thinking.asking.remove(key);
     }
   }
 }
@@ -769,11 +778,8 @@ final class _HermesThinkingRequests {
   /// process and runtime session.
   final Map<String, bool> told = {};
 
-  /// What a session was told and did not confirm.
-  final Map<String, bool> unconfirmed = {};
-
-  /// The sessions being asked.
-  final Set<String> asking = {};
+  /// The sessions being asked, each until its answer.
+  final Map<String, Future<void>> asking = {};
 
   /// The connection that left such a request unanswered last.
   int? unansweredOn;
