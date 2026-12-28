@@ -365,7 +365,7 @@ jobs:
                   os.utime(os.path.join(root, name), (946684800, 946684800))
           '
           if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
-            cargo clean -p gpui-pre
+            cargo clean -p gpui-pre -p accesskit_macos
           fi
       - run: cargo fmt --all --check
       # With the test harness on Linux only: elsewhere the tests below compile
@@ -481,7 +481,7 @@ jobs:
                   os.utime(os.path.join(root, name), (946684800, 946684800))
           '
           if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
-            cargo clean -p gpui-pre
+            cargo clean -p gpui-pre -p accesskit_macos
           fi
       # The release scripts' safeguards, against synthetic feeds and stubs:
       # independent of Cargo, so run it beside clippy and tests. A pull
