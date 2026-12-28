@@ -431,8 +431,10 @@ void main() {
     expect(columns, hasLength(2));
     // As it began to wait, each column ended queued, or a window that was
     // told of it would show it streaming. Told after it counts as queued.
-    await until(() => waiting.length >= columns.length);
-    expect(waiting, unorderedEquals(columns));
+    // Its request can wait before the turn starts: no window is told then.
+    final told = started.any((s) => s.messageId == main);
+    if (told) await until(() => waiting.length >= columns.length);
+    expect(waiting, told ? unorderedEquals(columns) : isEmpty);
     started.clear();
     ended.clear();
 
