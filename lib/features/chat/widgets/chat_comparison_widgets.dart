@@ -24,6 +24,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/horizontal_overflow_fade.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'model_selector_sheet.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// The label a slot's tab carries. Slots that ran the same model are told
 /// apart by their position, so two runs of one model never read as one.
@@ -630,6 +631,7 @@ class _ComparisonSetupSheetState extends State<ComparisonSetupSheet> {
     final l10n = AppLocalizations.of(context)!;
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (_) => ModelSelectorSheet(
         models: widget.models,

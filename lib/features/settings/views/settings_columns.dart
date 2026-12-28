@@ -11,6 +11,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../calendar/views/calendar_page.dart';
 import '../settings_pages.dart';
 import 'settings_page_view.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// The window width from which the Flutter Settings pages show the root
 /// list beside the page it opened: Material's expanded window class. A
@@ -285,6 +286,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
   @override
   void initState() {
     super.initState();
+    NavigationService.innerNavigators.add(_pane);
     final ids = widget.initialPageIds;
     if (ids.isNotEmpty) {
       _selected = ids.first;
@@ -307,6 +309,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
 
   @override
   void dispose() {
+    NavigationService.innerNavigators.remove(_pane);
     for (final entry in _entries) {
       entry.close();
     }

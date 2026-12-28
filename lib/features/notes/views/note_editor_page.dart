@@ -453,12 +453,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               );
             });
           },
-      onFailure: () => _showError(AppLocalizations.of(context)!.errorMessage),
+      onFailure: () => _showError(
+        AppLocalizations.of(context)!.errorMessage,
+        whileMeant: () => _isOpenHere,
+      ),
       onLeft: _showCopyLeft,
       onGone: () => AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.noteRecovered,
         type: AdaptiveSnackBarType.info,
+        whileMeant: () => _isOpenHere,
       ),
       textUnsaved: () => _contentMarkdown != _persistence.savedMarkdown,
       onNothingLeft: () => setState(() {
@@ -560,6 +564,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _scrollController.dispose();
     super.dispose();
   }
+
+  /// Whether the page is there, and under the account it was opened for.
+  bool get _isOpenHere => mounted && _isOpenSessionCurrent;
 
   bool get _isOpenSessionCurrent => isCurrentNoteEditorSession(
     ref,
@@ -1101,7 +1108,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
         setState(() {});
-        _showError(AppLocalizations.of(context)!.noteSaveFailed);
+        _showError(
+          AppLocalizations.of(context)!.noteSaveFailed,
+          whileMeant: () => _isOpenHere && _persistence.dirty,
+        );
       }
     }
   }
@@ -1109,12 +1119,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   void _logFailure(String event, Object error, StackTrace stackTrace) =>
       logErrorKind(event, error, stackTrace, scope: 'notes/editor');
 
-  void _showError(String message) {
+  void _showError(String message, {bool Function()? whileMeant}) {
     if (!mounted) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.error,
+      whileMeant: whileMeant,
     );
   }
 

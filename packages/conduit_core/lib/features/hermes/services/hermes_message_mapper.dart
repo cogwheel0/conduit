@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesRunNoticeAction;
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
 import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 const int kHermesMaxHistoryMessageTextCharacters = 512 * 1024;
@@ -429,11 +430,19 @@ void _completePersistedHermesTool(
   final inlineDiff = rawDiff is String
       ? sanitizeHermesInlineDiff(rawDiff, sensitiveValues: sensitiveValues)
       : null;
+  final result =
+      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'];
+  final tool = (statuses[pending.statusIndex].action ?? '').replaceFirst(
+    'hermes_tool_',
+    '',
+  );
+  final failed =
+      item['error'] != null || storedHermesToolFailed(tool, result);
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
     ?hermesStoredToolResultItem(
-      item['error'] != null ? HermesToolDetail.error : HermesToolDetail.result,
-      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
+      failed ? HermesToolDetail.error : HermesToolDetail.result,
+      result,
       sensitiveValues: sensitiveValues,
     ),
     if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),

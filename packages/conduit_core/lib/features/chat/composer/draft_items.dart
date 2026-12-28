@@ -8,6 +8,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
@@ -65,6 +67,11 @@ final class _Draft {
 
   /// Its chat was deleted: nothing of it is stored or shown any more.
   bool gone = false;
+}
+
+/// What a draft holds could not be read: nothing is put to it.
+final class _DraftUnread implements Exception {
+  const _DraftUnread();
 }
 
 /// The reading of a draft's items, until they are in the boxes.
@@ -254,6 +261,85 @@ class DraftItems implements DraftBoxesWatcher {
     (draft) => _heldBy(draft).files.any((file) => file.file.path == filePath),
   );
 
+  /// Has the draft of the stored chat [scopedId], which lies at [context], here
+  /// for [append], though no box has shown it since its account is in use.
+  void readFor(String scopedId, ComposerDraftContext context) {
+    final box = _draftOf(scopedId);
+    final store = context.store;
+    if (store == null ||
+        _drafts.containsKey(box) ||
+        _reading.containsKey(box)) {
+      return;
+    }
+    final reading = _reading[box] = _Reading(context);
+    final uploads = _ref.read(attachmentUploadQueueProvider);
+    _whileOpen(store, () => _read(box, context, reading, uploads));
+  }
+
+  /// Puts messages that were not sent into the draft of their chat [scopedId],
+  /// behind its words: their [texts], and beside them their [files] as they are,
+  /// uploads and all, and [beside]. All of it is stored when this is done, or
+  /// nothing, which it then throws: a [StateError] where the chat has no draft.
+  /// The answer are the files that can't be stored.
+  Future<List<FileUploadState>> append(
+    String scopedId, {
+    required List<String> texts,
+    required List<FileUploadState> files,
+    required List<ChatContextAttachment> beside,
+  }) async {
+    final box = _draftOf(scopedId);
+    final context = (_drafts[box]?.context ?? _reading[box]?.context);
+    final store = context?.store;
+    if (context == null || store == null) {
+      throw StateError('The chat has no draft here.');
+    }
+    final boxes = _ref.read(messageBoxesProvider);
+    final more = (files: files, beside: beside);
+    _onTheWay.add(more);
+    final lost = <FileUploadState>[];
+    final before = _work;
+    final write = store.whileOpen(() async {
+      await before;
+      final draft = _drafts[box];
+      if (draft == null) throw const _DraftUnread();
+      final held = _heldBy(box);
+      final both = (
+        files: [...held.files, ...files],
+        beside: [
+          ...held.beside,
+          for (final item in beside)
+            if (held.beside.every((there) => there.id != item.id)) item,
+        ],
+      );
+      final items = await _payloads(draft, both);
+      final (:scope, :chatId, store: _, owner: _, temporary: _) = draft.context;
+      late void Function() inBoxes;
+      await store.putWithWords(scope, chatId, items, (row) {
+        final draft = boxes.withMessages(store, chatId, row, texts);
+        inBoxes = draft.stored;
+        return draft.row;
+      }, stored: () => inBoxes());
+      _wrote(draft, items);
+      lost.addAll([
+        for (final file in files)
+          if (!draft.files.containsKey(file.storedId)) file,
+      ]);
+      _boxes
+        ..restore<FileUploadState>(box, files)
+        ..restore<ChatContextAttachment>(
+          box,
+          both.beside.sublist(held.beside.length),
+        );
+    });
+    _work = write.then<void>((_) {}, onError: (Object _) {});
+    try {
+      await write;
+    } finally {
+      _onTheWay.remove(more);
+    }
+    return lost;
+  }
+
   _Held _heldBy(BoxDraft draft) => (
     files: [...?_boxes.drafts<FileUploadState>()[draft]],
     beside: [...?_boxes.drafts<ChatContextAttachment>()[draft]],
@@ -389,6 +475,10 @@ class DraftItems implements DraftBoxesWatcher {
   Future<void> _put(_Draft draft, List<String> items) async {
     final (:store, :scope, :chatId, owner: _, temporary: _) = draft.context;
     await store!.putItems(scope, chatId, items);
+    _wrote(draft, items);
+  }
+
+  static void _wrote(_Draft draft, List<String> items) {
     draft.stored = items;
     draft.files
       ..clear()

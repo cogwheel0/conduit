@@ -40,3 +40,7 @@ todo = "deny"
 # carries the fix.
 [patch.crates-io]
 gpui-pre = { path = "vendor/gpui-pre" }
+# A window that goes while AppKit observes its content view, as it does for the
+# Touch Bar, no longer ends the app (vendor/accesskit_macos/PATCHES.md). Drop
+# this when GPUI takes accesskit_macos 0.27.2 or later.
+accesskit_macos = { path = "vendor/accesskit_macos" }

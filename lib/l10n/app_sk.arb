@@ -114,6 +114,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Niečo je ešte otvorené. Najprv to zatvorte.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Hľadať modely...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -5836,6 +5840,12 @@
   "markdownShowMoreLines": "{count, plural, one{Zobraziť 1 ďalší riadok} few{Zobraziť ďalšie {count} riadky} other{Zobraziť ďalších {count} riadkov}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Zobraziť menej",
+  "voiceHoldToTalkDescription": "Pri hovorení držte tlačidlo mikrofónu. Hovory typu Štandardné sa začínajú stlmené. Krátke ťuknutie mikrofón naďalej zapína a vypína.",
+  "voiceCallHoldRelease": "Uvoľnením odošlete",
+  "voiceHoldRelease": "Uvoľnením dokončíte",
+  "voiceHoldBeside": "Uvoľnením zahodíte",
+  "voiceCallNoticeNothingHeard": "Neboli počuť žiadne slová, takže sa nič neodoslalo.",
+  "voiceCallNoticeHoldTooLong": "Dlhšie držať nemožno.",
   "voiceBargeIn": "Skákať do reči",
   "voiceBargeInDescription": "Počúva aj počas toho, ako asistent hovorí, takže ho môžete prerušiť.",
   "voiceBargeInDeviceOnlyDescription": "Vyžaduje rozpoznávanie reči v zariadení.",
@@ -6158,6 +6168,7 @@
   "resourceSharingLoadFailed": "Nepodarilo sa načítať, kto má prístup.",
   "resourceSharingSaveFailed": "Prístup sa nepodarilo uložiť. Skúste to znova.",
   "resourceSharingNotConfirmed": "Server zmenu nepotvrdil, takže nie je známe, či sa uložila. Skôr než to skúsite znova, skontrolujte, kto má prístup.",
+  "resourceSharingSessionChangedUnconfirmed": "Prihlásený účet sa zmenil a nie je známe, či sa vaša zmena uložila. Zatvorte toto okno a otvorte ho znova.",
   "resourceAudiencePrivateHint": "Otvoriť ju môžu len ľudia a skupiny uvedené nižšie.",
   "resourceAudienceOpenHint": "Zobraziť ju môže ktokoľvek s odkazom.",
   "channelMembersSearchHint": "Hľadať členov",
@@ -6839,6 +6850,10 @@
   "accountsReplyInProgressTitle": "Odpoveď sa ešte generuje",
   "accountsSwitchStopsReply": "Prepnutie účtu ju zastaví.",
   "accountsSignOutStopsReply": "Odhlásenie ju zastaví.",
+  "accountsSwitchKeepsQueued": "Správy vo fronte nájdete po návrate v poli na správu príslušných chatov.",
+  "accountsSwitchLosesQueued": "Správy vo fronte v dočasnom chate sa stratia.",
+  "accountsQueuedLostTitle": "Správy vo fronte sa stratia",
+  "accountsSignOutLosesQueued": "Správy vo fronte sa stratia.",
   "accountsSwitchAnyway": "Napriek tomu prepnúť",
   "accountsAddressChangeStopsReply": "Zmena používanej adresy ju zastaví.",
   "libreChatConnectionChangeStopsReply": "Zmena spôsobu, akým sa Conduit pripája k tomuto serveru, ju zastaví.",

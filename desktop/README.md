@@ -190,6 +190,8 @@ fires; AccessKit's debug tree carries each node's bounds; a newly focused
 element scrolls into view; an element can be an AccessKit live region),
 used through `[patch.crates-io]`.
 `vendor/gpui-pre/PATCHES.md` describes each and how to update it.
+`vendor/accesskit_macos` is accesskit_macos 0.26.3 with one fix of a later
+release: its `PATCHES.md` says which, and when it can go.
 
 ## Checks
 

@@ -360,7 +360,16 @@ fn a_servers_model_named_like_hermes_has_the_accounts_rights(cx: &mut TestAppCon
         });
         right(true, &stores, vcx);
         new_chat(false, &stores, vcx);
-        assert_eq!(shows(&pane, vcx), (false, agent), "{id}");
+        assert_eq!(shows(&pane, vcx), (false, false), "{id}");
+        // Hermes keeps every chat: its switch is there only to be turned off.
+        right(false, &stores, vcx);
+        assert_eq!(shows(&pane, vcx), (false, !agent), "{id}");
+        new_chat(true, &stores, vcx);
+        assert_eq!(shows(&pane, vcx), (true, true), "{id}");
+        // Nor does its empty page say that the chat is not saved.
+        assert_eq!(pane.read_with(vcx, |p, cx| p.kept_elsewhere(cx)), agent);
+        toggle(&pane, vcx);
+        assert_eq!(shows(&pane, vcx), (false, !agent), "{id}");
         // Where the server keeps no other chats, its model has no other.
         stores.session.update(vcx, |s, cx| {
             s.system_capabilities = Some(conduit_protocol::Capabilities {

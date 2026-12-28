@@ -74,6 +74,9 @@ final class FakeHermesServer {
   /// Run (once) when the sessions are listed, before they are.
   void Function()? onSessionList;
 
+  /// Told of each session marked read or unread.
+  void Function(String id, bool unread)? onReadState;
+
   /// Whether `/v1/capabilities` says a run takes an approval's answer.
   bool runApprovalResponse = true;
   /// Every request's headers (names in lower case), oldest first.
@@ -396,6 +399,7 @@ final class FakeHermesServer {
         if (changes['unread'] case final bool unread) {
           final active = (session['last_active'] as num?) ?? 0;
           session['last_read_at'] = unread ? 0.0 : max(_now(), active.toDouble());
+          onReadState?.call(id, unread);
         }
         return json(<String, dynamic>{
           'object': 'hermes.session',

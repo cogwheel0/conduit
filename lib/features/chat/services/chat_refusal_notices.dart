@@ -77,6 +77,7 @@ class ChatRefusalNotices {
       {for (final (_, title) in said) title}.length > 1
           ? l10n.chatChangesRefused
           : _sentence(l10n, _oneOf(refusals), said.first.$2),
+      whileMeant: () => _owner() == owner,
     );
   }
 

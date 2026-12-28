@@ -473,6 +473,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

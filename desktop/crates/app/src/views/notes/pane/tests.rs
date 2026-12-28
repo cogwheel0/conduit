@@ -133,6 +133,26 @@ pub(crate) mod bench {
     }
 }
 
+/// A click into the title leaves the caret there; one beside the text goes on
+/// into the text.
+#[gpui_kit::test]
+fn a_click_into_the_title_stays_there(cx: &mut gpui_kit::TestAppContext) {
+    let (_daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    vcx.run_until_parked();
+    let title = vcx.debug_bounds("note-title").expect("the title is drawn");
+    let click = |at, vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.simulate_click(at, gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.title.read(cx).focus_handle(cx).is_focused(window)
+        })
+    };
+    assert!(click(title.center(), vcx), "the text took the caret");
+    let above = gpui_kit::point(title.left() + px(8.), title.top() - px(8.));
+    assert!(!click(above, vcx));
+}
+
 /// The title wraps over several lines, but Return still goes on into the
 /// note's text, and a line break never stays in the title (typed with
 /// Shift or pasted).
