@@ -6698,6 +6698,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",
   "libreChatChooserSubtitle": "LibreChat サーバーにサインインして、チャットやエージェントなどを同期します。",
+  "libreChatAccountUnread": "このアカウントを読み込めません",
   "libreChatAddAccount": "LibreChat アカウントを追加",
   "libreChatFileSearch": "ファイル検索",
   "libreChatFileSearchDescription": "アップロードしたファイルから答えを探します。",

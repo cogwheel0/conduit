@@ -11046,6 +11046,10 @@
   "@libreChatChooserSubtitle": {
     "description": "Subtitle of the LibreChat option on the first-run backend chooser."
   },
+  "libreChatAccountUnread": "This account can't be read",
+  "@libreChatAccountUnread": {
+    "description": "Title of a row in Accounts for a saved LibreChat account whose stored entry cannot be read. Its server's host may stand under it, and Remove follows."
+  },
   "libreChatAddAccount": "Add LibreChat Account",
   "@libreChatAddAccount": {
     "description": "Row that adds a LibreChat account on the Accounts page."

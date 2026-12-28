@@ -2877,9 +2877,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             return
         }
 
+        let actionId = (item.actionId?.isEmpty == false ? item.actionId : nil) ?? item.id
+        let actionValue = item.actionValue ?? item.value ?? true
         if item.dismissOnSelect {
-            let actionId = (item.actionId?.isEmpty == false ? item.actionId : nil) ?? item.id
-            let actionValue = item.actionValue ?? item.value ?? true
             if nativeSheetSelectionWaitsForDismiss(actionId: actionId) {
                 dismissActive { [weak self] in
                     self?.sendControlChanged(id: actionId, value: actionValue)
@@ -2936,7 +2936,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             return
         }
 
-        sendControlChanged(id: item.id, value: item.value ?? true)
+        sendControlChanged(id: actionId, value: actionValue)
     }
 
     /// Asks [message] before the row acts, the row's title being the answer

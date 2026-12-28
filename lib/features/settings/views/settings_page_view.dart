@@ -631,11 +631,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       if (!confirmed || !mounted) return;
     }
 
+    final actionId = item.actionId?.isNotEmpty == true
+        ? item.actionId!
+        : item.id;
+    final actionValue = item.actionValue ?? item.value ?? true;
     if (item.dismissOnSelect) {
-      final actionId = item.actionId?.isNotEmpty == true
-          ? item.actionId!
-          : item.id;
-      _send(actionId, item.actionValue ?? item.value ?? true);
+      _send(actionId, actionValue);
       return;
     }
 
@@ -689,7 +690,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       return;
     }
 
-    _send(item.id, item.value ?? true);
+    _send(actionId, actionValue);
   }
 
   Widget? _barAction(BuildContext context) {

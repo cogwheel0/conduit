@@ -117,13 +117,12 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }
 
   Future<LibreChatRegistry> _update(
-    LibreChatRegistry? Function(LibreChatRegistry current) change, {
-    Object? Function(Object? stored)? keepUnread,
-  }) async {
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
+  ) async {
     if (_appDataClearBlocked) {
       throw StateError('LibreChat accounts are being cleared.');
     }
-    final next = await _store.update(change, keepUnread: keepUnread);
+    final next = await _store.update(change);
     if (!_appDataClearBlocked) state = AsyncData(next);
     return next;
   }
@@ -166,8 +165,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
   /// [mayWrite], asked just before this writes and given the accounts it
-  /// changes, says no: then nothing is written. An account that could not be
-  /// read stays stored as it is, and follows when it is on that server.
+  /// changes, says no: then nothing is written.
   Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
@@ -176,15 +174,6 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
     (current) => (mayWrite?.call(current) ?? true)
         ? current.withRouting(baseUrl, routing)
         : null,
-    keepUnread: (stored) => switch (stored) {
-      {'server': final Map<Object?, Object?> server}
-          when server['baseUrl'] == baseUrl =>
-        {
-          ...stored,
-          'server': {...server, 'tailscaleRouting': routing.storageValue},
-        },
-      _ => stored,
-    },
   );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
@@ -203,6 +192,11 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   Future<void> remove(String accountId) =>
       _update((current) => current.remove(accountId));
+
+  /// Forgets the entry [unreadId] that could not be read
+  /// ([LibreChatUnreadAccount.id]).
+  Future<void> removeUnread(String unreadId) =>
+      _update((current) => current.removeUnread(unreadId));
 
   /// Forgets every LibreChat account and session.
   Future<void> clear() async {
@@ -658,6 +652,22 @@ final class LibreChatAccounts {
     });
   }
 
+  /// Removes the saved entry [unreadId] that could not be read, and what this
+  /// device keeps for the account it was. Its server is not told: the entry
+  /// does not say how to reach it. The entry goes first, so its server is no
+  /// longer held whatever follows.
+  Future<void> removeUnread(String unreadId) async {
+    final registry = await _ref.read(libreChatRegistryProvider.future);
+    final entry = registry.unread
+        .where((entry) => entry.id == unreadId)
+        .firstOrNull;
+    if (entry == null) return;
+    await _ref.read(libreChatRegistryProvider.notifier).removeUnread(unreadId);
+    final accountId = entry.accountId;
+    if (accountId == null || registry.byId(accountId) != null) return;
+    await signOut(accountId);
+  }
+
   /// Has [account]'s server end [session], without waiting for it.
   void _endOnServer(LibreChatAccount account, LibreChatSession session) {
     final auth = LibreChatAuthService(
@@ -686,8 +696,14 @@ final class LibreChatAccounts {
       final kept = {
         for (final account in registry.accounts)
           libreChatDatabaseFileName(account.id),
+        for (final entry in registry.unread)
+          if (entry.accountId case final id?) libreChatDatabaseFileName(id),
       };
-      leftover = (await manager.serverDatabaseFileNames()).difference(kept);
+      // One that names no id leaves unknown which database is its own: then
+      // only the one asked about goes.
+      if (registry.unread.every((entry) => entry.accountId != null)) {
+        leftover = (await manager.serverDatabaseFileNames()).difference(kept);
+      }
     } catch (_) {}
     if (leftover != null && leftover.isEmpty) return;
     try {

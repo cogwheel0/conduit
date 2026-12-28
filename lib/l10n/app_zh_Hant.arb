@@ -4858,6 +4858,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "測試版",
   "libreChatChooserSubtitle": "登入你的 LibreChat 伺服器，同步聊天、代理程式等。",
+  "libreChatAccountUnread": "無法讀取此帳戶",
   "libreChatAddAccount": "新增 LibreChat 帳號",
   "libreChatFileSearch": "檔案搜尋",
   "libreChatFileSearchDescription": "在已上傳的檔案中尋找答案。",

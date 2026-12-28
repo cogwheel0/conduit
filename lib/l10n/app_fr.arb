@@ -4858,6 +4858,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bêta",
   "libreChatChooserSubtitle": "Connectez-vous à votre serveur LibreChat pour des discussions synchronisées, des agents et plus encore.",
+  "libreChatAccountUnread": "Ce compte ne peut pas être lu",
   "libreChatAddAccount": "Ajouter un compte LibreChat",
   "libreChatFileSearch": "Recherche de fichiers",
   "libreChatFileSearchDescription": "Cherche des réponses dans les fichiers importés.",

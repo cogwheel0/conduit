@@ -9,7 +9,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show libreChatRepliesRunProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart'
-    show LibreChatAccount, LibreChatRegistry;
+    show LibreChatAccount, LibreChatRegistry, LibreChatUnreadAccount;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -108,6 +108,30 @@ void main() {
       expect(bench.preferred(), PreferredBackend.libreChat);
     },
   );
+
+  test('an account that cannot be read is listed by its host, and removed by '
+      'its id', () async {
+    final avery = await bench.saveLibreChatAccount();
+    await bench.container.read(libreChatRegistryStoreProvider).update(
+      (current) => LibreChatRegistry(
+        accounts: current.accounts,
+        unread: [
+          LibreChatUnreadAccount(const {
+            'server': {'baseUrl': 'https://tide.example.com'},
+          }),
+        ],
+      ),
+    );
+    bench.container.invalidate(libreChatRegistryProvider);
+    final unread = (await bench.accounts.list()).unreadLibreChatAccounts.single;
+    expect(unread.host, 'tide.example.com');
+
+    final done = await bench.accounts.remove(AccountRef(accountId: unread.id));
+
+    expect(done.outcome, AccountChangeOutcome.done);
+    expect(done.accounts.unreadLibreChatAccounts, isEmpty);
+    expect(done.accounts.libreChatAccounts.single.id, avery);
+  });
 
   test('a password held back from an http address says where it can be used, '
       'in the language of the app', () async {

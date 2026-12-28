@@ -42,6 +42,7 @@ import 'account_display.dart';
 import 'native_librechat_server_pages.dart';
 export 'native_memory_sheets.dart';
 import 'native_push_sheets.dart';
+import 'native_unread_account_section.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
 
@@ -543,6 +544,7 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
   bool applePcc = false,
   bool libreChatEnabled = false,
   List<LibreChatAccount> libreChatAccounts = const [],
+  List<LibreChatUnreadAccount> libreChatUnread = const [],
   String? libreChatInChargeId,
   bool libreChatInChargeSignedIn = true,
   Set<String> pushAttention = const {},
@@ -671,6 +673,8 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               ),
           ],
         ),
+      for (final entry in libreChatUnread)
+        unreadLibreChatAccountSection(l10n, entry),
       NativeSheetSectionConfig(
         items: [
           // Hermes Agent's own page of Settings.
