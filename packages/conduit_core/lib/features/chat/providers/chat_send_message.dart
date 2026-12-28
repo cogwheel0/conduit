@@ -870,8 +870,11 @@ Future<void> _sendMessageInternal(
             kDirectMaxDecodedImageBytes,
             sourceAuthSnapshot: directSourceAuthSnapshot,
             cancelToken: preflightCancelToken,
-            requireSourceContext: () =>
-                _requireDirectOwnerSourceAuthSession(ref, runOwner),
+            requireSourceContext: () => _requireDirectOwnerSourceAuthSession(
+              ref,
+              runOwner,
+              name: name,
+            ),
             name: name,
           ),
         );
