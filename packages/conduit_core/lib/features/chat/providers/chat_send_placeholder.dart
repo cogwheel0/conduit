@@ -126,11 +126,12 @@ ChatSendPlaceholderHandle chatSendPlaceholderHandleForTest({
   required String assistantMessageId,
   String? userMessageId,
   required Conversation? owner,
+  bool storing = false,
 }) => ChatSendPlaceholderHandle._(
   userMessageId: userMessageId,
   assistantMessageId: assistantMessageId,
   mutationOwner: captureChatMutationOwner(ref, owner),
-);
+).._storing = storing;
 
 /// Proof that one durable send is committed: its user and assistant rows and
 /// its requestCompletion outbox operation were written in one transaction.
@@ -321,9 +322,9 @@ AttachmentRoute attachmentRouteForChat(
 /// then leaves nothing in the chat; a failure after it is the answer's.
 ///
 /// [onTurnStarted] runs once a Hermes or Direct turn is in the chat and
-/// handed to its run. The send itself returns only when that run ends,
-/// which an approval or a question can hold open for as long as the user
-/// takes.
+/// handed to its run, or a Direct one failed or was stopped with its message
+/// stored. The send itself returns only when that run ends, which an approval
+/// or a question can hold open for as long as the user takes.
 ///
 /// [contextAttachments] replaces the composer's context attachments for this
 /// send and leaves the composer's own untouched.
@@ -485,7 +486,7 @@ Future<void> durableSend(
   // explicit override can differ from it: it decides only whether the draft
   // still on screen is this one.
   final draftFolderId = activeAtSendStart == null
-      ? ref.read(pendingFolderIdProvider) as String?
+      ? ref.read(newChatDraftFolderProvider) as String?
       : null;
   final storageFolderId = pendingFolderIdOverride ?? asked.folderId;
 

@@ -1,0 +1,301 @@
+/// A file a model could not read, tried again for the next model chosen.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart';
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _server = Model(id: 'river', name: 'River');
+const _picture = 'data:image/png;base64,AQ==';
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => null;
+}
+
+final class _OpenChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
+}
+
+final class _Models extends Models {
+  _Models(this.listed);
+
+  final List<Model> Function() listed;
+
+  @override
+  Future<List<Model>> build() async => listed();
+}
+
+final class _Discovery extends DirectModelDiscoveryController {
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState(models: const []);
+}
+
+void main() {
+  late Directory folder;
+  late ProviderContainer container;
+  late Provider<MediaUploadCoordinator> uploads;
+  late Model blind;
+  late Model sighted;
+  late Completer<Model?> standIn;
+  late List<String> sent;
+  Future<String?> Function() encode = () async => _picture;
+
+  setUp(() async {
+    folder = Directory.systemTemp.createTempSync('refused-files');
+    encode = () async => _picture;
+    sent = [];
+    standIn = Completer();
+    final database = AppDatabase(NativeDatabase.memory());
+    final queue = AttachmentUploadQueue();
+    await queue.initialize(
+      onUpload: (path, name, {cancelToken}) async {
+        sent.add(name);
+        return 'file-${sent.length}';
+      },
+      database: () => database,
+    );
+    final registry = DirectModelRegistry();
+    [blind, sighted] = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'local',
+        name: 'Local',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://local.example',
+      ),
+      [
+        DirectRemoteModel(id: 'blind'),
+        DirectRemoteModel(id: 'sighted', isMultimodal: true),
+      ],
+    );
+    uploads = Provider(
+      (ref) => MediaUploadCoordinator(
+        ref,
+        convertImage: (_) async => null,
+        encodeImage: (_) => encode(),
+        imageSize: (_) async => null,
+        cacheImage: (_, _, _, _) {},
+      ),
+    );
+    container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        currentUserProvider2.overrideWithValue(null),
+        activeServerProvider.overrideWith((ref) async => null),
+        selectedModelProvider.overrideWith(_Selected.new),
+        activeConversationProvider.overrideWith(_OpenChat.new),
+        modelsProvider.overrideWith(() => _Models(() => [blind, sighted])),
+        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        defaultModelProvider.overrideWith((ref) => standIn.future),
+        directModelRegistryProvider.overrideWithValue(registry),
+        attachmentUploadQueueProvider.overrideWithValue(queue),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      queue.dispose();
+      await database.close();
+      folder.deleteSync(recursive: true);
+    });
+  });
+
+  void choose(Model model) =>
+      container.read(selectedModelProvider.notifier).set(model);
+
+  /// Completes once every file was taken or refused, and none is tried again.
+  Future<void> settle() async {
+    await pumpEventQueue();
+    // A file is read from the disk, which no number of turns covers.
+    final settled = Completer<void>();
+    final files = container.listen(attachedFilesProvider, (_, files) {
+      if (!settled.isCompleted &&
+          files.every(
+            (file) =>
+                file.status == FileUploadStatus.completed ||
+                file.status == FileUploadStatus.failed,
+          )) {
+        settled.complete();
+      }
+    }, fireImmediately: true);
+    await settled.future;
+    files.close();
+    await pumpEventQueue();
+  }
+
+  Future<void> attach(String name, {int bytes = 1}) async {
+    final file = File('${folder.path}/$name');
+    file.openSync(mode: FileMode.write)
+      ..truncateSync(bytes)
+      ..closeSync();
+    container.read(attachedFilesProvider.notifier).addFiles([
+      LocalAttachment(file: file, displayName: name),
+    ]);
+    await container
+        .read(uploads)
+        .upload(filePath: file.path, fileName: name)
+        .then((_) {}, onError: (_) {});
+  }
+
+  FileUploadState only() => container.read(attachedFilesProvider).single;
+
+  test('a picture a Direct model does not read is taken by the next one that '
+      'does', () async {
+    choose(blind);
+    await attach('river.png');
+    check(only().refusal?.reason).equals(FileRefusalReason.modelReadsNoImages);
+
+    choose(sighted);
+    await settle();
+    check(only())
+      ..has((file) => file.status, 'status').equals(FileUploadStatus.completed)
+      ..has((file) => file.fileId, 'id').equals(_picture);
+    check(sent).isEmpty();
+  });
+
+  test('a file is refused by the model its chat turned out to have, not by the '
+      'one chosen before that was known', () async {
+    for (final before in [null, sighted]) {
+      standIn = Completer();
+      container.invalidate(defaultModelProvider);
+      if (before != null) choose(before);
+      final date = DateTime(2026);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            annotateConversationStorage(
+              Conversation(
+                id: 'river-${before?.id}',
+                title: 'River',
+                createdAt: date,
+                updatedAt: date,
+                model: DirectModelId.encode('local', 'gone'),
+              ),
+              ChatStorageKind.directLocal,
+            ),
+          );
+      final refused = attach('river.png');
+      await pumpEventQueue();
+      standIn.complete(blind);
+      await refused;
+      check(container.read(selectedModelProvider)).equals(blind);
+      check(only().refusal?.reason)
+          .equals(FileRefusalReason.modelReadsNoImages);
+
+      applyChatModelPick(
+        container,
+        sighted,
+        target: captureChatModelPickTarget(container),
+      );
+      await settle();
+      check(because: 'before: ${before?.name}', only().fileId).equals(_picture);
+      container.read(attachedFilesProvider.notifier).clearAll();
+    }
+  });
+
+  test('a model of a server gets no file kept for one of this device, and the '
+      'file says why', () async {
+    choose(blind);
+    await attach('river.png');
+    choose(_server);
+    await settle();
+    check(only().refusal?.reason)
+        .equals(FileRefusalReason.attachedForAnotherModel);
+
+    choose(blind);
+    await settle();
+    check(only().refusal?.reason).equals(FileRefusalReason.modelReadsNoImages);
+
+    choose(sighted);
+    await settle();
+    check(only().status).equals(FileUploadStatus.completed);
+    check(sent).isEmpty();
+  });
+
+  test(
+    'a file refused for itself, and one that was taken, are left alone',
+    () async {
+      choose(sighted);
+      await attach('long.txt', bytes: kDirectMaxLocalDocumentBytes + 1);
+      await attach('fine.png');
+      final before = container.read(attachedFilesProvider);
+      check(before.first.refusal?.reason)
+          .equals(FileRefusalReason.fileTooLarge);
+      check(before.last.status).equals(FileUploadStatus.completed);
+
+      for (final next in [blind, _server]) {
+        choose(next);
+        await settle();
+      }
+      final after = container.read(attachedFilesProvider);
+      check(after.first).identicalTo(before.first);
+      check(after.last).identicalTo(before.last);
+      check(sent).isEmpty();
+    },
+  );
+
+  test('a model chosen before, right at and after a refusal is asked', () async {
+    // The refusal is over within a turn: no step of it waits here.
+    for (var turns = 0; turns < 4; turns++) {
+      choose(blind);
+      final refused = attach('river-$turns.png');
+      for (var i = 0; i < turns; i++) {
+        await null;
+      }
+      choose(sighted);
+      await refused;
+      await settle();
+      check(
+        because: 'chosen after $turns turns',
+        only().fileId,
+      ).equals(_picture);
+      container.read(attachedFilesProvider.notifier).clearAll();
+    }
+  });
+
+  test('a model chosen while the refusal waits for another file to be prepared '
+      'is asked', () async {
+    final preparing = Completer<void>();
+    final prepared = Completer<String?>();
+    encode = () {
+      preparing.complete();
+      return prepared.future;
+    };
+    choose(sighted);
+    final first = attach('first.png');
+    await preparing.future;
+    encode = () async => _picture;
+
+    choose(blind);
+    final refused = attach('river.png');
+    await pumpEventQueue();
+    check(container.read(attachedFilesProvider).last.status)
+        .equals(FileUploadStatus.pending);
+    choose(sighted);
+    prepared.complete(_picture);
+    await first;
+    await refused;
+    await settle();
+    check([
+      for (final file in container.read(attachedFilesProvider)) file.fileId,
+    ]).deepEquals([_picture, _picture]);
+  });
+}

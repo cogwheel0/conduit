@@ -106,7 +106,7 @@ class DatabaseManager {
   final Map<String, String> _deletingFileOwners = <String, String>{};
   Future<void>? _serverDatabasesDeletion;
 
-  /// The closed databases that [storedFileNames] reads now, by file name.
+  /// The closed databases that are read now ([_readAsItIs]), by file name.
   final Map<String, Future<void>> _reading = <String, Future<void>>{};
 
   /// The file names [_serverDatabasesDeletion] deletes; null for all.
@@ -912,73 +912,144 @@ class DatabaseManager {
   /// would fail a write of it, as there is no write-ahead log. One that is
   /// closed is not opened before it is read ([openForServerIdIfReady]). It is
   /// read as it is: opening it as an [AppDatabase] would migrate it.
-  Future<Set<String>> storedFileNames() async {
-    final directory = await _databaseDirectory();
-    final names = <String>{};
-    for (final fileName in await serverDatabaseFileNames()) {
-      await _closing.values
-          .where((entry) => _databaseFileName(entry.serverId) == fileName)
-          .firstOrNull
-          ?.closed
-          .future;
-      final open = _byDatabase.values
-          .where((entry) => _databaseFileName(entry.serverId) == fileName)
-          .firstOrNull;
-      if (open != null) {
-        final database = open.database;
-        names.addAll([
+  Future<Set<String>> storedFileNames() async => {
+    for (final fileName in await serverDatabaseFileNames())
+      ...await _readAsItIs(
+        fileName,
+        open: (database) async => {
           for (final row in await database.attachmentQueueDao.getAll())
             p.basename(row.filePath),
           for (final item in await database.composerItemsDao.everyPayload())
             ?StoredComposerItem.keptName(item),
-        ]);
-        continue;
-      }
-      final read = Completer<void>();
-      _reading[fileName] = read.future;
-      try {
-        names.addAll(
-          await _namesIn(File(p.join(directory.path, '$fileName.sqlite'))),
-        );
-      } finally {
-        _reading.remove(fileName);
-        read.complete();
-      }
+        },
+        closed: _namesIn,
+      ),
+  };
+
+  /// Whether the servers' databases, or [serverId]'s alone, hold chats and
+  /// notes that their server never got. Read as [storedFileNames] is.
+  Future<KeptOnlyHere> neverSent({String? serverId}) async {
+    var chats = false;
+    var notes = false;
+    for (final fileName in await serverDatabaseFileNames()) {
+      if (serverId != null && fileName != _databaseFileName(serverId)) continue;
+      final found = await _readAsItIs(
+        fileName,
+        open: (database) async => (
+          chats: await _finds(database, 'chats'),
+          notes: await _finds(database, 'notes'),
+        ),
+        closed: (reader) async => (
+          chats: await _findsIn(reader, 'chats'),
+          notes: await _findsIn(reader, 'notes'),
+        ),
+      );
+      chats |= found.chats;
+      notes |= found.notes;
     }
-    return names;
+    return (chats: chats, notes: notes);
+  }
+
+  /// The ids of the notes in every server's database, and those servers. Read
+  /// as [storedFileNames] is; throws where one can't be.
+  Future<({Set<String> serverIds, Set<String> noteIds})> storedNotes() async {
+    final files = await serverDatabaseFileNames();
+    return (
+      serverIds: files.map(_serverIdOf).toSet(),
+      noteIds: {
+        for (final fileName in files)
+          ...await _readAsItIs(
+            fileName,
+            open: (database) async => [
+              for (final row
+                  in await database.customSelect('SELECT id FROM notes').get())
+                row.read<String>('id'),
+            ],
+            closed: (reader) async => [
+              if (await _holds(reader, 'notes'))
+                for (final row in await reader.runSelect(
+                  'SELECT id FROM notes',
+                  const [],
+                ))
+                  row['id']! as String,
+            ],
+          ),
+      },
+    );
+  }
+
+  static String _serverIdOf(String fileName) => utf8.decode(
+    base64Url.decode(base64Url.normalize(fileName.substring('server_'.length))),
+  );
+
+  static String _neverSentIn(String table) =>
+      "SELECT 1 FROM $table WHERE deleted = 0 AND id LIKE 'local:%' LIMIT 1";
+
+  static Future<bool> _finds(AppDatabase database, String table) async =>
+      (await database.customSelect(_neverSentIn(table)).get()).isNotEmpty;
+
+  static Future<bool> _findsIn(QueryExecutor reader, String table) async =>
+      await _holds(reader, table) &&
+      (await reader.runSelect(_neverSentIn(table), const [])).isNotEmpty;
+
+  static Future<bool> _holds(QueryExecutor reader, String table) async =>
+      (await reader.runSelect('SELECT 1 FROM sqlite_master WHERE name = ?', [
+        table,
+      ])).isNotEmpty;
+
+  Future<T> _readAsItIs<T>(
+    String fileName, {
+    required Future<T> Function(AppDatabase database) open,
+    required Future<T> Function(QueryExecutor reader) closed,
+  }) async {
+    final directory = await _databaseDirectory();
+    await _closing.values
+        .where((entry) => _databaseFileName(entry.serverId) == fileName)
+        .firstOrNull
+        ?.closed
+        .future;
+    final entry = _byDatabase.values
+        .where((entry) => _databaseFileName(entry.serverId) == fileName)
+        .firstOrNull;
+    if (entry != null) return open(entry.database);
+    final read = Completer<void>();
+    _reading[fileName] = read.future;
+    try {
+      final reader = NativeDatabase.createInBackground(
+        File(p.join(directory.path, '$fileName.sqlite')),
+        enableMigrations: false,
+        setup: (raw) => raw.execute('PRAGMA query_only = ON'),
+      );
+      try {
+        await reader.ensureOpen(const _ReadOnly());
+        return await closed(reader);
+      } finally {
+        await reader.close();
+      }
+    } finally {
+      _reading.remove(fileName);
+      read.complete();
+    }
   }
 
   @visibleForTesting
   Future<void>? get readingClosed => _reading.values.firstOrNull;
 
-  static Future<Set<String>> _namesIn(File file) async {
-    final reader = NativeDatabase.createInBackground(
-      file,
-      enableMigrations: false,
-      setup: (raw) => raw.execute('PRAGMA query_only = ON'),
-    );
-    try {
-      await reader.ensureOpen(const _ReadOnly());
-      Future<List<String>> column(String table, String name) async => [
-        if ((await reader.runSelect(
-          'SELECT 1 FROM sqlite_master WHERE name = ?',
-          [table],
-        )).isNotEmpty)
-          for (final row in await reader.runSelect(
-            'SELECT $name FROM $table',
-            const [],
-          ))
-            row[name]! as String,
-      ];
-      return {
-        for (final path in await column('attachment_queue', 'file_path'))
-          p.basename(path),
-        for (final item in await column('composer_items', 'payload'))
-          ?StoredComposerItem.keptName(item),
-      };
-    } finally {
-      await reader.close();
-    }
+  static Future<Set<String>> _namesIn(QueryExecutor reader) async {
+    Future<List<String>> column(String table, String name) async => [
+      if (await _holds(reader, table))
+        for (final row in await reader.runSelect(
+          'SELECT $name FROM $table',
+          const [],
+        ))
+          row[name]! as String,
+    ];
+    return {
+      for (final path in await column('attachment_queue', 'file_path'))
+        p.basename(path),
+      for (final item in await column('composer_items', 'payload'))
+        ?StoredComposerItem.keptName(item),
+    };
   }
 
   /// The [fileNameFor] names of the server databases now in the directory,
@@ -1016,6 +1087,9 @@ Set<String>? pendingAccountDatabaseWipeFiles(String value) {
     return const <String>{};
   }
 }
+
+/// Chats and notes that are on this device alone, whether there are any.
+typedef KeptOnlyHere = ({bool chats, bool notes});
 
 final class _ReadOnly implements QueryExecutorUser {
   const _ReadOnly();

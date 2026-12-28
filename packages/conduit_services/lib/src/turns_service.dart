@@ -44,6 +44,8 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
         chatSendTakesContext;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show chatFileName;
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/answer_links.dart';
@@ -124,6 +126,8 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
+    show libreChatUploadedFilesProvider;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
     show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
@@ -3175,7 +3179,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(activeConversationProvider),
     );
     final model = turnModelNow(scope, agreed, turn);
-    final sent = Completer<void>();
+    final sent = Completer<void>()..future.ignore(); // Asked for below.
     session.holds++;
     try {
       await _run(
@@ -5582,6 +5586,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
+    _directFiles?.goesOnAs(fromId, toId);
     // A continuation preparing in the chat: a Stop under the new id finds it.
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;

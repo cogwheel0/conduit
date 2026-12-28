@@ -77,7 +77,7 @@ final composerDraftContextProvider = Provider<ComposerDraftContext>(
     ref.watch,
     active: ref.watch(activeConversationProvider),
     selected: ref.watch(selectedModelProvider),
-    pendingFolderId: ref.watch(pendingFolderIdProvider),
+    pendingFolderId: ref.watch(newChatDraftFolderProvider),
     temporaryEnabled: openChatIsTemporary(ref.watch),
   ),
 );
@@ -117,7 +117,12 @@ ComposerDraftContext resolveComposerDraftContext(
         )
       : _accountDraftOwner(read);
   final userId = _userId(read);
-  final temporary = temporaryEnabled || isUnstoredChat(active);
+  // Hermes keeps a session of its own: its id here only looks like a temporary
+  // chat's.
+  final session =
+      hermes &&
+      (active?.id.startsWith(kHermesSessionConversationIdPrefix) ?? false);
+  final temporary = temporaryEnabled || isUnstoredChat(active) && !session;
   final readOnly =
       active != null &&
       (isSharedLinkChatId(active.id) ||

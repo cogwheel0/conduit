@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -351,6 +352,60 @@ void main() {
     ]) {
       expect(newChatDraftStore(starting.read, draft), isNull);
     }
+  });
+
+  test('a Hermes session\'s draft is kept with its connection, and a temporary '
+      'chat\'s is not', () async {
+    var connection = 'shed';
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(null),
+        directLocalDatabaseProvider.overrideWithValue(local),
+        currentUserProvider2.overrideWithValue(null),
+        hermesActiveConnectionIdProvider.overrideWith((_) => connection),
+        hermesConnectionsProvider.overrideWithValue([
+          for (final id in ['shed', 'quay'])
+            HermesConnectionProfile(
+              id: id,
+              name: id,
+              documentTrustPrincipalId: 'wren-$id',
+              baseUrl: 'https://$id.example.com',
+            ),
+        ]),
+      ],
+    );
+    addTearDown(container.dispose);
+    ComposerDraftContext draftOf(String id) => resolveComposerDraftContext(
+      container.read,
+      active: markNativeHermesConversation(
+        Conversation(
+          id: id,
+          title: 'Shed',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+      selected: null,
+      pendingFolderId: null,
+      temporaryEnabled: false,
+    );
+
+    final shed = draftOf('local:hermes_s1');
+    expect(shed.temporary, isFalse);
+    await shed.store!.save(shed.scope, shed.chatId, 'Half a thought');
+    final again = draftOf('local:hermes_s1');
+    expect(
+      await again.store!.read(again.scope, again.chatId),
+      'Half a thought',
+    );
+    connection = 'quay';
+    container.invalidate(hermesActiveConnectionIdProvider);
+    final quay = draftOf('local:hermes_s1');
+    expect(await quay.store!.read(quay.scope, quay.chatId), isNull);
+
+    final passing = draftOf('local:4f1c');
+    expect(passing.temporary, isTrue);
+    expect(passing.store, isNull);
   });
 
   group('a new chat\'s draft left before its storage was open', () {

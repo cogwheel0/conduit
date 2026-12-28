@@ -270,6 +270,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     _setSnapshot(
       state.copyWith(
         config: next.copyWith(hasSavedNode: state.config.hasSavedNode),
+        // While it is off, only a sign-out leaves an error.
+        status: previous.enabled && !next.enabled
+            ? state.status.copyWith(clearErrorMessage: true)
+            : null,
       ),
     );
 
@@ -567,6 +571,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           proxyPort: 0,
           clearProxyCredentials: true,
           clearAuthUrl: true,
+          clearErrorMessage: true,
         ),
       ),
     );

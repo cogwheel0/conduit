@@ -579,6 +579,35 @@ void main() {
       expect(patches('stored-1').map((p) => p['unread']), [false]);
     });
 
+    /// Ordering: Mark All as Read is at its first session; the second is
+    /// marked read and then unread by itself; Mark All as Read goes on.
+    test('Mark All as Read leaves a session as it was marked by itself '
+        'meanwhile', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        {'id': 'stored-2', 'title': 'Kite repairs', 'unread': true},
+      ]);
+      await hermes.sessions();
+      late final Future<void> byItself;
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) {
+        byItself = () async {
+          for (final unread in [false, true]) {
+            await hermes.update(
+              HermesSessionUpdate(id: 'stored-2', unread: unread),
+            );
+          }
+        }();
+        return (200, {'ok': true});
+      };
+      gateway.rest['PATCH /api/sessions/stored-2'] = (_, _) =>
+          (200, {'ok': true});
+
+      final done = await hermes.markAllRead();
+      await byItself;
+      expect(patches('stored-2').map((p) => p['unread']), [false, true]);
+      expect(done.notMarked, 0);
+    });
+
     /// Ordering: the session is on screen and read; Mark as Unread is
     /// refused by the gateway; news lands. A refused mark must not keep the
     /// session out of the automatic read.

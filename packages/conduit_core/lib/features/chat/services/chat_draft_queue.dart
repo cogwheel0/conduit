@@ -26,7 +26,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
@@ -52,6 +55,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -59,6 +63,7 @@ import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+part 'chat_draft_queue_leaving.dart';
 part 'chat_draft_queue_model.dart';
 part 'chat_draft_queue_send.dart';
 
@@ -134,7 +139,7 @@ ChatDraftQueueChat _chatOf(Conversation chat) {
 
 /// The account or connection a [kind] chat is kept by now: an Open WebUI
 /// server's database, client and sign-in; the LibreChat account in use; the
-/// Hermes connection; this device's database.
+/// Hermes connection. This device is the same for every account.
 Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
     switch (kind) {
       ChatDraftQueueChat.openWebUi => (
@@ -147,7 +152,7 @@ Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
             ? read(activeLibreChatAccountProvider)?.id
             : null,
       ChatDraftQueueChat.hermes => read(hermesActiveConnectionIdProvider),
-      ChatDraftQueueChat.device => read(appDatabaseProvider),
+      ChatDraftQueueChat.device => null,
     };
 
 /// Whether the conversation on screen takes queued turns: any chat, on every
@@ -235,6 +240,7 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
+  queueOutlivesAccountProvider.overrideWithValue(false),
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
@@ -245,7 +251,8 @@ typedef _BatchAnswers = ({
   HermesHistoryQuestion? question,
 });
 
-class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
+class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
+    with _QueuesLeft {
   bool _drainScheduled = false;
 
   /// What was answered before [retryAdmission], by the queue whose next batch
@@ -262,11 +269,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// again once the host's wait lets both through.
   final Set<String> _admitting = <String>{};
 
-  /// The queues whose account is left: they go only once the user asks for it.
-  final Set<String> _left = <String>{};
-
-  /// By their queue, the batches on their way that nothing has stored yet.
-  final Map<String, ChatSendPlaceholderHandle> _onTheirWay = {};
   bool _lifetimeNoticeShown = false;
 
   /// True the first time it is asked in a session. Queued drafts do not survive
@@ -323,46 +325,15 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     return const <ChatDraftQueue>[];
   }
 
+  @override
   ChatDraftQueue? get _active => _queueForActive(ref.read, state);
 
   bool get _waits => _queueWaits(ref.read) || _awaitsCopy;
 
-  /// The account is about to be left, and its answers stopped for that: what
-  /// waits for them does not follow.
-  void leaveAccount() {
-    final active = _active?.id;
-    for (final queue in state) {
-      if (queue.id == active ||
-          queue.kind == ChatDraftQueueChat.openWebUi ||
-          queue.kind == ChatDraftQueueChat.libreChat) {
-        _leave(queue.id);
-      }
-    }
-    _scheduleDrain();
-  }
-
-  void _leave(String queueId) {
-    _left.add(queueId);
-    _onTheirWay[queueId]?.withdraw();
-  }
-
-  /// Another account has the chats now. One not known yet is no other.
-  void _leaveLibreChat() {
-    final other = ref.read(primaryAccountKindProvider) !=
-        PrimaryAccountKind.libreChat;
-    final account = ref.read(activeLibreChatAccountProvider)?.id;
-    if (!other && account == null) return;
-    for (final queue in state) {
-      if (queue.kind == ChatDraftQueueChat.libreChat &&
-          (other || queue.account != account)) {
-        _leave(queue.id);
-      }
-    }
-  }
-
   int _indexOf(String queueId) =>
       state.indexWhere((queue) => queue.id == queueId);
 
+  @override
   void _replace(String queueId, ChatDraftQueue Function(ChatDraftQueue) edit) {
     final index = _indexOf(queueId);
     if (index < 0 || !ref.mounted) return;
@@ -429,6 +400,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           drafts: [draft],
           kind: kind,
           account: chatDraftQueueAccount(ref.read, kind),
+          person: _personOf(ref.read, kind),
           temporary: _temporary(ref.read, active, kind),
           answerUnseen: true,
         ),
@@ -548,6 +520,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // Removing the last draft dropped its queue. The draft then comes back in
     // a queue of the same identity, so its files keep their owner.
     final queueId = current?.id ?? from.id;
+    // It still goes only once the user asks for it, and what is behind it, too.
+    if (_left.contains(from.id)) _leave(queueId);
     if (current == null) {
       state = [
         ...state,
@@ -557,6 +531,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           database: from.database,
           api: from.api,
           authSessionEpoch: from.authSessionEpoch,
+          person: from.person,
           drafts: [draft],
           kind: from.kind,
           account: from.account,
@@ -982,6 +957,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// The chats that went on under another id, by the old one: a draft removed
   /// before that is put back in the chat as it is now ([restoreDraft]).
+  @override
   final Map<String, String> _movedChats = <String, String>{};
 
   /// Whose a chat became as it took a temporary one's place ([_movedChats]).
@@ -1045,6 +1021,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
   /// Several signals can announce the same finished response. They are folded
   /// into one evaluation, and the admission itself is single-flight.
+  @override
   void _scheduleDrain() {
     if (_drainScheduled) return;
     _drainScheduled = true;
@@ -1056,6 +1033,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   Future<void> _drainActive() async {
+    _comeBack();
     final queue = _active;
     if (queue == null ||
         queue.drafts.isEmpty ||
@@ -1280,11 +1258,12 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             throw ChatSendNotSent('Not sent: its account is left.');
           }
           _onTheirWay[queueId] = handle;
+          _settled[queueId] = Completer();
         },
         onCommitted: () {
           if (committed) return;
           committed = true;
-          _onTheirWay.remove(queueId);
+          _isSettled(queueId);
           _commit(queueId, frozenIds);
         },
       );
@@ -1317,6 +1296,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       );
       if (ref.mounted) {
         discardUncommittedChatSend(ref, placeholder);
+        // Taken back for an account that stayed.
+        if ((placeholder?.withdrawn ?? false) && !_left.contains(queueId)) {
+          return _unfreeze(queueId);
+        }
         _replace(
           queueId,
           (queue) => queue._copyWith(
@@ -1338,7 +1321,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       }
       return ChatDraftSendNowOutcome.admissionFailed;
     } finally {
-      _onTheirWay.remove(queueId);
+      _isSettled(queueId);
     }
   }
 
@@ -1433,6 +1416,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   /// The batch is committed: it leaves the queue, and its files with it.
+  @override
   void _commit(String queueId, List<String> draftIds) {
     final queue = state.where((queue) => queue.id == queueId).firstOrNull;
     if (queue == null || !ref.mounted) return;

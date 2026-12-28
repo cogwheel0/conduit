@@ -40,6 +40,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
@@ -55,6 +56,7 @@ import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesSandboxApprovalSummary;
+import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
 import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;

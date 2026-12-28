@@ -11,6 +11,9 @@ import 'composer_draft_store.dart'
         CoveredDraft,
         coverDraft,
         draftHolds,
+        draftSays,
+        draftWithMessages,
+        draftWithWords,
         joinDrafts,
         takeDraftOut,
         uncoverDraft;
@@ -119,6 +122,27 @@ class _Draft {
     if (sent || shown.isEmpty) uncover();
   }
 
+  /// Puts [texts] behind the words here, with what the [row] holds if that was
+  /// not read yet, or stored by another box since this could not be.
+  void append(String row, List<String> texts) {
+    final known = unsaved ? this.row : null;
+    known == null || row == known ? take(row) : join(row);
+    settle();
+    shown = draftWithMessages(shown, texts);
+    edits += 1;
+    this.known = true;
+    putIn = false;
+  }
+
+  _Draft copy() => _Draft(context)
+    ..shown = shown
+    ..under = under
+    ..read = read
+    ..putIn = putIn
+    ..unsaved = unsaved
+    ..row = row
+    ..sent = sent;
+
   /// What the row held, under whatever came before it was read.
   void take(String row) {
     if (read) return;
@@ -170,6 +194,14 @@ class MessageBoxes {
     (binding) => binding._beginsNewChat && binding._prefill == null,
   );
 
+  /// Whether a new chat still holds a text put in from outside, edited or not.
+  bool get holdGiven => _bindings.any(
+    (binding) =>
+        binding._beginsNewChat &&
+        binding._draft?.under != null &&
+        !binding._draft!.sent,
+  );
+
   /// Whether one hears words now.
   bool get listen =>
       _bindings.any((binding) => binding.listening?.call() ?? false);
@@ -187,6 +219,29 @@ class MessageBoxes {
       Future.wait([
         for (final binding in _bindings) ?binding._savedAside(chatId, saved),
       ]);
+
+  /// The draft of chat [chatId] in [store], whose row is [row], with [texts]
+  /// behind it. A box that has that draft shows them once `stored` is called,
+  /// which is for when they are.
+  ({String row, void Function() stored}) withMessages(
+    ComposerDraftStore store,
+    String chatId,
+    String row,
+    List<String> texts,
+  ) {
+    final boxes = [
+      for (final binding in _bindings)
+        ?binding._withMessages(store, chatId, row, texts),
+    ];
+    return (
+      row: boxes.firstOrNull?.row ?? draftWithMessages(row, texts),
+      stored: () {
+        for (final box in boxes) {
+          box.stored(boxes.first.row);
+        }
+      },
+    );
+  }
 
   /// A box holds nothing any more, or listens no more.
   void ended() {
@@ -655,10 +710,11 @@ class ComposerDraftBinding {
     final context = draft.context;
     final write = ++_writes;
     draft.queued = draft.content;
-    final known = draft.unsaved ? draft.row : null;
     String? written;
     try {
       await context.store?.saveOver(context.scope, context.chatId, (row) {
+        // As of now: a write before this one can have failed, or stored it.
+        final known = draft.unsaved ? draft.row : null;
         known == null || row == known ? draft.take(row) : draft.join(row);
         draft.row = row;
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
@@ -677,6 +733,50 @@ class ComposerDraftBinding {
         _report(_context!, loading: false);
       }
     }
+  }
+
+  ({String row, void Function(String now) stored})? _withMessages(
+    ComposerDraftStore store,
+    String chatId,
+    String row,
+    List<String> texts,
+  ) {
+    if (_disposed) return null;
+    _observe();
+    final draft = _drafts
+        .where(
+          (draft) =>
+              identical(draft.context.store, store) &&
+              draft.context.scope == 'chat' &&
+              draft.context.chatId == chatId,
+        )
+        .firstOrNull;
+    if (draft == null) return null;
+    final read = draft.read;
+    final words = (draft.copy()..append(row, texts)).content;
+    return (
+      row: words,
+      stored: (now) {
+        // Read since, the row had them already.
+        if (!read && draft.read) return;
+        if (!_disposed) _observe();
+        draft
+          ..append(row, texts)
+          ..queued = words
+          ..row = words;
+        if (!_disposed && draft == _draft && _requested == _context) {
+          _prefill = null;
+          _show(draft);
+        }
+        if (draft.content != words) {
+          // Typed or sent meanwhile.
+          unawaited(_write(draft));
+        } else if (now == words) {
+          draft.unsaved = false;
+          if (draft == _draft) _failureOver();
+        }
+      },
+    );
   }
 
   Future<void>? _savedAside(String chatId, ComposerDraftContext saved) {
@@ -825,9 +925,12 @@ class ComposerDraftBinding {
   /// covered, and is back once the text is sent or emptied. Drops the prefill
   /// if the composer has moved on to another chat. Until it is edited, the text
   /// moves with the input from one new chat to another that [follows] accepts.
+  /// With [below], it goes below what the input holds of a text put in before,
+  /// edited or not.
   Future<bool> applyPrefill(
     ComposerDraftContext target,
     String text, {
+    bool below = false,
     bool Function(ComposerDraftContext current)? matchesTarget,
     bool Function(ComposerDraftContext next)? follows,
   }) async {
@@ -850,15 +953,33 @@ class ComposerDraftBinding {
     if (!matches || asked < _prefillShown) return false;
     _prefillShown = asked;
     _observe();
+    final draft = _draft!;
+    var joined = below && draft.under != null && !draft.sent
+        ? draftWithWords(draft.shown, text)
+        : null;
+    // The same words once, while nobody changed them.
+    if (joined != null && draft.putIn && draftSays(draft.shown, text)) {
+      joined = null;
+    }
     _restoring = true;
     try {
-      _controller.replacePlainText(text);
+      joined == null
+          ? _controller.replacePlainText(text)
+          : _controller.restoreDraft(joined);
       _observed = _controller.snapshotDraft();
     } finally {
       _restoring = false;
     }
-    _draft!.cover(_observed, putIn: true);
-    _prefill = follows == null ? null : (snapshot: _observed, follows: follows);
+    if (joined == null) {
+      draft.cover(_observed, putIn: true);
+    } else {
+      draft
+        ..shown = _observed
+        ..edits += 1;
+    }
+    _prefill = follows == null || !draft.putIn
+        ? null
+        : (snapshot: _observed, follows: follows);
     _revision++;
     _edited = true;
     _loadFailed = false;

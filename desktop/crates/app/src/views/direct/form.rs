@@ -40,9 +40,9 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field_locked, form_error,
-    form_group, form_note, form_row, header_rows_locked, headers_edit, headers_from_rows,
-    normalize_url, pem_picker, pick_pem,
+    self, HeaderError, HeaderRow, PemFile, PemLabels, field_locked, form_error, form_group,
+    form_note, form_row, header_rows_locked, headers_edit, headers_from_rows, normalize_url,
+    pem_picker, pick_pem,
 };
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
@@ -881,14 +881,7 @@ impl DirectView {
                             s.error = None;
                         }
                         Ok(None) => {}
-                        Err(PemError::NotPem) => {
-                            s.error = Some(if key {
-                                l10n.mutual_tls_private_key_pem_required()
-                            } else {
-                                l10n.mutual_tls_certificate_pem_required()
-                            })
-                        }
-                        Err(PemError::Unreadable(e)) => s.error = Some(e),
+                        Err(e) => s.error = Some(e.text(key, &l10n)),
                     }
                     cx.notify();
                 });

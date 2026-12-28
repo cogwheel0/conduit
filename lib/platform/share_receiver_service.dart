@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,13 +19,15 @@ import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../core/services/media_upload_controller.dart';
-import '../core/services/native_sheet_bridge.dart';
 import '../core/utils/current_localizations.dart';
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/chat/services/shared_link_opener.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 import '../shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/platform/way_to_chat.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 
 export 'package:conduit_core/services/share_import.dart'
     show
@@ -40,6 +43,13 @@ export 'package:conduit_core/services/share_import.dart'
 
 const int _nativeShareImportMaxPollAttempts = 240;
 const _androidShareTextChannel = MethodChannel('conduit/share_receiver_text');
+
+/// Set by a test, to receive as a phone does.
+@visibleForTesting
+bool debugShareReceiverOnAndroid = false;
+
+bool get _onAndroid => debugShareReceiverOnAndroid || Platform.isAndroid;
+bool get _onIOS => Platform.isIOS;
 
 class SharedPayload extends IncomingShare {
   const SharedPayload({
@@ -67,6 +77,11 @@ class SharedPayload extends IncomingShare {
 
     return SharedPayload(id: id, text: text, filePaths: filePaths);
   }
+
+  bool isSameAs(SharedPayload other) =>
+      id == other.id &&
+      text == other.text &&
+      listEquals(filePaths, other.filePaths);
 
   factory SharedPayload.fromSharedFiles(
     List<SharedMediaFile> files, {
@@ -167,11 +182,8 @@ Future<bool> fenceTerminalNativeSharePayloadUntilAcknowledgedForTest({
 /// The phone sidebar is not a route either, and Settings opens from it, so
 /// it would still cover the chat once the sheet closes.
 @visibleForTesting
-Future<bool> revealChatForIncomingShare(
-  dynamic ref, {
-  Future<bool> Function()? dismissNativeSheet,
-}) async {
-  await (dismissNativeSheet ?? NativeSheetBridge.instance.dismiss)();
+Future<bool> revealChatForIncomingShare(dynamic ref) async {
+  if (!await clearWayToChat(tell: false)) return false;
   if (!NavigationService.isChatOnTop) {
     await NavigationService.navigateToChat();
     await Future<void>.delayed(const Duration(milliseconds: 75));
@@ -189,20 +201,48 @@ final pendingSharedPayloadProvider =
       PendingSharedPayloadNotifier.new,
     );
 
+/// The share being taken in. One that comes meanwhile waits behind it, as the
+/// first can have to wait for a dialog and nothing else holds a shared text.
 class PendingSharedPayloadNotifier extends Notifier<SharedPayload?> {
+  final _behind = <SharedPayload>[];
+
+  /// The one the present share came behind, if it did: they go into one chat.
+  SharedPayload? get after => _after;
+  SharedPayload? _after;
+
   @override
   SharedPayload? build() => null;
 
-  void set(SharedPayload? payload) => state = payload;
+  /// Adds [payload] and returns true, unless the same is there already: the
+  /// system can hand one over twice.
+  bool add(SharedPayload payload) {
+    final now = state;
+    if (now == null) {
+      _after = null;
+      state = payload;
+    } else if ([now, ..._behind].any((held) => held.isSameAs(payload))) {
+      return false;
+    } else {
+      _behind.add(payload);
+    }
+    return true;
+  }
+
+  /// The share is in its chat: the next one's turn.
+  void next() {
+    _after = state;
+    state = _behind.isEmpty ? null : _behind.removeAt(0);
+  }
 }
 
 /// Initializes listening to OS share intents and handles them
 final shareReceiverInitializerProvider = Provider<void>((ref) {
   // Only mobile platforms handle OS share intents
   if (kIsWeb) return;
-  if (!(Platform.isAndroid || Platform.isIOS)) return;
+  if (!(_onAndroid || _onIOS)) return;
 
   var isProcessingPending = false;
+  void Function()? arrived;
   Timer? retryTimer;
   Timer? stagedSharePollTimer;
   var isPollingStagedShare = false;
@@ -246,7 +286,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<String?> takePendingAndroidMultipleShareText() async {
-    if (!Platform.isAndroid) return null;
+    if (!_onAndroid) return null;
 
     try {
       return await _androidShareTextChannel.invokeMethod<String>(
@@ -263,7 +303,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<bool> hasPendingAndroidStagedSharePayload() async {
-    if (!Platform.isAndroid) return false;
+    if (!_onAndroid) return false;
 
     try {
       return await _androidShareTextChannel.invokeMethod<bool>(
@@ -281,7 +321,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<SharedPayload?> takePendingAndroidStagedSharePayload() async {
-    if (!Platform.isAndroid) return null;
+    if (!_onAndroid) return null;
 
     try {
       return await peekPendingNativeSharePayloadForTest(
@@ -299,7 +339,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
   Future<SharedAttachmentImportStatus>
   getPendingNativeShareImportStatus() async {
-    if (!(Platform.isAndroid || Platform.isIOS)) {
+    if (!(_onAndroid || _onIOS)) {
       return SharedAttachmentImportStatus.nullStatus;
     }
 
@@ -319,10 +359,10 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<SharedPayload?> takePendingNativeShareImportPayload() async {
-    if (Platform.isAndroid) {
+    if (_onAndroid) {
       return await takePendingAndroidStagedSharePayload();
     }
-    if (!Platform.isIOS) return null;
+    if (!_onIOS) return null;
 
     try {
       return await peekPendingNativeSharePayloadForTest(
@@ -339,7 +379,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<bool> ackPendingNativeShareImportPayload(String id) async {
-    if (!(Platform.isAndroid || Platform.isIOS)) return false;
+    if (!(_onAndroid || _onIOS)) return false;
 
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
@@ -363,7 +403,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   }
 
   Future<void> clearNativeShareImportStatus(String? id) async {
-    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    if (!(_onAndroid || _onIOS)) return;
 
     try {
       await _androidShareTextChannel.invokeMethod<void>(
@@ -400,7 +440,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
               if (await takePendingNativeShareImportPayload() != null) {
                 return false;
               }
-              if (Platform.isAndroid &&
+              if (_onAndroid &&
                   await hasPendingAndroidStagedSharePayload()) {
                 return false;
               }
@@ -446,15 +486,25 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     }
     if (newErrors.isEmpty) return;
 
-    final message = newErrors.length == 1
-        ? newErrors.first
-        : newErrors.take(3).join('\n');
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    AdaptiveSnackBar.show(
-      context,
-      message: message,
-      duration: const Duration(seconds: 5),
-    );
+    final l10n = currentAppLocalizations();
+    // The app's own sentence is shown whole, in a notice of its own.
+    final own = {l10n.shareImportInterrupted, l10n.shareImportTimedOut};
+    final foreign = newErrors.whereNot(own.contains).take(3);
+    for (final (message, maxLines) in [
+      if (foreign.isNotEmpty)
+        (foreign.join('\n'), AdaptiveSnackBar.foreignWordLines),
+      for (final error in newErrors.where(own.contains)) (error, null),
+    ]) {
+      AdaptiveSnackBar.show(
+        context,
+        message: message,
+        duration: const Duration(seconds: 5),
+        maxLines: maxLines,
+        // One after the other.
+        whileMeant: () => context.mounted,
+      );
+    }
   }
 
   Future<void> prepareShareImportUi(SharedAttachmentImportStatus status) async {
@@ -468,9 +518,16 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (importId != null && preparedShareImportIds.contains(importId)) {
       return;
     }
+    // It joins the one being taken in, in that one's chat.
+    final taking = ref.read(pendingSharedPayloadProvider);
+    if (taking != null && taking.id != importId) return;
 
     if (await revealChatForIncomingShare(ref)) {
-      startNewChat(ref);
+      if (!imports.unsentIsOpen) {
+        final moved = ref.read(frontRequestsProvider).moving();
+        startNewChat(ref);
+        moved();
+      }
       if (importId != null) {
         preparedShareImportIds.add(importId);
       }
@@ -501,21 +558,42 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (admission == ShareAdmission.wait) return;
 
     isProcessingPending = true;
+    final requests = ref.read(frontRequestsProvider);
+    // What was asked for after it waits for it, and for those behind it.
+    arrived ??= requests.shareComes();
     try {
       var result = SharedPayloadProcessResult.processed;
       if (admission == ShareAdmission.process) {
+        if (untilWayToChat() case final wait?) {
+          await wait;
+          // Another account or share can have come meanwhile.
+          if (!canTake(pending) ||
+              !identical(ref.read(pendingSharedPayloadProvider), pending)) {
+            scheduleProcessPending();
+            return;
+          }
+        }
         if (!await revealChatForIncomingShare(ref)) {
           scheduleProcessPending();
           return;
         }
+        final cancelled = requests.moving();
+        // A chat still loading would open over the share's.
+        ref.read(conversationSelectionProvider.notifier).cancel();
+        cancelled();
         final link = imports.linkToOpen(pending);
-        if (link != null && await _openLinkedChat(link)) {
+        final opened = requests.moving();
+        if (link != null && await _openLinkedChat(link, onOpened: opened)) {
           result = SharedPayloadProcessResult.consumed;
         } else {
           if (link != null) imports.leaveAsText(pending);
           // It waits for a model, as any text does.
           if (!canTake(pending)) return;
-          result = await _processPayload(ref.container, pending);
+          result = await _processPayload(
+            ref.container,
+            pending,
+            after: ref.read(pendingSharedPayloadProvider.notifier).after,
+          );
         }
         if (result == SharedPayloadProcessResult.retry) {
           scheduleProcessPending(const Duration(milliseconds: 300));
@@ -547,8 +625,11 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
       final latestPending = ref.read(pendingSharedPayloadProvider);
       if (identical(latestPending, pending)) {
-        ref.read(pendingSharedPayloadProvider.notifier).set(null);
+        ref.read(pendingSharedPayloadProvider.notifier).next();
         await resetSharedIntent();
+        if (ref.read(pendingSharedPayloadProvider) != null) {
+          scheduleProcessPending();
+        }
       } else if (latestPending != null && latestPending.hasAnything) {
         scheduleProcessPending();
       } else if (admission == ShareAdmission.process) {
@@ -556,8 +637,23 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       }
     } finally {
       isProcessingPending = false;
+      final next = ref.read(pendingSharedPayloadProvider);
+      if (next == null || !canTake(next)) {
+        // Its words are put into the message box in the frame after.
+        if (arrived case final arrived?) {
+          Timer(const Duration(milliseconds: 100), arrived);
+        }
+        arrived = null;
+      }
     }
   };
+
+  void take(SharedPayload payload) {
+    // What waited before it gives way.
+    if (ref.read(pendingSharedPayloadProvider.notifier).add(payload)) {
+      ref.read(frontRequestsProvider).ask();
+    }
+  }
 
   Future<void> setPendingFromSharedMedia(List<SharedMediaFile> media) async {
     final extraText = await takePendingAndroidMultipleShareText();
@@ -568,7 +664,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       }
       return;
     }
-    ref.read(pendingSharedPayloadProvider.notifier).set(payload);
+    take(payload);
     unawaited(maybeProcessPending());
   }
 
@@ -578,17 +674,17 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
     final current = ref.read(pendingSharedPayloadProvider);
     if (payload.id != null && current?.id == payload.id) return true;
-    ref.read(pendingSharedPayloadProvider.notifier).set(payload);
+    take(payload);
     unawaited(maybeProcessPending());
     return true;
   }
 
   maybeStartNativeShareImportPolling = () async {
-    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    if (!(_onAndroid || _onIOS)) return;
 
     final initialStatus = await updateNativeShareImportStatus();
     final hasPendingAndroidPayload =
-        Platform.isAndroid && await hasPendingAndroidStagedSharePayload();
+        _onAndroid && await hasPendingAndroidStagedSharePayload();
     if (!initialStatus.hasPlaceholders &&
         !initialStatus.hasErrors &&
         !hasPendingAndroidPayload) {
@@ -613,7 +709,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
         final status = await updateNativeShareImportStatus();
         final consumed = await setPendingFromNativeShareImportPayload();
         final hasPendingAndroidPayload =
-            Platform.isAndroid && await hasPendingAndroidStagedSharePayload();
+            _onAndroid && await hasPendingAndroidStagedSharePayload();
         final didTimeout =
             !consumed &&
             attempts >= _nativeShareImportMaxPollAttempts &&
@@ -631,7 +727,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             final l10n = currentAppLocalizations();
             // On iOS, files that come after this are not taken any more
             // (NativeShareEnvelopeStore.publish).
-            final timedOut = Platform.isIOS
+            final timedOut = _onIOS
                 ? l10n.shareImportInterrupted
                 : l10n.shareImportTimedOut;
             final errors = [
@@ -713,8 +809,9 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
   ref.onDispose(() {
     retryTimer?.cancel();
+    arrived?.call();
     stagedSharePollTimer?.cancel();
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (_onAndroid || _onIOS) {
       _androidShareTextChannel.setMethodCallHandler(null);
     }
   });
@@ -725,7 +822,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     final runBegan = DateTime.now();
     final storedNames = ref.read(storedFileNamesProvider);
     try {
-      if (Platform.isAndroid &&
+      if (_onAndroid &&
           await _androidShareTextChannel.invokeMethod<bool>(
                 'hasPendingStagedSharePayload',
               ) !=
@@ -740,7 +837,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
   unawaited(sweepLeftBehind());
 
-  if (Platform.isAndroid || Platform.isIOS) {
+  if (_onAndroid || _onIOS) {
     _androidShareTextChannel.setMethodCallHandler((call) async {
       if (call.method == 'stagedSharePayloadReady') {
         await maybeStartNativeShareImportPolling();
@@ -763,7 +860,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     Future.microtask(() async {
       try {
         await maybeStartNativeShareImportPolling();
-        if (Platform.isAndroid) {
+        if (_onAndroid) {
           final media = await ReceiveSharingIntent.instance.getInitialMedia();
           await setPendingFromSharedMedia(media);
         }
@@ -778,7 +875,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
     // Handle subsequent shares while app is alive
     final StreamSubscription<List<SharedMediaFile>>? streamSub =
-        Platform.isAndroid
+        _onAndroid
         ? ReceiveSharingIntent.instance.getMediaStream().listen((media) {
             unawaited(
               (() async {
@@ -836,10 +933,18 @@ String? _normalizeSharedFilePath(String? value) {
 /// Opens [link]'s chat, or says why it does not open. False when none
 /// of the user's servers has it: it is then text for a message, as any share,
 /// and no server was asked.
-Future<bool> _openLinkedChat(ChatLink link) async {
+Future<bool> _openLinkedChat(
+  ChatLink link, {
+  required VoidCallback onOpened,
+}) async {
   final context = NavigationService.context;
   return context != null &&
-      await openLinkedChat(context, link, scope: 'share/receiver');
+      await openLinkedChat(
+        context,
+        link,
+        scope: 'share/receiver',
+        onOpened: onOpened,
+      );
 }
 
 /// Says which shared files were left out of a new temporary chat the account
@@ -860,6 +965,7 @@ void _showFilesLeftOut(List<String> names, String why) {
 Future<SharedPayloadProcessResult> _processPayload(
   ProviderContainer ref,
   SharedPayload payload, {
+  SharedPayload? after,
   NativeShareStagingRootResolver? nativeStagingRootResolver,
   SharedIncomingFileStager? incomingFileStager,
   SharedStagedFileRollback? stagedFileRollback,
@@ -869,6 +975,7 @@ Future<SharedPayloadProcessResult> _processPayload(
       .read(shareImportProvider)
       .process(
         payload,
+        after: after,
         attachmentsAvailable: () =>
             ref.read(fileAttachmentServiceProvider) != null,
         uploads: () => ref.read(mediaUploadControllerProvider),
@@ -913,12 +1020,12 @@ Future<SharedPayloadProcessResult> processSharedPayloadForTest(
 Future<Directory?> _resolveLegacyPluginSourceRoot({
   NativeShareStagingRootResolver? nativeStagingRootResolver,
 }) async {
-  if (Platform.isAndroid) {
+  if (_onAndroid) {
     // receive_sharing_intent materializes Android content URIs into the app's
     // cache directory.
     return ShareStagingPort.hostDefault.cacheRoot();
   }
-  if (!Platform.isIOS) return null;
+  if (!_onIOS) return null;
 
   Directory? nativeStagingRoot;
   if (nativeStagingRootResolver != null) {

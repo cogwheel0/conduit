@@ -402,3 +402,87 @@ fn a_note_deleted_elsewhere_goes_on_in_what_is_left_of_it(cx: &mut TestAppContex
         assert!(p.recovered);
     });
 }
+
+/// Words that were stored before the server could refuse them, and the page
+/// read again without the right to edit: what to do with them is offered at
+/// once, and again each time the note is open.
+#[gpui_kit::test]
+fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let stored = Stored::of(&daemon);
+    let pane = bench::pane(&area, vcx);
+    write(&pane, "Cairn ", vcx);
+    pane.update(vcx, |p, cx| p.save_now(cx));
+    vcx.run_until_parked();
+    assert!(pane.read_with(vcx, |p, _| p.refused.is_none()));
+
+    let ops = {
+        let mut note = stored.0.lock().unwrap();
+        note.summary.can_edit = false;
+        note.unsent_draft = true;
+        note.ops.clone()
+    };
+    wait(vcx, NOTE_REST);
+    stored.changed(ops.clone(), &pane, vcx);
+    wait(vcx, Duration::from_secs(2));
+    let offered = |pane: &Entity<NotePane>, vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            p.refused == Some(Refusal::ReadOnly) && p.editor.read(cx).is_read_only()
+        })
+    };
+    assert!(offered(&pane, vcx));
+    assert!(bench::text(&pane, vcx).contains("Cairn"));
+
+    // Left and opened again: stored, so nobody is asked on the way out.
+    drop(pane);
+    for item in [AreaItem::AllNotes, AreaItem::Note("n1".into())] {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    }
+    let pane = bench::pane(&area, vcx);
+    assert!(offered(&pane, vcx));
+
+    // Not given up while the server can't be asked, then given up.
+    daemon.on::<methods::NotesDiscardDraft>(|_| {
+        Err(conduit_daemon::protocol::error("offline", "not reached"))
+    });
+    let discard = |pane: &Entity<NotePane>, vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| p.discard_changes(window, cx));
+        vcx.run_until_parked();
+    };
+    discard(&pane, vcx);
+    assert!(offered(&pane, vcx));
+    let there = stored.0.clone();
+    daemon.on::<methods::NotesDiscardDraft>(move |_| {
+        let mut note = there.lock().unwrap();
+        note.unsent_draft = false;
+        note.ops = text_ops("Ridge at dawn");
+        Ok(serde_json::to_value(NoteResult {
+            note: Some(note.clone()),
+        })
+        .unwrap())
+    });
+    discard(&pane, vcx);
+    assert_eq!(bench::text(&pane, vcx).trim(), "Ridge at dawn");
+    assert!(pane.read_with(vcx, |p, _| p.refused.is_none()));
+
+    // The right comes back while such words are shown: they are the note's.
+    {
+        let mut note = stored.0.lock().unwrap();
+        note.unsent_draft = true;
+    }
+    stored.changed(ops.clone(), &pane, vcx);
+    wait(vcx, Duration::from_secs(2));
+    assert!(offered(&pane, vcx));
+    {
+        let mut note = stored.0.lock().unwrap();
+        note.unsent_draft = false;
+        note.summary.can_edit = true;
+    }
+    stored.changed(ops, &pane, vcx);
+    wait(vcx, Duration::from_secs(2));
+    assert!(pane.read_with(vcx, |p, cx| {
+        p.refused.is_none() && !p.editor.read(cx).is_read_only()
+    }));
+}

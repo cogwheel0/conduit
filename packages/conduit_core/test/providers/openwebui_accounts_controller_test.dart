@@ -288,6 +288,7 @@ void main() {
   var replyInProgress = false;
   var repliesStopped = 0;
   var callsEnded = 0;
+  bool? callsLoseTheirChats;
   var activeId = 'a';
   var accounts = <OpenWebUiAccountEntry>[];
 
@@ -310,7 +311,7 @@ void main() {
     hasSession: hasSession,
   );
 
-  ProviderContainer container() {
+  ProviderContainer container({bool keepFails = false}) {
     final container = ProviderContainer(
       overrides: [
         optimizedStorageServiceProvider.overrideWithValue(storage),
@@ -322,7 +323,14 @@ void main() {
         accountChangeStopRepliesProvider.overrideWithValue(
           () => repliesStopped++,
         ),
-        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
+        endAccountCallsProvider.overrideWithValue((_, {deletes = false}) {
+          callsEnded++;
+          callsLoseTheirChats = deletes;
+        }),
+        if (keepFails)
+          keepWaitingMessagesProvider.overrideWithValue(
+            () => Future.error(StateError('the disk is full')),
+          ),
       ],
     );
     addTearDown(container.dispose);
@@ -337,6 +345,7 @@ void main() {
     replyInProgress = false;
     repliesStopped = 0;
     callsEnded = 0;
+    callsLoseTheirChats = null;
     activeId = 'a';
     accounts = [];
     when(
@@ -348,13 +357,16 @@ void main() {
 
   test('a call ends before the server hears that its account is left, and not '
       'while the user is still asked, nor for another account', () async {
-    final before = <int>[];
-    auth.onLeave = () => before.add(callsEnded);
+    final endedBefore = <bool>[];
+    auth.onLeave = () {
+      endedBefore.add(callsEnded > 0);
+      callsEnded = 0;
+    };
     accounts = [entry('a'), entry('b')];
     final controller = container().read(openWebUiAccountsControllerProvider);
 
     await controller.signOut('b');
-    check(before).deepEquals([0]);
+    check(endedBefore).deepEquals([false]);
 
     replyInProgress = true;
     await controller.signOut('a');
@@ -362,8 +374,10 @@ void main() {
     check(callsEnded).equals(0);
 
     await controller.switchTo('b', force: true);
+    check(callsLoseTheirChats).equals(false);
     await controller.signOut('a', force: true);
-    check(before).deepEquals([0, 1, 2]);
+    check(callsLoseTheirChats).equals(true);
+    check(endedBefore).deepEquals([false, true, true]);
   });
 
   group('switching', () {
@@ -379,6 +393,17 @@ void main() {
           .equals(OpenWebUiAccountChangeResult.done);
       check(repliesStopped).equals(1);
       check(auth.switchedTo).deepEquals(['b']);
+    });
+
+    test('leaves all as it is when what waits there cannot be kept', () async {
+      replyInProgress = true;
+      final controller = container(
+        keepFails: true,
+      ).read(openWebUiAccountsControllerProvider);
+
+      await check(controller.switchTo('b', force: true)).throws<StateError>();
+      check((repliesStopped, callsEnded)).equals((0, 0));
+      check(auth.switchedTo).isEmpty();
     });
 
     test('reports an account that needs a sign-in', () async {

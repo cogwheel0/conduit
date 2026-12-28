@@ -96,6 +96,17 @@ final class VoiceInputSpeechRefusedException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when a Direct or Apple chat should be heard by a server, but no Voice
+/// Provider is set up to transcribe, and this device could not listen instead.
+final class VoiceProviderNotSetUpException implements Exception {
+  const VoiceProviderNotSetUpException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Thrown when neither this device nor the chat's server can recognize
 /// speech with the current settings.
 final class VoiceInputUnavailableException implements Exception {

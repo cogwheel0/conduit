@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -8,9 +9,13 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show HermesRunRegistry;
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:dio/dio.dart';
@@ -227,6 +232,111 @@ void main() {
   setUpAll(() => registerFallbackValue(''));
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
+
+  group('an answer with tools in it keeps the words before them', () {
+    final cases = [
+      for (final entry
+          in (jsonDecode(
+                File('test/fixtures/hermes_answer_segments.json')
+                    .readAsStringSync(),
+              ) as Map)['cases']
+              as List)
+        entry as Map,
+    ];
+
+    /// What the message says at the end of [entry]'s turn. With [dropAfter],
+    /// the socket drops after that many events, and the gateway replays the
+    /// rest on the next one, or says that it no longer has them ([lost]).
+    Future<String> answer(Map entry, {int? dropAfter, int lost = 0}) async {
+      final gateway = _Gateway(epoch: 'ep-1')..running = true;
+      final service = _service(gateway);
+      final acknowledged = Completer<void>();
+      gateway.handler = (method, _) {
+        if (method == 'prompt.submit') {
+          scheduleMicrotask(() => scheduleMicrotask(acknowledged.complete));
+        }
+        return null;
+      };
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text('When do the boats leave?'),
+        sessionId: 'stored-1',
+        options: const HermesDesktopSessionOptions(),
+      );
+      var message = ChatMessage(
+        id: 'm',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.utc(2026),
+      );
+      final done = dispatchHermesTurn(
+        startTurn: (_) async => response,
+        sensitiveValues: const [],
+        registry: HermesRunRegistry(),
+        assistantMessageId: 'm',
+        appendContent: (text) =>
+            message = message.copyWith(content: message.content + text),
+        replaceContent: (text) => message = message.copyWith(content: text),
+        appendStatus: (_) {},
+        updateMessage: (update) => message = update(message),
+        finishStreaming: () {},
+        completeStreamingUi: () {},
+      );
+      await acknowledged.future;
+      final events = [
+        gateway.numbered('message.start', {'turn_id': 'turn-1'}),
+        for (final event in entry['events'] as List)
+          gateway.numbered(
+            (event as List).first as String,
+            Map<String, Object?>.from(event.last as Map),
+          ),
+        gateway.numbered('session.info', {'running': false}),
+      ];
+      final live = dropAfter == null ? events.length : dropAfter + 1;
+      events.take(live).forEach(gateway.send);
+      if (dropAfter != null) {
+        final rest = events.skip(live + lost).toList();
+        gateway.handler = (method, _) => method == 'session.events.since'
+            ? {
+                'events': lost > 0 ? <Object?>[] : rest,
+                'truncated': lost > 0,
+                'epoch': 'ep-1',
+              }
+            : null;
+        await gateway.drop();
+        if (lost > 0) {
+          while (gateway.calls('session.events.since').isEmpty) {
+            await pumpEventQueue();
+          }
+          await pumpEventQueue();
+          rest.forEach(gateway.send);
+        }
+      }
+      await done;
+      check(message.error).isNull();
+      return message.content;
+    }
+
+    for (final entry in cases) {
+      test('${entry['name']}', () async {
+        check(await answer(entry)).equals(entry['answer'] as String);
+        for (var at = 0; at < (entry['events'] as List).length; at++) {
+          check(
+            because: 'a drop after event $at',
+            await answer(entry, dropAfter: at),
+          ).equals(entry['answer'] as String);
+        }
+      });
+    }
+
+    test('and a last sentence whose start was lost with the socket', () async {
+      final entry = cases.first;
+      // Lost: the second sentence's only delta, or the tool before it too.
+      check(await answer(entry, dropAfter: 5, lost: 1))
+          .equals(entry['answer'] as String);
+      check(await answer(entry, dropAfter: 3, lost: 3))
+          .equals(entry['answer'] as String);
+    });
+  });
 
   group('mixture of agents', () {
     test('its progress, references and aggregator show in the answer\'s '

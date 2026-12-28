@@ -240,6 +240,11 @@ pub struct ChatListStore {
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
 
+/// The chats a delete asked for here took away.
+pub struct ChatsDeleted(pub Vec<String>);
+
+impl EventEmitter<ChatsDeleted> for ChatListStore {}
+
 impl ChatListStore {
     pub fn new(rpc: Rpc) -> Self {
         Self {
@@ -1017,7 +1022,16 @@ impl ChatListStore {
     }
 
     pub fn delete(&mut self, id: &str, cx: &mut Context<Self>) -> Task<Result<(), RpcError>> {
-        self.mutate::<methods::ChatsDelete>(&ChatRef { id: id.into() }, ChatAction::Delete, cx)
+        let deleting =
+            self.mutate::<methods::ChatsDelete>(&ChatRef { id: id.into() }, ChatAction::Delete, cx);
+        let id = id.to_string();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = deleting.await;
+            if result.is_ok() {
+                let _ = this.update(cx, |_, cx| cx.emit(ChatsDeleted(vec![id])));
+            }
+            result
+        })
     }
 
     /// Files `id` in `folder_id`, or takes it out of any folder (`None`).
@@ -1057,6 +1071,7 @@ impl ChatListStore {
         folder_id: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Vec<String>, RpcError>> {
+        let asked = ids.clone();
         let call = self.rpc.call::<methods::ChatsBulk>(&BulkChats {
             chat_ids: ids,
             action,
@@ -1077,6 +1092,11 @@ impl ChatListStore {
                     Ok(done) => {
                         if s.generation == generation {
                             s.adopt(done.list.clone(), cx);
+                        }
+                        if action == BulkChatAction::Delete {
+                            let mut gone = asked;
+                            gone.retain(|id| !done.failed.contains(id));
+                            cx.emit(ChatsDeleted(gone));
                         }
                         if !done.failed.is_empty() {
                             cx.emit(ChatListEvent::PartlyFailed {

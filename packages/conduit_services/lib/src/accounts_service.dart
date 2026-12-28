@@ -228,13 +228,7 @@ final class AccountsService {
     ]);
     final entries = results[0]! as List<OpenWebUiAccountEntry>;
     final configs = results[1]! as List<ServerConfig>;
-    final libreChat =
-        results[2]!
-            as ({
-              List<LibreChatAccountSummary> accounts,
-              String? activeId,
-              bool known,
-            });
+    final libreChat = results[2]! as _LibreChatAccounts;
     final configsById = <String, ServerConfig>{
       for (final config in configs) config.id: config,
     };
@@ -320,6 +314,7 @@ final class AccountsService {
       addingAccount:
           _container.read(accountAdditionOriginProvider) != null || adding,
       libreChatAccounts: libreChat.accounts,
+      unreadLibreChatAccounts: libreChat.unread,
       primary: primary,
       activeLibreChatAccountId: libreChat.activeId,
       libreChatSession: _libreChatSession(),
@@ -409,10 +404,7 @@ final class AccountsService {
 
   /// The saved LibreChat accounts, newest-used first, as the phone's
   /// Accounts page lists them.
-  Future<
-    ({List<LibreChatAccountSummary> accounts, String? activeId, bool known})
-  >
-  _libreChatAccounts() async {
+  Future<_LibreChatAccounts> _libreChatAccounts() async {
     final LibreChatRegistry registry;
     try {
       registry = await readSettled(
@@ -427,6 +419,7 @@ final class AccountsService {
       );
       return (
         accounts: const <LibreChatAccountSummary>[],
+        unread: const <LibreChatUnreadAccountSummary>[],
         activeId: null,
         known: false,
       );
@@ -470,7 +463,15 @@ final class AccountsService {
           );
         }(),
     ];
-    return (accounts: accounts, activeId: registry.activeId, known: true);
+    return (
+      accounts: accounts,
+      unread: [
+        for (final entry in registry.unread)
+          LibreChatUnreadAccountSummary(id: entry.id, host: entry.host),
+      ],
+      activeId: registry.activeId,
+      known: true,
+    );
   }
 
   LibreChatSessionPhase _libreChatSession() =>
@@ -586,7 +587,7 @@ final class AccountsService {
     final inCharge =
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
-    if (inCharge && !await _mayLeave(force: force)) {
+    if (inCharge && !await _mayLeave(force: force, deletes: true)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     await _container
@@ -856,10 +857,16 @@ final class AccountsService {
     if (LibreChatAccount.isLibreChatAccountId(request.accountId)) {
       return _removeLibreChat(request.accountId, force: request.force);
     }
+    if (LibreChatUnreadAccount.isUnreadId(request.accountId)) {
+      await _container
+          .read(libreChatAccountsProvider)
+          .removeUnread(request.accountId);
+      return _result(AccountChangeOutcome.done, announce: true);
+    }
     await _requireAccount(request.accountId);
     final activeId = _container.read(settledActiveAccountIdProvider);
     if (activeId == request.accountId &&
-        !await _mayLeave(force: request.force)) {
+        !await _mayLeave(force: request.force, deletes: true)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     final outcome = await _container
@@ -893,7 +900,7 @@ final class AccountsService {
   /// daemon's are stopped first, their words kept. An answer in a chat kept
   /// on this device runs on through the change and is not asked about. The
   /// controller asks the same of the root's own chat and of the chat scopes.
-  Future<bool> _mayLeave({required bool force}) async {
+  Future<bool> _mayLeave({required bool force, bool deletes = false}) async {
     final running = turns?.answersAnAccountChangeEnds ?? false;
     if (!force) {
       if (running) return false;
@@ -904,7 +911,10 @@ final class AccountsService {
       }
     }
     // Before the wait for the answers: a call listens on meanwhile.
-    _container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    _container.read(endAccountCallsProvider)(
+      AccountChange.chatsAccount,
+      deletes: deletes,
+    );
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
   }
@@ -1025,6 +1035,7 @@ final class AccountsService {
       for (final account in accounts.libreChatAccounts)
         '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
             ':${account.tailscaleRouting}:${account.title}',
+      for (final entry in accounts.unreadLibreChatAccounts) entry.id,
     ].join('|');
     if (signature == _lastAnnounced) return;
     _lastAnnounced = signature;
@@ -1055,3 +1066,10 @@ final class _LibreChatAddition {
   final String accountId;
   final String from;
 }
+
+typedef _LibreChatAccounts = ({
+  List<LibreChatAccountSummary> accounts,
+  List<LibreChatUnreadAccountSummary> unread,
+  String? activeId,
+  bool known,
+});

@@ -1,10 +1,12 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
+import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 
 class TerminalIconActionButton extends StatelessWidget {
@@ -54,21 +56,37 @@ class TerminalIconActionButton extends StatelessWidget {
 }
 
 class TerminalInfoCard extends StatelessWidget {
-  const TerminalInfoCard(this.message, {super.key});
+  const TerminalInfoCard(this.message, {this.onRetry, super.key});
 
   final String message;
 
+  /// Set where the message tells of a failure.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) {
+    final text = Text(
+      sanitizeUtf16(message),
+      style: AppTypography.bodyMediumStyle.copyWith(
+        color: context.conduitTheme.textSecondary,
+      ),
+    );
     return InsetGroupedSection(
       padding: const EdgeInsets.all(Spacing.md),
       color: context.conduitTheme.groupedSurfaceOnPage,
-      child: Text(
-        sanitizeUtf16(message),
-        style: AppTypography.bodyMediumStyle.copyWith(
-          color: context.conduitTheme.textSecondary,
-        ),
-      ),
+      child: onRetry == null
+          ? text
+          : Row(
+              children: [
+                Expanded(child: Semantics(liveRegion: true, child: text)),
+                const SizedBox(width: Spacing.sm),
+                ConduitTextButton(
+                  text: AppLocalizations.of(context)!.retry,
+                  isPrimary: true,
+                  onPressed: onRetry,
+                ),
+              ],
+            ),
     );
   }
 }

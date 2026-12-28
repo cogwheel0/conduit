@@ -135,6 +135,25 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
 
   Future<void> deleteChatDraft(String chatId) => deleteDraft('chat', chatId);
 
+  /// Deletes what the chats of a Hermes connection hold unsent, new ones too:
+  /// nothing could show it again (`resolveComposerDraftContext`'s scopes).
+  Future<void> forgetHermesConnection(String identity) {
+    final ofNew = 'new:hermes:$identity:';
+    Expression<bool> its(GeneratedColumn<String> scope) =>
+        scope.equals('hermes:$identity') |
+        scope.substr(1, ofNew.length).equals(ofNew);
+    final db = attachedDatabase;
+    return db.transaction(() async {
+      await (delete(composerDrafts)..where((row) => its(row.scope))).go();
+      await (db.delete(
+        db.composerItems,
+      )..where((row) => its(row.scope))).go();
+      await (db.delete(
+        db.composerRecordings,
+      )..where((row) => its(row.scope))).go();
+    });
+  }
+
   Future<void> deleteDraft(String scope, String chatId) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
     await attachedDatabase.composerRecordingsDao.discardChat(scope, resolved);

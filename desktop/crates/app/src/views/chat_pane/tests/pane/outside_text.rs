@@ -156,7 +156,8 @@ fn the_draft_is_back_once_the_shared_text_is_a_note(cx: &mut TestAppContext) {
     assert_draft_is_back(&pane, vcx);
 }
 
-/// A picture has no text: the draft is back once its chip is removed.
+/// A picture has no text: it goes beside an earlier one's words, and the draft
+/// is back once those and its chip are gone.
 #[gpui_kit::test]
 fn the_draft_is_back_once_a_shared_file_is_removed(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -170,7 +171,9 @@ fn the_draft_is_back_once_a_shared_file_is_removed(cx: &mut TestAppContext) {
         p.compose_new_chat(&ticket, content, window, cx)
     }));
     wait_past_saves(vcx);
-    assert_eq!(text_of(&pane, vcx), "");
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(attachment_names(&pane, vcx), ["Photo.txt"]);
+    empty_by_hand(&pane, vcx);
     assert_eq!(attachment_names(&pane, vcx), ["Photo.txt"]);
     pane.update(vcx, |p, cx| {
         p.composer_store.update(cx, |s, cx| {
@@ -221,22 +224,53 @@ fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
     }
 }
 
-/// A second text takes the place of the first, untouched one; one edited
-/// since stays in the box, before the second.
+/// A second text goes below the first one while that is not sent, edited since
+/// or not; the same words are there once.
 #[gpui_kit::test]
 fn a_second_shared_text_keeps_the_draft_and_what_was_edited(cx: &mut TestAppContext) {
-    for (edit, both) in [
-        ("", "A second note".to_string()),
-        (" edited", format!("{SHARED} edited\n\nA second note")),
+    for (edit, second, both) in [
+        ("", "A second note", format!("{SHARED}\n\nA second note")),
+        (
+            " edited",
+            "A second note",
+            format!("{SHARED} edited\n\nA second note"),
+        ),
+        ("", SHARED, SHARED.to_string()),
     ] {
         let (daemon, stores, pane, vcx) = bench(cx);
         keep_drafts(&daemon);
         shared_over_a_draft(true, false, &stores, &pane, vcx);
         pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
         vcx.simulate_input(edit);
-        share("A second note", true, &pane, vcx);
+        share(second, true, &pane, vcx);
         assert_eq!(text_of(&pane, vcx), both);
         empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+    }
+}
+
+/// The request opens New Chat, where the first text still is: that one stays,
+/// and New Chat asked for by the user then brings the draft back, as for one.
+#[gpui_kit::test]
+fn the_second_request_opens_new_chat_over_the_first_text(cx: &mut TestAppContext) {
+    for handoff in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        if handoff {
+            pane.update_in(vcx, |p, window, cx| {
+                p.open_handoff(None, Some("A second note".into()), window, cx)
+            });
+            wait_past_saves(vcx);
+        } else {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.new_chat_from_outside(cx));
+            share("A second note", true, &pane, vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), format!("{SHARED}\n\nA second note"));
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
         assert_draft_is_back(&pane, vcx);
     }
 }
@@ -537,10 +571,10 @@ fn models_chosen(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<St
     })
 }
 
-/// A text from outside with something added to it stays when a second one
-/// comes; what only came with it goes with it.
+/// A text from outside stays when a second one comes, with what came with it
+/// and what was added to it.
 #[gpui_kit::test]
-fn what_was_added_to_the_first_text_outlives_the_second(cx: &mut TestAppContext) {
+fn what_is_beside_the_first_text_outlives_the_second(cx: &mut TestAppContext) {
     for (added, models) in [(true, false), (false, true), (false, false)] {
         let (daemon, stores, pane, vcx) = bench(cx);
         keep_drafts(&daemon);
@@ -562,11 +596,6 @@ fn what_was_added_to_the_first_text_outlives_the_second(cx: &mut TestAppContext)
             choose_models("owl", &pane, vcx);
         }
         share("A second note", true, &pane, vcx);
-        if !added && !models {
-            assert_eq!(text_of(&pane, vcx), "A second note");
-            assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
-            continue;
-        }
         assert_eq!(text_of(&pane, vcx), format!("{SHARED}\n\nA second note"));
         let mut files = vec!["photo.jpg"];
         files.extend(added.then_some("plan.md"));
@@ -885,12 +914,12 @@ fn a_draft_is_stored_again_after_a_text_in_a_temporary_chat(cx: &mut TestAppCont
 }
 
 /// A handoff's model answers for its message alone: once it goes, the files
-/// and Send of the draft go by the draft's model again, and a plain text that
-/// takes its place has New Chat's. So too when it goes before the server has
-/// said what its model takes.
+/// and Send of the draft go by the draft's model again. So too when it goes
+/// before the server has said what its model takes. A plain text that joins it
+/// goes to its model.
 #[gpui_kit::test]
 fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
-    for (replaced, answered) in [(false, true), (true, true), (false, false), (true, false)] {
+    for (joined, answered) in [(false, true), (true, true), (false, false), (true, false)] {
         let (daemon, stores, pane, vcx) = bench(cx);
         keep_drafts(&daemon);
         daemon.on::<methods::ModelsList>(|_| {
@@ -912,7 +941,7 @@ fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
             p.open_handoff(Some("owl".into()), Some("Go on".into()), window, cx)
         });
         wait_past_saves(vcx);
-        if replaced {
+        if joined {
             share(SHARED, false, &pane, vcx);
         } else {
             empty_by_hand(&pane, vcx);
@@ -924,7 +953,8 @@ fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
         }
         pane.read_with(vcx, |p, cx| {
             let s = p.composer_store.read(cx);
-            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("wren"));
+            let model = if joined { "owl" } else { "wren" };
+            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some(model));
             assert!(s.route().is_some(), "Send waits for the model's answer");
             assert_eq!(s.takes_context(), Some(true));
         });
@@ -1235,4 +1265,18 @@ fn the_switch_of_the_setting_keeps_a_text_from_outside(cx: &mut TestAppContext) 
     wait_past_saves(vcx);
     assert!(!pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
     assert_eq!(text_of(&pane, vcx), SHARED);
+}
+
+/// Temporary switched on under a text from outside: that one is not stored, and
+/// the draft put aside for it, which is not on screen, stays New Chat's.
+#[gpui_kit::test]
+fn the_switch_leaves_the_draft_behind_a_text_from_outside(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(kept.lock().unwrap()[""], DRAFT);
 }

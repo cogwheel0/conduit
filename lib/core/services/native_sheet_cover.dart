@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 /// Whether a native sheet lies over the app's window, and so over what
 /// Flutter draws there.
 class NativeSheetCover extends ValueNotifier<bool> {
-  NativeSheetCover() : super(false);
+  NativeSheetCover._() : super(false);
+
+  static final instance = NativeSheetCover._();
 
   /// How long a sheet may still be sliding away once it has answered: some
   /// answer as they start to go, and iOS takes about half a second.

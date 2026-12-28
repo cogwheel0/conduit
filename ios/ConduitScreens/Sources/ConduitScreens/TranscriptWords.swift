@@ -297,7 +297,9 @@ public struct TranscriptWords {
     case "tetherBusy": return strings.tetherRelayBusy
     default:
       // A file the message's model did not take.
-      if let refused = block.type.flatMap({ fileRefusal($0) }) { return refused }
+      if let refused = block.type.flatMap({ fileRefusal($0, name: block.errorName, limit: block.errorLimit) }) {
+        return refused
+      }
       let text = block.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return text.isEmpty ? strings.errorMessage : text
     }

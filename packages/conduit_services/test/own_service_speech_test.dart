@@ -296,6 +296,39 @@ void main() {
     });
   }
 
+  for (final chosen in [false, true]) {
+    test(
+      'a Direct chat with ${chosen ? 'a Voice Provider that has no '
+                'transcription model' : 'no Voice Provider'} says whose speech is missing, and its '
+      'sound goes nowhere',
+      () async {
+        select('openWebUi');
+        asked();
+        final settings = runtime.container.read(appSettingsProvider.notifier);
+        final before = runtime.container
+            .read(appSettingsProvider)
+            .directVoiceProvider!;
+        await settings.setDirectVoiceProvider(
+          chosen
+              ? DirectVoiceProviderSettings(profileId: before.profileId)
+              : null,
+        );
+        addTearDown(() => settings.setDirectVoiceProvider(before));
+        final id = selectable['direct']!.id;
+        final offered = await dictation.status(DictationTarget(modelId: id));
+        expect(
+          (offered.serverAvailable, offered.serverSource),
+          (false, 'direct'),
+        );
+        await expectLater(
+          dictation.transcribe(sound, engine: 'server', modelId: id),
+          throwsA(isA<RpcError>()),
+        );
+        expect(asked(), isEmpty);
+      },
+    );
+  }
+
   for (final gone in [
     '${kHermesModelIdPrefix}desktop:gone',
     'librechat:model:openAI/gone',

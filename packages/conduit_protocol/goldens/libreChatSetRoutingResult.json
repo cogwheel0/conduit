@@ -4,6 +4,7 @@
     "accounts": [],
     "addingAccount": false,
     "libreChatAccounts": [],
+    "unreadLibreChatAccounts": [],
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""

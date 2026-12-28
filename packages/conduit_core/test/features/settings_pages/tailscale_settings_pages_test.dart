@@ -257,6 +257,20 @@ void main() {
           .equals(_en.tailscaleSignOutConfirmMessage);
     });
 
+    test('an unfinished sign-out is said in the app\'s words', () {
+      const raw = 'Bad state: control plane refused logout';
+      for (final enabled in [false, true]) {
+        final footer = page(
+          const TailscaleStatus().copyWith(errorMessage: raw),
+          config: TailscaleConfig(enabled: enabled),
+        ).sections.first.footer!;
+        check(because: 'on: $enabled', (
+          footer.contains(_en.tailscaleSignOutUnfinished),
+          footer.contains(raw),
+        )).equals((!enabled, enabled));
+      }
+    });
+
     test('waiting to sign in offers the link and a copy of it', () {
       final shown = page(
         const TailscaleStatus(

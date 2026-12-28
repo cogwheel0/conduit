@@ -29,6 +29,7 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 
 import '../models/notification_tap.dart';
 
@@ -113,6 +114,11 @@ notificationDestination(NotificationKind kind, String? rawScope) {
 /// telling, and going places. [NotificationTapRouter] decides what to do;
 /// this does it.
 abstract interface class NotificationTapNavigator {
+  /// Completes once nothing the user has half done, such as a dialog with
+  /// words typed into it, would hide or lose to what opens. Says that
+  /// something is in the way; null when nothing is.
+  Future<void>? untilWayClear();
+
   /// Asks whether to switch accounts although that stops a reply still being
   /// written, as the Accounts page asks.
   Future<bool> confirmSwitchStopsReply();
@@ -234,9 +240,6 @@ class NotificationTapRouter {
   final NotificationTapNavigator _navigator;
   final Duration _settleTimeout;
 
-  /// Notifications tapped so far that open something: the last one wins.
-  int _taps = 0;
-
   /// Opens a tapped system notification.
   Future<void> openTap(NotificationTap tap) => _open(
     kind: tap.kind,
@@ -277,7 +280,15 @@ class NotificationTapRouter {
     try {
       final target = notificationDestination(kind, scope);
       if (target == null || sourceId.isEmpty) return;
-      final tapped = ++_taps;
+      final request = _ref
+          .read(frontRequestsProvider)
+          .ask(_navigator.chatChoice);
+      // Before an account is switched: what is half done belongs to this one.
+      // Nothing in the way, nothing waits: a pick made next comes after it.
+      if (_navigator.untilWayClear() case final wait?) {
+        await wait;
+        if (!_ref.mounted || !request.stands) return;
+      }
       switch (target.scope) {
         case OpenWebUiNotificationScope(:final accountId):
           if (!await _enterOpenWebUiAccount(accountId) ||
@@ -292,7 +303,7 @@ class NotificationTapRouter {
           break;
       }
       // Another notification may have been tapped while the account settled.
-      if (!_ref.mounted || tapped != _taps) return;
+      if (!_ref.mounted || !request.isNewest) return;
       switch (target.destination) {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId, threadId: threadId);
@@ -320,7 +331,7 @@ class NotificationTapRouter {
           final chat = await _openableChat(sourceId);
           // Another chat was chosen, or another notification tapped, since.
           if (!_ref.mounted ||
-              tapped != _taps ||
+              !request.isNewest ||
               _navigator.chatChoice() != choice) {
             return;
           }
@@ -335,7 +346,7 @@ class NotificationTapRouter {
           }
           await _navigator.openOpenWebUiChat(
             chat.id!,
-            stillLatest: () => tapped == _taps,
+            stillLatest: () => request.isNewest,
           );
         case NotificationDestination.jobs:
           // The jobs page reads whichever connection is in use: another may

@@ -46,6 +46,10 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// A server should listen, but no Voice Provider is set up to transcribe
+  /// ([VoiceProviderNotSetUpException]).
+  voiceProviderNotSetUp,
+
   /// The device's recognizer does not work.
   onDeviceSttFailed,
 
@@ -103,6 +107,7 @@ ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
   VoiceInputLanguageMissingException() =>
     ChatVoiceModeError.onDeviceSttLanguageMissing,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceProviderNotSetUpException() => ChatVoiceModeError.voiceProviderNotSetUp,
   VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>
     ChatVoiceModeError.speechRecognitionDenied,
@@ -134,6 +139,9 @@ enum VoiceCallRefusal {
 
   /// The Open WebUI server has calls switched off for the account.
   notAllowed,
+
+  /// Something that stays open lies over the chat, on a phone.
+  chatCovered,
 }
 
 /// Something worth telling the user mid-call that does not end it.
@@ -146,6 +154,12 @@ enum ChatVoiceModeNotice {
 
   /// Part of what was said could not be saved into the chat.
   transcriptNotSaved,
+
+  /// The microphone button was held and let go of, and no words were heard.
+  nothingHeard,
+
+  /// The button was held as long as it can be: what was said by then went.
+  holdTooLong,
 }
 
 @immutable
@@ -171,6 +185,8 @@ class ChatVoiceModeSnapshot {
     this.refusal,
     this.isCollapsed = false,
     this.isMuted = false,
+    this.holdToTalk = false,
+    this.isHeld = false,
     this.isSpeaking = false,
     this.isSpeakerphoneEnabled = false,
     this.notice,
@@ -233,6 +249,13 @@ class ChatVoiceModeSnapshot {
   final VoiceCallRefusal? refusal;
   final bool isCollapsed;
   final bool isMuted;
+
+  /// Whether the call listens while its microphone button is held, and rests
+  /// muted.
+  final bool holdToTalk;
+
+  /// Whether it is being held, so that letting go still decides something.
+  final bool isHeld;
   final bool isSpeaking;
   final bool isSpeakerphoneEnabled;
 
@@ -312,6 +335,8 @@ class ChatVoiceModeSnapshot {
     bool clearErrorMessage = false,
     bool? isCollapsed,
     bool? isMuted,
+    bool? holdToTalk,
+    bool? isHeld,
     bool? isSpeaking,
     bool? isSpeakerphoneEnabled,
     ChatVoiceModeNotice? notice,
@@ -352,6 +377,8 @@ class ChatVoiceModeSnapshot {
           : refusal ?? this.refusal,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       isMuted: isMuted ?? this.isMuted,
+      holdToTalk: holdToTalk ?? this.holdToTalk,
+      isHeld: isHeld ?? this.isHeld,
       isSpeaking: isSpeaking ?? this.isSpeaking,
       isSpeakerphoneEnabled:
           isSpeakerphoneEnabled ?? this.isSpeakerphoneEnabled,

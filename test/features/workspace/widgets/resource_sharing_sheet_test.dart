@@ -623,6 +623,45 @@ void main() {
     },
   );
 
+  testWidgets('an account chosen after a save that was not confirmed leaves it '
+      'unknown, and is asked nothing', (tester) async {
+    server.unanswered = (request) => request.method == 'POST'
+        ? DioExceptionType.receiveTimeout
+        : null;
+    final container = await pumpOpener(
+      tester,
+      onOpen: (context, ref) => ResourceSharingSheet.show(
+        context,
+        ref,
+        kind: ResourceKind.note,
+        resourceId: 'n1',
+      ),
+    );
+    await openSheet(tester);
+    await makeBobEditor(tester);
+    server.unanswered = (request) => request.method == 'POST'
+        ? DioExceptionType.receiveTimeout
+        : DioExceptionType.connectionError;
+    await tester.tap(find.byKey(const Key('workspace-access-save')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.resourceSharingNotConfirmed), findsOneWidget);
+
+    server
+      ..unanswered = null
+      ..requests.clear();
+    container.read(_currentUser.notifier).switchTo(_bob);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('resource-sharing-retry')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(l10n.resourceSharingSessionChangedUnconfirmed),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('resource-sharing-retry')), findsNothing);
+    expect(server.requests, isEmpty);
+  });
+
   group('adding a person with the keyboard up', () {
     const phone = Size(390, 844);
     const statusBar = 47.0;

@@ -621,10 +621,6 @@
   "@desktopNoteLoadFailed": {
     "description": "Shown in the note's pane when it could not be read."
   },
-  "desktopNoteMissingMessage": "It may have been deleted on another device.",
-  "@desktopNoteMissingMessage": {
-    "description": "Shown under Note not found: the note is gone."
-  },
   "desktopNoteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
   "@desktopNoteCopyKept": {
     "description": "Quiet line in an open note's pane, with Open Copy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
@@ -7390,6 +7386,10 @@
   "desktopSpeechAutoSendDescription": "Send your message as soon as dictation ends.",
   "@desktopSpeechAutoSendDescription": {
     "description": "Description under the Auto-Send switch in Settings › Voice (Open WebUI's Instant Auto-Send After Voice Transcription)."
+  },
+  "desktopAutoSendElsewhereDescription": "Send your message as soon as dictation ends, in chats that don't use an Open WebUI account.",
+  "@desktopAutoSendElsewhereDescription": {
+    "description": "Description under the second Auto-Send switch in Settings › Voice, kept on this computer: for chats with LibreChat, Hermes, a direct connection or an Apple model. The Open WebUI account has an Auto-Send switch of its own on the same page."
   },
   "desktopFolderAutomationBy": "By {name}",
   "@desktopFolderAutomationBy": {

@@ -18,6 +18,7 @@ import 'package:conduit_core/utils/source_reference_helper.dart';
 
 import '../../../../shared/widgets/sheet_handle.dart';
 import '../../../../shared/widgets/themed_sheets.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 // The favicon resolver, snippets and labels are conduit_core's
 // (utils/source_presentation.dart); re-exported for existing importers.
@@ -195,6 +196,7 @@ class OpenWebUISourcesWidget extends StatelessWidget {
 
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       showHandle: false,
       padding: EdgeInsets.zero,

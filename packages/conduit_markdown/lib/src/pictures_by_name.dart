@@ -23,12 +23,20 @@ final _attribute = RegExp(
 ///
 /// With [hidesUnused], for an answer, the references that nothing uses go too:
 /// the chat hides them. In a person's own text they are its words.
-String picturesByName(String markdown, {bool hidesUnused = false}) {
+///
+/// [section] stands, between blank lines, where a section of an answer was: as
+/// at the very end, what is right before it may have been cut off.
+String picturesByName(
+  String markdown, {
+  bool hidesUnused = false,
+  String? section,
+}) {
   final used = <String>{};
   // Without one of them, what follows may be code no longer.
   var text = markdown.replaceAll('\r\n', '\n');
+  final cut = section == null ? null : RegExp('\\s*${RegExp.escape(section)}');
   while (true) {
-    final named = _named(text, used);
+    final named = _named(text, used, cut);
     if (named == text) break;
     text = named;
   }
@@ -122,7 +130,8 @@ Set<String> _linked(String text, List<RegExpMatch> lines) {
 const _place = 'conduit-reference:';
 
 /// One pass of [picturesByName]; the references that pictures use join [used].
-String _named(String markdown, Set<String> used) {
+/// Where [cut] follows, a paragraph may have been cut off.
+String _named(String markdown, Set<String> used, Pattern? cut) {
   if (!_start.hasMatch(markdown)) return markdown;
   final starts = [for (final match in _start.allMatches(markdown)) match.start];
   final inCode = offsetsInCode(markdown, starts);
@@ -135,7 +144,7 @@ String _named(String markdown, Set<String> used) {
     // cut off.
     final end = _blankLine.allMatches(markdown, start).firstOrNull?.start;
     final paragraph = markdown.substring(0, end);
-    final cutOff = end == null;
+    final cutOff = end == null || cut != null && markdown.startsWith(cut, end);
     final picture = markdown.startsWith('!', start)
         ? _escaped(markdown, start)
               ? null

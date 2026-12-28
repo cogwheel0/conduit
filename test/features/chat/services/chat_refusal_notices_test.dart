@@ -10,7 +10,12 @@ class _Requests extends NullUiRequestPort {
   final said = <String>[];
 
   @override
-  void notify(UiNoticeLevel level, String message) => said.add(message);
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) => said.add(message);
 }
 
 void main() {

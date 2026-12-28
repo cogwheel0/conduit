@@ -32,6 +32,7 @@ import 'package:conduit_core/models/server_memory.dart';
 
 import '../network/image_header_utils.dart';
 
+import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatRegistryProvider, libreChatSessionProvider;
@@ -296,6 +297,8 @@ class NativeSheetHydrationService {
         },
         appLanguageTag: readNativeAppLanguageTag(_ref.read),
         otherAccountCount: readNativeOtherAccountCount(_ref.read),
+        onlyHere: _ref.read(keptOnlyHereProvider),
+        messagesWait: readNativeMessagesWait(_ref.read),
       ),
       detailSheets: pages?.details ?? const [],
     );

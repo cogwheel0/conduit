@@ -135,7 +135,7 @@ fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["knowledge"][0]["id"], "k1");
 }
 
-/// A Hermes agent's chats are not that server's.
+/// A Hermes agent's chats are not that server's, and Hermes keeps each.
 #[gpui_kit::test]
 fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -151,7 +151,7 @@ fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     assert!(!is_temporary(&pane, vcx));
     pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     vcx.run_until_parked();
-    assert!(is_temporary(&pane, vcx));
+    assert!(!is_temporary(&pane, vcx));
 }
 
 /// Save Chat is offered for a temporary chat only where the server would keep
@@ -865,8 +865,9 @@ fn the_box_is_stored_once_the_user_turns_the_switch_off(cx: &mut TestAppContext)
     assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
 }
 
-/// The switch leaves the words in the box both ways. Those typed while it is on
-/// are stored once it is off, unless New Chat is asked for instead.
+/// The switch leaves the words in the box both ways. While it is on, none of
+/// them are stored, also not those that were: they are once it is off, unless
+/// New Chat is asked for instead. A draft that was never shown stays.
 #[gpui_kit::test]
 fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
     for opened_temporary in [false, true] {
@@ -890,12 +891,18 @@ fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
                 assert_eq!(text_of(&pane, vcx), "An older draft");
             }
             assert!(is_temporary(&pane, vcx));
+            let left = if opened_temporary {
+                "An older draft"
+            } else {
+                ""
+            };
+            assert_eq!(*kept.lock().unwrap(), left);
             type_in("and more", &pane, vcx);
-            assert_eq!(*kept.lock().unwrap(), "An older draft");
+            assert_eq!(*kept.lock().unwrap(), left);
             words += "and more";
             if !off {
                 stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
-                words = "An older draft".into();
+                words = left.into();
             } else {
                 pane.update(vcx, |p, cx| p.toggle_temporary(cx));
             }
@@ -905,6 +912,26 @@ fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
             assert_eq!(*kept.lock().unwrap(), words);
         }
     }
+}
+
+/// The switch is moved right after a word was typed: that one is not stored
+/// behind it.
+#[gpui_kit::test]
+fn what_was_just_typed_is_not_stored_after_the_switch(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    picks_per_kind(&daemon, "k", "k");
+    let kept = stored_draft(&daemon, "An older draft");
+    new_chat(&stores, vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(", and more");
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert!(is_temporary(&pane, vcx));
+    assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+    assert_eq!(*kept.lock().unwrap(), "");
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
 }
 
 /// The rule goes while Notes covers the new chat.

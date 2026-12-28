@@ -4,12 +4,14 @@
 library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show ConduitMarkdownPreprocessor;
+    show AnswerPartKind, ConduitMarkdownPreprocessor;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
 import '../../terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModelId;
+import '../services/chat_transcript_file.dart'
+    show answerBlocks, quotedThinking;
 
 /// Whether a chat's messages can be deleted here: not a LibreChat chat's,
 /// which LibreChat keeps on its server, so a delete here would not reach it:
@@ -52,13 +54,27 @@ String joinGroupedResponseText(Iterable<String?> rowTexts) {
 /// reasoning or tool calls, entities decoded). A [question] is stored as
 /// typed, never escaped for display, so it is not cleaned.
 String messageCopyText(List<String?> rowTexts, {bool question = false}) {
-  final text = rowTexts.length == 1
-      ? rowTexts.single ?? ''
-      : joinGroupedResponseText(rowTexts);
+  final text = _joinedRows(rowTexts);
   return question
       ? text
       : ConduitMarkdownPreprocessor.sanitizeForClipboard(text);
 }
+
+/// [messageCopyText] of an answer, with the model's thinking where it stands:
+/// each stretch of it a quote under its label, as an exported chat has it.
+String messageCopyTextWithThinking(List<String?> rowTexts) => [
+  for (final block in answerBlocks(
+    _joinedRows(rowTexts),
+    words: (text, _) => ConduitMarkdownPreprocessor.sanitizeForClipboard(text),
+    section: (part) =>
+        part.kind == AnswerPartKind.thinking ? quotedThinking(part) : null,
+  ))
+    if (block.trim() case final text when text.isNotEmpty) text,
+].join('\n\n');
+
+String _joinedRows(List<String?> rowTexts) => rowTexts.length == 1
+    ? rowTexts.single ?? ''
+    : joinGroupedResponseText(rowTexts);
 
 /// An action in a question's long-press menu.
 enum UserMessageAction {
@@ -74,6 +90,7 @@ enum UserMessageAction {
 /// setting and `messageActionLayout` know it by.
 enum AssistantFooterAction {
   copy('copy'),
+  copyWithThinking('copy-with-thinking'),
   tts('tts'),
   regenerate('regenerate'),
   retry('retry'),
@@ -195,7 +212,8 @@ List<UserMessageAction>? questionActionsForTurn(
 ///   [hasUsageReport]: token usage was reported. [canFork]: Fork Chat is
 ///   offered. [hermesBranch], [hermesUndo]: the Hermes history actions.
 ///   [previewingVersion]: an earlier version is on screen.
-///   [hasShareableText]: there is text to share.
+///   [hasShareableText]: there is text to share. [hasThinking]: the finished
+///   answer holds the model's thinking, to read.
 typedef AssistantFooterFacts = ({
   bool responseCompleted,
   bool uiStreaming,
@@ -224,6 +242,7 @@ typedef AssistantFooterFacts = ({
   bool hermesUndo,
   bool previewingVersion,
   bool hasShareableText,
+  bool hasThinking,
 });
 
 /// One footer action: which [action], whether it is [enabled], and for
@@ -281,6 +300,8 @@ List<AssistantFooterActionState> assistantFooterActions(
       AssistantFooterAction.copy,
       enabled: facts.responseCompleted && facts.copyAvailable,
     ),
+    if (facts.hasThinking && facts.responseCompleted && facts.copyAvailable)
+      action(AssistantFooterAction.copyWithThinking),
     if (showTts)
       action(
         AssistantFooterAction.tts,

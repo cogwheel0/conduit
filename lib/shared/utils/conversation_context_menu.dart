@@ -46,6 +46,9 @@ class ConduitContextMenuAction {
   final VoidCallback? onBeforeClose;
   final bool destructive;
 
+  /// Chosen: a check mark, which on iOS its icons draw.
+  final bool checked;
+
   /// Which of a chat's menu items this is, where it is one.
   final ChatPageMoreItem? item;
 
@@ -57,6 +60,7 @@ class ConduitContextMenuAction {
     required this.onSelected,
     this.onBeforeClose,
     this.destructive = false,
+    this.checked = false,
     this.item,
   });
 }
@@ -109,6 +113,7 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
           icon: action.materialIcon,
           iosSymbol: action.sfSymbol,
           isDestructive: action.destructive,
+          checked: action.checked,
           onPressed: () {
             ConduitHaptics.selectionClick();
             action.onBeforeClose?.call();
@@ -710,6 +715,7 @@ Future<_ConversationMoveTarget?> _showConversationMoveSheet(
 
   return ThemedSheets.showSurface<_ConversationMoveTarget>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (sheetContext) {
       final theme = sheetContext.conduitTheme;

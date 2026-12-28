@@ -184,6 +184,7 @@ use conduit_components::views::focus::ControlExt as _;
 mod area_hint;
 mod chat_marks;
 mod compose;
+mod empty_list;
 mod folder_empty;
 mod hermes_commands;
 mod hermes_footer;
@@ -6413,6 +6414,7 @@ fn hint_text(hint: Hint, l: &L10n) -> String {
         Hint::SearchIncomplete => l.desktop_search_incomplete(),
         Hint::HermesSearchFailed => l.desktop_hermes_sessions_failed(),
         Hint::Failed => l.desktop_action_failed(),
+        Hint::ListFailed => l.failed_to_load_chats(),
         Hint::NoArchived => l.archived_chats_empty(),
     }
 }
@@ -6689,14 +6691,7 @@ fn build_rows(
     let folders = folder_rows(&sections, &store.expanded(), store.folder_contents());
     let chats = flatten(&sections, &list, chats_shown);
     if chats.is_empty() && folders.is_empty() {
-        // "No conversations yet" is only true once a sync has finished, or
-        // when there is no server to sync with (direct or Hermes only).
-        let synced = store.sync.as_ref().is_none_or(|s| s.ever_completed);
-        let hint = if synced || !has_account {
-            Hint::NoChats
-        } else {
-            Hint::Syncing
-        };
+        let hint = empty_list::hint(store.sync.as_ref(), has_account);
         return (vec![], vec![SidebarItem::Hint(hint)]);
     }
     (folders, chats)

@@ -113,14 +113,15 @@ Map<String, String> writtenAnswerNames(
   };
 }
 
-/// The words of the answer whose row acts on [parts] (`answerParts`),
-/// joined in drawn order, when it has more than one; null for one alone.
-String? wholeAnswerText(List<ChatMessage> messages, List<String>? parts) {
+/// The words of the answer whose row acts on [parts] (`answerParts`, in drawn
+/// order) of [messages], by id, joined, when it has more than one; null for
+/// one alone.
+String? wholeAnswerText(
+  Map<String, ChatMessage> messages,
+  List<String>? parts,
+) {
   if (parts == null || parts.length < 2) return null;
-  return [
-    for (final m in messages)
-      if (parts.contains(m.id)) m.content.trim(),
-  ].join('\n\n');
+  return [for (final id in parts) ?messages[id]?.content.trim()].join('\n\n');
 }
 
 /// One snapshot per transcript. Index the catalog and question boundary once,
@@ -219,9 +220,12 @@ final class AnswerPresentations {
         modelLookup: lookup,
       ).displayName;
 
+  /// What the row of [message] offers. [wholeText] is its answer's, when that
+  /// is of several messages ([wholeAnswerText]).
   AnswerPresentationDto? at(
     int index,
     ChatMessage message, {
+    String? wholeText,
     required bool queued,
     required bool retryWithoutEffort,
     required bool mergeable,
@@ -235,6 +239,7 @@ final class AnswerPresentations {
       modelLookup: lookup,
       botTitle: botTitle,
     );
+    final whole = wholeText ?? message.content;
     final phase = chatTurnPhaseForMessage(message);
     final voice = voiceReplayFor(message).spokenOnly;
     final identified = message.id.trim().isNotEmpty;
@@ -284,9 +289,8 @@ final class AnswerPresentations {
       hermesBranch: idle && abilities.branchFromHere,
       hermesUndo: idle && abilities.undoLastTurn && index == _last,
       previewingVersion: false,
-      hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(
-        message.content,
-      ),
+      hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(whole),
+      hasThinking: hasThinking(whole),
     ), rejectsReasoningEffort: () => retryWithoutEffort);
     final layout = messageActionLayout([
       for (final a in actions) a.action.id,

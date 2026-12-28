@@ -372,7 +372,7 @@ bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
 /// What [tool] was called with ([hermesToolArgumentsItem]), null where it isn't
 /// told.
 String? _arguments(ChatStatusUpdate tool) => tool.items
-    .where((item) => item.title == kHermesToolArgumentsTitle)
+    .where((item) => HermesToolDetail.of(item) == HermesToolDetail.arguments)
     .firstOrNull
     ?.snippet;
 
@@ -386,7 +386,9 @@ ChatStatusUpdate _withDetails(
   required bool ended,
 }) {
   String? kind(ChatStatusItem item) =>
-      item.title == 'Error' ? 'Result' : item.title;
+      HermesToolDetail.of(item) == HermesToolDetail.error
+      ? HermesToolDetail.result.title
+      : item.title;
   final own = first?.items ?? tool.items;
   final others = first == null ? more!.items : tool.items;
   final kinds = own.map(kind).toSet();

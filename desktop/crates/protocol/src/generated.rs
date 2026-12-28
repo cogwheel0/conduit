@@ -276,6 +276,18 @@ fn default_libre_chat_account_summary_tailscale_routing() -> String {
     "auto".to_owned()
 }
 
+/// A saved LibreChat account that cannot be read. It cannot be used, but its
+/// server may still be held to Tailscale, so it is listed and
+/// `accounts.remove` takes its `id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatUnreadAccountSummary {
+    pub id: String,
+    /// Its server's host, when it still says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
 /// Reply to `accounts.list`, and part of every account change's reply.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +307,9 @@ pub struct AccountList {
     /// The saved LibreChat accounts.
     #[serde(default)]
     pub libre_chat_accounts: Vec<LibreChatAccountSummary>,
+    /// Those saved that cannot be read.
+    #[serde(default)]
+    pub unread_libre_chat_accounts: Vec<LibreChatUnreadAccountSummary>,
     /// Who owns the chats. With `PrimaryAccount.libreChat` the window
     /// routes on `libreChatSession`, not on `auth.status`.
     #[serde(default = "default_account_list_primary")]
@@ -322,6 +337,7 @@ impl Default for AccountList {
             active_account_id: None,
             adding_account: Default::default(),
             libre_chat_accounts: Default::default(),
+            unread_libre_chat_accounts: Default::default(),
             primary: default_account_list_primary(),
             active_libre_chat_account_id: None,
             libre_chat_session: default_account_list_libre_chat_session(),
@@ -3561,6 +3577,10 @@ pub enum StatusPhrase {
     /// not be sent again.
     #[serde(rename = "hermesSavedMessage")]
     HermesSavedMessage,
+    /// "Failed write_file", with `MessageStatusDto.tool`. The description goes on
+    /// with ": " and the error, for a window that doesn't draw the details.
+    #[serde(rename = "hermesToolFailed")]
+    HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -3579,6 +3599,9 @@ pub struct MessageStatusDto {
     /// which, for the window to word in its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
+    /// The tool `hermesToolFailed` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
@@ -4388,6 +4411,9 @@ pub enum CallListenFailure {
     WhisperNeedsModel,
     #[serde(rename = "transcriptionFailed")]
     TranscriptionFailed,
+    /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+    #[serde(rename = "voiceProviderNotSetUp")]
+    VoiceProviderNotSetUp,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -7751,10 +7777,22 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason (`voiceCall`) leaves this true:
+    /// a composer that says why keeps its button.
+    #[serde(default = "default_composer_options_voice_call_allowed")]
+    pub voice_call_allowed: bool,
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     #[serde(default = "default_composer_options_dictation")]
     pub dictation: bool,
+    /// Whose Auto-Send sends a finished dictation here (the core's
+    /// `accountAutoSendCounts`): the Open WebUI account's
+    /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+    /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+    /// sent then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_auto_send: Option<bool>,
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
     /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -7767,6 +7805,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    #[serde(default)]
+    pub chat_in_folder: bool,
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
@@ -7801,12 +7844,19 @@ impl Default for ComposerOptions {
             compare_models: Default::default(),
             quick_pills: Default::default(),
             voice_call: Default::default(),
+            voice_call_allowed: default_composer_options_voice_call_allowed(),
             dictation: default_composer_options_dictation(),
+            account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
+            chat_in_folder: Default::default(),
             folder_terminal: None,
         }
     }
+}
+
+fn default_composer_options_voice_call_allowed() -> bool {
+    true
 }
 
 fn default_composer_options_dictation() -> bool {
@@ -8751,7 +8801,8 @@ pub struct DictationStatus {
     #[serde(default)]
     pub server_available: bool,
     /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-    /// `libreChat`; null when there is none.
+    /// `libreChat`; null when there is none. A Direct or Apple chat's is
+    /// `direct` also while no Voice Provider is set up to transcribe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_source: Option<String>,
     /// Whether this build transcribes on the device at all: whisper's
@@ -11388,6 +11439,9 @@ fn default_hermes_mcp_catalog_entry_dto_can_add() -> bool {
 pub struct HermesMcpCatalog {
     #[serde(default)]
     pub entries: Vec<HermesMcpCatalogEntryDto>,
+    /// This Hermes has no catalog (1.0 removed it): offer none.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// Params for `hermes.mcp.add`: a server of the user's own, at an HTTP
@@ -15280,6 +15334,13 @@ pub struct NoteDetail {
     /// that a text went into the copy since. Null when the answer doesn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflict_fills: Option<i64>,
+    /// Words written here that are stored on this device only, as the account
+    /// may no longer edit the note: they are in `ops`, and the server gets
+    /// them only if the right comes back. Until then the user can keep them in a
+    /// note of their own (`notes.save` with `draftOf`, which lets go of them
+    /// here) or give them up (`notes.discardDraft`).
+    #[serde(default)]
+    pub unsent_draft: bool,
 }
 
 fn default_note_detail_page_id() -> String {
@@ -15345,6 +15406,10 @@ pub struct NoteRecordingDto {
     /// The page it was made on, which it is attached to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    /// It failed for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub needs_https: bool,
 }
 
 fn default_note_recording_dto_state() -> NoteRecordingState {
@@ -15433,7 +15498,12 @@ pub struct NoteDetach {
 /// the account may no longer edit the note (the text stays in the
 /// editor); `resource.notFound` with `reason: page` when the page was
 /// removed elsewhere. A note deleted elsewhere is not refused: the text
-/// is kept as a new note (`NoteDetail.recoveredFrom`).
+/// is kept as a new note (`NoteDetail.recoveredFrom`). Only when the text is
+/// that of `baseOps` still is there nothing to keep: `resource.notFound` with
+/// `reason: note`.
+///
+/// `draftOf`: with no `id`, the note the text was written in, on page
+/// `pageId`. What was not edited since `baseOps` is stored as it stands there.
 ///
 /// `accountId`: the account the editor opened the note under (an account's
 /// id, as `AccountRef.accountId`). When another account is active, the save
@@ -15461,6 +15531,8 @@ pub struct NoteSave {
     pub base_ops: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_of: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
 }
@@ -16537,6 +16609,10 @@ pub struct RecordingDto {
     /// recordings, the one with the largest is the failure to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_noted: Option<i64>,
+    /// `failure` is for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub failure_needs_https: bool,
 }
 
 /// Reply to `recordings.list`, `recordings.discard` and
@@ -17610,6 +17686,12 @@ pub struct AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     /// The model OpenRouter generates images with; null is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
@@ -17631,6 +17713,10 @@ pub struct AppSettingsDto {
     pub voice_silence_duration: i64,
     #[serde(default)]
     pub voice_barge_in_enabled: bool,
+    /// Auto-Send in the chats that are not an Open WebUI account's
+    /// (`ComposerOptions.accountAutoSend`).
+    #[serde(default)]
+    pub voice_auto_send_final: bool,
     #[serde(default = "default_app_settings_dto_tts_engine")]
     pub tts_engine: String,
     /// The device voice, by identifier and name.
@@ -17675,6 +17761,7 @@ impl Default for AppSettingsDto {
             citation_background: default_app_settings_dto_citation_background(),
             advanced_features_enabled: Default::default(),
             default_model: None,
+            new_chat_folder: None,
             open_router_image_generation_model: None,
             socket_transport_mode: default_app_settings_dto_socket_transport_mode(),
             voice_call_mode: default_app_settings_dto_voice_call_mode(),
@@ -17683,6 +17770,7 @@ impl Default for AppSettingsDto {
             stt_language_code: None,
             voice_silence_duration: default_app_settings_dto_voice_silence_duration(),
             voice_barge_in_enabled: Default::default(),
+            voice_auto_send_final: Default::default(),
             tts_engine: default_app_settings_dto_tts_engine(),
             tts_voice: None,
             tts_voice_name: None,
@@ -17768,6 +17856,8 @@ pub struct AppSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket_transport_mode: Option<String>,
@@ -17783,6 +17873,8 @@ pub struct AppSettingsPatch {
     pub voice_silence_duration: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_barge_in_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_auto_send_final: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tts_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -18606,6 +18698,10 @@ pub struct SpeechProgress {
     /// or `tts_preview` for Settings' preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// The voice heard without choosing it (`SpeechPreview.voice`), while its
+    /// sample plays or has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_voice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<SpeechEngine>,
     /// The sentence being said, or -1.
@@ -18645,6 +18741,7 @@ impl Default for SpeechProgress {
             reading: Default::default(),
             chat_id: None,
             message_id: None,
+            sample_voice: None,
             engine: None,
             sentence: default_speech_progress_sentence(),
             word_start: None,
@@ -18702,11 +18799,16 @@ pub struct SpeechSeek {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechPreview {
     pub text: String,
+    /// A voice of the engine to hear without choosing it (empty: the engine's
+    /// default). Null reads in the voice chosen. A window offers none during
+    /// a call, which has the speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 /// What `speech.command` asks the window's speech engine to do.
@@ -26477,6 +26579,18 @@ pub mod methods {
         type Result = super::DeletedResult;
     }
 
+    /// Gives up a note's `NoteDetail.unsentDraft`, once the server can be read.
+    ///
+    /// `notes.discardDraft`: NoteRef -> NoteResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct NotesDiscardDraft;
+
+    impl RpcMethod for NotesDiscardDraft {
+        const NAME: &'static str = "notes.discardDraft";
+        type Params = super::NoteRef;
+        type Result = super::NoteResult;
+    }
+
     /// Pins or unpins a note; answers with it. A state rather than a toggle,
     /// so a second window acting on a stale list cannot undo the first.
     ///
@@ -30563,6 +30677,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("DeletedResult"),
     },
     MethodSpec {
+        name: "notes.discardDraft",
+        params: Some("NoteRef"),
+        result: Some("NoteResult"),
+    },
+    MethodSpec {
         name: "notes.setPinned",
         params: Some("NotePin"),
         result: Some("NoteSummary"),
@@ -33101,6 +33220,7 @@ pub mod conformance {
         "LibreChatSsoPlan",
         "LibreChatSsoProviderDto",
         "LibreChatSsoStart",
+        "LibreChatUnreadAccountSummary",
         "LibreChatVerify",
         "LocationCommand",
         "LocationReport",
@@ -34005,6 +34125,9 @@ pub mod conformance {
             "LibreChatSsoPlan" => roundtrip::<super::LibreChatSsoPlan>(json),
             "LibreChatSsoProviderDto" => roundtrip::<super::LibreChatSsoProviderDto>(json),
             "LibreChatSsoStart" => roundtrip::<super::LibreChatSsoStart>(json),
+            "LibreChatUnreadAccountSummary" => {
+                roundtrip::<super::LibreChatUnreadAccountSummary>(json)
+            }
             "LibreChatVerify" => roundtrip::<super::LibreChatVerify>(json),
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
@@ -34400,7 +34523,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
     0x2d334161a660, // dto AccountChangeResult
-    0xc79a703fff57, // dto AccountList
+    0xdcad0105f01e, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
     0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -34473,8 +34596,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0x1a65073bd89d, // dto AppSettingsDto
-    0xf730bcef2f24, // dto AppSettingsPatch
+    0x00c271929c60, // dto AppSettingsDto
+    0x8170f15aa0d9, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34638,7 +34761,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x83a095545aec, // dto ComposerOptions
+    0x54d8957460c3, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -34796,7 +34919,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9a22152471d4, // dto HermesMarkedAllRead
     0xea020759169d, // dto HermesMcpAdd
     0x0b76cb154b80, // dto HermesMcpApiKey
-    0x51253d6451c6, // dto HermesMcpCatalog
+    0x4e617d3851ee, // dto HermesMcpCatalog
     0x0f36e7006f11, // dto HermesMcpCatalogAdd
     0x38e207ce2846, // dto HermesMcpCatalogAdded
     0x026b82a07cad, // dto HermesMcpCatalogCredentialDto
@@ -34908,6 +35031,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
     0xd90f04dcab1d, // dto LibreChatSsoStart
+    0xc28f5f1b6dbd, // dto LibreChatUnreadAccountSummary
     0x40ecc8f20c5c, // dto LibreChatVerify
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
@@ -34951,7 +35075,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
-    0x78476b972057, // dto MessageStatusDto
+    0xb33bfeb4a4c0, // dto MessageStatusDto
     0xd8795b8c4dc1, // dto MessagesDeleted
     0x0398210f1c51, // dto ModelControlDto
     0xaa6b02eb6b77, // dto ModelControlList
@@ -34973,7 +35097,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55254dcaab, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
     0x1ae7c0b62dd4, // dto NoteDetach
-    0x482cdef270c6, // dto NoteDetail
+    0x9c6e3bc238e4, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
     0xee8e2c20dc1e, // dto NoteOpen
@@ -34981,12 +35105,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery
     0xd1571339a730, // dto NoteRecordingAdd
-    0x0b2fe114b316, // dto NoteRecordingDto
+    0xab5feb33137d, // dto NoteRecordingDto
     0xedcd14d1a8c2, // dto NoteRecordingRef
     0x2f4b4a29dbae, // dto NoteRecordings
     0xf1df1ce7f5b0, // dto NoteRef
     0xabbdfc42705b, // dto NoteResult
-    0x72d6a75cc9ee, // dto NoteSave
+    0x09cd116383a7, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
     0x4ef4844b8ec7, // dto NotesChanged
@@ -35037,7 +35161,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa839fcf58e35, // dto RatingDetailsDto
     0x8bffa8fe804a, // dto ReasoningOptions
     0x975d1bff6d8c, // dto RecordingChunk
-    0xa4c5bada9a38, // dto RecordingDto
+    0x3280ef462137, // dto RecordingDto
     0xb3f5aad2aa32, // dto RecordingFailureRef
     0x12a02a15c0b1, // dto RecordingList
     0x70d2289f92b8, // dto RecordingRef
@@ -35116,8 +35240,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2292161bdeae, // dto SkillList
     0x51b3c5867d86, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
-    0xc88e2968cd0b, // dto SpeechPreview
-    0x71289dfe54bc, // dto SpeechProgress
+    0x1b482879ca31, // dto SpeechPreview
+    0xaeaef44f5af9, // dto SpeechProgress
     0x9b8fe71ce732, // dto SpeechReport
     0x05b02f1b9fc7, // dto SpeechSeek
     0xe9e57bfa421d, // dto SpeechState
@@ -35297,7 +35421,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xce3a0128714d, // enum BulkChatAction
     0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
-    0x062555aec0f6, // enum CallListenFailure
+    0x508852bfe8db, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
     0xa863fa3520e9, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase
@@ -35397,7 +35521,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x7cc18b4bf8cf, // enum StatusPhrase
+    0xc77ca7a6fdd3, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen
@@ -35846,6 +35970,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdaa245430dfb, // method notes.attach
     0x86b5f288f29b, // method notes.delete
     0x9085d6359bba, // method notes.detach
+    0x9b1229b33420, // method notes.discardDraft
     0x35e4955f0f4f, // method notes.enhance
     0x3013dfb5e895, // method notes.generateTitle
     0xe8acbb4e5dcd, // method notes.get
@@ -36534,6 +36659,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xeb5302c040f8, // name ConduitMethods.notesAttach
     0xe20622545c5e, // name ConduitMethods.notesDelete
     0xe9c038f8537f, // name ConduitMethods.notesDetach
+    0x9ddd7361bc04, // name ConduitMethods.notesDiscardDraft
     0x601a4d5046c2, // name ConduitMethods.notesEnhance
     0xe4600153d8ba, // name ConduitMethods.notesGenerateTitle
     0x8ddd18dc684e, // name ConduitMethods.notesGet

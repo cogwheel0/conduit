@@ -523,7 +523,16 @@ fn open_new_chat(
                 view.stores.accounts.read(cx).scope_key(),
             ))
         });
-        view.new_chat(false, window, cx);
+        let brings = text.is_some()
+            || !files.is_empty()
+            || !images.is_empty()
+            || !context.is_empty()
+            || !carried.is_empty();
+        if brings {
+            view.new_chat_from_outside(window, cx);
+        } else {
+            view.new_chat(false, window, cx);
+        }
         let pane = view.chat_pane.clone();
         // Before the next request in the batch: one that moves on (a chat
         // link) leaves this one's content nowhere, and one that starts over
@@ -1059,22 +1068,30 @@ fn main_chat_pane(cx: &App) -> Option<Entity<crate::views::chat_pane::ChatPane>>
     Some(view.read(cx).chat_pane.clone())
 }
 
-/// How long a quit waits for the daemon to store the reads below.
-const QUIT_READ_LIMIT: Duration = Duration::from_secs(2);
+/// How long a quit waits for the daemon to store what follows.
+const QUIT_LIMIT: Duration = Duration::from_secs(2);
 
-/// As the app quits, the chats on screen (the main window's, Quick Ask's)
-/// are left, and read up to now. The daemon stops right after, so the
-/// reads are waited for, and one that failed or was not answered in time
-/// is logged by its chat's id.
-pub fn read_shown_chats_on_quit(cx: &mut App) {
+/// As the app quits, however it is asked to (the menu, a log-out, the Mac
+/// shutting down), the words in the message box are saved, and the chats on
+/// screen (the main window's, Quick Ask's) are left, and read up to now. The
+/// daemon stops right after, so all of it is waited for, and a read that
+/// failed or was not answered in time is logged by its chat's id. Quick Ask
+/// keeps no draft.
+pub fn store_on_quit(cx: &mut App) {
     let mut reads = Vec::new();
+    let mut drafts = Vec::new();
     if let Some(pane) = main_chat_pane(cx) {
         reads.extend(pane.update(cx, |p, cx| p.leave_on_quit(cx)));
+        let (typed, composer) = {
+            let pane = pane.read(cx);
+            (pane.composer.read(cx).text(cx), pane.composer_store.clone())
+        };
+        drafts = composer.update(cx, |c, cx| c.save_on_quit(&typed, cx));
     }
     if let Some((_, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) {
         reads.extend(view.update(cx, |v, cx| v.leave_on_quit(cx)));
     }
-    if reads.is_empty() {
+    if reads.is_empty() && drafts.is_empty() {
         return;
     }
     let waiting = std::rc::Rc::new(std::cell::RefCell::new(
@@ -1090,13 +1107,18 @@ pub fn read_shown_chats_on_quit(cx: &mut App) {
             }
         }
     }));
+    let drafts = futures::future::join_all(drafts.into_iter().map(|save| async move {
+        if let Err(error) = save.await {
+            log::warn!("quit: a draft was not saved ({:?})", error.code);
+        }
+    }));
     if cx
         .foreground_executor()
-        .block_with_timeout(QUIT_READ_LIMIT, reads)
+        .block_with_timeout(QUIT_LIMIT, futures::future::join(drafts, reads))
         .is_err()
     {
         log::warn!(
-            "quit: chats {:?} were not read within {QUIT_READ_LIMIT:?}",
+            "quit: the draft or the reads of {:?} took longer than {QUIT_LIMIT:?}",
             waiting.borrow()
         );
     }

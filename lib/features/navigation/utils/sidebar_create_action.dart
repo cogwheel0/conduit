@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -226,6 +228,12 @@ Future<NewChatStart> _startNewChat(
       return NewChatStart.failed;
     }
     chat.startNewChat(ref, modelForNewConversation: model);
+    unawaited(
+      chat.takeNewChatFolderModel(
+        ProviderScope.containerOf(context, listen: false),
+        over: model,
+      ),
+    );
   } else {
     chat.startNewChat(ref);
   }

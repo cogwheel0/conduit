@@ -8,11 +8,13 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/utils/folder_tree_guides.dart';
 
 import 'chat_model_settings_pages.dart';
 import 'models/settings_page.dart';
@@ -30,6 +32,10 @@ const _messageActionPrefix = 'message-action:';
 const _quickPillPrefix = 'quick-pill:';
 const _messageActionsReorderId = 'message-actions-reorder';
 const _androidAssistantTriggerId = 'android-assistant-trigger';
+const _newChatFolderId = 'new-chat-folder';
+
+/// The option of [_newChatFolderId] for none.
+const _noFolderId = '';
 
 /// The name [models] gives [modelId]; the id itself for a model no longer
 /// listed, and null for none chosen.
@@ -63,6 +69,8 @@ SettingsPage buildChatsPage(
   List<Tool> tools = const <Tool>[],
   List<ToggleFilter> filters = const <ToggleFilter>[],
   bool imageGeneration = true,
+  List<Folder> folders = const <Folder>[],
+  String? newChatFolder,
 }) {
   final messageActions = SettingsRow(
     id: settingsMessageActionsPageId,
@@ -80,6 +88,25 @@ SettingsPage buildChatsPage(
         )
       : null;
   final behavior = <SettingsSection>[
+    // Only an Open WebUI account keeps folders.
+    if (folders.isNotEmpty)
+      SettingsSection(
+        footer: strings.newChatFolderDescription,
+        rows: [
+          SettingsRow(
+            id: _newChatFolderId,
+            title: strings.newChatFolder,
+            symbol: SettingsSymbol.folder,
+            kind: SettingsRowKind.searchablePicker,
+            value: SettingsValue.text(newChatFolder ?? _noFolderId),
+            options: [
+              SettingsOption(id: _noFolderId, label: strings.noFolder),
+              for (final (:folder, :path) in foldersForNewChats(folders))
+                SettingsOption(id: folder.id, label: path),
+            ],
+          ),
+        ],
+      ),
     SettingsSection(
       rows: [
         settingsToggle(
@@ -494,6 +521,10 @@ SettingsPage? chatsSettingsPage(
             : modelsLoad,
         openWebUiAccount: openWebUiAccount,
         temporaryDefault: temporaryChatDefaultOf(ref.watch),
+        folders: ref.watch(foldersAvailableProvider)
+            ? ref.watch(foldersProvider).value ?? const <Folder>[]
+            : const <Folder>[],
+        newChatFolder: ref.watch(newChatFolderProvider),
         models: models.value ?? const <Model>[],
         tools: tools.value ?? const <Tool>[],
         filters: _filtersOf(ref.watch(selectedModelProvider)),
@@ -544,6 +575,18 @@ Future<bool> actOnChatsSettingsPage(
             ? AndroidAssistantTrigger.values.asNameMap()[value.text]
             : null;
         if (trigger != null) await settings.setAndroidAssistantTrigger(trigger);
+        return true;
+      }
+      if (rowId == _newChatFolderId) {
+        if (value is! SettingsText) return true;
+        // Only a folder still on offer.
+        final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+        if (value.text == _noFolderId ||
+            folders.any((f) => f.id == value.text && f.canWrite)) {
+          await ref
+              .read(newChatFolderChoiceProvider.notifier)
+              .choose(value.text == _noFolderId ? null : value.text);
+        }
         return true;
       }
       if (on == null) return true;

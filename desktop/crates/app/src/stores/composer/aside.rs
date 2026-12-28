@@ -102,8 +102,8 @@ impl ComposerStore {
     }
 
     /// Something comes in from outside, over `text` and its `mentions`. True
-    /// when it has the box for itself; false when an earlier one, changed
-    /// since, stays in the box with it.
+    /// when it has the box for itself; false when an earlier one, not sent
+    /// yet, stays in the box with it.
     pub fn begin_outside(
         &mut self,
         text: &str,
@@ -111,7 +111,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.from_outside() {
-            if !self.outside_ends(true, text) {
+            if !self.outside_ends(false, text) {
                 self.outside = Some(Outside::default());
                 return false;
             }
@@ -206,6 +206,14 @@ impl ComposerStore {
                 let _ = this.update(cx, |s, cx| s.store_with_aside(&text, cx));
             }),
         );
+    }
+
+    /// [`Self::outside_changed`] without its wait.
+    pub(super) fn save_outside(&mut self, text: &str, cx: &mut Context<Self>) {
+        if !self.aside.as_ref().is_some_and(Aside::unread) {
+            self._draft = None;
+            self.store_with_aside(text, cx);
+        }
     }
 
     /// Stores the draft put aside, behind `text` from outside when the user

@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_contract.d
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
-    show hermesReadMarksProvider;
+    show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -34,7 +34,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider, shownTemporaryChatsProvider;
+    show activeServerProvider, isTemporaryChat;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -141,7 +141,6 @@ final class HermesService {
     _serverGeneration++;
     _transcripts.connectionChanged();
     _known.clear();
-    _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
     _shownAgain.clear();
@@ -617,54 +616,19 @@ final class HermesService {
   // Read state
   // ---------------------------------------------------------------------------
 
-  /// The session each window's view shows on screen, by `<window>/<view>`.
+  /// The session each window's view shows on screen, by `<window>/<view>`, or
+  /// the temporary chat, whose session is looked up on the connection in use
+  /// each time ([sessionAskedIn]).
   final Map<String, String> _shown = <String, String>{};
 
   /// The session a window's temporary chat asks Hermes in.
   String? Function(String chatId)? sessionAskedIn;
 
-  /// Sessions marked unread while on screen: they keep their dot until
-  /// shown again.
-  final Set<String> _unreadHere = <String>{};
+  /// The sessions whose automatic read is on its way to the gateway.
+  final Set<String> _reading = <String>{};
 
-  /// Each session's automatic read on its way to the gateway: a mark made
-  /// meanwhile waits for it, so the mark is the last write.
-  final Map<String, Future<void>> _reading = <String, Future<void>>{};
-
-  /// [chatId] is what view [view] shows now (null: no chat, or not a
-  /// Hermes one). A session coming on screen is read, as Hermes Desktop
-  /// reads a session it opens, and while on screen it stays read: a turn
-  /// that lands in it is read too.
-  void setShown(String view, String? chatId) {
-    final sessionId = _sessionReadIn(chatId);
-    final before = _shown[view];
-    if (sessionId == null) {
-      _shown.remove(view);
-      return;
-    }
-    if (before == sessionId) return;
-    _shown[view] = sessionId;
-    // Shown again: a mark of unread made while it was on screen is spent.
-    _unreadHere.remove(sessionId);
-    _container.read(hermesReadMarksProvider).shownAgain([sessionId]);
-    final known = _known[sessionId];
-    if (known != null && _onPage.containsKey(sessionId)) {
-      _readOnScreen(known);
-    } else if (!connection.isElsewhere(sessionId)) {
-      // Not on the gateway's page (never listed, kept past it, or pushed
-      // off it since), where no list read refreshes it: its row is read
-      // from the gateway now, and it is listed from then on.
-      final reading = _adoptOpened(sessionId);
-      _adopting[sessionId] = reading;
-      unawaited(
-        reading.whenComplete(() {
-          if (identical(_adopting[sessionId], reading)) {
-            _adopting.remove(sessionId);
-          }
-        }),
-      );
-    }
-  }
+  /// The order of the marks, and those of unread that hold: the core's.
+  HermesReadMarks get _marks => _container.read(hermesReadMarksProvider);
 
   /// Sessions opened that the list's page does not hold (a search hit past
   /// the most recent), by id: listed from then on with their row in
@@ -765,14 +729,14 @@ final class HermesService {
     // said of a session.
     if (!identical(_known[session.id], session) ||
         session.unread != true ||
-        _unreadHere.contains(session.id) ||
+        _marks.holdsUnread(session.id) ||
         !_isOnScreen(session.id)) {
       return false;
     }
-    if (!_reading.containsKey(session.id)) {
+    if (_reading.add(session.id)) {
       final generation = _serverGeneration;
       final id = session.id;
-      final read = () async {
+      unawaited(() async {
         try {
           final read = await _sessions().setUnread(
             session,
@@ -790,9 +754,7 @@ final class HermesService {
         } finally {
           _reading.remove(id);
         }
-      }();
-      _reading[id] = read;
-      unawaited(read);
+      }());
     }
     return true;
   }

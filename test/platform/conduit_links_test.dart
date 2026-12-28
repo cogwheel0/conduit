@@ -161,6 +161,34 @@ void main() {
     check(selection.asked).deepEquals(['c2']);
   });
 
+  testWidgets('a link to a chat waits for something half written', (
+    tester,
+  ) async {
+    await start(tester, signedIn: true);
+    var held = true;
+    bool holds() => held;
+    NavigationService.unsavedHolders.add(holds);
+    addTearDown(() => NavigationService.unsavedHolders.remove(holds));
+    links.open('conduit://chat/c1');
+    await settle(tester);
+    check(selection.asked).isEmpty();
+    held = false;
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
+
+    // Another chat chosen after the dialog closed is not taken away again.
+    held = true;
+    links.open('conduit://chat/c2');
+    await settle(tester);
+    held = false;
+    selection.cancel();
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
+    // The line about it goes by itself.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a link waits for a sign-in up to ten minutes, and gives way to '
       'a chat or page somebody opens meanwhile', (tester) async {
     void show(String id) => container
@@ -198,6 +226,21 @@ void main() {
       check(because: what, selection.asked).deepEquals([if (opens) 'c1']);
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('opens its chat, and not what the widget asked for before, when '
+      'both waited for the account', (tester) async {
+    await start(tester, signedIn: false);
+    container
+        .read(homeWidgetCoordinatorProvider.notifier)
+        .openOnceReady(Uri.parse('conduit://new_chat?homeWidget'));
+    links.open('conduit://chat/c1');
+    await settle(tester);
+    container.read(ready.notifier).now();
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
+    // A new chat of the widget's asks for the keyboard.
+    check(container.read(inputFocusTriggerProvider)).equals(0);
   });
 
   testWidgets('says why its chat does not open, and leaves the page', (

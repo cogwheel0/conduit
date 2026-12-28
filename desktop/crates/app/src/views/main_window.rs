@@ -488,6 +488,18 @@ impl MainWindow {
             .update(cx, |p, cx| p.focus_composer(window, cx));
     }
 
+    /// New Chat for what comes from outside.
+    pub fn new_chat_from_outside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        self.stores
+            .navigation
+            .update(cx, |n, cx| n.new_chat_from_outside(cx));
+        self.chat_pane
+            .update(cx, |p, cx| p.focus_composer(window, cx));
+    }
+
     /// A pinned model in the sidebar: a new chat, with that model picked
     /// once the composer shows the new chat.
     pub fn new_chat_with_model(
@@ -3939,6 +3951,9 @@ mod banner_tests;
 
 #[cfg(test)]
 mod held_question_tests;
+
+#[cfg(test)]
+mod quit_tests;
 
 #[cfg(test)]
 mod request_keys_tests;
