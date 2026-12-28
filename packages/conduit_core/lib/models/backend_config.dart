@@ -110,6 +110,11 @@ class BackendTtsVoice {
   };
 }
 
+/// The rule for embedded pages where the server's own can't be read: nothing
+/// loads, and nothing runs.
+const String unreadableEmbedRule =
+    "default-src 'none'; form-action 'none'; base-uri 'none'";
+
 /// Subset of the backend `/api/config` response the app cares about.
 @immutable
 class BackendConfig {
@@ -149,6 +154,7 @@ class BackendConfig {
     this.enableLdap = false,
     this.enableLoginForm = true,
     this.authTrustedHeader = false,
+    this.embedRule,
   });
 
   /// The Open WebUI server version string reported by `/api/config`
@@ -272,6 +278,12 @@ class BackendConfig {
   /// (`WEBUI_AUTH_TRUSTED_EMAIL_HEADER`).
   final bool authTrustedHeader;
 
+  /// Mirrors `ui.iframe_csp`: the content security policy the server's admin
+  /// set for pages made of someone else's HTML, empty for none. Only a
+  /// signed-in read carries it; null when it wasn't said. One that can't be read
+  /// is [unreadableEmbedRule].
+  final String? embedRule;
+
   /// Whether SSO (OAuth) login is available.
   bool get hasSsoEnabled => oauthProviders.hasAnyProvider;
 
@@ -332,6 +344,7 @@ class BackendConfig {
     bool? enableLdap,
     bool? enableLoginForm,
     bool? authTrustedHeader,
+    String? embedRule,
   }) {
     return BackendConfig(
       version: version ?? this.version,
@@ -375,6 +388,7 @@ class BackendConfig {
       enableLdap: enableLdap ?? this.enableLdap,
       enableLoginForm: enableLoginForm ?? this.enableLoginForm,
       authTrustedHeader: authTrustedHeader ?? this.authTrustedHeader,
+      embedRule: embedRule ?? this.embedRule,
     );
   }
 
@@ -434,6 +448,7 @@ class BackendConfig {
       'enable_ldap': enableLdap,
       'enable_login_form': enableLoginForm,
       'auth_trusted_header': authTrustedHeader,
+      'embed_rule': ?embedRule,
     };
   }
 
@@ -620,6 +635,17 @@ class BackendConfig {
     final trustedHeaderValue = json['auth_trusted_header'];
     if (trustedHeaderValue is bool) authTrustedHeader = trustedHeaderValue;
 
+    // As it was kept, or as the server says it to somebody signed in. A server
+    // without the setting has no rule.
+    final ui = json['ui'];
+    final embedRule = switch (json['embed_rule'] ??
+        (ui is Map ? ui['iframe_csp'] ?? '' : ui)) {
+      null => null,
+      final String rule when json['embed_rule'] != null || ui is Map =>
+        rule.trim(),
+      _ => unreadableEmbedRule,
+    };
+
     // Fallback to nested format for backwards compatibility
     final features = json['features'];
     if (features is Map<String, dynamic>) {
@@ -779,6 +805,7 @@ class BackendConfig {
       enableLdap: enableLdap,
       enableLoginForm: enableLoginForm,
       authTrustedHeader: authTrustedHeader,
+      embedRule: embedRule,
     );
   }
 }

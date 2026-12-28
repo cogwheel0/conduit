@@ -9980,6 +9980,12 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// A LibreChat account owns the chats, and what its role may use there.
   /// Null otherwise.
   public var libreChat: LibreChatFeatures?
+  /// The content security policy the admin of the account's Open WebUI server
+  /// set for pages made of someone else's HTML in its chats and terminals: a
+  /// tool's, a preview of code, a file. It stands beside the page's own, before
+  /// anything of the page. Empty for none. Null while it isn't known: such a
+  /// page is not shown then.
+  public var embedRule: String?
 
   public init(
     workspace: Bool = false,
@@ -10020,7 +10026,8 @@ public struct Capabilities: Codable, Equatable, Sendable {
     tags: Bool = false,
     bulkSelection: Bool = false,
     notOffered: [HostNamespace] = [],
-    libreChat: LibreChatFeatures? = nil
+    libreChat: LibreChatFeatures? = nil,
+    embedRule: String? = nil
   ) {
     self.workspace = workspace
     self.notes = notes
@@ -10061,6 +10068,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.bulkSelection = bulkSelection
     self.notOffered = notOffered
     self.libreChat = libreChat
+    self.embedRule = embedRule
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10103,6 +10111,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case bulkSelection
     case notOffered
     case libreChat
+    case embedRule
   }
 
   public init(from decoder: Decoder) throws {
@@ -10146,6 +10155,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.bulkSelection = try container.decodeIfPresent(Bool.self, forKey: .bulkSelection) ?? false
     self.notOffered = try container.decodeIfPresent([HostNamespace].self, forKey: .notOffered) ?? []
     self.libreChat = try container.decodeIfPresent(LibreChatFeatures.self, forKey: .libreChat)
+    self.embedRule = try container.decodeIfPresent(String.self, forKey: .embedRule)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10189,6 +10199,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.bulkSelection, forKey: .bulkSelection)
     try container.encode(self.notOffered, forKey: .notOffered)
     try container.encodeIfPresent(self.libreChat, forKey: .libreChat)
+    try container.encodeIfPresent(self.embedRule, forKey: .embedRule)
   }
 }
 
@@ -60340,7 +60351,7 @@ let wireEntries: [UInt64] = [
   0x5347c96dd772, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
-  0x56e688bba5f4, // dto Capabilities
+  0xeb304071343e, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto

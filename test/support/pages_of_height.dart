@@ -73,6 +73,9 @@ final class _CreatedState extends State<_Created> {
 final class PageOfHeight extends Fake implements InAppWebViewController {
   PageOfHeight(this.height);
 
+  /// What it was given to show.
+  String? document;
+
   final double height;
   final _handlers = <String, Function>{};
 
@@ -97,7 +100,7 @@ final class PageOfHeight extends Fake implements InAppWebViewController {
     WebUri? historyUrl,
     Uri? iosAllowingReadAccessTo,
     WebUri? allowingReadAccessTo,
-  }) async {}
+  }) async => document = data;
 
   @override
   Future<dynamic> evaluateJavascript({

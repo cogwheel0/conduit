@@ -18,6 +18,7 @@ import 'package:conduit_core/features/web_embed/page_scripts.dart'
     show pageScriptNoncesScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show WebEmbedNetwork, webEmbedBlockedNetworkScript;
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -41,10 +42,14 @@ void main() {
   late Directory temporary;
   late CoreRuntime runtime;
   late McpAppsService apps;
+  String? rule = '';
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('mcp-apps-test');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [webEmbedServerRuleProvider.overrideWith((ref) => rule)],
+    );
     apps = McpAppsService(runtime.container, EventBus());
   });
 
@@ -162,6 +167,27 @@ void main() {
           contains('height: 100vh'),
           isNot(contains('Content-Security-Policy')),
         ),
+      );
+    });
+
+    test("a tool's HTML is under the server's rule, and is not given while that "
+        "isn't known", () async {
+      addTearDown(() {
+        rule = '';
+        runtime.container.invalidate(webEmbedServerRuleProvider);
+      });
+      void say(String? said) {
+        rule = said;
+        runtime.container.invalidate(webEmbedServerRuleProvider);
+      }
+
+      const html = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
+      say("script-src 'none'");
+      expect((await page(html)).html, contains('script-src &amp;#39;none&amp;#39;'));
+      say(null);
+      await expectLater(page(html), throwsA(isA<RpcError>()));
+      await page(
+        const EmbedDto(kind: EmbedKind.url, source: 'https://example.com/cam'),
       );
     });
 

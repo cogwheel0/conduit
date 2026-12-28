@@ -144,6 +144,7 @@ void main() {
       Iterable<String> enabled(Map<String, dynamic> flags) =>
           flags.keys.where((key) => flags[key] == true);
       expect(enabled(result.toJson()), unorderedEquals(row['enabled'] as List));
+      expect(result.embedRule, row['embedRule']);
       if (libre == null) {
         expect(result.libreChat, isNull);
       } else {

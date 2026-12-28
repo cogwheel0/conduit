@@ -241,6 +241,7 @@ final class CapabilitiesService {
               sharedLinks: libreChat.sharedLinks,
               temporaryChat: libreChat.temporaryChat,
             ),
+      embedRule: config?.embedRule,
     );
   }
 }

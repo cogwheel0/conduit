@@ -46,13 +46,14 @@ use futures::StreamExt as _;
 use futures::channel::oneshot;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AsyncWindowContext, Context, ElementId, FontWeight, Role, SharedString,
+    AnyElement, App, AsyncWindowContext, Context, ElementId, FontWeight, Role, SharedString,
     Subscription, WeakEntity, Window, div, px,
 };
 
 use super::held_page::{frame_may_show, from_its_start};
 use super::inline_web::{InlineWebView, inline_web};
 use super::preview::{self, EMBED_DEFAULT_HEIGHT};
+use super::server_rule;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent};
 
@@ -189,6 +190,8 @@ pub struct EmbedView {
     #[cfg(target_os = "macos")]
     _follow: Option<crate::shell::sso::tailscale_proxy::Following>,
     _store: Option<Subscription>,
+    /// Waits for the rule of the server's admin ([`Self::wait_for_rule`]).
+    _admin_rule: Option<Subscription>,
 }
 
 impl EmbedView {
@@ -226,6 +229,7 @@ impl EmbedView {
             _page: None,
             _held: None,
             _rule: None,
+            _admin_rule: None,
             #[cfg(target_os = "macos")]
             _follow: None,
             _store: subscription,
@@ -251,6 +255,7 @@ impl EmbedView {
         self.view = None;
         self._held = None;
         self._rule = None;
+        self._admin_rule = None;
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -387,10 +392,16 @@ impl EmbedView {
                     return;
                 }
             },
-            _ => (
-                preview::embed_document(&source, &self.embed.args_text, theme.dark),
-                false,
-            ),
+            _ => {
+                let Some(rule) = self.rule(cx) else {
+                    return self.wait_for_rule(window, cx);
+                };
+                let args = &self.embed.args_text;
+                (
+                    preview::embed_document(&source, args, &rule, theme.dark),
+                    false,
+                )
+            }
         };
         let mut builder = self
             .builder(cx)
@@ -414,6 +425,32 @@ impl EmbedView {
             Reach::default()
         };
         self.show(builder, document, reach, window, cx);
+    }
+
+    /// The rule of the server's admin a tool's page is under.
+    fn rule(&self, cx: &App) -> Option<String> {
+        match self.store.upgrade() {
+            Some(store) => server_rule::of_chat(store.read(cx).chat_id(), cx),
+            None => server_rule::of_account(cx),
+        }
+    }
+
+    /// Says that the server wasn't reached, and opens once its rule is known.
+    fn wait_for_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state = State::Failed(cx.l10n().we_couldnt_reach_server());
+        cx.notify();
+        let Some(session) = cx
+            .try_global::<crate::AppState>()
+            .map(|state| state.stores.session.clone())
+        else {
+            return;
+        };
+        self._admin_rule = Some(cx.observe_in(&session, window, |this, _, window, cx| {
+            if this.rule(cx).is_some() {
+                this._admin_rule = None;
+                this.open(window, cx);
+            }
+        }));
     }
 
     /// Asks for the Tailscale rule for the page `reach` shows (by its

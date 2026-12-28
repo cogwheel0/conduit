@@ -164,7 +164,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto CallState': 0x5347c96dd772,
   'dto CallStopWork': 0x7ba30e87b971,
   'dto CancelledResult': 0x6229e530c27d,
-  'dto Capabilities': 0x56e688bba5f4,
+  'dto Capabilities': 0xeb304071343e,
   'dto ChangedFileDto': 0x233aec468f67,
   'dto ChannelAppAction': 0xcd595ee19c5b,
   'dto ChannelAppActionDto': 0x3392a0668035,

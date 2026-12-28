@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:html/parser.dart' as html;
 import 'package:test/test.dart';
 
 import '../../support/run_node.dart';
@@ -85,6 +86,42 @@ void main() {
         ..contains("default-src 'none'")
         ..contains("connect-src 'none'")
         ..contains('&lt;p&gt;Tide board&lt;/p&gt;"');
+    });
+
+    test("a page is under the server's rule before anything of its own, and "
+        'after what Conduit puts into it', () {
+      const rule = "script-src 'none'; img-src data:";
+      for (final (doctype, network) in [
+        ('<!doctype html>', WebEmbedNetwork.allowed),
+        ('', WebEmbedNetwork.blocked),
+      ]) {
+        final page = webEmbedPage(
+          '$doctype<script>first()</script><head></head><p>Tides</p>',
+          argsText: '{"pier": 4}',
+          serverRule: rule,
+          network: network,
+        )!;
+        final text = html
+            .parse(page)
+            .querySelector('#embed-frame')!
+            .attributes['srcdoc']!;
+        final rules = html.parse(text).querySelectorAll('meta[http-equiv]');
+        check(rules.single.attributes['content']).equals(rule);
+        check(text).startsWith('$doctype<script');
+        final [conduits, own] = text.split(
+          RegExp('<meta http-equiv[^>]*>'),
+        );
+        check(own).startsWith('<script>first()');
+        check(own).contains('window.args');
+        check(conduits).not((it) => it.contains('window.args'));
+      }
+      check(
+        webEmbedPage(
+          'https://example.com/cam',
+          serverRule: rule,
+          network: WebEmbedNetwork.allowed,
+        ),
+      ).isNotNull().not((it) => it.contains('script-src'));
     });
 
     test('blocking it, a web page frames only its own origin', () {

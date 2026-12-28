@@ -9,11 +9,13 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// `embeds.htmlFile`: [file] as the page the phones draw it as, with what a
 /// web view holds it by, or only what there is to say of that page
-/// ([HtmlFileQuery.withPage]). Made by [workers], as it may be long.
+/// ([HtmlFileQuery.withPage]). Made by [workers], as it may be long, and under
+/// [serverRule] (`webEmbedServerRuleProvider`).
 Future<HtmlFileDocument> htmlFileDocument(
   HtmlFileQuery file,
-  WorkerManager workers,
-) async {
+  WorkerManager workers, {
+  required String serverRule,
+}) async {
   if (!isHtmlFile(name: file.name, contentType: file.contentType)) {
     return const HtmlFileDocument();
   }
@@ -31,7 +33,7 @@ Future<HtmlFileDocument> htmlFileDocument(
   }
   final page = await workers.schedule(
     htmlFilePage,
-    file.text,
+    (html: file.text, serverRule: serverRule),
     debugLabel: 'html_file_page',
   );
   return HtmlFileDocument(

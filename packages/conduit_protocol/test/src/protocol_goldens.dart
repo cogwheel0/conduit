@@ -224,7 +224,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageRating": false,
   "tags": false,
   "bulkSelection": true,
-  "notOffered": []
+  "notOffered": [],
+  "embedRule": "default-src 'none'; img-src data:"
 }''',
 
   'capabilitiesHermesOnly': r'''

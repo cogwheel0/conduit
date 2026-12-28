@@ -46,6 +46,7 @@ pub mod remote_image;
 pub mod rows;
 mod section_group;
 pub mod server_rows;
+pub mod server_rule;
 pub mod share_sheet;
 pub mod sheets;
 pub mod sources;

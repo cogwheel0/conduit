@@ -75,6 +75,7 @@ import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/web_content_embed.dart';
+import '../../../shared/widgets/web_embed_scope.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatModelPickProvider;
@@ -145,8 +146,6 @@ import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
-import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
-    show webEmbedCameFromOpenWebUiChat;
 
 import 'code_execution_display.dart';
 import 'follow_up_suggestions.dart';
@@ -1424,17 +1423,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (_cachedAvatarLogoRevision != logoRevision) {
       _buildCachedAvatar();
     }
-    final message = widget.message;
-    final openWebUi = ref.watch(
-      activeConversationProvider.select(
-        (conversation) => webEmbedCameFromOpenWebUiChat(
-          conversation,
-          message: message is ChatMessage ? message : null,
-        ),
-      ),
-    );
-    return WebEmbedServerMediaScope(
-      enabled: openWebUi,
+    return AnswerEmbedScope(
+      message: widget.message,
       child: _buildDocumentationMessage(),
     );
   }

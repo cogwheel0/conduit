@@ -155,6 +155,7 @@ struct CannedDaemon {
 pub fn all_areas() -> Capabilities {
     Capabilities {
         bulk_selection: true,
+        embed_rule: Some(String::new()),
         notes: true,
         channels: true,
         hermes: true,
@@ -647,6 +648,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
             active_server_id: Some("srv-1".into()),
             capabilities: Capabilities {
                 bulk_selection: true,
+                embed_rule: Some(String::new()),
                 ..Default::default()
             },
             reachability: ServerReachability::Reachable,

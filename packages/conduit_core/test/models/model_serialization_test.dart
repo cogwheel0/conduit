@@ -750,6 +750,58 @@ void main() {
       check(pollOnly.pollingOnly).isTrue();
     });
 
+    test("reads the admin's rule for embedded pages, and keeps it", () {
+      BackendConfig kept(Map<String, dynamic> json) => BackendConfig.fromJson(
+        BackendConfig.fromJson(json).copyWith(serverId: 'a').toJson(),
+      );
+      for (final (said, rule) in [
+        // Not signed in: nothing is said of it.
+        (<String, dynamic>{}, null),
+        // A server without the setting, and one where it is empty.
+        ({'ui': <String, dynamic>{}}, ''),
+        (
+          {
+            'ui': {'iframe_csp': ''},
+          },
+          '',
+        ),
+        (
+          {
+            'ui': {'iframe_csp': null},
+          },
+          '',
+        ),
+        (
+          {
+            'ui': {'iframe_csp': " default-src 'none' "},
+          },
+          "default-src 'none'",
+        ),
+        // Not to be read as none.
+        (
+          {
+            'ui': {
+              'iframe_csp': ["default-src 'none'"],
+            },
+          },
+          unreadableEmbedRule,
+        ),
+        (
+          {
+            'ui': {'iframe_csp': 0},
+          },
+          unreadableEmbedRule,
+        ),
+        ({'ui': 'closed'}, unreadableEmbedRule),
+      ]) {
+        check(
+          because: '$said',
+          BackendConfig.fromJson(said).embedRule,
+        ).equals(rule);
+        check(because: 'kept: $said', kept(said).embedRule).equals(rule);
+      }
+    });
+
     test('fromJson parses OAuth providers', () {
       final config = BackendConfig.fromJson({
         'oauth': {

@@ -5,6 +5,8 @@ import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/assistant_detail_header.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -443,6 +445,53 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+
+    testWidgets("draws only once the server's rule is known, and under it", (
+      tester,
+    ) async {
+      final webViews = _installWebViews();
+      Future<void> under(String? rule) async {
+        await tester.pumpWidget(
+          _harness(
+            fetched: [],
+            child: ProviderScope(
+              key: ValueKey(rule),
+              overrides: [
+                webEmbedServerRuleProvider.overrideWith((ref) => rule),
+              ],
+              child: WebEmbedServerScope(
+                playsMedia: true,
+                underRule: true,
+                child: _visualization(
+                  arguments: _arguments('<svg><rect width="4"/></svg>'),
+                  result: _accepted,
+                  status: 'completed',
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var frame = 0; frame < 4; frame++) {
+          await tester.pump();
+        }
+      }
+
+      await under(null);
+      expect(webViews.built, isEmpty);
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.weCouldntReachServer), findsOneWidget);
+      expect(find.text('tool row'), findsOneWidget);
+      await under("img-src 'none'");
+      expect(
+        tester
+            .widget<InAppWebView>(find.byType(InAppWebView))
+            .platform
+            .params
+            .initialData!
+            .data,
+        contains('img-src &amp;#39;none&amp;#39;'),
+      );
     });
 
     testWidgets('is not made once the chart is gone', (tester) async {

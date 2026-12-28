@@ -8,6 +8,7 @@ import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
@@ -291,12 +292,14 @@ final class McpAppsService {
   Future<EmbedDocument> embedDocument(EmbedDocumentQuery request) async {
     final embed = request.embed;
     final source = embed.source ?? '';
+    final rule = embed.kind == EmbedKind.html ? _serverRule() : '';
     final page = switch (embed.kind) {
       EmbedKind.html when source.trim().isNotEmpty &&
           !isRemoteWebEmbedSource(source) =>
         webEmbedPage(
           source,
           argsText: embed.argsText,
+          serverRule: rule,
           network: embedNetwork,
           fillAvailableHeight: true,
         ),
@@ -332,9 +335,27 @@ final class McpAppsService {
     );
   }
 
+  /// The rule the server's admin set for embedded pages. No page is made while it
+  /// isn't known.
+  String _serverRule() {
+    if (_container.read(webEmbedServerRuleProvider) case final rule?) {
+      return rule;
+    }
+    askForWebEmbedServerRule(_container);
+    throw const RpcError(
+      code: ConduitErrorCodes.connectionFailed,
+      debugMessage: "the server's rule for this page isn't known",
+      retryable: true,
+    );
+  }
+
   /// `embeds.htmlFile`.
-  Future<HtmlFileDocument> htmlFile(HtmlFileQuery request) =>
-      htmlFileDocument(request, _container.read(workerManagerProvider));
+  Future<HtmlFileDocument> htmlFile(HtmlFileQuery request) async =>
+      htmlFileDocument(
+        request,
+        _container.read(workerManagerProvider),
+        serverRule: request.withPage ? _serverRule() : '',
+      );
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
   /// the account in use. It is [window]'s alone, and goes with it

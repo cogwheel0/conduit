@@ -9,6 +9,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
@@ -1191,8 +1192,9 @@ Widget _buildServerHarness(
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SingleChildScrollView(
-          child: WebEmbedServerMediaScope(
-            enabled: openWebUi,
+          child: WebEmbedServerScope(
+            playsMedia: openWebUi,
+            underRule: false,
             child: WebContentEmbed(source: source),
           ),
         ),

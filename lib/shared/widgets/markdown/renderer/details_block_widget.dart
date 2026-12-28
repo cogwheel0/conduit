@@ -11,6 +11,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import '../../assistant_detail_header.dart';
 import '../../themed_sheets.dart';
 import '../../web_content_embed.dart';
+import '../../web_embed_scope.dart';
 import '../../../theme/theme_extensions.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_render_gate.dart';
@@ -328,7 +329,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
       isScrollControlled: true,
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width),
       // The sheet's embeds came from the same chat as the block's.
-      builder: (sheetContext) => WebEmbedServerMediaScope.carry(
+      builder: (sheetContext) => WebEmbedServerScope.carry(
         context,
         _buildDetailsBottomSheet(sheetContext),
       ),

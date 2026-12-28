@@ -19,6 +19,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import '../chat_action_button.dart' show NativeSymbolGlyph;
 import '../held_web_view.dart' show heldNetworkScript;
 import '../web_content_embed.dart';
+import '../web_embed_scope.dart';
 import '../webview_content_height.dart';
 import '../horizontal_gesture_ownership.dart';
 import '../themed_sheets.dart';
@@ -34,7 +35,7 @@ import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/web_embed/chart_markup.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show webEmbedShownHeight;
+    show webEmbedShownHeight, withWebEmbedServerRule;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
@@ -547,7 +548,7 @@ class ConduitMarkdown {
           ),
         );
         // The preview came from the same chat as the code block.
-        return WebEmbedServerMediaScope.carry(context, page);
+        return WebEmbedServerScope.carry(context, page);
       },
     );
   }
@@ -945,11 +946,21 @@ class ConduitMarkdown {
           placeholderHeight: _chartPreviewMinHeight,
           loadActionLabel: l10n?.loadChartPreview ?? 'Load chart preview',
           icon: Icons.bar_chart_outlined,
-          builder: (_) => ChartJsDiagram(
-            htmlContent: htmlContent,
-            brightness: materialTheme.brightness,
-            colorScheme: materialTheme.colorScheme,
-            tokens: tokens,
+          builder: (_) => Consumer(
+            builder: (context, ref, _) =>
+                switch (WebEmbedServerScope.ruleOf(context, ref)) {
+                  final rule? => ChartJsDiagram(
+                    htmlContent: htmlContent,
+                    serverRule: rule,
+                    brightness: materialTheme.brightness,
+                    colorScheme: materialTheme.colorScheme,
+                    tokens: tokens,
+                  ),
+                  null => Padding(
+                    padding: const EdgeInsets.all(Spacing.sm),
+                    child: Text(l10n?.weCouldntReachServer ?? ''),
+                  ),
+                },
           ),
         ),
       ),
@@ -2457,12 +2468,16 @@ class ChartJsDiagram extends StatefulWidget {
   const ChartJsDiagram({
     super.key,
     required this.htmlContent,
+    this.serverRule = '',
     required this.brightness,
     required this.colorScheme,
     required this.tokens,
   });
 
   final String htmlContent;
+
+  /// The policy of the server's admin it is under, empty for none.
+  final String serverRule;
   final Brightness brightness;
   final ColorScheme colorScheme;
   final AppColorTokens tokens;
@@ -2519,7 +2534,9 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
     if (_controller == null || _script == null) {
       return;
     }
-    final contentChanged = oldWidget.htmlContent != widget.htmlContent;
+    final contentChanged =
+        oldWidget.htmlContent != widget.htmlContent ||
+        oldWidget.serverRule != widget.serverRule;
     final themeChanged =
         oldWidget.brightness != widget.brightness ||
         oldWidget.colorScheme != widget.colorScheme ||
@@ -2766,10 +2783,13 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   }
 
   String _buildHtml(String htmlContent, String script, String failure) {
-    return const _ChartJsDocumentComposer().build(
-      htmlContent: htmlContent,
-      script: script,
-      failure: failure,
+    return withWebEmbedServerRule(
+      const _ChartJsDocumentComposer().build(
+        htmlContent: htmlContent,
+        script: script,
+        failure: failure,
+      ),
+      widget.serverRule,
     );
   }
 }

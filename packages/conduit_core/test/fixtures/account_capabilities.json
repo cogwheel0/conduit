@@ -9,14 +9,16 @@
       "case":"Open WebUI capabilities override server guesses, Advanced off",
       "inputs":["openWebUi","notes","channels","calendar","automations","folders","memories","adminPanel"],
       "workspace":{"prompts":true,"models":false},
-      "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false},
+      "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false,"ui":{}},
+      "embedRule":"",
       "enabled":["notes","channels","calendar","automations","folders","memories","adminPanel","workspace","workspacePrompts","serverStt","deviceTts","branchNavigation","tags","bulkSelection"]
     },
     {
       "case":"Advanced, mixed Hermes and Open WebUI, named speech engine",
       "inputs":["openWebUi","advanced","hermes","terminal","automations","webhooks","codeInterpreter","codeExecution","imageGeneration","webSearch","adminPanel","adminGroups"],
       "workspace":{"models":true,"skills":true,"tools":true,"knowledge":true},
-      "config":{"server_id":"active","enable_direct_connections":true,"stt_provider":"web","tts_provider":"local","enable_websocket":true},
+      "config":{"server_id":"active","enable_direct_connections":true,"stt_provider":"web","tts_provider":"local","enable_websocket":true,"ui":{"iframe_csp":"script-src 'none'"}},
+      "embedRule":"script-src 'none'",
       "enabled":["hermes","terminal","automations","scheduledTasks","webhooks","codeInterpreter","codeExecution","imageGeneration","webSearch","adminPanel","adminGroups","workspace","workspaceModels","workspaceSkills","workspaceTools","workspaceKnowledge","directConnections","serverTts","deviceTts","branchNavigation","messageRating","tags","bulkSelection"]
     },
     {
@@ -46,7 +48,7 @@
     {
       "case":"different server config ignored after switch",
       "inputs":["openWebUi","advanced","notes"],
-      "config":{"server_id":"previous","enable_direct_connections":true},
+      "config":{"server_id":"previous","enable_direct_connections":true,"ui":{}},
       "enabled":["notes"]
     },
     {

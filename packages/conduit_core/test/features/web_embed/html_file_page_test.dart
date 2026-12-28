@@ -188,7 +188,7 @@ void main() {
         '<script>const text = "</scripture><script>";</script>'
         '<xmp><script>shown()</script></xmp><!-- x --!><script>b()</script>'
         '<iframe srcdoc="<script>c()</script>"></iframe>';
-    final page = ComposedPage(htmlFilePage(html).document);
+    final page = ComposedPage(htmlFilePage((html: html, serverRule: '')).document);
     expect(page.sandbox, {'allow-scripts', 'allow-forms', 'allow-popups'});
     page.expectOnlyItsScripts();
     expect(page.frame, html);
@@ -280,7 +280,7 @@ console.log(JSON.stringify([
 
   test('a file whose words are an address is no page of that site', () {
     const address = 'https://harbour.example/tides';
-    final page = htmlFilePage(address).document;
+    final page = htmlFilePage((html: address, serverRule: '')).document;
     check(page).contains('srcdoc="$address"');
     check(page).contains("default-src 'none'");
     check(page).contains("connect-src 'none'");
