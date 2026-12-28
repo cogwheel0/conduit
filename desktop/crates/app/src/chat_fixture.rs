@@ -91,6 +91,7 @@ impl Daemon for FixtureDaemon {
                 ..Default::default()
             })
             .unwrap()),
+            "diagrams.render" => Ok(crate::diagram_fixture::scene()),
             other => Err(error(codes::METHOD_NOT_FOUND, other)),
         };
         Box::pin(async move { answer })

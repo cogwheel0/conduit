@@ -136,6 +136,32 @@ fn chat_value() -> Value {
     .unwrap()
 }
 
+/// What the fixture daemon lays every diagram out as: four boxes in a row, a
+/// line and a word between each two.
+pub(crate) fn scene() -> Value {
+    let mut ops = vec![];
+    for n in 0..4 {
+        let x = 8 + n * 160;
+        ops.push(
+            json!({"kind": "rect", "x": x, "y": 8, "width": 90, "height": 40,
+            "fill": 0xffec_ecffu32, "stroke": 0xff93_70dbu32}),
+        );
+        ops.push(
+            json!({"kind": "text", "x": x, "y": 18, "width": 90, "height": 20,
+            "text": format!("Stage {n}"), "fontSize": 16, "align": "center",
+            "fill": 0xff33_3333u32}),
+        );
+        if n < 3 {
+            let (from, to) = (x + 90, x + 160);
+            ops.push(
+                json!({"kind": "path", "path": format!("M {from} 28 L {to} 28"),
+                "stroke": 0xff33_3333u32}),
+            );
+        }
+    }
+    json!({"width": 586, "height": 56, "ops": ops})
+}
+
 /// This process's resident size, in MB.
 fn rss_mb(pid: u32) -> f64 {
     std::process::Command::new("/bin/ps")
@@ -351,6 +377,9 @@ impl Render for DiagramFixture {
 /// Runs the fixture.
 pub fn run(_shots: Option<PathBuf>, cx: &mut App) {
     let rpc = Rpc::new(FixtureDaemon { chat: chat_value() });
+    cx.set_global(crate::views::chat::diagrams::mermaid::DiagramDaemon(
+        rpc.clone(),
+    ));
     let subscribe: Subscribe = Rc::new(|_, _| {});
     let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "fixture".into(), cx));
     let bounds = Bounds::centered(None, size(px(1100.), px(900.)), cx);

@@ -37,7 +37,7 @@ licence file, and every directly bundled component's licence is found.
 - `notices.py`: puts the file together, with the components bundled
   directly (vendored gpui-pre, Sparkle, WinSparkle, whisper.cpp, the Go
   modules in the inbuilt Tailscale library, SQLite, the Dart runtime,
-  mermaid, Chart.js, Lucide, Material Symbols' hub mark, the KaTeX fonts)
+  Chart.js, Lucide, Material Symbols' hub mark, the KaTeX fonts)
   and the Dart packages.
 - `texts/`: licence texts that no package manager provides (whisper.cpp,
   SQLite's blessing, Chart.js, Material Symbols; `winsparkle-*`:

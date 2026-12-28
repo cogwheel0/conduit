@@ -22,7 +22,7 @@ use crate::stores::Stores;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, ShownArtifact};
 use crate::stores::layout::LayoutStore;
 use crate::stores::settings::SettingsStore;
-use crate::views::chat::diagrams::fenced_codes;
+use crate::views::chat::diagrams::{fenced_codes, mermaid};
 use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
 use crate::views::chat::made_artifact_chip::name_of;
 use crate::views::chat::preview::{self, PreviewKind, PreviewTheme};
@@ -425,6 +425,7 @@ impl SidePane {
                 &theme.background,
                 &theme.text,
                 theme.dark,
+                mermaid::stage(shown.kind, &shown.code, theme.dark),
             )
                 .hash(&mut h);
             h.finish()
@@ -432,12 +433,8 @@ impl SidePane {
         let document = match &self.document {
             Some((at, doc)) if *at == hash => doc.clone(),
             _ => {
-                let doc = Rc::new(preview::preview_document(
-                    shown.kind,
-                    &shown.code,
-                    &rule,
-                    &theme,
-                ));
+                let doc = mermaid::document(shown.kind, &shown.code, &rule, &theme, cx);
+                let doc = Rc::new(doc);
                 self.document = Some((hash, doc.clone()));
                 doc
             }
@@ -628,11 +625,12 @@ impl SidePane {
                         let Some(rule) = &browser_rule else {
                             return;
                         };
-                        let document = preview::preview_document(
+                        let document = mermaid::document(
                             for_browser.kind,
                             &for_browser.code,
                             rule,
                             &theme,
+                            cx,
                         );
                         preview::open_in_browser(&for_browser.title, &document, cx);
                     })),

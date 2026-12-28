@@ -8682,7 +8682,7 @@ pub enum DiagramOpKind {
     /// A path (`DiagramOpDto.path`).
     #[serde(rename = "path")]
     Path,
-    /// Text, wrapped to its box's width and drawn inside the box.
+    /// Text, its lines broken to fit its box's width, drawn inside the box.
     #[serde(rename = "text")]
     Text,
     /// A value this build does not know, from a newer daemon. It decodes

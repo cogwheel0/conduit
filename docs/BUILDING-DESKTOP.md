@@ -550,14 +550,12 @@ like any app), and the terminal, an `alacritty_terminal` emulator
 
 ## Inline diagrams and the Preview window
 
-Mermaid diagrams and Chart.js charts in answers are drawn to pictures by
-one hidden web view per window, and the Preview window shows them live;
-neither has network access. Both use the same scripts: the repository's
-`assets/chartjs.min.js` (the mobile app's copy) and
-`desktop/crates/app/assets/preview/mermaid.min.js`, mermaid 12.2.0, pinned
-by its SHA-256 in that folder's README (a unit test fails if the file and
-the pin disagree). It is committed so that every checkout builds offline;
-the `third_party/mermaid` submodule is a Dart port with no JavaScript.
+`conduitd` lays Mermaid diagrams out (`diagrams.render`) with the engine the
+phones use, the `third_party/mermaid` submodule, and the app paints what it
+sends: to a picture in an answer, and as a drawing in the Preview window's
+page. Chart.js charts in answers are drawn to pictures by one hidden web view
+per window, and the Preview window shows them live; neither has network access.
+Both use the repository's `assets/chartjs.min.js`, the mobile app's copy.
 
 ## Apple's on-device model
 
@@ -922,7 +920,7 @@ desktop/packaging/notices/notices.sh --check     # generate to a temporary folde
 ```
 
 It lists the components bundled directly (the vendored and modified
-gpui-pre, Sparkle, whisper.cpp, SQLite, the Dart runtime, mermaid, Chart.js,
+gpui-pre, Sparkle, whisper.cpp, SQLite, the Dart runtime, Chart.js,
 noVNC, Lucide, the KaTeX fonts), every Rust crate in the `conduit-desktop`
 binary (cargo-about, `about.toml`, `about.hbs`) and every Dart package in
 conduitd, each grouped by licence text. `--target x86_64-pc-windows-msvc`

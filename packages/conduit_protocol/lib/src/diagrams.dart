@@ -48,7 +48,7 @@ enum DiagramOpKind {
   /// A path ([DiagramOpDto.path]).
   path,
 
-  /// Text, wrapped to its box's width and drawn inside the box.
+  /// Text, its lines broken to fit its box's width, drawn inside the box.
   text,
 }
 
