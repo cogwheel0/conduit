@@ -604,6 +604,10 @@ bool takeAgreedEarlierMessages(
   ref
       .read(activeConversationInPlaceRemapProvider.notifier)
       .mark(fromId: chat.id, toId: next.id);
+  (ref.read(temporaryHermesSessionsProvider) as TemporaryHermesSessions).moved(
+    chat.id,
+    next.id,
+  );
   ref.read(activeConversationProvider.notifier).set(next);
   return true;
 }
