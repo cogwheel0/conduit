@@ -33,6 +33,7 @@ import '../../../core/services/ios_native_dropdown_bridge.dart';
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
+import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/services/note_ai_actions.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
@@ -58,7 +59,6 @@ import '../widgets/note_pages_sheet.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../navigation/utils/sidebar_page_back.dart';
@@ -89,151 +89,9 @@ import '../services/note_audio_upload_service.dart';
 import '../widgets/audio_player_dialog.dart';
 import '../widgets/audio_recording_overlay.dart';
 import '../widgets/note_bottom_toolbar.dart';
+import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
-
-/// Builds the rich-note editor theme from Conduit's semantic color tokens.
-///
-/// Fleather's fallback block styles derive their colors from a separate
-/// [DefaultTextStyle]. Every block type must therefore be mapped explicitly so
-/// headings and lists remain readable in both brightness modes.
-FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
-  final theme = context.conduitTheme;
-  final fallback = FleatherThemeData.fallback(context);
-  // The editor draws its lines as raw rich text, which Bold Text never
-  // reaches. Fleather's headings are lighter than its body, so under Bold
-  // Text they take a heavier weight than the body rather than a mapped one,
-  // and bold words in them the heaviest.
-  final boldText = MediaQuery.boldTextOf(context);
-  TextStyle heading(TextStyle style) =>
-      boldText ? style.copyWith(fontWeight: FontWeight.w800) : style;
-  final base = AppTypography.bodyLargeStyle
-      .copyWith(color: theme.textPrimary, height: 1.8)
-      .withBoldText(boldText);
-
-  TextStyle blockStyle(TextStyle source, {Color? color}) {
-    return base
-        .merge(source)
-        .copyWith(
-          color: color ?? theme.textPrimary,
-          fontFamily: AppTypography.fontFamily,
-          fontWeight: boldText ? base.fontWeight : null,
-        );
-  }
-
-  TextBlockTheme themedBlock(
-    TextBlockTheme source, {
-    TextStyle? style,
-    BoxDecoration? decoration,
-  }) {
-    return TextBlockTheme(
-      style: style ?? blockStyle(source.style),
-      spacing: source.spacing,
-      lineSpacing: source.lineSpacing,
-      decoration: decoration ?? source.decoration,
-    );
-  }
-
-  TextStyle inlineCodeStyle(TextStyle? source) {
-    return (source ?? fallback.inlineCode.style).copyWith(
-      color: theme.codeText,
-      fontFamily: AppTypography.monospaceFontFamily,
-    );
-  }
-
-  // Fleather lays a code style over bold, and its own ones for headings name
-  // light weights: under Bold Text code takes the weight around it.
-  TextStyle headingCodeStyle(TextStyle? source) => inlineCodeStyle(
-    boldText
-        ? fallback.inlineCode.style.copyWith(fontSize: source?.fontSize)
-        : source,
-  );
-
-  return fallback.copyWith(
-    paragraph: TextBlockTheme(
-      style: base,
-      spacing: const VerticalSpacing(top: 0, bottom: 6),
-    ),
-    // Fleather builds this one on the style around the page, where Flutter's
-    // own for text without a style applies.
-    heading1: themedBlock(
-      fallback.heading1,
-      style: heading(
-        blockStyle(
-          TextStyle(
-            fontSize: fallback.heading1.style.fontSize,
-            height: fallback.heading1.style.height,
-            fontWeight: fallback.heading1.style.fontWeight,
-          ),
-        ),
-      ),
-    ),
-    heading2: themedBlock(
-      fallback.heading2,
-      style: heading(blockStyle(fallback.heading2.style)),
-    ),
-    heading3: themedBlock(
-      fallback.heading3,
-      style: heading(blockStyle(fallback.heading3.style)),
-    ),
-    heading4: themedBlock(
-      fallback.heading4,
-      style: heading(blockStyle(fallback.heading4.style)),
-    ),
-    heading5: themedBlock(
-      fallback.heading5,
-      style: heading(blockStyle(fallback.heading5.style)),
-    ),
-    heading6: themedBlock(
-      fallback.heading6,
-      style: heading(blockStyle(fallback.heading6.style)),
-    ),
-    lists: themedBlock(fallback.lists, style: base),
-    quote: themedBlock(
-      fallback.quote,
-      style: blockStyle(fallback.quote.style, color: theme.textSecondary),
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(width: 4, color: theme.dividerColor),
-        ),
-      ),
-    ),
-    code: themedBlock(
-      fallback.code,
-      style: fallback.code.style
-          .copyWith(
-            color: theme.codeText,
-            fontFamily: AppTypography.monospaceFontFamily,
-          )
-          .withBoldText(boldText),
-      decoration: BoxDecoration(
-        color: theme.codeBackground,
-        border: Border.all(color: theme.codeBorder),
-        borderRadius:
-            fallback.code.decoration?.borderRadius ?? BorderRadius.circular(2),
-      ),
-    ),
-    inlineCode: InlineCodeThemeData(
-      style: inlineCodeStyle(fallback.inlineCode.style),
-      heading1: headingCodeStyle(fallback.inlineCode.heading1),
-      heading2: headingCodeStyle(fallback.inlineCode.heading2),
-      heading3: headingCodeStyle(fallback.inlineCode.heading3),
-      backgroundColor: theme.codeBackground,
-      radius: fallback.inlineCode.radius,
-    ),
-    horizontalRuleThemeData: HorizontalRuleThemeData(
-      height: fallback.horizontalRule.height,
-      thickness: fallback.horizontalRule.thickness,
-      color: theme.dividerColor,
-    ),
-    bold: const TextStyle(fontWeight: FontWeight.bold).withBoldText(boldText),
-    italic: const TextStyle(fontStyle: FontStyle.italic),
-    link: TextStyle(
-      color: theme.accentText,
-      decoration: TextDecoration.underline,
-    ),
-  );
-}
 
 /// Page for editing a note with OpenWebUI-style layout.
 class NoteEditorPage extends ConsumerStatefulWidget {
@@ -289,6 +147,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Whether the draft is being saved as a note of its own.
   bool _savingAsOwnNote = false;
+
+  /// Words of the note shown are stored here that its server doesn't take, as
+  /// the right to edit it is gone.
+  bool _draftStored = false;
+  ProviderSubscription<AsyncValue<bool>>? _draftStoredSub;
+
+  bool get _unsent => _persistence.dirty || _draftStored;
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
@@ -441,6 +306,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             required savedMarkdown,
             required changedDuringRecovery,
           }) {
+            _leaveStoredDraft(_note);
             setState(() {
               _note = note;
               _pageId = kNoteMainPageId;
@@ -552,6 +418,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
     _recovery.dispose();
+    _draftStoredSub?.close();
     _attachments.dispose();
     unawaited(_dictation.stop());
     _titleController.dispose();
@@ -773,7 +640,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _titleController.text = note.title;
     }
     setState(() {
-      _setNote(note);
+      // With none stored, the note is still gone.
+      if (stored != null) _setNote(stored);
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
@@ -856,6 +724,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
   }
 
+  /// What to do with the stored words is offered as after a refused save. They
+  /// go with the choice, or are sent once the right is back: the note is read
+  /// again then.
+  void _onDraftStored(bool stored) {
+    if (!mounted || stored == _draftStored) return;
+    setState(() {
+      _draftStored = stored;
+      if (stored) {
+        _dropDictation();
+        _persistence.refuseWrite();
+      } else {
+        _persistence.writeRefused = false;
+        _persistence.dirty = false;
+      }
+    });
+    if (!stored) unawaited(_loadNote());
+  }
+
   Future<void> _loadNote() async {
     setState(() {
       _isLoading = true;
@@ -902,6 +788,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _persistence.dirty = false;
         });
         unawaited(_attachments.loadPending());
+        _draftStoredSub?.close();
+        _draftStoredSub = ref.listenManual(
+          noteHoldsUnsentDraftProvider(note.id),
+          (_, next) => _onDraftStored(next.value ?? false),
+          fireImmediately: true,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -2061,7 +1953,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               : _titleController.text);
     final trailingWidth = _isSaving
         ? Spacing.sm + IconSize.sm
-        : (_persistence.dirty ? Spacing.sm + 8 : 0.0);
+        : (_unsent ? Spacing.sm + 8 : 0.0);
     const horizontalInset = 10.0;
     final targetWidth = resolveConduitAdaptiveTextPillWidth(
       context: context,
@@ -2163,7 +2055,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                         ],
                       ),
               ),
-              if (_persistence.dirty && !_isSaving)
+              if (_unsent && !_isSaving)
                 Padding(
                   padding: const EdgeInsets.only(left: Spacing.sm),
                   child: Container(
@@ -3059,7 +2951,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final note = _note;
     if (note == null) return null;
     if (_isGone) return '${l10n.noteNotFound}\n${l10n.noteMissingMessage}';
-    if (_persistence.writeRefused) return l10n.noteAccessRevokedNotice;
+    if (_draftStored || _persistence.writeRefused) {
+      return l10n.noteAccessRevokedNotice;
+    }
     if (_persistence.pageMissing) return l10n.notePageMissingNotice;
     return switch (noteWriteAccess(note, accountId: _openUserId)) {
       NoteWriteAccess.allowed => null,
@@ -3134,8 +3028,44 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     pageId: _persistence.pageMissing ? _pageId : null,
   );
 
+  /// The words stored in [from] are in a note of their own now, where the
+  /// editor goes on.
+  void _leaveStoredDraft(Note? from) {
+    if (!_draftStored) return;
+    _draftStoredSub?.close();
+    _draftStored = false;
+    final db = _openDb;
+    if (db == null || from == null) return;
+    unawaited(dropKeptNoteDraft(_container, db, from.id, _pageId, _openUserId));
+  }
+
+  Future<void> _discardStoredDraft() async {
+    final id = _note?.id;
+    final db = _openDb;
+    if (id == null || db == null || !_isOpenSessionCurrent) return;
+    setState(() => _savingAsOwnNote = true);
+    var gone = false;
+    try {
+      gone = await discardUnsentNoteDraft(
+        ref,
+        db,
+        id: id,
+        accountId: _openUserId,
+      );
+    } catch (error, stackTrace) {
+      _logFailure('note-draft-discard-failed', error, stackTrace);
+    }
+    if (!mounted) return;
+    setState(() => _savingAsOwnNote = false);
+    if (!gone) _showError(AppLocalizations.of(context)!.errorMessage);
+  }
+
   void _discardDraft() {
     if (_savingAsOwnNote) return;
+    if (_draftStored) {
+      unawaited(_discardStoredDraft());
+      return;
+    }
     setState(() {
       _persistence.discard(_recovery.forgetPendingRetry);
       _titleController.text = _note?.title ?? '';
@@ -3194,8 +3124,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                   ),
                 ],
               ),
-              if ((_persistence.writeRefused || _persistence.pageMissing) &&
-                  _persistence.dirty) ...[
+              if (_draftStored ||
+                  (_persistence.writeRefused || _persistence.pageMissing) &&
+                      _persistence.dirty) ...[
                 const SizedBox(height: Spacing.sm),
                 Wrap(
                   spacing: Spacing.sm,

@@ -1,13 +1,35 @@
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/api_service.dart';
 
 import 'notes_providers.dart';
+
+/// Whether note [id] holds words that its server doesn't take
+/// ([noteRowHoldsUnsentDraft]), as that changes.
+final noteHoldsUnsentDraftProvider = StreamProvider.autoDispose
+    .family<bool, String>((ref, id) {
+      final db = ref.watch(appDatabaseProvider);
+      final accountId = ref.watch(
+        currentUserProvider2.select((user) => user?.id),
+      );
+      return db == null
+          ? Stream.value(false)
+          : db.notesDao
+                .watchNote(id)
+                .map(
+                  (row) =>
+                      row != null &&
+                      noteRowHoldsUnsentDraft(row, accountId: accountId),
+                )
+                .distinct();
+    });
 
 /// Gives up the words in note [id] that its server doesn't take, once the server
 /// has answered: false, with nothing given up, where it can't be asked. A note
@@ -18,8 +40,9 @@ Future<bool> discardUnsentNoteDraft(
   required String id,
   required String? accountId,
 }) async {
-  final api = ref.read(apiServiceProvider) as ApiService?;
-  if (api == null) return false;
+  final owner = NoteMutationOwner.capture(ref);
+  final api = owner.api;
+  if (api == null || !identical(owner.db, db)) return false;
   // Asked even when the app holds itself offline: it may not have noticed yet
   // that the server is back.
   Map<String, dynamic>? there;
@@ -32,10 +55,7 @@ Future<bool> discardUnsentNoteDraft(
       return false;
     }
   }
-  if (!identical(ref.read(apiServiceProvider), api) ||
-      !identical(ref.read(appDatabaseProvider), db)) {
-    return false;
-  }
+  if (!owner.isCurrent(ref)) return false;
   await dropUnsentNoteDraft(
     ref,
     db,

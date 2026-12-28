@@ -87,8 +87,11 @@ final class _Api extends ApiService {
   /// Whether the server lets Ren edit the note.
   bool write = false;
 
+  void Function()? onRead;
+
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    onRead?.call();
     if (status == 200) return _there(write: write);
     final options = RequestOptions(path: '/api/v1/notes/$id');
     throw DioException(
@@ -316,6 +319,13 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
     await opened('Another list');
     check((await kept()).markdown).startsWith('- One');
+  });
+
+  test('nothing is given up once somebody else is signed in, the same server '
+      'answering', () async {
+    api.onRead = () => container.invalidate(openWebUiAuthSessionEpochProvider);
+    await check(notes.discardDraft('rope-list')).throws<RpcError>();
+    check((await db.notesDao.getNote('rope-list'))!.dirtyData).isTrue();
   });
 
   test('nothing is given up while the server can\'t be asked', () async {

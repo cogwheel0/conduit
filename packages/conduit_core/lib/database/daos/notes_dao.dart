@@ -100,6 +100,25 @@ AND (
 
   // ---- list / read ----
 
+  /// Note [id] as it is stored, and each time a note changes; null for none.
+  /// Not a query's own `watch`: that leaves a timer behind when it is left,
+  /// which a widget test does not end with.
+  Stream<NoteRow?> watchNote(String id) => Stream.multi((out) {
+    Future<void> read() async {
+      try {
+        out.add(await getNote(id));
+      } catch (error, stackTrace) {
+        out.addError(error, stackTrace);
+      }
+    }
+
+    final changes = attachedDatabase
+        .tableUpdates(TableUpdateQuery.onTable(notes))
+        .listen((_) => unawaited(read()));
+    out.onCancel = changes.cancel;
+    unawaited(read());
+  });
+
   /// NARROW projection (REQ §10.2): returns only list fields plus a bounded
   /// markdown preview. WHERE deleted=false, ORDER BY updatedAt DESC, id ASC.
   Stream<List<NoteListEntry>> watchNotes({required String userId}) {

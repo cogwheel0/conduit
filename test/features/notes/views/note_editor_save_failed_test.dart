@@ -24,6 +24,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,15 +64,27 @@ class _Notes extends ApiService {
         workerManager: WorkerManager(),
       );
 
+  /// Whose the note is, whether it may be edited, and whether it is reached.
+  String owner = 'ada';
+  bool write = true;
+  bool reached = true;
+
+  /// The note's pages, where it has several.
+  List<Map<String, dynamic>>? pages;
+
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    if (!reached) {
+      throw DioException(requestOptions: RequestOptions(path: '/$id'));
+    }
     return {
       'id': id,
-      'user_id': 'ada',
+      'user_id': owner,
       'title': 'Tide times',
-      'write_access': true,
+      'write_access': write,
       'data': {
         'content': {'md': 'High at six', 'html': '', 'json': null},
+        'pages': ?pages,
       },
       'meta': <String, dynamic>{},
       'access_grants': <Map<String, dynamic>>[],
@@ -175,6 +188,138 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  Future<void> pull(WidgetTester tester) async {
+    unawaited(
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh(),
+    );
+    await settle(tester);
+  }
+
+  group('words stored before the right to edit went', () {
+    const own = ValueKey<String>('note-save-as-own');
+    const discard = ValueKey<String>('note-discard-draft');
+
+    /// The editor with them, stored but never sent.
+    Future<AppLocalizations> write(WidgetTester tester) async {
+      api.owner = 'rae';
+      final l10n = await open(tester);
+      tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, 'Low at noon. ');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect((await db.notesDao.getNote(_tides))!.dirtyData, isTrue);
+      expect(find.byKey(own), findsNothing);
+      api.write = false;
+      await db.notesDao.storeNoteAccessProjection(_tides, writeAccess: false);
+      await settle(tester);
+      return l10n;
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    }
+
+    testWidgets('are offered at once, and again as the note is opened', (
+      tester,
+    ) async {
+      final l10n = await write(tester);
+      for (var opening = 0; opening < 2; opening++) {
+        expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+        expect(find.byKey(own), findsOneWidget);
+        expect(shown(tester), 'Low at noon. High at six');
+        await close(tester);
+        await open(tester);
+      }
+      // The right comes back, as a sync finds out: they are the note's again.
+      api.write = true;
+      await db.notesDao.mergeServerNote(
+        serverRaw: await api.getNoteById(_tides),
+        readerId: 'ada',
+      );
+      await settle(tester);
+      expect(find.byKey(own), findsNothing);
+      expect(shown(tester), 'Low at noon. High at six');
+      expect(
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly,
+        isFalse,
+      );
+      await close(tester);
+    });
+
+    // The sidebar opening over the note takes the focus from its text.
+    for (final (name, happens) in [
+      (
+        'the text loses the focus',
+        (WidgetTester tester) async {
+          FocusManager.instance.primaryFocus?.unfocus();
+          await settle(tester);
+        },
+      ),
+      ('the note is pulled down', pull),
+    ]) {
+      testWidgets('stay offered as $name', (tester) async {
+        api.owner = 'rae';
+        final l10n = await open(tester);
+        await tester.tap(find.byType(FleatherEditor));
+        await tester.pump();
+        await write(tester);
+        expect(find.byKey(own), findsOneWidget);
+
+        await happens(tester);
+        expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+        expect(find.byKey(discard), findsOneWidget);
+        expect(shown(tester), 'Low at noon. High at six');
+        await tester.tap(find.byKey(own));
+        await settle(tester);
+        final row = await db.select(db.notes).getSingle();
+        expect(row.id, startsWith('local:'));
+        expect(shown(tester), 'Low at noon. High at six');
+        await close(tester);
+      });
+    }
+
+    testWidgets(
+      'go into a note of the user\'s own, and out of the shared one',
+      (tester) async {
+        await write(tester);
+        await tester.tap(find.byKey(own));
+        await settle(tester);
+        expect(find.byKey(own), findsNothing);
+        expect(shown(tester), 'Low at noon. High at six');
+        final rows = await db.select(db.notes).get();
+        expect(rows.where((row) => row.id == _tides), isEmpty);
+        expect(rows.single.id, startsWith('local:'));
+        await close(tester);
+      },
+    );
+
+    testWidgets('are given up only once the server can be asked', (
+      tester,
+    ) async {
+      final l10n = await write(tester);
+      api.reached = false;
+      await tester.tap(find.byKey(discard));
+      await settle(tester);
+      expect(find.text(l10n.errorMessage), findsOneWidget);
+      expect(shown(tester), 'Low at noon. High at six');
+
+      api.reached = true;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.tap(find.byKey(discard));
+      await settle(tester);
+      await settle(tester);
+      expect(shown(tester), 'High at six');
+      expect(find.byKey(discard), findsNothing);
+      expect((await db.notesDao.getNote(_tides))!.dirtyData, isFalse);
+      await close(tester);
+    });
+  });
+
   for (final written in ['saved', 'being typed', 'typed after it']) {
     testWidgets('a note deleted elsewhere while it is open goes on in the note '
         'that is left of it, which is said, its words $written', (
@@ -228,15 +373,6 @@ void main() {
     });
   }
 
-  Future<void> pull(WidgetTester tester) async {
-    unawaited(
-      tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
-          .onRefresh(),
-    );
-    await settle(tester);
-  }
-
   testWidgets('a note that is listed again under its id is gone no more', (
     tester,
   ) async {
@@ -252,6 +388,30 @@ void main() {
     await pull(tester);
     expect(find.textContaining(l10n.noteMissingMessage), findsNothing);
     expect(shown(tester), 'High at six');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a note that is gone still says so on another of its pages', (
+    tester,
+  ) async {
+    Map<String, dynamic> page(String id, String text) => {
+      'id': id,
+      'title': id,
+      'content': {'md': text, 'html': '', 'json': null},
+    };
+    api.pages = [page('main', 'High at six'), page('p2', 'Low at noon')];
+    final l10n = await open(tester);
+    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+    await settle(tester);
+    expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
+    await tester.pumpAndSettle();
+    expect(shown(tester), 'Low at noon');
+    expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 10));
   });
