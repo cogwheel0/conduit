@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
@@ -76,6 +78,7 @@ class _Api extends ApiService {
   final forks = <(String, String)>[];
   var clones = 0;
   Object? forkError;
+  final forkRefused = Completer<void>();
   Map<String, dynamic>? forkEnvelope;
 
   @override
@@ -86,7 +89,10 @@ class _Api extends ApiService {
   }) async {
     forks.add((id, messageId));
     final error = forkError;
-    if (error != null) throw error;
+    if (error != null) {
+      forkRefused.complete();
+      throw error;
+    }
     return forkEnvelope!;
   }
 
@@ -720,8 +726,7 @@ void main() {
       'meta': <String, dynamic>{'forked_from': 'c1'},
     };
 
-    /// With [until], goes on as soon as that is on screen.
-    Future<void> tapFork(WidgetTester tester, {Finder? until}) async {
+    Future<void> tapFork(WidgetTester tester) async {
       if (action(_en.chatBranchForkChat).evaluate().isEmpty) {
         await tester.tap(
           find.byKey(const ValueKey('assistant-response-overflow-button')).last,
@@ -731,13 +736,13 @@ void main() {
       } else {
         await tester.tap(action(_en.chatBranchForkChat).last);
       }
-      if (until == null) return settle(tester);
-      for (var turn = 0; turn < 500 && until.evaluate().isEmpty; turn++) {
-        // One turn of the real event loop, which the database needs.
-        await tester.runAsync(() => Future<void>(() {}));
-        await tester.pump();
+      if (api.forkError != null) {
+        // The refusal is told in the same turn as the server's answer.
+        await tester.runAsync(() => api.forkRefused.future);
+        await tester.pumpAndSettle();
+        return;
       }
-      await tester.pumpAndSettle();
+      await settle(tester);
     }
 
     testWidgets('with Advanced off, sends the shown message once and opens '
@@ -773,7 +778,7 @@ void main() {
               );
         final c = await open(tester);
 
-        await tapFork(tester, until: find.text(said));
+        await tapFork(tester);
 
         expect(find.text(said), findsOneWidget);
         expect(find.text(_en.chatBranchForkOpened), findsNothing);

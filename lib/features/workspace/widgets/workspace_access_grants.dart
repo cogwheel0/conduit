@@ -23,6 +23,7 @@ import 'package:conduit/features/workspace/widgets/workspace_tiles.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/brand_service.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/utils/ui_utils.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/conduit_loading.dart';
@@ -158,12 +159,14 @@ class WorkspaceAccessSaveOutcome {
   const WorkspaceAccessSaveOutcome.saved()
     : message = null,
       keptGrants = null,
-      keptAudience = null;
+      keptAudience = null,
+      isKnown = true;
 
   /// Not saved. The sheet keeps the edited form and shows [message].
   const WorkspaceAccessSaveOutcome.failed(String this.message)
     : keptGrants = null,
-      keptAudience = null;
+      keptAudience = null,
+      isKnown = true;
 
   /// Saved, but the server kept less than was submitted. The sheet stays open
   /// on [keptGrants], the server's answer, and names the people and groups it
@@ -172,11 +175,20 @@ class WorkspaceAccessSaveOutcome {
     required List<WorkspaceAccessGrantInput> this.keptGrants,
     this.keptAudience,
     required String this.message,
-  });
+  }) : isKnown = true;
+
+  /// Not known to be saved. The sheet stays open on [keptGrants], what the
+  /// server has now, and shows [message].
+  const WorkspaceAccessSaveOutcome.unconfirmed({
+    required List<WorkspaceAccessGrantInput> this.keptGrants,
+    this.keptAudience,
+    required String this.message,
+  }) : isKnown = false;
 
   final String? message;
   final List<WorkspaceAccessGrantInput>? keptGrants;
   final ResourceAudience? keptAudience;
+  final bool isKnown;
 
   bool get isSaved => message == null && keptGrants == null;
 }
@@ -504,8 +516,9 @@ class _WorkspaceAccessGrantSheetState
     final l10n = AppLocalizations.of(context)!;
     final lookupCurrent = _lookupIsCurrent;
     final dropped = [
-      for (final principal in workspaceDroppedPrincipals(submitted, kept))
-        _view(l10n, principal, lookupCurrent).title,
+      if (outcome.isKnown)
+        for (final principal in workspaceDroppedPrincipals(submitted, kept))
+          _view(l10n, principal, lookupCurrent).title,
     ];
     setState(() {
       _saving = false;
@@ -1606,7 +1619,11 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker> {
         context,
         key: const Key('workspace-principal-error'),
         icon: Icons.error_outline,
-        message: l10n.workspacePrincipalLoadFailed,
+        message: failedOrNotReached(
+          l10n,
+          _error,
+          l10n.workspacePrincipalLoadFailed,
+        ),
         action: ConduitButton(
           key: const Key('workspace-principal-retry'),
           text: l10n.retry,
