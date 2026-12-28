@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import '../../../support/draft_input.dart';
+
 /// Keeps the rows in memory; [fails] refuses each write to a chat in it.
 final class _Store extends ComposerDraftStore {
   _Store(super.database);
@@ -22,13 +24,18 @@ final class _Store extends ComposerDraftStore {
   /// Holds the next write until it is completed, with an error to refuse it.
   Completer<void>? held;
 
+  /// While set, whoever reads a row waits.
+  Completer<void>? slow;
+
   final unreadable = <String>{};
 
   @override
-  Future<String?> read(String scope, String chatId) async =>
-      unreadable.contains(chatId)
-      ? throw StateError('Synthetic disk failure')
-      : rows[chatId];
+  Future<String?> read(String scope, String chatId) async {
+    await slow?.future;
+    return unreadable.contains(chatId)
+        ? throw StateError('Synthetic disk failure')
+        : rows[chatId];
+  }
 
   @override
   Future<void> saveOver(
@@ -62,41 +69,14 @@ final class _Store extends ComposerDraftStore {
   Future<void> flush() async {}
 }
 
-final class _Input implements ComposerDraftInput {
-  String text = '';
-  final _listeners = <void Function()>[];
-
-  @override
-  String snapshotDraft() => text;
-
-  @override
-  bool restoreDraft(String snapshot) {
-    replacePlainText(snapshot);
-    return true;
-  }
-
-  @override
-  void replacePlainText(String words) {
-    text = words;
-    for (final listener in [..._listeners]) {
-      listener();
-    }
-  }
-
-  @override
-  void addListener(void Function() listener) => _listeners.add(listener);
-
-  @override
-  void removeListener(void Function() listener) => _listeners.remove(listener);
-}
-
 void main() {
   const words = 'Fold a paper lantern.';
   late _Store store;
-  late _Input input;
+  late DraftInput input;
   late MessageBoxes boxes;
   late ComposerDraftBinding box;
   late List<bool> failures;
+  late int over;
 
   ComposerDraftContext chat(
     String id, {
@@ -124,13 +104,15 @@ void main() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     store = _Store(database);
-    input = _Input();
+    input = DraftInput();
     boxes = MessageBoxes();
     failures = [];
+    over = 0;
     box = ComposerDraftBinding(
       input,
       boxes: boxes,
       onFailure: (loading, _) => failures.add(loading),
+      onFailureOver: () => over++,
     );
     addTearDown(box.dispose);
   });
@@ -202,6 +184,191 @@ void main() {
       },
     );
   }
+
+  for (final (what, open) in [('open', true), ('left before', false)]) {
+    test('messages that were not sent go behind the words of a box $what, '
+        'which stores no others over them', () async {
+      String draft(String text) =>
+          jsonEncode({'v': 1, 'text': text, 'mentions': []});
+      String shown() => (jsonDecode(input.text) as Map)['text'] as String;
+      await box.bind(chat('a'));
+      await type(draft('Half a thought'));
+      if (!open) await box.bind(chat('other'));
+      final words = boxes.withMessages(store, 'a', store.rows['a']!, [
+        'One',
+        'Two',
+      ]);
+      store.rows['a'] = words.row;
+      check(input.text).equals(open ? draft('Half a thought') : '');
+      words.stored();
+      if (!open) {
+        check(input.text).isEmpty();
+        await box.bind(chat('a'));
+      }
+      check(shown()).equals('Half a thought\n\nOne\n\nTwo');
+      await type(draft('${shown()}!'));
+      check(jsonDecode(store.rows['a']!) as Map)['text']
+          .equals('Half a thought\n\nOne\n\nTwo!');
+    });
+  }
+
+  String draft(String text) =>
+      jsonEncode({'v': 1, 'text': text, 'mentions': []});
+  for (final (what, meanwhile, left) in <(String, Future<void> Function(), String)>[
+    (
+      'typed',
+      () async => input.replacePlainText(draft('Half a thought')),
+      'Half a thought\n\nOne',
+    ),
+    (
+      'sent',
+      () => box.markSent(chat('a'), draft('Half a'), edits: box.draftEdits),
+      'One',
+    ),
+  ]) {
+    test('what is $what while such messages are stored', () async {
+      await box.bind(chat('a'));
+      await type(draft('Half a'));
+      final words = boxes.withMessages(store, 'a', store.rows['a']!, ['One']);
+      store.rows['a'] = words.row;
+      await meanwhile();
+      words.stored();
+      await pumpEventQueue();
+      for (final now in [input.text, store.rows['a']!]) {
+        check((jsonDecode(now) as Map)['text']).equals(left);
+      }
+    });
+  }
+
+  test('a box whose row is read just as such messages are stored has them '
+      'once', () async {
+    store
+      ..rows['a'] = draft('Half a thought')
+      ..slow = Completer();
+    final bound = box.bind(chat('a'));
+    await pumpEventQueue();
+    final words = boxes.withMessages(store, 'a', store.rows['a']!, ['One']);
+    store.rows['a'] = words.row;
+    store.slow!.complete();
+    await bound;
+    words.stored();
+    await pumpEventQueue();
+    check((jsonDecode(input.text) as Map)['text'])
+        .equals('Half a thought\n\nOne');
+  });
+
+  test('such messages take no words another box stored, nor come twice, where '
+      'the box here could not store its own', () async {
+    String draft(String text) =>
+        jsonEncode({'v': 1, 'text': text, 'mentions': []});
+    String textOf(String row) => (jsonDecode(row) as Map)['text'] as String;
+    await box.bind(chat('a'));
+    store.fails.add('a');
+    await type(draft('Mine'));
+    await box.flush();
+    store.fails.clear();
+    store.rows['a'] = draft('Theirs');
+
+    final words = boxes.withMessages(store, 'a', store.rows['a']!, ['One']);
+    store.rows['a'] = words.row;
+    words.stored();
+    await box.flush();
+    for (final text in [textOf(input.text), textOf(store.rows['a']!)]) {
+      check('Mine'.allMatches(text)).length.equals(1);
+      check('One'.allMatches(text)).length.equals(1);
+    }
+    check(store.rows['a']!).contains('Theirs');
+  });
+
+  test('what could not be stored, and is edited as such messages are, is there '
+      'once with them', () async {
+    String draft(String text) =>
+        jsonEncode({'v': 1, 'text': text, 'mentions': []});
+    String textOf(String row) => (jsonDecode(row) as Map)['text'] as String;
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final real = ComposerDraftStore(db);
+    final here = chat('a');
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(id: 'a', title: 'a', createdAt: 1, updatedAt: 1),
+        );
+    await box.bind((
+      owner: here.owner,
+      scope: here.scope,
+      chatId: here.chatId,
+      store: real,
+      temporary: false,
+    ));
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    await type(draft('Mine'));
+    await box.flush();
+    check(failures).isNotEmpty();
+    await db.customStatement('DROP TRIGGER full');
+
+    // Not in the transaction, as a person types.
+    final outside = Zone.current;
+    late void Function() inBoxes;
+    await real.putWithWords('chat', 'a', [], (row) {
+      final words = boxes.withMessages(real, 'a', row, ['One']);
+      inBoxes = words.stored;
+      outside.run(() => input.replacePlainText(draft('Mine!')));
+      return words.row;
+    }, stored: () => inBoxes());
+    await pumpEventQueue();
+    await box.flush();
+    check(textOf(input.text)).equals('Mine!\n\nOne');
+    final row = uncoverDraft((await real.read('chat', 'a'))!);
+    check(textOf(row.shown)).equals('Mine!\n\nOne');
+    check(row.covered).isNull();
+  });
+
+  test('a draft that is stored with such messages is no longer one that could '
+      'not be', () async {
+    String draft(String text) =>
+        jsonEncode({'v': 1, 'text': text, 'mentions': []});
+    await box.bind(chat('a'));
+    store.fails.add('a');
+    await type(draft('Mine'));
+    check(failures).isNotEmpty();
+    store.fails.clear();
+    final words = boxes.withMessages(store, 'a', '', ['One']);
+    store.rows['a'] = words.row;
+    check(over).equals(0);
+    words.stored();
+    check(over).equals(1);
+  });
+
+  test("such messages are stored with one box's words, and another's that could "
+      'not be are still to be', () async {
+    String draft(String text) =>
+        jsonEncode({'v': 1, 'text': text, 'mentions': []});
+    final otherInput = DraftInput();
+    final other = ComposerDraftBinding(
+      otherInput,
+      boxes: boxes,
+      onFailure: (_, _) {},
+    );
+    addTearDown(other.dispose);
+    await box.bind(chat('a'));
+    await other.bind(chat('a'));
+    store.fails.add('a');
+    await type(draft('Mine'));
+    otherInput.replacePlainText(draft('Theirs'));
+    await pumpEventQueue();
+    store.fails.clear();
+    final words = boxes.withMessages(store, 'a', '', ['One']);
+    store.rows['a'] = words.row;
+    words.stored();
+    await other.flush();
+    check(store.rows['a']!)
+      ..contains('Mine')
+      ..contains('Theirs');
+  });
 
   test('a saved temporary chat keeps its words, and stores them under its new '
       'id', () async {

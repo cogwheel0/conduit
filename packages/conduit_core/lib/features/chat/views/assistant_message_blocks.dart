@@ -227,6 +227,7 @@ final class AssistantStatusLine {
     required this.links,
     required this.details,
     this.phrase,
+    this.tool,
     this.count,
     this.query,
   });
@@ -235,6 +236,7 @@ final class AssistantStatusLine {
       AssistantStatusLine(
         description: resolveStatusDescription(update),
         phrase: resolveStatusPhrase(update),
+        tool: failedHermesTool(update),
         count: update.count,
         query: update.query,
         action: update.action,
@@ -265,6 +267,9 @@ final class AssistantStatusLine {
   /// When [description] is core's own wording, which ([resolveStatusPhrase]),
   /// for a host that words it in its own language.
   final ChatStatusPhrase? phrase;
+
+  /// The tool that failed ([failedHermesTool]).
+  final String? tool;
 
   /// The update's count (sources found).
   final int? count;

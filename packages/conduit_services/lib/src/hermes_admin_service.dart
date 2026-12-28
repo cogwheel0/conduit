@@ -891,14 +891,15 @@ final class HermesAdminService {
 
   /// Reads [service]'s catalog, kept while [scope]'s connection is still
   /// in use: one read after a switch never stands for the next one's.
-  Future<List<HermesMcpCatalogEntry>> _readCatalog(
+  /// Null when this Hermes has none (1.0 removed it).
+  Future<List<HermesMcpCatalogEntry>?> _readCatalog(
     _Scope scope,
     HermesDesktopApiService service,
   ) async {
-    // A Hermes without a catalog (1.0 removed it) has nothing to add from
-    // one: the window says so as it says every server is added.
-    final entries = await service.mcpCatalog() ?? const [];
-    if (_current(scope)) _catalog = (service: service, entries: entries);
+    final entries = await service.mcpCatalog();
+    if (_current(scope)) {
+      _catalog = (service: service, entries: entries ?? const []);
+    }
     return entries;
   }
 
@@ -906,8 +907,9 @@ final class HermesAdminService {
     final entries = await _readCatalog(scope, _gatewayService());
     return HermesMcpCatalog(
       entries: <HermesMcpCatalogEntryDto>[
-        for (final entry in entries) _catalogEntryDto(entry),
+        for (final entry in entries ?? const []) _catalogEntryDto(entry),
       ],
+      removed: entries == null,
     );
   });
 
@@ -980,7 +982,7 @@ final class HermesAdminService {
     var entry = cached != null && identical(cached.service, service)
         ? find(cached.entries)
         : null;
-    entry ??= find(await _readCatalog(scope, service));
+    entry ??= find(await _readCatalog(scope, service) ?? const []);
     if (entry == null) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,

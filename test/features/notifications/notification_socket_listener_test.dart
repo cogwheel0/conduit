@@ -39,6 +39,7 @@ import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
     show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
@@ -53,7 +54,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart'
     show MaterialApp, Scaffold, SizedBox;
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show TargetPlatform, ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -613,6 +614,56 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       check(said.evaluate()).isEmpty();
+    });
+
+    testWidgets('a banner that Settings covers is gone once its account is '
+        'signed out there', (tester) async {
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final bridge = NativeSheetBridge.instance;
+      addTearDown(() => bridge.debugSettingsSheetOpen = false);
+      for (final signedOut in [false, true]) {
+        final container = ProviderContainer(
+          overrides: [
+            appSettingsProvider.overrideWithValue(settings),
+            activeViewProvider.overrideWithValue(const ActiveView()),
+            localNotificationServiceProvider.overrideWithValue(
+              _ShownNotifications(),
+            ),
+            // Another account has the chats all along.
+            primaryAccountProvider.overrideWithValue(
+              const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'other'),
+            ),
+            hermesActiveConnectionIdProvider.overrideWithValue(null),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: NavigationService.navigatorKey,
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        );
+        final said = find.textContaining('Tide tables');
+        final router = container.read(notificationRouterProvider);
+        final notice = reply('chat-other', 'k-8$signedOut');
+        await router.route(notice);
+        await tester.pump(const Duration(seconds: 1));
+        check(said.evaluate()).length.equals(1);
+
+        bridge.debugSettingsSheetOpen = true;
+        await tester.pump();
+        check(said.evaluate()).isEmpty();
+        if (signedOut) router.signedOut(notice.scope);
+        bridge.onDismissed();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        check(said.evaluate()).length.equals(signedOut ? 0 : 1);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
     });
 
     test('under the native chat page, a reply in another chat shows as a '

@@ -662,6 +662,62 @@ fn what_is_typed_goes_along_to_a_new_chat_of_the_other_kind(cx: &mut TestAppCont
     }
 }
 
+/// New Temporary Chat while a first message is on its way takes what is typed
+/// along, stored already or about to be: New Chat's draft holds it no more. It
+/// is stored again once the chat is no longer temporary, below the first message
+/// if that was refused, which is New Chat's and not the temporary chat's.
+#[gpui_kit::test]
+fn what_goes_to_a_temporary_chat_is_stored_no_more(cx: &mut TestAppContext) {
+    for stored_before in [true, false] {
+        let (daemon, stores, pane, held, vcx) = sent(true, cx);
+        let kept = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        daemon.on::<methods::DraftsSave>({
+            let kept = kept.clone();
+            move |p| {
+                *kept.lock().unwrap() = p["text"].as_str().unwrap().to_string();
+                Ok(serde_json::json!({"text": p["text"]}))
+            }
+        });
+        daemon.on::<methods::DraftsGet>({
+            let kept = kept.clone();
+            move |_| Ok(serde_json::json!({"text": *kept.lock().unwrap()}))
+        });
+        let wait = |vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+            vcx.run_until_parked();
+        };
+        wait(vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("Any owls?");
+        if stored_before {
+            wait(vcx);
+            assert_eq!(*kept.lock().unwrap(), "Any owls?");
+        }
+        stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+        wait(vcx);
+        assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+        assert_eq!(typed(&pane, vcx), "Any owls?");
+        assert_eq!(*kept.lock().unwrap(), "", "stored before: {stored_before}");
+
+        held.release();
+        wait(vcx);
+        assert_eq!(
+            typed(&pane, vcx),
+            "Any owls?",
+            "given to the temporary chat"
+        );
+        assert_eq!(*kept.lock().unwrap(), "Any herons?");
+
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        wait(vcx);
+        assert!(!pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+        let both = "Any herons?\n\nAny owls?";
+        assert_eq!(typed(&pane, vcx), both);
+        assert_eq!(*kept.lock().unwrap(), both);
+    }
+}
+
 /// A first message refused while the next new chat's own is on its way is New
 /// Chat's draft again, not the words of that next chat; were that one refused
 /// too, both are back in their order.
@@ -776,10 +832,7 @@ fn a_draft_shown_as_temporary_is_switched_off_has_what_went_with_it(cx: &mut Tes
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "");
     assert!(knowledge(&pane, vcx).is_empty());
-    pane.update(vcx, |p, cx| {
-        p.composer_store
-            .update(cx, |c, cx| c.set_temporary(false, cx))
-    });
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     vcx.run_until_parked();
     assert_eq!(typed(&pane, vcx), "Any herons?\n\nAnd egrets?");
     assert_eq!(knowledge(&pane, vcx), ["k1"]);

@@ -394,14 +394,14 @@ final terminalCurrentPathProvider =
     );
 
 final terminalEntriesProvider =
-    NotifierProvider<TerminalEntriesNotifier, List<TerminalFileEntry>>(
+    NotifierProvider<TerminalEntriesNotifier, TerminalList<TerminalFileEntry>>(
       TerminalEntriesNotifier.new,
     );
 
 final terminalListeningPortsProvider =
     NotifierProvider<
       TerminalListeningPortsNotifier,
-      List<TerminalListeningPort>
+      TerminalList<TerminalListeningPort>
     >(TerminalListeningPortsNotifier.new);
 
 final terminalConnectionStateProvider =
@@ -516,10 +516,8 @@ class TerminalSelectionController {
 
   void _resetTerminalState() {
     ref.read(terminalCurrentPathProvider.notifier).set('/');
-    ref.read(terminalEntriesProvider.notifier).set(const <TerminalFileEntry>[]);
-    ref
-        .read(terminalListeningPortsProvider.notifier)
-        .set(const <TerminalListeningPort>[]);
+    ref.read(terminalEntriesProvider.notifier).set(const TerminalList());
+    ref.read(terminalListeningPortsProvider.notifier).set(const TerminalList());
     ref.read(terminalActiveSessionProvider.notifier).clear();
     ref
         .read(terminalConnectionStateProvider.notifier)
@@ -533,22 +531,30 @@ class TerminalCurrentPathNotifier extends Notifier<String> {
   @override
   String build() => '/';
 
-  void set(String path) => state = path;
+  /// Whether the user or a chat went to the directory. Otherwise it is only
+  /// where the terminal began.
+  bool chosen = false;
+
+  void set(String path, {bool chosen = false}) {
+    this.chosen = chosen;
+    state = path;
+  }
 }
 
-class TerminalEntriesNotifier extends Notifier<List<TerminalFileEntry>> {
+class TerminalEntriesNotifier
+    extends Notifier<TerminalList<TerminalFileEntry>> {
   @override
-  List<TerminalFileEntry> build() => const <TerminalFileEntry>[];
+  TerminalList<TerminalFileEntry> build() => const TerminalList();
 
-  void set(List<TerminalFileEntry> entries) => state = entries;
+  void set(TerminalList<TerminalFileEntry> entries) => state = entries;
 }
 
 class TerminalListeningPortsNotifier
-    extends Notifier<List<TerminalListeningPort>> {
+    extends Notifier<TerminalList<TerminalListeningPort>> {
   @override
-  List<TerminalListeningPort> build() => const <TerminalListeningPort>[];
+  TerminalList<TerminalListeningPort> build() => const TerminalList();
 
-  void set(List<TerminalListeningPort> ports) => state = ports;
+  void set(TerminalList<TerminalListeningPort> ports) => state = ports;
 }
 
 class TerminalConnectionStateNotifier
@@ -632,7 +638,10 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
       if (type != 'terminal:run_command' && path.isEmpty) return;
       ref
           .read(terminalCurrentPathProvider.notifier)
-          .set(type == 'terminal:run_command' ? '/' : parentTerminalPath(path));
+          .set(
+            type == 'terminal:run_command' ? '/' : parentTerminalPath(path),
+            chosen: type != 'terminal:run_command',
+          );
       ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
     }
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Directory, File;
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -33,11 +34,14 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show kMessageNotSentMessage;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show waitingMessagesProvider;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -568,6 +572,197 @@ void main() {
       check(q.sent).deepEquals(['Mine']);
     });
 
+    for (final (name, kept) in [
+      ('LibreChat', true),
+      ('reviewer mode', true),
+      ('a Direct connection, kept on the device', false),
+      ("Hermes's API server", false),
+      ('a temporary Open WebUI chat', false),
+    ]) {
+      test('$name: what waits as the account is left '
+          '${kept ? 'goes to its draft' : 'has no draft to go to'}', () async {
+        final route = routes[name]!;
+        final q = _Queue.start(
+          route.chat,
+          model: route.model,
+          reviewer: name == 'reviewer mode',
+          overrides: route.overrides,
+        );
+        q.queue
+          ..enqueue('One')
+          ..enqueue('Two');
+        check(q.read(waitingMessagesProvider)())
+            .equals((kept: kept, lost: name == 'a temporary Open WebUI chat'));
+        final stored = <String>[];
+        var stores = false;
+        Future<bool> keep(ChatDraftQueue queue, List<FileUploadState> _) async {
+          stored.addAll([for (final draft in queue.drafts) draft.text]);
+          // Queued while the others are stored: it is not lost with them.
+          if (stores) q.queue.enqueue('Three');
+          return stores;
+        }
+
+        await q.queue.keepAll(keep);
+        check(q.active!.drafts).length.equals(2);
+        stores = true;
+        stored.clear();
+        await q.queue.keepAll(keep);
+        check(stored).deepEquals(kept ? ['One', 'Two'] : []);
+        check([for (final draft in q.active!.drafts) draft.text])
+            .deepEquals(kept ? ['Three'] : ['One', 'Two']);
+        q.finishAnswer();
+        await q.settled();
+        check(q.sent).isEmpty();
+      });
+    }
+
+    for (final (what, sent) in [
+      ('that still waits for the server goes to its draft', false),
+      ('on its way to the server is taken back, and goes to its draft', false),
+      ('that is being stored goes out, and to no draft', true),
+    ]) {
+      test('LibreChat: a batch $what as the account is left', () async {
+        final q = _Queue.start(routes['LibreChat']!.chat);
+        final hold = Completer<void>();
+        if (what.startsWith('that still')) {
+          q.admissionWait = hold;
+        } else if (sent) {
+          q.storedOn = hold;
+        } else {
+          q.commitOn = hold;
+        }
+        q.queue.enqueue('Mine');
+        final asked = q.admissionWait == null ? q.sendAsked : null;
+        q.finishAnswer();
+        await (asked ?? pumpEventQueue());
+        await pumpEventQueue();
+        check(q.active!.phase).equals(ChatDraftQueuePhase.admitting);
+        final stored = <String>[];
+
+        final kept = q.queue.keepAll((queue, _) async {
+          stored.addAll([for (final draft in queue.drafts) draft.text]);
+          return true;
+        });
+        // One that goes to its draft is waited for by nobody.
+        if (!sent) await kept;
+        hold.complete();
+        await kept;
+        await q.settled();
+        check(stored).deepEquals(sent ? [] : ['Mine']);
+        check(q.sent).deepEquals(sent ? ['Mine'] : []);
+        check(q.active).isNull();
+      });
+    }
+
+    for (final (what, onItsWay) in [
+      ('waits for its answer', false),
+      ('was taken back on its way, before the draft failed', true),
+      ('was taken back on its way, and hears of it later', true),
+    ]) {
+      test('an account that stays, as a draft could not be stored: what $what '
+          'goes on by itself', () async {
+        final q = _Queue.start(routes['LibreChat']!.chat);
+        final early = what.endsWith('failed');
+        if (onItsWay) q.takenOn = Completer();
+        q.queue.enqueue('Mine');
+        if (onItsWay) {
+          q.finishAnswer();
+          await pumpEventQueue();
+          check(q.active!.phase).equals(ChatDraftQueuePhase.admitting);
+        }
+        await check(
+          q.queue.keepAll((_, _) async {
+            if (early) {
+              q.takenOn!.complete();
+              await pumpEventQueue();
+              check(q.active!.admissionFailed).isTrue();
+            }
+            throw StateError('Synthetic disk failure');
+          }),
+        ).throws<StateError>();
+        if (onItsWay) {
+          if (!early) q.takenOn!.complete();
+        } else {
+          check(q.active!.admissionFailed).isFalse();
+          q.finishAnswer();
+        }
+        await pumpEventQueue();
+        check(q.sent).deepEquals(['Mine']);
+        check(q.active).isNull();
+      });
+    }
+
+    test('a draft that could not be stored lets nothing go that waited for '
+        'Send before', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue
+        ..enqueue('Mine')
+        ..leaveAccount();
+      await q.settled();
+      await check(
+        q.queue.keepAll((_, _) async => throw StateError('Synthetic')),
+      ).throws<StateError>();
+      q.finishAnswer();
+      await pumpEventQueue();
+      check(q.sent).isEmpty();
+      check(q.active!.admissionFailed).isTrue();
+    });
+
+    test('a refused batch waits for Send, and says why, when a draft could not '
+        'be stored', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat)
+        ..refuseWith = StateError('Synthetic refusal');
+      q.queue.enqueue('Mine');
+      final refused = q.refused;
+      q.finishAnswer();
+      await refused;
+      final refusal = q.active!.refusal;
+      check(refusal).isNotNull();
+      q.refuseWith = null;
+      await check(
+        q.queue.keepAll((_, _) async => throw StateError('Synthetic')),
+      ).throws<StateError>();
+      await pumpEventQueue();
+      check(q.active!.admissionFailed).isTrue();
+      check(q.active!.refusal).equals(refusal);
+      check(q.sent).isEmpty();
+    });
+
+    test('a message put back after its account was left waits to be asked for, '
+        'also in a queue begun since', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      final draft = q.queue.enqueue('Mine')!;
+      q.queue.leaveAccount();
+      final from = q.active!;
+      q.queue.removeDraft(draft.id);
+      q.queue.enqueue('Later');
+      check(q.queue.restoreDraft(from, draft, 0)).isTrue();
+      q.finishAnswer();
+      await q.settled();
+      check(q.sent).isEmpty();
+      q.queue.retryAdmission();
+      await q.sentOnce;
+      check(q.sent).deepEquals(['Mine\n\nLater']);
+    });
+
+    test('a Direct chat has its queue under every account', () {
+      final account = NotifierProvider<_Holder<Object>, Object>(
+        () => _Holder(Object()),
+      );
+      final q = _Queue.start(
+        routes['a Direct connection, kept on the device']!.chat,
+        storage: (ref) {
+          ref.watch(account);
+          final database = AppDatabase(NativeDatabase.memory());
+          ref.onDispose(database.close);
+          return database;
+        },
+      );
+      q.queue.enqueue('Mine');
+      q.read(account.notifier).use(Object());
+      check(q.active!.drafts.single.text).equals('Mine');
+    });
+
     test('another Hermes connection neither sees nor sends the queue', () {
       final q = _Queue.start(
         routes["Hermes's API server"]!.chat,
@@ -763,6 +958,12 @@ final class _Queue {
   /// The send commits once this completes (at once when null).
   Completer<void>? commitOn;
 
+  /// The send, in its chat by now, can be taken back until this completes.
+  Completer<void>? takenOn;
+
+  /// The send is being stored, and can't be taken back, until this completes.
+  Completer<void>? storedOn;
+
   /// Whether the send commits at all.
   bool commits = true;
 
@@ -792,6 +993,7 @@ final class _Queue {
     Model? model,
     bool reviewer = false,
     bool desktop = false,
+    AppDatabase? Function(Ref ref)? storage,
     List<Override> overrides = const <Override>[],
   }) {
     late _Queue q;
@@ -804,7 +1006,7 @@ final class _Queue {
     );
     final container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWithValue(null),
+        appDatabaseProvider.overrideWith(storage ?? (_) => null),
         apiServiceProvider.overrideWithValue(null),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         reviewerModeProvider.overrideWithValue(reviewer),
@@ -855,13 +1057,20 @@ final class _Queue {
             if (refusal != null) throw refusal;
             if (!q.commits) return;
             await q.commitOn?.future;
-            onAssistantPlaceholderCreated?.call(
-              chatSendPlaceholderHandleForTest(
-                ref: ref,
-                assistantMessageId: 'batch-answer',
-                owner: ref.read(activeConversationProvider),
-              ),
+            final handle = chatSendPlaceholderHandleForTest(
+              ref: ref,
+              assistantMessageId: 'batch-answer',
+              owner: ref.read(activeConversationProvider),
             );
+            onAssistantPlaceholderCreated?.call(handle);
+            if (q.takenOn case final taken?) {
+              await taken.future;
+              if (handle.withdrawn) throw ChatSendNotSent('Synthetic');
+            }
+            if (q.storedOn case final stored?) {
+              handle.accepted = true;
+              await stored.future;
+            }
             q.sent.add(text);
             if (q.sendStartsAnswer) q.startAnswer();
             onCommitted?.call();

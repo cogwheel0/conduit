@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show EarlierMessagesYes, requireEarlierMessagesSent;
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 
 /// A voice call that did not start. [kind] says why, so a host can show it in
 /// the user's language (see `voiceModeErrorText`); [message] is the log text.
@@ -82,6 +84,7 @@ class VoiceCallLauncher {
           admittedModel: eligibility.model!,
           accounts: accounts,
           agreed: agreed,
+          holdToTalk: _ref.read(appSettingsProvider).voiceHoldToTalk,
         );
     // Ended while it started: by the user, or with its account.
     if (result == ChatVoiceModeStartResult.cancelled) return;

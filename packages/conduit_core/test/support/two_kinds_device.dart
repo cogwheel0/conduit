@@ -40,6 +40,7 @@ import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show QueryExecutor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'openwebui_session_tokens.dart';
@@ -131,6 +132,7 @@ final class TwoKindsDevice {
   Future<TwoKindsProcess> start({
     List<String> save = const [],
     bool hermes = false,
+    List<Override> overrides = const [],
   }) async {
     final container = ProviderContainer(
       retry: (_, _) => null,
@@ -146,6 +148,7 @@ final class TwoKindsDevice {
         hermesConfigProvider.overrideWith(() => _Hermes(hermes)),
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        ...overrides,
       ],
     );
     _processes.add(container);

@@ -442,6 +442,9 @@ Future<void> _sendMessageInternal(
           userMessage,
           enableImageGeneration: imageGenerationAtSendStart,
         );
+  if (directRoute != null && voice?.reply == null) {
+    _refusePicturesNotRead(directRoute.model, attachments, sentStates);
+  }
 
   // Add assistant placeholder immediately to show typing indicator right away
   final placeholder = ChatMessage(
@@ -795,6 +798,13 @@ Future<void> _sendMessageInternal(
     final reservation = directReservation!;
     final preflightCancelToken = directPreflightCancelToken!;
     final told = toldMark!;
+    var saidStarted = false;
+    void sayStarted() {
+      if (saidStarted) return;
+      saidStarted = true;
+      onTurnStarted?.call();
+    }
+
     _DirectConversationOwner? owner;
     try {
       // Commit the optimistic turn before attachment/network preflight. Once
@@ -956,7 +966,7 @@ Future<void> _sendMessageInternal(
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},
         sendHandle: sendHandle,
-        onRunStarting: sendHandle._runStarting(onTurnStarted),
+        onRunStarting: sendHandle._runStarting(sayStarted),
       );
       removeSentContextAttachments();
       return;
@@ -1017,6 +1027,7 @@ Future<void> _sendMessageInternal(
             assistant: stoppedSnapshot,
             isCurrentGeneration: () => registry.isLatest(reservation),
           );
+          if (sendHandle.accepted) sayStarted();
           if (registry.isLatest(reservation) &&
               _isDirectConversationOwnerActive(ref, stoppedOwner)) {
             notifier.updateMessageById(
@@ -1098,6 +1109,9 @@ Future<void> _sendMessageInternal(
           owner: failedOwner,
           message: failedSnapshot,
         );
+        // The chat has the message, with its Retry: a composer that kept the
+        // words as well would send them twice.
+        if (sendHandle.accepted) sayStarted();
       }
       rethrow;
     } finally {
