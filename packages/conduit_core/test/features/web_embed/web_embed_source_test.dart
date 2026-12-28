@@ -91,12 +91,13 @@ void main() {
     test("a page is under the server's rule before anything of its own, and "
         'after what Conduit puts into it', () {
       const rule = "script-src 'none'; img-src data:";
-      for (final (doctype, network) in [
+      for (final (start, network) in [
         ('<!doctype html>', WebEmbedNetwork.allowed),
         ('', WebEmbedNetwork.blocked),
+        ('<!doctype html>', WebEmbedNetwork.blocked),
       ]) {
         final page = webEmbedPage(
-          '$doctype<script>first()</script><head></head><p>Tides</p>',
+          '$start<script>first()</script><head></head><p>Tides</p>',
           argsText: '{"pier": 4}',
           serverRule: rule,
           network: network,
@@ -107,11 +108,11 @@ void main() {
             .attributes['srcdoc']!;
         final rules = html.parse(text).querySelectorAll('meta[http-equiv]');
         check(rules.single.attributes['content']).equals(rule);
-        check(text).startsWith('$doctype<script');
+        // Nothing of the page comes before Conduit's part.
         final [conduits, own] = text.split(
           RegExp('<meta http-equiv[^>]*>'),
         );
-        check(own).startsWith('<script>first()');
+        check(own).startsWith('$start<script>first()');
         check(own).contains('window.args');
         check(conduits).not((it) => it.contains('window.args'));
       }

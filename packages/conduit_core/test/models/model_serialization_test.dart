@@ -224,8 +224,10 @@ void main() {
           },
         });
 
-        check(because: '$admin / $provider', model.description)
-            .equals(expected);
+        check(
+          because: '$admin / $provider',
+          model.description,
+        ).equals(expected);
         check(
           because: '$admin / $provider, cached',
           Model.fromJson(model.toJson()).description,
@@ -755,10 +757,45 @@ void main() {
         BackendConfig.fromJson(json).copyWith(serverId: 'a').toJson(),
       );
       for (final (said, rule) in [
-        // Not signed in: nothing is said of it.
+        // Not signed in, or not let in yet: nothing is said of it.
         (<String, dynamic>{}, null),
-        // A server without the setting, and one where it is empty.
-        ({'ui': <String, dynamic>{}}, ''),
+        ({'version': '0.9.5', 'features': <String, dynamic>{}}, null),
+        ({'version': '0.14.3', 'features': <String, dynamic>{}}, null),
+        (
+          {
+            'version': '0.14.3',
+            'ui': {'pending_user_overlay_title': 'Soon'},
+          },
+          null,
+        ),
+        // The server has it, and something on the way took it out.
+        ({'version': '0.14.3', 'permissions': <String, dynamic>{}}, null),
+        // A server without the setting: 0.5 has no `ui` at all, and knows the
+        // app as nobody.
+        ({'version': '0.5.20', 'features': <String, dynamic>{}}, ''),
+        (
+          {
+            'version': '0.6.5',
+            'default_models': 'tides',
+            'audio': <String, dynamic>{},
+            'permissions': <String, dynamic>{},
+          },
+          '',
+        ),
+        (
+          {
+            'version': '0.9.4',
+            'permissions': <String, dynamic>{},
+            'ui': {'response_watermark': ''},
+          },
+          '',
+        ),
+        // As it was kept before the app knew of the rule.
+        ({'version': '0.6.43', 'server_id': 'a'}, ''),
+        // Without its version, by what only a signed-in account is told.
+        ({'permissions': <String, dynamic>{}}, ''),
+        ({'audio': <String, dynamic>{}}, ''),
+        // One where it is empty.
         (
           {
             'ui': {'iframe_csp': ''},

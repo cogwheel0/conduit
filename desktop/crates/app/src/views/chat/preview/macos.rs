@@ -18,7 +18,6 @@ use gpui_webview::WebView;
 use super::super::held_page::{self, HeldPage};
 use super::PreviewKind;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::ChatStore;
 
 /// What a Preview window shows and offers.
 pub struct Opened {
@@ -26,7 +25,7 @@ pub struct Opened {
     pub title: String,
     /// The chat it came from.
     pub subtitle: Option<String>,
-    pub chat: Option<WeakEntity<ChatStore>>,
+    pub place: super::Place,
     /// The rule the page is under, for good once it is known: the window
     /// outlasts its chat and the account.
     pub rule: Option<String>,
@@ -72,13 +71,8 @@ impl PreviewWindow {
         if self.opened.rule.is_some() {
             return;
         }
-        let kind = self.opened.kind;
-        self.opened.rule = match &self.opened.chat {
-            Some(chat) => chat
-                .upgrade()
-                .and_then(|chat| super::rule_for(kind, Some(chat.read(cx)), cx)),
-            None => super::rule_for(kind, None, cx),
-        };
+        let opened = &self.opened;
+        self.opened.rule = super::rule_for(opened.kind, &opened.code, &opened.place, cx);
         if self.opened.rule.is_some() {
             let html = self.document(&self.drawn_in, cx);
             self.page.load(&html);
@@ -330,7 +324,10 @@ pub fn open(
         let session = cx
             .try_global::<crate::AppState>()
             .map(|state| state.stores.session.clone());
-        let chat = opened.chat.as_ref().and_then(WeakEntity::upgrade);
+        let chat = match &opened.place {
+            super::Place::Chat(chat, _) => chat.upgrade(),
+            _ => None,
+        };
         cx.new(|cx| PreviewWindow {
             _rule: session
                 .map(|session| {

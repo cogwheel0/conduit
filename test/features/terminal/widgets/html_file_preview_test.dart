@@ -209,6 +209,21 @@ void main() {
   Finder note(String part) => find.textContaining(part);
   const missing = "They aren't loaded here";
 
+  testWidgets('a page that could not be made is there once it could, under '
+      'another rule', (tester) async {
+    await show(tester, preview('<h1>Tides</h1>'), worker: _LateWorker());
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsOneWidget);
+    ProviderScope.containerOf(
+      tester.element(find.byType(HtmlFilePreview)),
+    ).read(_rule.notifier).set("img-src 'none'");
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, hasLength(1));
+    expect(find.text('The source'), findsNothing);
+  });
+
   testWidgets('the page reaches the web view with the network blocked, also '
       'when its text is an address', (tester) async {
     for (final html in ['<h1>Tides</h1>', 'https://harbour.example/tides']) {
@@ -541,6 +556,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(note(missing), findsNothing);
   });
+}
+
+/// Fails once.
+final class _LateWorker implements WorkerPort {
+  var _failed = false;
+
+  @override
+  Future<R> run<Q, R>(WorkerCallback<Q, R> callback, Q message) async {
+    if (_failed) return callback(message);
+    _failed = true;
+    throw StateError('not made');
+  }
 }
 
 final class _HeldWorker implements WorkerPort {

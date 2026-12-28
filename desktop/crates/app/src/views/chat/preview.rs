@@ -25,7 +25,7 @@ use gpui_kit::{App, AppContext as _, Entity, WeakEntity, Window};
 
 use super::held_page::NETWORK_SCRIPT;
 use super::server_rule;
-use crate::stores::chat::ChatStore;
+use crate::stores::chat::{AccountMark, ChatStore};
 
 /// mermaid 12.2.0, pinned by its SHA-256 in `assets/preview/README.md`.
 /// The inline diagram renderer ([`super::diagram`]) uses this copy too.
@@ -170,24 +170,6 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
     )
 }
 
-/// `html` with [`NETWORK_SCRIPT`] before anything of its own: only a doctype
-/// it starts with stays first.
-fn held_frame(html: &str) -> String {
-    let start = html.trim_start();
-    let doctype = start
-        .get(..9)
-        .is_some_and(|s| s.eq_ignore_ascii_case("<!doctype"));
-    let at = match start.find('>') {
-        Some(end) if doctype => html.len() - start.len() + end + 1,
-        _ => 0,
-    };
-    format!(
-        "{}<script>{NETWORK_SCRIPT}</script>{}",
-        &html[..at],
-        &html[at..]
-    )
-}
-
 /// Goes first in a page shown in a `srcdoc` frame. The frame's base is the
 /// blank page around it, so a link to `#end` would put an empty page in this
 /// one's place; with its own address as the base, the browser follows and
@@ -211,59 +193,7 @@ pub fn own_document(url: &str) -> bool {
         || url.starts_with("data:")
 }
 
-/// `snippet` placed at the start of `html`'s head: after `<head>` when it
-/// has one, else after `<html>`, else after a doctype, else first.
-fn into_head(html: &str, snippet: &str) -> String {
-    let at = head_start(html);
-    format!("{}{snippet}{}", &html[..at], &html[at..])
-}
-
-/// Where the head of a page begins: after its doctype, `<html>` and `<head>`,
-/// those it has, with nothing but comments between them. One that comes later
-/// is none: it stands in a comment, a value or a script.
-fn head_start(html: &str) -> usize {
-    let (mut at, mut from) = (0, 0);
-    loop {
-        let rest = html[from..].trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        let start = html.len() - rest.len();
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            let Some(end) = comment.find("-->") else {
-                return at;
-            };
-            from = start + "<!--".len() + end + "-->".len();
-            continue;
-        }
-        let tag = ["<!doctype", "<html", "<head"].into_iter().find(|tag| {
-            let named = rest.get(..tag.len());
-            named.is_some_and(|named| named.eq_ignore_ascii_case(tag))
-                && rest[tag.len()..].starts_with(|c: char| c == '>' || c.is_whitespace())
-        });
-        let Some((tag, end)) = tag.zip(tag_end(rest)) else {
-            return at;
-        };
-        (at, from) = (start + end, start + end);
-        if tag == "<head" {
-            return at;
-        }
-    }
-}
-
-/// Where the tag `html` begins with ends, quoted values aside.
-fn tag_end(html: &str) -> Option<usize> {
-    let mut quote = None;
-    for (i, c) in html.char_indices() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            Some(_) => {}
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c == '>' => return Some(i + 1),
-            None => {}
-        }
-    }
-    None
-}
-
-/// The page that previews `code` as `kind`, HTML under `rule`
+/// The page that previews `code` as `kind`, somebody else's under `rule`
 /// ([`super::server_rule`]).
 pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &PreviewTheme) -> String {
     let dark = theme.dark;
@@ -285,7 +215,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &Previ
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
             }
             head.push_str(&server_rule::element(rule));
-            let inner = held_frame(&into_head(code, &head));
+            let inner = format!("<script>{NETWORK_SCRIPT}</script>{head}{code}");
             page(
                 theme,
                 "",
@@ -331,7 +261,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &Previ
         PreviewKind::Chart => {
             // A Chart.js config as JSON, or a script that draws into
             // `#chart`.
-            let run = if serde_json::from_str::<serde_json::Value>(code).is_ok() {
+            let run = if !runs_its_own(kind, code) {
                 format!(
                     "new Chart(document.getElementById('chart'),{});",
                     script_safe(code)
@@ -341,7 +271,11 @@ pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &Previ
             };
             let inner = page(
                 theme,
-                &format!("<script>{}</script>", script_safe(CHART_JS)),
+                &format!(
+                    "<script>{}</script>{}",
+                    script_safe(CHART_JS),
+                    server_rule::element(rule)
+                ),
                 &format!(
                     "<div class=\"wrap\"><canvas id=\"chart\"></canvas></div>\
                      <script>(function(){{var g=document.getElementById.bind(document);\
@@ -488,7 +422,9 @@ fn html_document(
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
     }
     head.push_str(&server_rule::element(rule));
-    let inner = into_head(source, &head);
+    // First of all, before a doctype too: a frame's page is laid out by the
+    // standards with one, without one, or with one that comes late.
+    let inner = head + source;
     embed_page(
         "light",
         CSP,
@@ -544,13 +480,15 @@ pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut A
         .and_then(|s| s.main_window)
         .is_some_and(|h| h == window.window_handle());
     let subtitle = if main { open_chat_title(cx) } else { None };
-    let chat = if main {
-        open_chat(cx)
+    let place = if main {
+        shown_place(cx)
     } else {
-        crate::desktop::quick_ask_chat(window.window_handle(), cx)
+        Place::of(
+            crate::desktop::quick_ask_chat(window.window_handle(), cx),
+            cx,
+        )
     };
-    let chat = chat.map(|chat| chat.downgrade());
-    open_preview_titled(lang, code, subtitle, chat, cx);
+    open_preview_titled(lang, code, subtitle, place, cx);
 }
 
 /// Preview on a block of row `key` (`message`): in the main window on the
@@ -585,15 +523,53 @@ pub fn side_pane_here(
 ) -> Option<gpui_kit::Entity<crate::views::side_pane::SidePane>> {
     let state = cx.try_global::<crate::AppState>()?;
     let view = state.main_view.as_ref()?.read(cx);
-    (state.main_window? == window.window_handle() && view.side_pane_fits(window, cx))
-        .then(|| view.side_pane.clone())
+    // It stands beside a chat alone, not a channel.
+    (state.main_window? == window.window_handle()
+        && view.shows_chat(cx)
+        && view.side_pane_fits(window, cx))
+    .then(|| view.side_pane.clone())
 }
 
-/// The main window's open chat.
-fn open_chat(cx: &App) -> Option<Entity<ChatStore>> {
-    let view = cx.try_global::<crate::AppState>()?.main_view.as_ref()?;
-    let pane = view.read(cx).chat_pane.read(cx);
-    Some(pane.chat.as_ref()?.store.clone())
+/// Where a previewed block stands, for the rule its page is under.
+#[derive(Clone)]
+pub enum Place {
+    /// In a chat, which knows whose it is, and the account it was opened for: a
+    /// window that waits for the rule can outlast the chat.
+    Chat(WeakEntity<ChatStore>, AccountMark),
+    /// In something else of the account's server: a channel, a report.
+    Account,
+    /// In a Hermes Group Chat, which no Open WebUI server has.
+    Hermes,
+}
+
+impl Place {
+    /// In `chat`, or in none.
+    pub fn of(chat: Option<Entity<ChatStore>>, cx: &App) -> Self {
+        match chat {
+            Some(chat) => Self::Chat(chat.downgrade(), chat.read(cx).account()),
+            None => Self::Account,
+        }
+    }
+}
+
+/// What the main window shows now. The chat pane keeps its last chat while
+/// another area is shown.
+fn shown_place(cx: &App) -> Place {
+    use crate::stores::navigation::{AreaItem, Selection};
+    let Some(state) = cx.try_global::<crate::AppState>() else {
+        return Place::Account;
+    };
+    match state.stores.navigation.read(cx).selection() {
+        Selection::Area(AreaItem::HermesRoom(_)) => Place::Hermes,
+        shown if shown.is_chat() => {
+            let chat = state.main_view.as_ref().and_then(|view| {
+                let pane = view.read(cx).chat_pane.read(cx);
+                Some(pane.chat.as_ref()?.store.clone())
+            });
+            Place::of(chat, cx)
+        }
+        _ => Place::Account,
+    }
 }
 
 /// The main window's open chat's title, if it has one.
@@ -615,8 +591,7 @@ fn open_chat_title(cx: &App) -> Option<String> {
 /// returns it.
 pub fn open_preview(lang: &str, code: &str, cx: &mut App) -> Option<gpui_kit::AnyWindowHandle> {
     let subtitle = open_chat_title(cx);
-    let chat = open_chat(cx).map(|chat| chat.downgrade());
-    open_preview_titled(lang, code, subtitle, chat, cx)
+    open_preview_titled(lang, code, subtitle, shown_place(cx), cx)
 }
 
 /// The file a block saves as: its kind's extension on `stem` (the chat's
@@ -647,11 +622,11 @@ pub fn open_preview_titled(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
-    chat: Option<WeakEntity<ChatStore>>,
+    place: Place,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let theme = PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
-    open_preview_themed(lang, code, subtitle, chat, theme, cx)
+    open_preview_themed(lang, code, subtitle, place, theme, cx)
 }
 
 /// [`open_preview_titled`] in the colours of `theme` (the side pane's,
@@ -660,15 +635,24 @@ pub fn open_preview_themed(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
-    chat: Option<WeakEntity<ChatStore>>,
+    place: Place,
     theme: PreviewTheme,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let kind = preview_kind(lang)?;
-    let rule = {
-        let chat = chat.as_ref().and_then(WeakEntity::upgrade);
-        rule_for(kind, chat.as_ref().map(|chat| chat.read(cx)), cx)
-    };
+    let rule = rule_for(kind, code, &place, cx);
+    // The browser would keep a page that says so: Preview is pressed again.
+    #[cfg(not(target_os = "macos"))]
+    if rule.is_none() {
+        if let Some(state) = cx.try_global::<crate::AppState>() {
+            let toasts = state.stores.toasts.clone();
+            let said = crate::l10n::ActiveL10n::l10n(cx).we_couldnt_reach_server();
+            toasts.update(cx, |t, cx| {
+                t.show(conduit_protocol::NoticeLevel::Error, said, cx)
+            });
+        }
+        return None;
+    }
     let html = shown_document(kind, code, rule.clone(), &theme, cx);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
@@ -687,7 +671,7 @@ pub fn open_preview_themed(
             macos::Opened {
                 title,
                 subtitle,
-                chat,
+                place,
                 rule,
                 kind,
                 code: code.to_string(),
@@ -702,18 +686,38 @@ pub fn open_preview_themed(
     // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (subtitle, chat, rule, theme);
+        let _ = (subtitle, place, rule, theme);
         open_in_browser(&title, &html, cx);
         None
     }
 }
 
-/// The rule a preview of `kind` in `chat` is under: only HTML is under any.
-pub fn rule_for(kind: PreviewKind, chat: Option<&ChatStore>, cx: &App) -> Option<String> {
-    match (kind, chat) {
-        (PreviewKind::Html, Some(chat)) => server_rule::of_chat(chat, cx),
-        (PreviewKind::Html, None) => server_rule::of_account(cx),
-        _ => Some(String::new()),
+/// Whether the preview of `code` runs what somebody else wrote: HTML, or a chart
+/// that is a script. A diagram, and a chart's config, are data the app draws.
+fn runs_its_own(kind: PreviewKind, code: &str) -> bool {
+    match kind {
+        PreviewKind::Html => true,
+        PreviewKind::Mermaid => false,
+        PreviewKind::Chart => serde_json::from_str::<serde_json::Value>(code).is_err(),
+    }
+}
+
+/// The rule a preview of `code` in `place` is under, empty for none; `None`
+/// while it isn't known, or its account is no longer in charge.
+pub fn rule_for(kind: PreviewKind, code: &str, place: &Place, cx: &App) -> Option<String> {
+    if !runs_its_own(kind, code) {
+        return Some(String::new());
+    }
+    match place {
+        Place::Chat(chat, account) => match chat.upgrade() {
+            Some(chat) => server_rule::of_chat(chat.read(cx), cx),
+            // It wasn't known to be another's than the server's.
+            None => (*account == AccountMark::now(cx))
+                .then(|| server_rule::of_account(cx))
+                .flatten(),
+        },
+        Place::Account => server_rule::of_account(cx),
+        Place::Hermes => Some(String::new()),
     }
 }
 
@@ -905,7 +909,7 @@ mod tests {
     fn a_page_is_under_the_servers_rule_before_anything_of_its_own() {
         use super::*;
         let theme = PreviewTheme::plain(false);
-        let source = "<!doctype html><!-- tides --><html><head><script>first()</script>";
+        let source = "<!doctype html><html><head><script>first()</script>";
         let rule = "script-src 'none'; img-src \"x\"";
         for (page, ours) in [
             (
@@ -923,10 +927,30 @@ mod tests {
             let at = page
                 .find(&escape_html(&server_rule::element(rule)))
                 .expect("the rule is in the frame's page");
-            assert!(at < page.find("first()").unwrap());
+            // Nothing of the page comes before the app's part.
+            assert!(at < page.find("&lt;!doctype html&gt;&lt;html&gt;").unwrap());
             assert!(page.find(&escape_html(ours)).unwrap() < at);
         }
         assert!(!file_document(source, "").contains("script-src &amp;"));
+    }
+
+    #[test]
+    fn a_chart_that_is_a_script_is_under_the_servers_rule() {
+        use super::*;
+        let theme = PreviewTheme::plain(false);
+        let chart = PreviewKind::Chart;
+        let script = "new Chart(document.getElementById('tides'), {type: 'bar'})";
+        assert!(runs_its_own(chart, script));
+        assert!(!runs_its_own(chart, "{\"type\": \"bar\"}"));
+        assert!(!runs_its_own(PreviewKind::Mermaid, "graph TD"));
+
+        let rule = "script-src 'none'";
+        let page = preview_document(chart, script, rule, &theme);
+        let at = page
+            .find(&escape_html(&server_rule::element(rule)))
+            .expect("the rule is in the frame's page");
+        assert!(at < page.find("getElementById(&#39;tides&#39;)").unwrap());
+        assert!(!preview_document(chart, script, "", &theme).contains("script-src &amp;"));
     }
 
     #[test]
@@ -1205,35 +1229,5 @@ mod tests {
             doc.contains("&lt;meta name=&quot;color-scheme&quot; content=&quot;dark&quot;&gt;")
         );
         assert!(!doc.contains("background:#fff"));
-        // Placed in the page's head, after its doctype and <head>.
-        let html =
-            "<!DOCTYPE html><html lang=en><head><title>x</title></head><body>b</body></html>";
-        let placed = into_head(html, "<!--s-->");
-        assert!(placed.starts_with("<!DOCTYPE html><html lang=en><head><!--s--><title>"));
-        assert_eq!(into_head("<p>a</p>", "<!--s-->"), "<!--s--><p>a</p>");
-        assert_eq!(
-            into_head("<!doctype html><p>a</p>", "<!--s-->"),
-            "<!doctype html><!--s--><p>a</p>"
-        );
-        // What stands in a comment, a quoted value or a script is no head.
-        for (before, after) in [
-            ("<!-- <head> --><html><head>", "<title>x</title>"),
-            (
-                "<!-- a page --><!doctype html>\n<!-- <head> --><HTML>",
-                "<p>a</p>",
-            ),
-            ("<html data-old=\"<head>\">", "<p>a</p>"),
-            ("<html><head data-of='a > b'>", "<title>x</title>"),
-            ("", "<script>const page = '<html><head>';</script>"),
-            ("", "<!-- never closed <head>"),
-        ] {
-            let placed = into_head(&format!("{before}{after}"), "<!--s-->");
-            assert_eq!(placed, format!("{before}<!--s-->{after}"));
-        }
-        // <header> is not <head>.
-        assert_eq!(
-            into_head("<header>h</header>", "<!--s-->"),
-            "<!--s--><header>h</header>"
-        );
     }
 }

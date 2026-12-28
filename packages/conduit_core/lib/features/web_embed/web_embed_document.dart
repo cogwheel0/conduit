@@ -16,7 +16,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../models/backend_config.dart' show unreadableEmbedRule;
-import 'html_tags.dart' show leadingDoctype;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -564,37 +563,27 @@ String webEmbedGroundScript(bool? dark) =>
       })();
 ''';
 
-/// [source] under the policy [rule] too, if there is one, from its first element
-/// on.
-String withWebEmbedServerRule(String source, String rule) {
-  if (rule.isEmpty) return source;
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  return source.replaceRange(
-    start,
-    start,
-    '<meta http-equiv="Content-Security-Policy" '
-    'content="${escapeHtmlAttribute(rule)}">',
-  );
-}
+/// The page [source] of a frame (`srcdoc`), under the policy [rule] too, if there
+/// is one.
+///
+/// The app's own part goes first of all, before a doctype too: a frame's page is
+/// laid out by the standards with one, without one, and with one that comes late.
+String withWebEmbedServerRule(String source, String rule) => rule.isEmpty
+    ? source
+    : '<meta http-equiv="Content-Security-Policy" '
+          'content="${escapeHtmlAttribute(rule)}">$source';
 
-/// [source] with [script] before anything of its own.
-String _withFirstScript(String source, String script) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  return source.replaceRange(
-    start,
-    start,
+/// [source] with [script] before anything of its own ([withWebEmbedServerRule]).
+String _withFirstScript(String source, String script) =>
     '<script nonce="$kPageScriptNonce">'
-    '${script.replaceAll('</', r'<\/')}</script>',
-  );
-}
+    '${script.replaceAll('</', r'<\/')}</script>$source';
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
 /// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
   final script = _partLinksScript.replaceAll('</', r'<\/');
-  return source.replaceRange(start, start, '<script>$script</script>');
+  return '<script>$script</script>$source';
 }
 
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].

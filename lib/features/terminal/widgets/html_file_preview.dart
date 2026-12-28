@@ -51,6 +51,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
       setState(() {
         _rule = rule;
         _page = null;
+        _failed = false;
       });
       if (rule != null) _makePage();
     }, fireImmediately: true);

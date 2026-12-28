@@ -2,8 +2,10 @@ import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
     show webEmbedCameFromOpenWebUiChat;
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show asItsOwners;
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeConversationProvider, activeServerProvider;
+    show activeConversationProvider, activeServerProvider, settledServerAnswer;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,7 +40,8 @@ class WebEmbedServerScope extends InheritedWidget {
     final rule = ref.watch(webEmbedServerRuleProvider);
     final server = scope.server;
     return server != null &&
-            ref.watch(activeServerProvider).value?.id == server &&
+            settledServerAnswer(ref.watch(activeServerProvider))?.id ==
+                server &&
             ref.watch(primaryAccountKindProvider) ==
                 PrimaryAccountKind.openWebUi
         ? rule
@@ -68,15 +71,24 @@ class WebEmbedServerScope extends InheritedWidget {
       oldWidget.server != server;
 }
 
-/// The [WebEmbedServerScope] of [message], an answer in the open chat.
+/// The [WebEmbedServerScope] of [message], an answer in the open chat, or of
+/// what the account's server says itself.
 class AnswerEmbedScope extends ConsumerStatefulWidget {
   const AnswerEmbedScope({
     super.key,
     required this.message,
     required this.child,
-  });
+  }) : _ofServer = false;
+
+  /// For words the Open WebUI account's server holds or wrote outside an answer: a
+  /// channel's message, a report. They are under its rule. The media they name
+  /// stay with the page.
+  const AnswerEmbedScope.ofServer({super.key, required this.child})
+    : message = null,
+      _ofServer = true;
 
   final Object? message;
+  final bool _ofServer;
   final Widget child;
 
   @override
@@ -92,19 +104,23 @@ class _AnswerEmbedScopeState extends ConsumerState<AnswerEmbedScope> {
   Widget build(BuildContext context) {
     final message = widget.message;
     _server ??= ref.watch(
-      activeServerProvider.select((server) => server.value?.id),
+      activeServerProvider.select((server) => settledServerAnswer(server)?.id),
     );
-    final (playsMedia, underRule) = ref.watch(
-      activeConversationProvider.select(
-        (chat) => (
-          webEmbedCameFromOpenWebUiChat(
-            chat,
-            message: message is ChatMessage ? message : null,
-          ),
-          webEmbedCameFromOpenWebUiChat(chat),
-        ),
-      ),
-    );
+    final (playsMedia, underRule) = widget._ofServer
+        ? (false, true)
+        : ref.watch(
+            activeConversationProvider.select(
+              (chat) => (
+                webEmbedCameFromOpenWebUiChat(
+                  chat,
+                  message: message is ChatMessage ? message : null,
+                ),
+                webEmbedCameFromOpenWebUiChat(
+                  chat == null ? null : asItsOwners(chat),
+                ),
+              ),
+            ),
+          );
     return WebEmbedServerScope(
       playsMedia: playsMedia,
       underRule: underRule,

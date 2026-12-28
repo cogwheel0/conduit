@@ -98,6 +98,16 @@ impl std::fmt::Debug for RunOutput {
     }
 }
 
+/// The account in charge at a moment: another one once it changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccountMark(u64);
+
+impl AccountMark {
+    pub fn now(cx: &App) -> Self {
+        Self(cx.try_global::<HeldEdits>().map_or(0, |h| h.epoch))
+    }
+}
+
 impl ChatStore {
     /// Whether this chat's code blocks offer Run, as far as the chat goes:
     /// its `runCode` ability, under the account it was opened for. The
@@ -115,7 +125,12 @@ impl ChatStore {
 
     /// Whether the account it was opened for is still in charge.
     pub fn same_account(&self, cx: &App) -> bool {
-        cx.try_global::<HeldEdits>().map_or(0, |h| h.epoch) == self.held_epoch
+        self.account() == AccountMark::now(cx)
+    }
+
+    /// The account it was opened for.
+    pub fn account(&self) -> AccountMark {
+        AccountMark(self.held_epoch)
     }
 
     /// The id of the version an answer shows now, the answer named by

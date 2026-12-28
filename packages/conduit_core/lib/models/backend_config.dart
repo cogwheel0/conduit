@@ -452,6 +452,23 @@ class BackendConfig {
     };
   }
 
+  /// Whether an `/api/config` answer without a rule comes from a server that has
+  /// no such setting. A server that has it says nothing of it to somebody who is
+  /// not signed in, and to an account that waits for approval.
+  ///
+  /// The version says so in every answer. Before 0.6.27 no other would do: that
+  /// server knows an account by its cookie alone, so the app is nobody to it.
+  /// Where a proxy leaves the version out, what only a signed-in account is told
+  /// does.
+  static bool _hasNoEmbedRule(Map<String, dynamic> json, String? version) =>
+      switch (ServerVersionCompat.knownAtLeast(
+        version,
+        ServerVersionCompat.embedRuleVersion,
+      )) {
+        final hasIt? => !hasIt,
+        null => json['permissions'] is Map || json['audio'] is Map,
+      };
+
   static BackendConfig fromJson(Map<String, dynamic> json) {
     String? version;
     String? serverId;
@@ -635,15 +652,13 @@ class BackendConfig {
     final trustedHeaderValue = json['auth_trusted_header'];
     if (trustedHeaderValue is bool) authTrustedHeader = trustedHeaderValue;
 
-    // As it was kept, or as the server says it to somebody signed in. A server
-    // without the setting has no rule.
-    final ui = json['ui'];
-    final embedRule = switch (json['embed_rule'] ??
-        (ui is Map ? ui['iframe_csp'] ?? '' : ui)) {
-      null => null,
-      final String rule when json['embed_rule'] != null || ui is Map =>
-        rule.trim(),
-      _ => unreadableEmbedRule,
+    // As it was kept, or as the server says it.
+    final embedRule = switch (json) {
+      {'embed_rule': final String rule} => rule.trim(),
+      {'ui': {'iframe_csp': final String? rule}} => rule?.trim() ?? '',
+      {'ui': {'iframe_csp': _}} => unreadableEmbedRule,
+      {'ui': final ui?} when ui is! Map => unreadableEmbedRule,
+      _ => _hasNoEmbedRule(json, version) ? '' : null,
     };
 
     // Fallback to nested format for backwards compatibility

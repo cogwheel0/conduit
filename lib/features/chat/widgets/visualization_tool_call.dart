@@ -512,7 +512,13 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       return;
     }
     _opening = false;
-    if (!mounted || generation != _generation || !_near || !_shows) return;
+    if (!mounted) return;
+    if (generation != _generation) {
+      // Closed meanwhile. Whether it opens again is looked at after a frame.
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    if (!_near || !_shows) return;
     final page = _Page(rule);
     setState(() {
       _page = page;
@@ -799,8 +805,9 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     final rule = WebEmbedServerScope.ruleOf(context, ref);
     if (rule != _serverRule) {
       _serverRule = rule;
-      // Under another rule it starts again, while it is near the screen.
-      if (_page != null) _closePage(rebuild: false);
+      // Under another rule it starts again, while it is near the screen: also one
+      // that is still being opened.
+      _closePage(rebuild: false);
     }
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;

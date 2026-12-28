@@ -1,12 +1,16 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/features/channels/widgets/channel_message_content.dart';
+import 'package:conduit/features/chat/widgets/server_written_rows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
+import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -14,9 +18,12 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show InAppWebViewPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold;
+import 'package:material_ui/material_ui.dart'
+    show MaterialApp, Scaffold, Widget;
 
 import '../../support/pages_of_height.dart';
 
@@ -27,10 +34,11 @@ void main() {
 
   Future<ProviderContainer> show(
     WidgetTester tester, {
-    required ChatStorageKind keeper,
+    ChatStorageKind? keeper,
     String source = '<p>Tides</p>',
     String? transport,
     bool open = true,
+    Widget? shown,
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -56,20 +64,16 @@ void main() {
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: AnswerEmbedScope(
-              message: ChatMessage(
-                id: 'answer',
-                role: 'assistant',
-                content: '',
-                timestamp: DateTime.utc(2026),
-                metadata: {'transport': ?transport},
-              ),
-              child: WebContentEmbed(
-                source: source,
-                deferUntilExpanded: !open,
-                debugTreatAsSupported: true,
-              ),
-            ),
+            body:
+                shown ??
+                AnswerEmbedScope(
+                  message: _answer(transport),
+                  child: WebContentEmbed(
+                    source: source,
+                    deferUntilExpanded: !open,
+                    debugTreatAsSupported: true,
+                  ),
+                ),
           ),
         ),
       ),
@@ -82,7 +86,7 @@ void main() {
 
   testWidgets('a page is not shown before the rule is known, then under it, '
       'and again under another', (tester) async {
-    final webViews = installPages();
+    final webViews = _installPages();
     final container = await show(tester, keeper: ChatStorageKind.openWebUi);
     check(webViews.pages).isEmpty();
     check(unable.evaluate()).isNotEmpty();
@@ -112,7 +116,7 @@ void main() {
   ]) {
     testWidgets('a page still on screen as $next takes over is not under that '
         "one's rule, and goes", (tester) async {
-      final webViews = installPages();
+      final webViews = _installPages();
       final container = await show(tester, keeper: ChatStorageKind.openWebUi);
       container.read(_rule.notifier).set(rule);
       for (var frame = 0; frame < 3; frame++) {
@@ -132,7 +136,45 @@ void main() {
     });
   }
 
+  for (final (what, shown) in [
+    ("a channel's message", const ChannelMessageContent(content: 'Tides')),
+    (
+      'a report the server wrote',
+      const ServerWrittenRows(
+        rows: [
+          ServerWrittenRow(
+            kind: ServerWrittenKind.subagent,
+            title: 'Harbour',
+            body: 'Tides',
+          ),
+        ],
+      ),
+    ),
+  ]) {
+    testWidgets("the rule holds: $what, whatever chat is open", (tester) async {
+      await show(tester, keeper: ChatStorageKind.directLocal, shown: shown);
+      if (shown is ServerWrittenRows) {
+        await tester.tap(find.textContaining('Harbour'));
+        await tester.pumpAndSettle();
+      }
+      final scope = WebEmbedServerScope.of(
+        tester.element(find.byType(ConduitMarkdownWidget)),
+      );
+      check(scope).isNotNull()
+        ..has((it) => it.underRule, 'underRule').isTrue()
+        ..has((it) => it.server, 'server').equals('harbour')
+        ..has((it) => it.playsMedia, 'playsMedia').isFalse();
+    });
+  }
+
   for (final (what, keeper, transport, source, under) in [
+    (
+      "a temporary chat of the server's, answered last by this device",
+      null,
+      null,
+      '<p>Tides</p>',
+      true,
+    ),
     (
       'a connection of this device answered in an Open WebUI chat',
       ChatStorageKind.openWebUi,
@@ -158,7 +200,7 @@ void main() {
     testWidgets('the rule ${under ? 'holds' : 'has no say'}: $what', (
       tester,
     ) async {
-      final webViews = installPages();
+      final webViews = _installPages();
       await show(tester, keeper: keeper, transport: transport, source: source);
       check(webViews.pages.isEmpty).equals(under);
     });
@@ -191,15 +233,40 @@ class _Rule extends Notifier<String?> {
   void set(String? rule) => state = rule;
 }
 
+ChatMessage _answer(String? transport) => ChatMessage(
+  id: 'answer',
+  role: 'assistant',
+  content: '',
+  timestamp: DateTime.utc(2026),
+  metadata: {'transport': ?transport},
+);
+
 class _Open extends ActiveConversationNotifier {
   _Open(this._keeper);
-  final ChatStorageKind _keeper;
+
+  /// Where the chat is kept: nowhere, for a temporary one.
+  final ChatStorageKind? _keeper;
+
   @override
   Conversation? build() => Conversation(
-    id: 'tides',
+    id: _keeper == null ? 'local:tides' : 'tides',
     title: 'Tides',
     createdAt: DateTime.utc(2026),
     updatedAt: DateTime.utc(2026),
-    metadata: {kChatStorageKindMetadataKey: _keeper.name},
+    messages: [_answer(null), if (_keeper == null) _answer('direct')],
+    metadata: _keeper == null
+        ? const {'backend': 'direct'}
+        : {kChatStorageKindMetadataKey: _keeper.name},
   );
+}
+
+/// Plays the web view plugin until the test is over.
+PagesOfHeight _installPages() {
+  final webViews = PagesOfHeight();
+  final previous = InAppWebViewPlatform.instance;
+  InAppWebViewPlatform.instance = webViews;
+  addTearDown(() {
+    if (previous != null) InAppWebViewPlatform.instance = previous;
+  });
+  return webViews;
 }

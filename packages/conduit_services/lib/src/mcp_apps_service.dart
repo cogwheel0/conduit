@@ -354,7 +354,7 @@ final class McpAppsService {
       htmlFileDocument(
         request,
         _container.read(workerManagerProvider),
-        serverRule: request.withPage ? _serverRule() : '',
+        serverRule: _serverRule,
       );
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for

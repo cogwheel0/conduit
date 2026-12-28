@@ -20,8 +20,10 @@ final webEmbedServerRuleProvider = Provider<String?>((ref) {
     return '';
   }
   final active = ref.watch(activeServerProvider);
-  final server = active.value?.id;
-  if (server == null && !active.isLoading && !active.hasError) return '';
+  // Not the last one's while another is read.
+  final settled = !active.isLoading && !active.hasError;
+  final server = settled ? active.value?.id : null;
+  if (settled && server == null) return '';
   final config = ref.watch(backendConfigProvider).value;
   final rule = server != null && config?.serverId == server
       ? config?.embedRule

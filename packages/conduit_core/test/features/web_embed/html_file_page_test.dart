@@ -371,8 +371,10 @@ console.log(JSON.stringify([
         network: WebEmbedNetwork.allowed,
       )!;
       final frame = ComposedPage(page).frame;
-      // A doctype stays first: the page is laid out as written.
-      check(frame).startsWith('$start<script>');
+      // First of all: a frame's page is laid out the same without a doctype.
+      check(frame)
+        ..startsWith('<script>')
+        ..contains('</script>$start<p id="end">');
       return RegExp(
         '<script>(.*?)</script>',
         dotAll: true,

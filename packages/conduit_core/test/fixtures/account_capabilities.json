@@ -10,7 +10,7 @@
       "case":"Open WebUI capabilities override server guesses, Advanced off",
       "inputs":["openWebUi","notes","channels","calendar","automations","folders","memories","adminPanel"],
       "workspace":{"prompts":true,"models":false},
-      "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false,"ui":{}},
+      "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false,"permissions":{},"ui":{}},
       "embedRule":"",
       "enabled":["notes","channels","calendar","automations","folders","memories","adminPanel","workspace","workspacePrompts","serverStt","deviceTts","branchNavigation","tags","bulkSelection"]
     },

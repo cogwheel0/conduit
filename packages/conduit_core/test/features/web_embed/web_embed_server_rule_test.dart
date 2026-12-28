@@ -58,6 +58,21 @@ void main() {
     }
   });
 
+  test(
+    'is none on a server from before the setting, as nobody or signed in',
+    () async {
+      for (final said in <Map<String, dynamic>>[
+        {'version': '0.5.20', 'features': <String, dynamic>{}},
+        {'version': '0.6.5', 'permissions': <String, dynamic>{}},
+      ]) {
+        final (container, _) = await start(
+          BackendConfig.fromJson(said).copyWith(serverId: 'harbour'),
+        );
+        check(container.read(webEmbedServerRuleProvider)).equals('');
+      }
+    },
+  );
+
   test('is none where no Open WebUI account is in charge', () async {
     final (alone, _) = await start(null, account: false);
     check(alone.read(webEmbedServerRuleProvider)).equals('');
@@ -85,6 +100,40 @@ void main() {
     check(container.read(webEmbedServerRuleProvider)).isNull();
   });
 
+  test(
+    "is not the last account's while another is read, or can't be",
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith((ref) => ref.watch(_reading)),
+          backendConfigProvider.overrideWith(
+            () => _Config(
+              const BackendConfig(serverId: 'harbour', embedRule: ''),
+            ),
+          ),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          isOnlineProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(webEmbedServerRuleProvider, (_, _) {});
+      await container.read(activeServerProvider.future);
+      await container.read(backendConfigProvider.future);
+      check(container.read(webEmbedServerRuleProvider)).equals('');
+
+      final next = Completer<ServerConfig?>();
+      container.read(_reading.notifier).set(next.future);
+      await pumpEventQueue();
+      check(container.read(activeServerProvider).value?.id).equals('harbour');
+      check(container.read(webEmbedServerRuleProvider)).isNull();
+      next.completeError(StateError('not read'));
+      await pumpEventQueue();
+      check(container.read(webEmbedServerRuleProvider)).isNull();
+    },
+  );
+
   test('not known, it is asked for once the device is online again', () async {
     final (container, config) = await start(null);
     config.said = const BackendConfig(serverId: 'harbour', embedRule: rule);
@@ -102,6 +151,20 @@ class _Online extends Notifier<bool> {
   @override
   bool build() => false;
   void set(bool online) => state = online;
+}
+
+final _reading = NotifierProvider<_Reading, Future<ServerConfig?>>(
+  _Reading.new,
+);
+
+class _Reading extends Notifier<Future<ServerConfig?>> {
+  @override
+  Future<ServerConfig?> build() async => const ServerConfig(
+    id: 'harbour',
+    name: 'Harbour',
+    url: 'https://chat.example.test',
+  );
+  void set(Future<ServerConfig?> reading) => state = reading;
 }
 
 class _Config extends BackendConfigNotifier {

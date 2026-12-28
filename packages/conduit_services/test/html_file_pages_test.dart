@@ -18,7 +18,7 @@ void main() {
     String name = 'tides.html',
     String type = '',
     bool withPage = true,
-    String rule = '',
+    String? rule = '',
   }) => htmlFileDocument(
     HtmlFileQuery(
       name: name,
@@ -27,8 +27,21 @@ void main() {
       withPage: withPage,
     ),
     workers,
-    serverRule: rule,
+    serverRule: () => rule ?? (throw StateError('not known')),
   );
+
+  test("the server's rule is asked for a page alone", () async {
+    expect(
+      await page('notes', name: 'notes.txt', rule: null),
+      const HtmlFileDocument(),
+    );
+    expect(
+      (await page('a' * (kHtmlFilePageMaxLength + 1), rule: null)).tooLong,
+      isTrue,
+    );
+    expect((await page('<p>a</p>', withPage: false, rule: null)).html, isNull);
+    await expectLater(page('<p>a</p>', rule: null), throwsStateError);
+  });
 
   test('an HTML file is a page that reaches nothing', () async {
     const text = '<h1>High water</h1><a href="https://tides.example">More</a>';
