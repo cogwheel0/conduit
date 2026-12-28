@@ -758,10 +758,11 @@ final class NativeSettingsSheet {
       final generation = ++_nativeProfileSheetGeneration;
       // On a cached copy the Profile page waits for the refresh: its
       // editors save every field, so one opened on the cached copy
-      // would write it over newer server values.
+      // would write it over newer server values. They are never there
+      // before the sheet has a profile.
       var profileState = hasAccountProfile
           ? NativeProfilePageState.loading
-          : NativeProfilePageState.shown;
+          : NativeProfilePageState.unavailable;
       final config = _buildNativeProfileSheetConfig(
         context: context,
         ref: ref,
@@ -795,7 +796,7 @@ final class NativeSettingsSheet {
           detailId: NativeSheetRoutes.profile,
           items: [
             buildNativeLoadingItem(
-              l10n,
+              _wordsNow(l10n),
               id: '${NativeSheetRoutes.profile}-loading',
             ),
           ],
@@ -956,11 +957,8 @@ final class NativeSettingsSheet {
     if (fresh != null && fresh.id != (shown?.id ?? userId)) return;
     final bridge = NativeSheetBridge.instance;
     final profile = fresh ?? shown;
-    // The language may have changed in the sheet meanwhile. The opener's own
-    // context can lie above the app's localizations.
-    final app = NavigationService.context;
-    final l10n = (app == null ? null : AppLocalizations.of(app)) ?? openedIn;
-    if (profile == null) {
+    final l10n = _wordsNow(openedIn);
+    Future<void> sayUnavailable() async {
       onState(NativeProfilePageState.unavailable);
       final page = buildNativeProfileUnavailableDetail(l10n);
       await bridge.applyDetailPatch(
@@ -969,8 +967,9 @@ final class NativeSettingsSheet {
         items: page.items,
         clearSubtitle: true,
       );
-      return;
     }
+
+    if (profile == null) return sayUnavailable();
     if (fresh != null &&
         (shown == null || nativeProfileSheetFieldsDiffer(shown, fresh))) {
       final updated = await bridge.updateProfile(
@@ -984,9 +983,8 @@ final class NativeSettingsSheet {
           accountProfile: fresh,
         ),
       );
-      // The editors would still read the cached copy, so the page stays on
-      // its loading row.
-      if (!updated) return;
+      // The editors would still read the cached copy, or none.
+      if (!updated) return sayUnavailable();
     }
     onState(NativeProfilePageState.shown);
     await bridge.applyDetailPatch(
@@ -1000,6 +998,14 @@ final class NativeSettingsSheet {
         accountProfile: profile,
       ),
     );
+  }
+
+  /// The app's words in the language of now, which may have changed in the sheet
+  /// since it was [openedIn]. The opener's own context can lie above the app's
+  /// localizations.
+  AppLocalizations _wordsNow(AppLocalizations openedIn) {
+    final app = NavigationService.context;
+    return (app == null ? null : AppLocalizations.of(app)) ?? openedIn;
   }
 
   /// The signed-in account as the native Settings sheet shows and edits it.

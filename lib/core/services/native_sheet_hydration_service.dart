@@ -1088,8 +1088,11 @@ class NativeSheetHydrationService {
   /// Fills in the Profile page the Flutter Settings pages draw. Its editors
   /// save every field, so the page waits on its loading row until the
   /// profile has been read from the server again; when that fails, the copy
-  /// the app holds is shown, and with none the page says so. (The native
-  /// sheet fills its own Profile page as it opens.)
+  /// the app holds is shown, and with none the page says so.
+  ///
+  /// Never the native sheet's: its editors hold a profile of their own, which
+  /// this doesn't hand over, and would save theirs over the server's. The sheet
+  /// fills in its page itself ([rememberProfileRoot]).
   Future<void> hydrateFlutterProfileDetail(AppLocalizations l10n) async {
     const pageId = NativeSheetRoutes.profile;
     final user = _ref.read(currentUserProvider2);
@@ -1144,21 +1147,23 @@ class NativeSheetHydrationService {
       );
       return;
     }
-    await _applyNativeDetail(
-      NativeSheetDetailConfig(
-        id: pageId,
-        title: nativeProfileTitle(l10n),
-        sections: buildNativeProfileDetailSections(
-          l10n,
-          // The name the profile was just read with, which the Name editor
-          // starts from too.
-          displayName: profile.name.trim().isNotEmpty
-              ? profile.name.trim()
-              : deriveUserDisplayName(user, fallback: l10n.userFallbackName),
-          accountProfile: profile,
-        ),
-      ),
-    );
+    _ref
+        .read(settingsPagesProvider.notifier)
+        .patch(
+          detailId: pageId,
+          title: nativeProfileTitle(l10n),
+          items: const [],
+          clearSubtitle: true,
+          sections: buildNativeProfileDetailSections(
+            l10n,
+            // The name the profile was just read with, which the Name editor
+            // starts from too.
+            displayName: profile.name.trim().isNotEmpty
+                ? profile.name.trim()
+                : deriveUserDisplayName(user, fallback: l10n.userFallbackName),
+            accountProfile: profile,
+          ),
+        );
   }
 
   Future<void> _hydrateNativePersonalizationDetail(
@@ -2122,7 +2127,7 @@ class NativeSheetHydrationService {
   /// couldn't be loaded.
   Future<void> retryDetail(String detailId, AppLocalizations l10n) =>
       detailId == NativeSheetRoutes.profile
-      // The native sheet's editors hold a profile of their own.
+      // The sheet's own way, which hands it the profile first.
       ? _profileRoot?.retryProfile?.call() ?? hydrateFlutterProfileDetail(l10n)
       : hydrateDetail(detailId);
 
