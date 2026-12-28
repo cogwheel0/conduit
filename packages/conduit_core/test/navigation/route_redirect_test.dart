@@ -45,6 +45,7 @@ ProviderRead _reader({
   bool proxySignInForRouteEditing = false,
   AuthNavigationState? primaryAuth,
   bool bootRecovering = false,
+  bool accountChanging = false,
 }) {
   final values = <ProviderListenable<Object?>, Object?>{
     // Read only with LibreChat in charge; an Open WebUI case leaves it unset,
@@ -57,6 +58,7 @@ ProviderRead _reader({
     proxySignInForRouteEditingProvider: proxySignInForRouteEditing,
     reviewerModeProvider: reviewerMode,
     primaryBootRecoveryPendingProvider: bootRecovering,
+    accountChangeUnderWayProvider: accountChanging,
     activeServerProvider: activeServer,
     authNavigationStateProvider: auth,
     preferredBackendProvider: preferred,
@@ -135,6 +137,23 @@ void main() {
       ).equals(Routes.splash);
     }
     check(resolveRouteRedirect(Routes.splash, read)).isNull();
+  });
+
+  test('the page stays while the account in charge changes, but for the '
+      'splash screen', () {
+    // Open WebUI put away, and LibreChat not in charge yet.
+    ProviderRead read({required bool changing}) => _reader(
+      activeServer: const AsyncData(null),
+      auth: AuthNavigationState.needsLogin,
+      accountChanging: changing,
+    );
+    for (final location in [Routes.chat, Routes.authentication]) {
+      check(resolveRouteRedirect(location, read(changing: true))).isNull();
+    }
+    check(resolveRouteRedirect(Routes.chat, read(changing: false)))
+        .equals(Routes.backendChooser);
+    check(resolveRouteRedirect(Routes.splash, read(changing: true)))
+        .equals(Routes.backendChooser);
   });
 
   group('with a LibreChat account in charge', () {
