@@ -10,9 +10,12 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show TerminalFeatureEnabledNotifier, terminalFeatureEnabledProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:dio/dio.dart' show DioException;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, InterceptorsWrapper;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -286,7 +289,7 @@ void main() {
       for (final (status, half) in [
         (HttpStatus.internalServerError, true),
         (HttpStatus.unauthorized, true),
-        (HttpStatus.forbidden, false),
+        (HttpStatus.forbidden, true),
         (HttpStatus.notFound, false),
         (HttpStatus.ok, false),
       ]) {
@@ -298,6 +301,90 @@ void main() {
           if (status == HttpStatus.ok) 'box',
         ]);
       }
+    });
+
+    test('has none of a server without terminals for all who ask, and is not '
+        'known where it failed', () async {
+      for (final (version, status, known) in [
+        ('0.14.3', HttpStatus.forbidden, false),
+        (null, HttpStatus.forbidden, false),
+        ('0.14.3', HttpStatus.notFound, true),
+        ('0.14.3', HttpStatus.methodNotAllowed, true),
+        (null, HttpStatus.notFound, true),
+        ('0.14.3', HttpStatus.internalServerError, false),
+        (null, HttpStatus.internalServerError, false),
+      ]) {
+        server
+          ..version = version
+          ..machinesStatus = status;
+        final asked = service.getSystemTerminalServers();
+        await expectLater(
+          asked,
+          known ? completion(isEmpty) : throwsA(isA<DioException>()),
+          reason: '$version $status',
+        );
+      }
+    });
+
+    test('that is refused before the server leaves a coding agent and the tab as '
+        'they were', () async {
+      const agent = Model(id: 'agent:box:codex:gpt-5.1', name: 'Codex');
+      for (final (status, gone) in [
+        (HttpStatus.forbidden, false),
+        (HttpStatus.notFound, true),
+      ]) {
+        server.machinesStatus = status;
+        expect(
+          await agentTerminalGone(
+            agent,
+            listed: const AsyncData([]),
+            service: service,
+          ),
+          gone,
+          reason: '$status',
+        );
+      }
+
+      server.machinesStatus = HttpStatus.forbidden;
+      for (final before in [false, true]) {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            terminalServiceProvider.overrideWithValue(service),
+            terminalFeatureEnabledProvider.overrideWith(() => _Tab(before)),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(terminalAvailableServersProvider.future);
+        await pumpEventQueue();
+        expect(container.read(terminalTabVisibleProvider), before);
+        expect(container.read(terminalFeatureEnabledProvider), before);
+      }
+    });
+
+    test('is nobody\'s when another account signs in between the two addresses',
+        () async {
+      server
+        ..version = null
+        ..machinesStatus = HttpStatus.internalServerError;
+      // First, or the app's own have made another error of it.
+      api.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onError: (error, handler) {
+            if (error.requestOptions.path.contains('machines')) {
+              api.updateAuthToken('token-bea');
+            }
+            handler.next(error);
+          },
+        ),
+      );
+      await expectLater(
+        service.getAvailableServers(),
+        throwsA(
+          isA<DioException>().having(CancelToken.isCancel, 'cancelled', isTrue),
+        ),
+      );
     });
 
     test('of a server of unknown version is looked for at both addresses',
@@ -423,6 +510,18 @@ void main() {
 }
 
 /// A server that lists [machines], but for the reads a test holds.
+final class _Tab extends TerminalFeatureEnabledNotifier {
+  _Tab(this.before);
+
+  final bool before;
+
+  @override
+  bool build() => before;
+
+  @override
+  void setEnabled(bool enabled) => state = enabled;
+}
+
 final class _MachineServer {
   _MachineServer._(this._http);
 

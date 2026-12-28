@@ -480,8 +480,9 @@ class TerminalService with _TerminalShellsApi {
     return parsed;
   }
 
-  /// The server's own terminals for the account in use now. Fails once another
-  /// session is in use before the list was asked for.
+  /// The server's own terminals for the account in use now: none where it has
+  /// none. Fails where that could not be read, and once another session is in
+  /// use before the list was asked for.
   Future<List<TerminalServerInfo>> getSystemTerminalServers() =>
       _readSystemTerminalServers(api.captureAuthSnapshot());
 
@@ -506,7 +507,8 @@ class TerminalService with _TerminalShellsApi {
           ),
         );
       } on DioException catch (error, stackTrace) {
-        if (failure == null && root == roots.last) rethrow;
+        // Another session's by now: neither address has said anything.
+        if (CancelToken.isCancel(error)) rethrow;
         if (!_offersNone(error)) failure ??= (error, stackTrace);
         continue;
       }
@@ -520,10 +522,11 @@ class TerminalService with _TerminalShellsApi {
     return const <TerminalServerInfo>[];
   }
 
-  /// Whether the server has no terminals for the account, rather than none that
-  /// could be read: it has no such route, or refuses it.
+  /// Whether the server has no terminals, rather than none that could be read:
+  /// it has no such route. Its own refusal is a 401; a 403 comes from what
+  /// stands before it, and says nothing of its terminals.
   static bool _offersNone(DioException error) =>
-      const {403, 404, 405}.contains(error.response?.statusCode);
+      const {404, 405}.contains(error.response?.statusCode);
 
   List<TerminalServerInfo> _parseSystemTerminalServers(
     List<dynamic> data,
@@ -574,10 +577,8 @@ class TerminalService with _TerminalShellsApi {
     final (settings, systemServers) = await (
       api.getUserSettings(authSnapshot: session),
       _readSystemTerminalServers(session).catchError(
-        (Object error, StackTrace stackTrace) {
-          if (error is! DioException || !_offersNone(error)) {
-            failure = stackTrace;
-          }
+        (Object _, StackTrace stackTrace) {
+          failure = stackTrace;
           return const <TerminalServerInfo>[];
         },
         // Refused as another session's by now, not by the server.
