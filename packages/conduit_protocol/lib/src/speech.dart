@@ -101,7 +101,7 @@ abstract class SpeechSeek with _$SpeechSeek {
       _$SpeechSeekFromJson(json);
 }
 
-/// Params for `speech.preview`: Settings › Audio's sample, in the chosen
+/// Params for `speech.preview`: Settings › Voice's sample, in the chosen
 /// engine and speed. Pressing it again stops it.
 @freezed
 abstract class SpeechPreview with _$SpeechPreview {

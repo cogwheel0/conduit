@@ -79,7 +79,7 @@ class TextToSpeechService implements VoiceModeSpeech {
   bool get serverEngineAvailable =>
       _selectedSpeech?.call()?.canSynthesize == true;
 
-  /// Whether the server voice is picked in Audio settings.
+  /// Whether the server voice is picked in Voice settings.
   bool get serverOffersVoiceChoice =>
       _selectedSpeech?.call()?.offersVoiceChoice == true;
 

@@ -270,7 +270,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     )
     .await;
     pass &= ok(
-        "Settings › Audio: the server transcribes, the Mac speaks",
+        "Settings › Voice: the server transcribes, the Mac speaks",
         save_voice(
             VoiceSettingsEdit {
                 stt_engine: Some("server".into()),
