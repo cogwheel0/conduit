@@ -972,11 +972,15 @@ class ConduitMarkdown {
                     : Icons.visibility_outlined,
                 label: l10n?.preview ?? 'Preview',
                 color: conduitTheme.textSecondary,
-                onTap: () => showCodePreviewSheet(
-                  context,
-                  code: htmlContent,
-                  language: 'html',
-                ),
+                onTap: () async {
+                  final page = await ChartJsDiagram.page(context, htmlContent);
+                  if (!context.mounted) return;
+                  await showCodePreviewSheet(
+                    context,
+                    code: page,
+                    language: 'html',
+                  );
+                },
               ),
             ),
           ],
@@ -2507,6 +2511,20 @@ class ChartJsDiagram extends StatefulWidget {
 
   static Future<String>? _scriptFuture;
 
+  /// [htmlContent] as it is drawn, with the app's Chart.js in it, for a page that
+  /// may load what it asks for too: a copy of its own takes the app's place.
+  static Future<String> page(BuildContext context, String htmlContent) async {
+    final failure = _failure(AppLocalizations.of(context));
+    return const _ChartJsDocumentComposer().build(
+      htmlContent: htmlContent,
+      script: await _loadScript(),
+      failure: failure,
+    );
+  }
+
+  static String _failure(AppLocalizations? l10n) =>
+      l10n?.chartRenderFailed('{error}') ?? "Couldn't draw this chart: {error}";
+
   @visibleForTesting
   static Future<void> debugReady() => _loadScript();
 
@@ -2570,9 +2588,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
         const _ChartJsDocumentComposer().build(
           htmlContent: widget.htmlContent,
           script: script,
-          failure:
-              l10n?.chartRenderFailed('{error}') ??
-              "Couldn't draw this chart: {error}",
+          failure: ChartJsDiagram._failure(l10n),
         ),
         serverRule: widget.serverRule,
         network: WebEmbedNetwork.blocked,

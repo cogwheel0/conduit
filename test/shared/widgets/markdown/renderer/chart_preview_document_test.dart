@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/held_web_view.dart';
+import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_config.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -96,6 +99,45 @@ void main() {
     check(document)
       ..not((it) => it.contains('eval('))
       ..contains("document.createElement('script')");
+  });
+
+  testWidgets('a chart opens with the Chart.js it is drawn with, and all it asks '
+      'for', (tester) async {
+    const chart =
+        '<script src="https://harbour.example/plugin.js"></script>'
+        '<canvas id="tide"></canvas><script>new Chart(tide, {});</script>';
+    await tester.runAsync(ChartJsDiagram.debugReady);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) =>
+                  ConduitMarkdown.buildChartJsBlock(context, chart),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Preview'));
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final page = tester
+        .widget<WebContentEmbed>(find.byType(WebContentEmbed))
+        .source;
+    final library = await tester.runAsync(
+      () => rootBundle.loadString('assets/chartjs.min.js'),
+    );
+    final own = page.indexOf(library!);
+    check(own).isGreaterOrEqual(0);
+    check(page.indexOf('plugin.js')).isGreaterThan(own);
+    check(page.lastIndexOf('new Chart(tide, {});')).isGreaterThan(own);
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
