@@ -3347,6 +3347,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     errorCode: ConduitErrorCodes.connectionFailed,
     maxSupportedVersion: '0.11.3',
   ),
+  'serverStatusBehindProxy': const ServerStatus(
+    activeServerId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    reachability: ServerReachability.notOpenWebUi,
+    errorCode: ConduitErrorCodes.connectionFailed,
+    maxSupportedVersion: '0.11.3',
+    behindProxy: true,
+  ),
   'serverStatusTooNew': const ServerStatus(
     activeServerId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
     reachability: ServerReachability.reachable,

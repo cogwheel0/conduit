@@ -17197,6 +17197,11 @@ pub struct ServerStatus {
     /// always` when the server is set to Always use Tailscale.
     #[serde(default)]
     pub error_args: BTreeMap<String, String>,
+    /// A sign-in proxy answered in the server's place (`reachability` is
+    /// `notOpenWebUi` then). For an account being added, its sign-in goes
+    /// first: what that captures goes to `auth.completeExternal`.
+    #[serde(default)]
+    pub behind_proxy: bool,
 }
 
 fn default_server_status_reachability() -> ServerReachability {
@@ -35527,7 +35532,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x185c5f308f1f, // dto ServerHttpsOfferRequest
     0x4dd05af60b7d, // dto ServerRef
     0x9783b750a5cc, // dto ServerSaidDto
-    0xc658b646802c, // dto ServerStatus
+    0x933376c30d27, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
     0x811b8fabe2bc, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
