@@ -269,6 +269,7 @@ void main() {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
 
+    var chosen = 0;
     await tester.pumpWidget(
       CupertinoApp(
         home: CupertinoPageScaffold(
@@ -277,7 +278,7 @@ void main() {
             items: const [
               AdaptivePopupMenuItem<int>(label: 'Disabled', enabled: false),
             ],
-            onSelected: (_, _) {},
+            onSelected: (_, _) => chosen++,
           ),
         ),
       ),
@@ -285,10 +286,10 @@ void main() {
     await tester.tap(find.text('Menu'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.widgetWithText(CupertinoActionSheetAction, 'Disabled'),
-      findsNothing,
-    );
+    await tester.tap(find.text('Disabled'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(chosen, 0);
     final semantics = tester.widget<Semantics>(
       find.byKey(const ValueKey<String>('disabled-cupertino-popup-item-0')),
     );

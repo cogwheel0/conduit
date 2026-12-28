@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
 import '../../../theme/color_tokens.dart' show accentTextOf;
+import '../../../theme/theme_extensions.dart' show Alpha;
 import 'adaptive_focus_target.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
@@ -616,11 +617,20 @@ enum AdaptivePopupMenuSectionStyle {
 class AdaptivePopupMenuSection<T> extends AdaptivePopupMenuEntry {
   const AdaptivePopupMenuSection({
     required this.items,
+    this.title,
     this.style = AdaptivePopupMenuSectionStyle.inline,
   });
 
   final List<AdaptivePopupMenuItem<T>> items;
+
+  /// Drawn over the items, to be read, not chosen: a heading.
+  final String? title;
   final AdaptivePopupMenuSectionStyle style;
+}
+
+/// A section's title among the rows of a Flutter menu.
+class _MenuTitle<T> extends AdaptivePopupMenuItem<T> {
+  const _MenuTitle(String label) : super(label: label, enabled: false);
 }
 
 enum PopupButtonStyle {
@@ -919,9 +929,9 @@ class AdaptivePopupMenuButton<T> {
         else if (entry is AdaptivePopupMenuItem<T>)
           nativeItem(entry)
         else if (entry is AdaptivePopupMenuSection<T>)
-          // Untitled, so the native menu draws no header over it.
+          // Without a title, the native menu draws no header over it.
           CNPopupMenuSubmenu(
-            label: '',
+            label: entry.title ?? '',
             items: [for (final item in entry.items) nativeItem(item)],
             style: switch (entry.style) {
               AdaptivePopupMenuSectionStyle.inline =>
@@ -975,8 +985,10 @@ class AdaptivePopupMenuButton<T> {
           if (afterSection) separate(index);
           flat.add((index: index, item: entry));
           afterSection = false;
-        case AdaptivePopupMenuSection<T>(:final items) when items.isNotEmpty:
+        case AdaptivePopupMenuSection<T>(:final items, :final title)
+            when items.isNotEmpty:
           separate(index);
+          if (title != null) flat.add((index: index, item: _MenuTitle(title)));
           for (final item in items) {
             flat.add((index: index, item: item));
           }
@@ -1102,22 +1114,38 @@ class AdaptivePopupMenuButton<T> {
     int index,
     AdaptivePopupMenuItem<T> item,
   ) {
-    final content = _menuItemContent(item, material: false);
-    if (item.enabled) {
-      return CupertinoActionSheetAction(
-        onPressed: () => Navigator.of(sheetContext).pop(index),
-        isDestructiveAction: item.isDestructive,
-        child: content,
+    if (item is _MenuTitle<T>) {
+      return Semantics(
+        header: true,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            item.label,
+            textAlign: TextAlign.center,
+            // The sheet sets no style of its own to inherit.
+            style: CupertinoTheme.of(sheetContext).textTheme.textStyle
+                .copyWith(decoration: TextDecoration.none),
+          ),
+        ),
       );
     }
+    final action = CupertinoActionSheetAction(
+      onPressed: () => Navigator.of(sheetContext).pop(index),
+      isDestructiveAction: item.isDestructive,
+      child: _menuItemContent(item, sheet: sheetContext),
+    );
+    if (item.enabled) return action;
     return Semantics(
       key: ValueKey<String>('disabled-cupertino-popup-item-$index'),
+      container: true,
       button: true,
       enabled: false,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Center(child: Opacity(opacity: 0.35, child: content)),
-      ),
+      label: [
+        item.label,
+        if (item.subtitle?.isNotEmpty == true) item.subtitle!,
+      ].join('\n'),
+      excludeSemantics: true,
+      child: IgnorePointer(child: action),
     );
   }
 
@@ -1166,22 +1194,31 @@ class AdaptivePopupMenuButton<T> {
     for (final (position, (index: _, :item)) in flat.indexed)
       if (item == null)
         const PopupMenuDivider()
+      else if (item is _MenuTitle<T>)
+        _MaterialMenuTitle(item.label)
       else
         PopupMenuItem<int>(
           key: item.key,
           value: position,
           enabled: item.enabled,
-          child: _menuItemContent(item, material: true),
+          child: _menuItemContent(item),
         ),
   ];
 
   static Widget _menuItemContent<T>(
     AdaptivePopupMenuItem<T> item, {
-    required bool material,
+    BuildContext? sheet,
   }) {
+    final material = sheet == null;
     final color = item.isDestructive
         ? (material ? Colors.red : CupertinoColors.systemRed)
         : null;
+    // All but the second line, which can say why. Material dims the label and
+    // the icons itself, but not a colour or a picture set here.
+    final dimmed = !item.enabled;
+    Widget dim(Widget child) =>
+        dimmed ? Opacity(opacity: Alpha.disabled, child: child) : child;
+    Widget dimInSheet(Widget child) => material ? child : dim(child);
     final fallbackIcon = switch (item.icon) {
       final IconData icon => icon,
       final String symbol => cupertinoIconForSFSymbol(symbol),
@@ -1194,24 +1231,28 @@ class AdaptivePopupMenuButton<T> {
           : MainAxisAlignment.center,
       children: [
         if (item.imageBytes case final bytes?) ...[
-          ClipOval(
-            child: Image.memory(
-              bytes,
-              width: 32,
-              height: 32,
-              fit: BoxFit.cover,
+          dim(
+            ClipOval(
+              child: Image.memory(
+                bytes,
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+              ),
             ),
           ),
           const SizedBox(width: 10),
         ] else if (fallbackIcon != null) ...[
-          Icon(fallbackIcon, size: 20, color: color),
+          dimInSheet(Icon(fallbackIcon, size: 20, color: color)),
           const SizedBox(width: 10),
         ],
         if (item.checked) ...[
-          Icon(
-            material ? Icons.check : CupertinoIcons.check_mark,
-            size: 18,
-            color: color,
+          dimInSheet(
+            Icon(
+              material ? Icons.check : CupertinoIcons.check_mark,
+              size: 18,
+              color: color,
+            ),
           ),
           const SizedBox(width: 8),
         ],
@@ -1222,7 +1263,16 @@ class AdaptivePopupMenuButton<T> {
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-              Text(item.label, style: TextStyle(color: color)),
+              dimInSheet(
+                Text(
+                  item.label,
+                  style: TextStyle(
+                    color: dimmed && material
+                        ? color?.withValues(alpha: Alpha.disabled)
+                        : color,
+                  ),
+                ),
+              ),
               if (item.subtitle?.isNotEmpty == true)
                 Text(
                   item.subtitle!,
@@ -1230,7 +1280,7 @@ class AdaptivePopupMenuButton<T> {
                     fontSize: 13,
                     color: material
                         ? Colors.grey
-                        : CupertinoColors.secondaryLabel,
+                        : CupertinoColors.secondaryLabel.resolveFrom(sheet),
                   ),
                 ),
             ],
@@ -1239,6 +1289,35 @@ class AdaptivePopupMenuButton<T> {
       ],
     );
   }
+}
+
+class _MaterialMenuTitle extends PopupMenuEntry<int> {
+  const _MaterialMenuTitle(this.title);
+
+  final String title;
+
+  @override
+  double get height => kMinInteractiveDimension;
+
+  @override
+  bool represents(int? value) => false;
+
+  @override
+  State<_MaterialMenuTitle> createState() => _MaterialMenuTitleState();
+}
+
+class _MaterialMenuTitleState extends State<_MaterialMenuTitle> {
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      child: Text(
+        widget.title,
+        style: PopupMenuTheme.of(context).labelTextStyle?.resolve(const {}),
+      ),
+    ),
+  );
 }
 
 /// Opens a Material menu. Its rows stay as they were when it opened, so the

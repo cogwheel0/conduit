@@ -292,9 +292,11 @@ class AppTheme {
         textStyle: textTheme.bodyMedium?.copyWith(
           color: tokens.neutralOnSurface,
         ),
-        labelTextStyle: WidgetStateProperty.all(
-          textTheme.bodyMedium?.copyWith(
-            color: tokens.neutralOnSurface,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => textTheme.bodyMedium?.copyWith(
+            color: states.contains(WidgetState.disabled)
+                ? tokens.neutralOnSurface.withValues(alpha: Alpha.disabled)
+                : tokens.neutralOnSurface,
             fontWeight: FontWeight.w500,
           ),
         ),
