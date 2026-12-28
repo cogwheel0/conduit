@@ -310,6 +310,37 @@ void main() {
     });
   }
 
+  test('Retry on an answer taken back while the chat\'s change is being sent '
+      'says that it waits no more, and nothing is asked', () async {
+    final answerId = await queuedAnswer();
+    final chats = owui.chats..chatSaveAsked = Completer<void>();
+    final saving = chats.holdChatSaves = Completer<void>();
+    chats.startServer();
+    runtime.reportNetwork(online: true);
+    await clock.during(chats.chatSaveAsked.future);
+    final retrying = expectLater(
+      clock.during(
+        turns.retryQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    await runtime.container
+        .read(appDatabaseProvider)!
+        .chatsDao
+        .cancelQueuedCompletion(chatId, assistantMessageId: answerId);
+    chats.holdChatSaves = null;
+    saving.complete();
+    await retrying;
+    expect(chats.completions.where((asked) => asked['id'] == answerId), isEmpty);
+  });
+
   test('a plain Retry leaves both efforts as they are', () async {
     final answerId = await queuedAnswer();
 

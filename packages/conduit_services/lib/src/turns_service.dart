@@ -4121,26 +4121,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(ref.chatId, account: account);
     try {
       final actions = _actOn(session).read(queuedCompletionActionsProvider);
-      var info = await _queuedInfoOrNull(session, ref.messageId);
-      if (info == null) {
-        // While its chat's change is being sent an answer behind it shows as
-        // no waiting one.
-        final tried = await actions.onceTried(ref.messageId);
-        if (!tried.asked) _throwNotQueued();
-        info = tried.info;
-      }
+      final chatId = session.chatId ?? ref.chatId;
+      if (!await actions.hasRequest(chatId, ref.messageId)) _throwNotQueued();
       account.require('the queued answer was sent again');
-      if (info == null) {
-        // Its request went out meanwhile, or is gone.
-        return RetryQueuedResult(effortCleared: !ref.withoutReasoningEffort);
-      }
-      var cleared = true;
-      if (ref.withoutReasoningEffort) {
-        cleared = await clearEffortForQueuedRetry(_actOn(session), info);
-        await actions.retryWithoutReasoningEffort(info);
-      } else {
-        await actions.retry(info);
-      }
+      final cleared =
+          !ref.withoutReasoningEffort ||
+          await clearEffortForQueuedRetry(_actOn(session), ref.messageId);
+      final said = await actions.retryAnswer(
+        chatId,
+        ref.messageId,
+        withoutReasoningEffort: ref.withoutReasoningEffort,
+      );
+      if (said == QueuedRetry.notWaiting) _throwNotQueued();
       _announce(session.chatId ?? ref.chatId);
       return RetryQueuedResult(effortCleared: cleared);
     } finally {
