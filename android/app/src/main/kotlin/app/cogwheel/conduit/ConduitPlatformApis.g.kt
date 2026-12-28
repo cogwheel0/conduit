@@ -8545,8 +8545,8 @@ interface PushHostApi {
   fun deleteSubscription(sid: String)
   fun setConfig(config: PlatformPushConfig)
   /**
-   * Records [dedupKey] as shown, false when already claimed. A push replaces
-   * [localNotificationId], or alerts for it before [alertsAtMillis].
+   * Records [dedupKey] as shown, false when already claimed. A push replaces [localNotificationId], or
+   * alerts for it: before [alertsAtMillis], or whenever it was claimed only once (not yet with the system).
    */
   fun claimNotification(dedupKey: String, localNotificationId: String?, alertsAtMillis: Long?): Boolean
   /** Gives back the app's claim under [localNotificationId]: it never alerted. */

@@ -57,18 +57,72 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(try ledger.claimForApp("k", localNotificationId: nil), .taken)
   }
 
+  /// Claims `key` before and after the reminder is handed over, as the app
+  /// does.
+  private func handOver(_ key: String, _ id: String, _ alertsAt: Date, in ledger: PushLedger) throws {
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: id, alertsAt: alertsAt))
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: id, alertsAt: alertsAt))
+  }
+
+  func testAPushAlertsForAReminderTheSystemNeverGot() throws {
+    var now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let alertsAt = now.addingTimeInterval(600)
+    for key in ["pushed", "reopened"] {
+      XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "7", alertsAt: alertsAt))
+    }
+
+    // The app was stopped before it handed the reminder over.
+    now = alertsAt.addingTimeInterval(60)
+    let later = PushLedger(directory: directory, now: { now })
+    XCTAssertEqual(try later.claimForPush("pushed"), .takesOverPending("7"))
+    // Not shown after all: the next push still alerts, and once only.
+    XCTAssertEqual(try later.claimForPush("pushed"), .takesOverPending("7"))
+    try later.whileRemovalsHeld { _ in try later.takeOverLocked("pushed") }
+    XCTAssertEqual(try later.claimForPush("pushed"), .duplicate)
+
+    // Opened again, the app reminds under a new id.
+    try handOver("reopened", "9", now, in: later)
+    XCTAssertEqual(try later.claimForPush("reopened"), .replacesLocal("9"))
+  }
+
+  func testAPushShownForAReminderGivenUpMeanwhileIsRecorded() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let alertsAt = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: alertsAt))
+    XCTAssertEqual(try ledger.claimForPush("k"), .takesOverPending("7"))
+    // The system refused the reminder, so the app gave its claim back.
+    try ledger.releaseReminder("k", localNotificationId: "7")
+    try ledger.whileRemovalsHeld { _ in XCTAssertNil(try ledger.takeOverLocked("k")) }
+    // A repeat of it that is not shown takes nothing back.
+    try ledger.releasePushClaim("k", claimedAt: 1_000, waitingAtMost: nil)
+    XCTAssertFalse(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: alertsAt))
+    XCTAssertEqual(try ledger.claimForPush("k"), .duplicate)
+  }
+
+  func testLedgersFromBeforePlannedCountAsHandedOver() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    try Data(#"{"k":{"claimedAt":900,"localNotificationId":"7","pushDelivered":false,"alertsAt":950}}"#.utf8)
+      .write(to: directory.appendingPathComponent("ledger.json"))
+    let ledger = PushLedger(directory: directory, now: { now })
+
+    XCTAssertFalse(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: now))
+    XCTAssertEqual(try ledger.claimForPush("k"), .replacesLocal("7"))
+  }
+
   func testAPushBeforeAPendingReminderAlertsAndAfterItIsPassive() throws {
     var now = Date(timeIntervalSince1970: 1_000)
     let ledger = PushLedger(directory: directory, now: { now })
     let alertsAt = now.addingTimeInterval(600)
-    XCTAssertTrue(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
-    XCTAssertTrue(try ledger.claimReminder("fired", localNotificationId: "8", alertsAt: alertsAt))
+    try handOver("pending", "7", alertsAt, in: ledger)
+    try handOver("fired", "8", alertsAt, in: ledger)
 
     XCTAssertEqual(try ledger.claimForPush("pending"), .takesOverPending("7"))
     // Recorded only as the push is handed to iOS: until then the reminder
     // owns the start.
     XCTAssertEqual(ledger.entries()["pending"]?.pushDelivered, false)
-    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("pending", localNotificationId: "7") }
+    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("pending") }
     // The app's next claim finds the push alerted, and takes its reminder back.
     XCTAssertFalse(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
 
@@ -79,7 +133,7 @@ final class PushLedgerTests: XCTestCase {
     // A reminder due within moments may alert before it can be taken back:
     // the push leaves the alert to it, and the claim stays the reminder's.
     let soon = now.addingTimeInterval(2)
-    XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
+    try handOver("due", "9", soon, in: ledger)
     XCTAssertEqual(try ledger.claimForPush("due"), .reminderAlertsSoon("9"))
     XCTAssertEqual(ledger.entries()["due"]?.pushDelivered, false)
     XCTAssertTrue(try ledger.claimReminder("due", localNotificationId: "9", alertsAt: soon))
@@ -105,7 +159,7 @@ final class PushLedgerTests: XCTestCase {
     // A claim a push took over is not the app's to give back.
     XCTAssertTrue(try ledger.claimReminder("p", localNotificationId: "3", alertsAt: later))
     XCTAssertEqual(try ledger.claimForPush("p"), .takesOverPending("3"))
-    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("p", localNotificationId: "3") }
+    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("p") }
     try ledger.releaseReminder("p", localNotificationId: "3")
     XCTAssertEqual(try ledger.claimForPush("p"), .duplicate)
   }

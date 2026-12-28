@@ -334,7 +334,7 @@ class PushReceiverCoreTest {
 
     @Test
     fun aCalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() {
-        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 2_000)
+        repeat(2) { ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() + 2_000) }
         val (sid, body) = body("owui_calendar")
         core.handle(sid, body)
         // Its alarm may already be on its way: the reminder alerts, and keeps its claim.
@@ -348,7 +348,7 @@ class PushReceiverCoreTest {
     @Test
     fun aCalendarPushAfterItsReminderAlertedIsDropped() {
         delivery.foreground = true
-        ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() - 60_000)
+        repeat(2) { ledger.claimReminder(CALENDAR_KEY, "1234", System.currentTimeMillis() - 60_000) }
         val (sid, body) = body("owui_calendar")
         core.handle(sid, body)
         assertTrue(delivery.posted.isEmpty())
