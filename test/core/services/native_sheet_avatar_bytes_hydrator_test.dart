@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit/core/services/native_sheet_avatar_bytes_hydrator.dart';
@@ -9,6 +10,8 @@ import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/fake_time.dart';
 
 void main() {
   group('NativeSheetAvatarBytesHydrator', () {
@@ -140,7 +143,7 @@ void main() {
       check(adapter.requestedUris).deepEquals([avatarUrl]);
     });
 
-    test('persistent native controls wait for a delayed avatar', () async {
+    fakeTimeTest('persistent native controls wait for a delayed avatar', () async {
       final adapter = _ControlledAdapter();
       final api = _buildApi(
         const ServerConfig(
@@ -193,7 +196,7 @@ void main() {
       check(hydrated.single.avatarBytes).isNull();
     });
 
-    test(
+    fakeTimeTest(
       'returns promptly when prefetch exceeds the presentation budget',
       () async {
         final adapter = _PendingAdapter();
@@ -208,7 +211,7 @@ void main() {
           adapter,
         );
 
-        final stopwatch = Stopwatch()..start();
+        final began = clock.now();
         final hydrated = await NativeSheetAvatarBytesHydrator()
             .hydrateModelOptions(
               api: api,
@@ -221,9 +224,8 @@ void main() {
                 ),
               ],
             );
-        stopwatch.stop();
 
-        check(stopwatch.elapsed).isLessThan(const Duration(seconds: 1));
+        check(clock.now().difference(began)).isLessThan(const Duration(seconds: 1));
         check(hydrated.single.avatarBytes).isNull();
         check(adapter.requestedUris).deepEquals([
           'https://chat.example.test/api/v1/models/model/profile/image?id=server-model',
@@ -231,7 +233,7 @@ void main() {
       },
     );
 
-    test('one subscriber timeout does not cancel a shared request', () async {
+    fakeTimeTest('one subscriber timeout does not cancel a shared request', () async {
       final adapter = _ControlledAdapter();
       final api = _buildApi(
         const ServerConfig(
@@ -317,7 +319,7 @@ void main() {
       },
     );
 
-    test('keeps fast avatar bytes when another request in the batch times out', () async {
+    fakeTimeTest('keeps fast avatar bytes when another request in the batch times out', () async {
       final adapter = _MixedLatencyAdapter([4, 5, 6]);
       final api = _buildApi(
         const ServerConfig(
@@ -333,9 +335,6 @@ void main() {
       final hydrated = await NativeSheetAvatarBytesHydrator()
           .hydrateModelOptions(
             api: api,
-            // Leave enough headroom for the synchronous response to traverse
-            // Dio on slower CI hosts while still forcing the pending request to
-            // hit the presentation budget.
             maxWait: const Duration(milliseconds: 100),
             options: const [
               NativeSheetModelOption(
@@ -396,7 +395,7 @@ void main() {
           .deepEquals(['newly-hydrated']);
     });
 
-    test('inactive hydration does not launch later batches', () async {
+    fakeTimeTest('inactive hydration does not launch later batches', () async {
       final adapter = _ControlledAdapter();
       final api = _buildApi(
         const ServerConfig(
@@ -438,7 +437,7 @@ void main() {
       check(progress).isEmpty();
     });
 
-    test('one stalled avatar cannot hold later requests behind its batch', () async {
+    fakeTimeTest('one stalled avatar cannot hold later requests behind its batch', () async {
       final adapter = _ControlledAdapter();
       final api = _buildApi(
         const ServerConfig(
@@ -483,7 +482,7 @@ void main() {
       check(hydrated.every((option) => option.avatarBytes != null)).isTrue();
     });
 
-    test('an evicted stale request cannot remove its replacement', () async {
+    fakeTimeTest('an evicted stale request cannot remove its replacement', () async {
       final adapter = _ControlledAdapter();
       final api = _buildApi(
         const ServerConfig(
@@ -727,8 +726,8 @@ class _ControlledRequest {
 }
 
 Future<void> _waitForRequestCount(_ControlledAdapter adapter, int count) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 1));
-  while (adapter.requests.length < count && DateTime.now().isBefore(deadline)) {
+  final deadline = clock.now().add(const Duration(seconds: 1));
+  while (adapter.requests.length < count && clock.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 1));
   }
   if (adapter.requests.length < count) {
