@@ -489,8 +489,8 @@ class TerminalService with _TerminalShellsApi {
   Future<List<TerminalServerInfo>> _readSystemTerminalServers(
     ApiAuthSnapshot session,
   ) async {
-    final machines = await api.servesMachines();
-    final lists = await api.listsTerminals() == true;
+    final (:machines, :any) = await api.servesTerminals();
+    final lists = any == true;
     // An unknown version tries both. A missing route can answer with the web
     // client's page rather than an error, so only a list counts.
     final roots = [
@@ -515,6 +515,12 @@ class TerminalService with _TerminalShellsApi {
       }
       final data = response.data;
       if (data is List) return _parseSystemTerminalServers(data, root);
+      if (lists) {
+        failure ??= (
+          const FormatException('The answer is no list of terminals.'),
+          StackTrace.current,
+        );
+      }
     }
     // The other address having none says nothing about this one.
     if (failure case (final error, final stackTrace)) {

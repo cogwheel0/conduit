@@ -1220,13 +1220,16 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
-  /// Whether the server lists its own terminals, at the address
-  /// [servesMachines] names; null when its version cannot be told.
-  Future<bool?> listsTerminals() async {
+  /// [servesMachines], and whether the server lists its own terminals at all.
+  /// Each is null when its version, asked for once, cannot be told.
+  Future<({bool? machines, bool? any})> servesTerminals() async {
     await _readServerVersionIfUnknown();
-    return ServerVersionCompat.knownAtLeast(
-      _saidVersion,
-      ServerVersionCompat.terminalsVersion,
+    return (
+      machines: _servesMachines,
+      any: ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.terminalsVersion,
+      ),
     );
   }
 

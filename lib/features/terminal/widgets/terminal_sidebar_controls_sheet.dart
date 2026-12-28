@@ -292,32 +292,30 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
             ),
             const Divider(height: 1),
           ],
-          ListTile(
-            leading: const Icon(Icons.terminal_rounded),
-            title: Text(l10n.terminal),
-            trailing: panel == TerminalSidebarPanel.console
-                ? Icon(Icons.check_rounded, color: theme.accentText)
-                : null,
-            onTap: () {
-              ref
-                  .read(terminalSidebarPanelProvider.notifier)
-                  .setPanel(TerminalSidebarPanel.console);
-              closeSheet();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: Text(l10n.files),
-            trailing: panel == TerminalSidebarPanel.files
-                ? Icon(Icons.check_rounded, color: theme.accentText)
-                : null,
-            onTap: () {
-              ref
-                  .read(terminalSidebarPanelProvider.notifier)
-                  .setPanel(TerminalSidebarPanel.files);
-              closeSheet();
-            },
-          ),
+          for (final (view, icon, name) in [
+            (
+              TerminalSidebarPanel.console,
+              Icons.terminal_rounded,
+              l10n.terminal,
+            ),
+            (TerminalSidebarPanel.files, Icons.folder_outlined, l10n.files),
+          ])
+            AdaptiveListTile(
+              backgroundColor: Colors.transparent,
+              hideBottomDivider: true,
+              leading: Icon(icon),
+              title: Text(
+                name,
+                style: theme.bodyLarge?.copyWith(color: theme.textPrimary),
+              ),
+              trailing: panel == view
+                  ? Icon(Icons.check_rounded, color: theme.accentText)
+                  : null,
+              onTap: () {
+                ref.read(terminalSidebarPanelProvider.notifier).setPanel(view);
+                closeSheet();
+              },
+            ),
         ],
       ),
     );

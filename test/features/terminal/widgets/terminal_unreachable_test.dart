@@ -10,6 +10,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/adaptive_dropdown_field.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,7 @@ void main() {
     _Terminal terminal, {
     bool settle = true,
     Widget shown = const TerminalTab(),
+    bool inSheet = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -36,12 +38,14 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: shown),
+          home: inSheet
+              ? ConduitModalSheetSurface(child: shown)
+              : Scaffold(body: shown),
         ),
       ),
     );
     settle ? await tester.pumpAndSettle() : await tester.pump();
-    return ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
+    return ProviderScope.containerOf(tester.element(find.byWidget(shown)));
   }
 
   testWidgets('a folder that could not be read is not called empty', (
@@ -193,6 +197,34 @@ void main() {
     check(find.text(failed).evaluate()).isEmpty();
     check(find.text('Workspace').evaluate()).isNotEmpty();
   });
+
+  testWidgets('the sheet of the app has its views while the list is read, and '
+      'after', (tester) async {
+    final list = Completer<List<TerminalServerInfo>>();
+    final container = await open(
+      tester,
+      _Terminal()..servers = () => list.future,
+      settle: false,
+      shown: const TerminalSidebarControlsSheet(),
+      inSheet: true,
+    );
+    void views() {
+      check(tester.takeException()).isNull();
+      for (final name in ['Terminal', 'Files']) {
+        check(because: name, find.text(name).evaluate()).length.equals(1);
+      }
+    }
+
+    check(find.byType(AdaptiveProgressIndicator).evaluate()).length.equals(1);
+    views();
+    list.complete([_server, _otherServer]);
+    await tester.pumpAndSettle();
+    views();
+
+    await tester.tap(find.text('Terminal'));
+    check(container.read(terminalSidebarPanelProvider))
+        .equals(TerminalSidebarPanel.console);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a folder that did not open is told of while the one shown is '
       'read again', (tester) async {

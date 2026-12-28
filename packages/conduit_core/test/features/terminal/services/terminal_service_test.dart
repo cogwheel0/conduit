@@ -310,6 +310,11 @@ void main() {
     test('has none of a server without terminals for all who ask, and is not '
         'known where it failed', () async {
       for (final (version, status, known) in [
+        // The web client's page.
+        ('0.14.3', null, false),
+        ('0.8.6', null, false),
+        ('0.8.5', null, true),
+        (null, null, true),
         ('0.14.3', HttpStatus.forbidden, false),
         (null, HttpStatus.forbidden, false),
         // Both have the route: it is not the server that says so.
@@ -324,14 +329,21 @@ void main() {
       ]) {
         server
           ..version = version
-          ..machinesStatus = status;
+          ..page = status == null
+          ..machinesStatus = status ?? HttpStatus.ok
+          ..versionReads = 0;
         connect();
         final asked = service.getSystemTerminalServers();
         await expectLater(
           asked,
-          known ? completion(isEmpty) : throwsA(isA<DioException>()),
+          known
+              ? completion(isEmpty)
+              : throwsA(
+                  status == null ? isA<FormatException>() : isA<DioException>(),
+                ),
           reason: '$version $status',
         );
+        expect(server.versionReads, 1, reason: '$version $status');
       }
     });
 
@@ -547,6 +559,10 @@ final class _MachineServer {
   int settingsReads = 0;
   int machinesStatus = HttpStatus.ok;
   String? version = '0.14.3';
+  int versionReads = 0;
+
+  /// Whether the web client's page answers in place of the terminals.
+  bool page = false;
 
   /// What an older server's address answers with; null for no such address.
   List<String>? olderMachines;
@@ -585,6 +601,7 @@ final class _MachineServer {
         final held = _heldConfig;
         _heldConfig = null;
         await held?.answer;
+        versionReads++;
         body = {'version': version};
       case '/api/v1/users/user/settings':
         settingsReads++;
@@ -611,10 +628,11 @@ final class _MachineServer {
             {'id': id, 'name': id},
         ];
     }
+    final html = page && request.uri.path.contains(RegExp('machines|terminals'));
     request.response
-      ..statusCode = status
-      ..headers.contentType = ContentType.json
-      ..write(jsonEncode(body));
+      ..statusCode = html ? HttpStatus.ok : status
+      ..headers.contentType = html ? ContentType.html : ContentType.json
+      ..write(html ? '<!doctype html>' : jsonEncode(body));
     await request.response.close();
     if (request.uri.path.endsWith('/settings') &&
         !settingsAnswered.isCompleted) {
