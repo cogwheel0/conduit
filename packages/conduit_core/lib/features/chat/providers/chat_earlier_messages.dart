@@ -142,7 +142,7 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
       const <ServerConfig>[];
   final (name, address) = server == null
       ? ('', null)
-      : _calledHere(_placeOf(server), others.map(_placeOf));
+      : _calledHere(_placeOf(server), others.map(_placeOf), asked);
   final sendsDocuments = through != null && messages.any(_hasServerDocument);
   return EarlierMessages._(
     chatId: chat.id,
@@ -202,6 +202,7 @@ EarlierMessages? _notToldThroughAccount(
   final (name, address) = _calledHere(
     named(connection),
     _connectionsHere(ref).map(named),
+    asked,
   );
   final sendsDocuments = messages.any(_hasServerDocument);
   final destination = connectionTold(connection);
@@ -294,6 +295,7 @@ EarlierMessages? _notToldTo(
   final (name, address) = _calledHere(
     named(connection),
     connections.map(named),
+    asked,
   );
   return EarlierMessages._(
     chatId: chat.id,
@@ -345,6 +347,7 @@ EarlierMessages? _notToldToHermes(
       ) as HermesConfigController).connections)
         (name: connection.name, url: connection.baseUrl),
     ],
+    asked,
   );
   final sendsDocuments =
       goAlong &&
@@ -419,18 +422,22 @@ typedef _NamedPlace = ({String name, String url});
 _NamedPlace _placeOf(ServerConfig server) =>
     (name: configServerDisplayName(server, null), url: server.url);
 
-/// What the question calls [place], and its address where another one [here]
-/// has the same name. One called by its host has no address beside it. An
-/// address is the host, with its port and path where the host says no more than
-/// the name, or that other one is at the same one.
-(String, String?) _calledHere(_NamedPlace place, Iterable<_NamedPlace> here) {
+/// What the question calls [place], and its address where another one [here],
+/// or the [model] asked there, has the same name. One called by its host has no
+/// address beside it. An address is the host, with its port and path where the
+/// host says no more than the name, or that other one is at the same one.
+(String, String?) _calledHere(
+  _NamedPlace place,
+  Iterable<_NamedPlace> here,
+  Model model,
+) {
   String hostOf(_NamedPlace place) => Uri.tryParse(place.url)?.host ?? '';
   final (:name, :url) = place;
   final host = hostOf(place);
   final namesakes = here.where(
     (other) => other.url != url && other.name == name,
   );
-  if (namesakes.isEmpty) return (name, null);
+  if (namesakes.isEmpty && model.name != name) return (name, null);
   final address =
       name == host || namesakes.any((other) => hostOf(other) == host)
       ? serverAddressInFull(url)

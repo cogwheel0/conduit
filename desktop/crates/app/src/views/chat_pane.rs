@@ -1083,12 +1083,15 @@ impl ChatPane {
     }
 
     /// Whether this new chat shows the switch: where it may be temporary, and
-    /// to turn it off where it is all the same. Hermes keeps every chat.
+    /// to turn it off where it is all the same. Not where its model's server
+    /// keeps every chat and this one is sent as it is, whatever the switch says.
     fn temporary_switch(&self, cx: &App) -> bool {
+        let temporary = self.composer.read(cx).temporary;
+        if self.kept_elsewhere(cx) {
+            return temporary && !self.only_temporary(cx);
+        }
         let next = self.composer_store.read(cx).next_model();
-        self.composer.read(cx).temporary
-            || !next.is_some_and(|m| is_hermes_agent_id(&m.id))
-                && !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+        temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
     }
 
     /// Whether a new chat whose message goes to `model` is a temporary one: the

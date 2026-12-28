@@ -471,44 +471,49 @@ fn a_handoff_stays_temporary_as_the_servers_rule_ends(cx: &mut TestAppContext) {
     }
 }
 
-/// The rule is not Hermes's: a switch moved by hand in a new chat of its agent
-/// is the user's choice under it too, and the setting doesn't move it back.
+/// The core's shared cases for the switch of a new chat.
 #[gpui_kit::test]
-fn a_hermes_chats_switch_stays_the_users_under_the_servers_rule(cx: &mut TestAppContext) {
-    for by_the_setting in [false, true] {
+fn a_new_chats_switch_follows_the_shared_cases(cx: &mut TestAppContext) {
+    let file = "chat_page/bar_actions.json";
+    let mut results = vec![];
+    for case in crate::shared_cases::cases(file) {
+        let fields = case.take(&["inputs", "expected"]);
+        let on = |key: &str| fields["inputs"][key] == true;
+        if !fields["inputs"]["chat"].is_null() || on("hasMessages") {
+            continue;
+        }
+        let id = match (on("hermes"), on("libreChat")) {
+            (true, _) => "hermes:agent:default",
+            (_, true) => "librechat:shore:reed",
+            _ => SERVERS,
+        };
         let (daemon, stores, pane, vcx) = bench(cx);
         models(&daemon, false);
-        daemon.on::<methods::ModelsList>(|_| {
-            Ok(serde_json::json!({
-                "models": [{"id": "hermes:agent:default", "name": "Harbour"}],
-                "selectedId": "hermes:agent:default",
-            }))
+        daemon.on::<methods::ModelsList>(move |_| {
+            Ok(serde_json::json!({"models": [{"id": id, "name": "Heron"}], "selectedId": id}))
         });
-        let only = |only: bool, vcx: &mut VisualTestContext| {
-            stores.session.update(vcx, |s, cx| {
-                s.system_capabilities = Some(conduit_protocol::Capabilities {
-                    temporary_chats_only: only,
-                    ..Default::default()
-                });
-                cx.notify();
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                temporary_chats_off: on("temporaryChatNotAllowed"),
+                temporary_chats_only: on("temporaryChatEnforced"),
+                ..Default::default()
             });
-            vcx.run_until_parked();
-        };
-        only(true, vcx);
-        if by_the_setting {
-            by_default(&pane, vcx);
-        }
-        new_chat(!by_the_setting, &stores, vcx);
-        assert!(shows(&pane, vcx).0, "by the setting: {by_the_setting}");
-
-        toggle(&pane, vcx);
-        assert!(!shows(&pane, vcx).0, "by the setting: {by_the_setting}");
-        only(false, vcx);
-        by_default(&pane, vcx);
-        pane.update(vcx, |p, cx| p.start_untouched_again(cx));
+            cx.notify();
+        });
         vcx.run_until_parked();
-        assert!(!shows(&pane, vcx).0, "by the setting: {by_the_setting}");
+        new_chat(on("temporary"), &stores, vcx);
+        let toggles = fields["expected"]["temporary"] == "toggle";
+        let shown = shows(&pane, vcx).1;
+        results.push((case.name, crate::shared_cases::same(shown, toggles)));
     }
+    crate::shared_cases::verdict(
+        file,
+        results,
+        &[(
+            "the server keeping every chat temporary offers neither",
+            "the Mac shows the switch, on and fixed",
+        )],
+    );
 }
 
 /// The rule holds a handoff's switch by the model it goes to, not by the one

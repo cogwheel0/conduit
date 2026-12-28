@@ -2781,6 +2781,11 @@ Future<bool> _persistCompletedHermesProjection(
       projection.persistenceRevision == revisionSnapshot;
   final database = owner._mutationOwner.openWebUiDatabase;
   final recordedChatId = owner._conversationId;
+  // A temporary chat is stored nowhere, for as long as it is one.
+  if (!projection.requiresDurablePersistence &&
+      isTemporaryChat(recordedChatId)) {
+    return true;
+  }
   if (database == null || recordedChatId == null || recordedChatId.isEmpty) {
     return false;
   }
