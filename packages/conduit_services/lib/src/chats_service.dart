@@ -162,6 +162,8 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         chatRunsCode,
         codeExecutionAvailableProvider,
         runCodeOnServer;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show anyDetailsBlocks, withoutBlocks;
@@ -1164,8 +1166,13 @@ final class ChatsService {
     // An Open WebUI chat, as Run tells it: a temporary one (no storage to
     // tell by) is one when no answer came to it as a Direct or Hermes one.
     final openWebUiChat = _runsCode(conversation, temporary: temporary);
+    // Whose it is says more: the account's too once the account answered in it,
+    // whoever else did.
+    final owner = _temporary.ownerNow(conversation, temporary: temporary);
     final openWebUi =
-        _container.read(apiServiceProvider) != null && !native && openWebUiChat;
+        _container.read(apiServiceProvider) != null &&
+        !native &&
+        owner == ChatOwner.openWebUi;
     try {
       final offered = await chatActionAvailability(
         _container,
