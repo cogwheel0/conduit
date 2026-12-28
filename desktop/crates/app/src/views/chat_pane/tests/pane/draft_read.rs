@@ -1,6 +1,7 @@
 //! The message box while its chat's draft is read, and when it can't be.
 
 use super::*;
+use crate::stores::router::RouterEvent;
 
 /// While its draft is read the composer takes no input: typing
 /// changes nothing and Send is unavailable (a file already added
@@ -230,6 +231,61 @@ fn a_failed_draft_read_never_lets_a_prefill_replace_the_stored_draft(cx: &mut Te
         saves(&daemon).is_empty(),
         "a draft nobody read was written over"
     );
+}
+
+/// A file waits in its own chat while another is open. It goes along as
+/// Save Chat opens the saved chat, and goes when its chat is deleted.
+#[gpui_kit::test]
+fn a_file_stays_with_its_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsSaveTemporary>(conduit_protocol::ChatForked {
+        chat_id: "saved".into(),
+    });
+    daemon.returns::<methods::ChatsDelete>(conduit_protocol::ChatList::default());
+    // What waits is back once the words are.
+    daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+    let files = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| p.composer_store.read(cx).attachments.len())
+    };
+    let open = |vcx: &mut VisualTestContext, id: &str| {
+        stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+        vcx.run_until_parked();
+    };
+    open(vcx, "local:draft");
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, _| {
+            let file = crate::stores::composer::Attachment::uploaded_for_test(1, "tides.txt", "f1");
+            c.attachments.push(file);
+        })
+    });
+    open(vcx, "c2");
+    assert_eq!(files(vcx), 0);
+    open(vcx, "local:draft");
+    assert_eq!(files(vcx), 1);
+
+    pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+    // The daemon tells every window of the new id.
+    stores.router.update(vcx, |_, cx| {
+        cx.emit(RouterEvent::Remapped {
+            from: "local:draft".into(),
+            to: "saved".into(),
+        })
+    });
+    vcx.run_until_parked();
+    let shown = pane.read_with(vcx, |p, _| p.composer_store.clone());
+    assert_eq!(
+        shown.read_with(vcx, |c, _| c.chat_id()).as_deref(),
+        Some("saved")
+    );
+    assert_eq!(files(vcx), 1);
+
+    open(vcx, "c2");
+    stores
+        .chat_list
+        .update(vcx, |c, cx| c.delete("saved", cx).detach());
+    vcx.run_until_parked();
+    open(vcx, "saved");
+    assert_eq!(files(vcx), 0);
 }
 
 fn typed_after_a_failed_read(
