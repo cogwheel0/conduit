@@ -1128,6 +1128,8 @@ void main() {
       expect(adapter.runs, 0);
       expect(composerText(tester), 'compare this');
       expect(container.read(attachedFilesProvider), [same(photo)]);
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(find.text(l10n.fileRefusalModelReadsNoImages), findsOneWidget);
     },
   );
 }

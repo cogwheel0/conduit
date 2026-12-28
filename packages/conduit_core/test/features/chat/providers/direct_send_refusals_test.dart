@@ -106,6 +106,7 @@ ProviderContainer _container(
   List<FileUploadState> files, {
   ApiService? api,
   Model? picked,
+  bool readsPictures = true,
 }) {
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
@@ -117,7 +118,7 @@ ProviderContainer _container(
   );
   final registry = DirectModelRegistry();
   final model = registry.replaceProfileModels(profile, [
-    DirectRemoteModel(id: 'vision', isMultimodal: true),
+    DirectRemoteModel(id: 'vision', isMultimodal: readsPictures),
   ]).single;
   final container = ProviderContainer(
     overrides: [
@@ -234,6 +235,66 @@ void main() {
       ),
     );
   });
+
+  // The composer keeps the words of a refused message until it hears that the
+  // turn is in the chat: a message is in one of the two places, never in both.
+  const picture = 'data:image/png;base64,AAAA';
+  for (final (what, id, reads, reason, inChat) in [
+    (
+      'a picture for a model that reads none',
+      picture,
+      false,
+      FileRefusalReason.modelReadsNoImages,
+      false,
+    ),
+    (
+      'a server\'s picture for a model that reads none',
+      'server-image',
+      false,
+      FileRefusalReason.modelReadsNoImages,
+      false,
+    ),
+    (
+      'a picture its server shows to be too large',
+      'server-image',
+      true,
+      FileRefusalReason.fileTooLarge,
+      true,
+    ),
+  ]) {
+    test('$what is refused ${inChat ? 'in the chat' : 'before it shows'}, '
+        'and the composer is told so', () async {
+      final container = _container(
+        [_uploaded(File('/tides.png'), id, isImage: true)],
+        api: _LargeImageApi(),
+        readsPictures: reads,
+      );
+      final steps = <String>[];
+      await expectLater(
+        durableSend(
+          container,
+          'What is this?',
+          [id],
+          onAssistantPlaceholderCreated: (_) => steps.add('shown'),
+          onTurnStarted: () => steps.add('in the chat'),
+        ),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal.reason,
+            'reason',
+            reason,
+          ),
+        ),
+      );
+      expect(steps, inChat ? ['shown', 'in the chat'] : isEmpty);
+      final messages = container.read(chatMessagesProvider);
+      expect(
+        messages.map((message) => message.role),
+        inChat ? ['user', 'assistant'] : isEmpty,
+      );
+      expect(messages.lastOrNull?.error, inChat ? isNotNull : isNull);
+    });
+  }
 
   // The picker offers every model in every chat: the refusal has to say why,
   // and to leave the chat as it is.
