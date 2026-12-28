@@ -579,12 +579,13 @@ final class NotesService {
         : markdownFromQuillOps(request.baseOps!);
     // The text with what was not edited as it stands in the one of [sources]
     // that the editor was given.
+    String? sourceAmong(Iterable<String> sources) => base == null
+        ? null
+        : sources
+              .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+              .firstOrNull;
     String kept(String markdown, Iterable<String> sources) {
-      final source = base == null
-          ? null
-          : sources
-                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
-                .firstOrNull;
+      final source = sourceAmong(sources);
       return source == null
           ? markdown
           : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
@@ -596,12 +597,11 @@ final class NotesService {
           _given[(request.draftOf, request.pageId ?? kNoteMainPageId)]
               ?.reversed ??
           const <String>[];
+      final text = kept(markdown ?? '', given);
+      final shown = sourceAmong(given);
       final created = await _container
           .read(noteCreatorProvider.notifier)
-          .createNote(
-            title: title,
-            markdownContent: kept(markdown ?? '', given),
-          );
+          .createNote(title: title, markdownContent: text);
       if (created == null) throw _saveFailed(creating: true);
       final from = request.draftOf;
       final db = _container.read(appDatabaseProvider);
@@ -612,7 +612,11 @@ final class NotesService {
           _container,
           db,
           id,
-          request.pageId ?? kNoteMainPageId,
+          (
+            pageId: request.pageId ?? kNoteMainPageId,
+            texts: [text, ?shown],
+            titles: [title, ?request.baseTitle],
+          ),
           access.accountId,
         );
       }

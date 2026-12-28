@@ -306,7 +306,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             required savedMarkdown,
             required changedDuringRecovery,
           }) {
-            _leaveStoredDraft(_note);
+            _leaveStoredDraft(_note, kept: note);
             setState(() {
               _note = note;
               _pageId = kNoteMainPageId;
@@ -726,7 +726,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// What to do with the stored words is offered as after a refused save. They
   /// go with the choice, or are sent once the right is back: the note is read
-  /// again then.
+  /// again then, unless the editor holds words that were never stored.
   void _onDraftStored(bool stored) {
     if (!mounted || stored == _draftStored) return;
     setState(() {
@@ -734,12 +734,31 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       if (stored) {
         _dropDictation();
         _persistence.refuseWrite();
-      } else {
+      } else if (!_persistence.dirty) {
         _persistence.writeRefused = false;
-        _persistence.dirty = false;
       }
     });
-    if (!stored) unawaited(_loadNote());
+    if (!stored) {
+      unawaited(_persistence.dirty ? _goOnWithUnstored() : _loadNote());
+    }
+  }
+
+  /// Nothing stored is unsent any more, but the editor holds words that never
+  /// were: they are saved if the note may be edited again, else still offered.
+  Future<void> _goOnWithUnstored() async {
+    if (!_isOpenSessionCurrent) {
+      setState(() => _sessionChanged = true);
+      return;
+    }
+    final note = await _readStoredNote();
+    if (!mounted || note == null || _draftStored || !_persistence.dirty) return;
+    setState(() {
+      _takeStoredNote(note);
+      _persistence.writeRefused =
+          noteWriteAccess(note, accountId: _openUserId) !=
+          NoteWriteAccess.allowed;
+    });
+    if (!_persistence.writeRefused) await _saveNote();
   }
 
   Future<void> _loadNote() async {
@@ -3023,20 +3042,30 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     userId: _openUserId,
   );
 
-  Future<void> _saveDraftAsOwnNoteOnce() => _recovery.recover(
-    _recoverySession,
-    pageId: _persistence.pageMissing ? _pageId : null,
-  );
+  /// The note itself is still there, with its other pages and what was recorded
+  /// on them.
+  Future<void> _saveDraftAsOwnNoteOnce() =>
+      _recovery.recover(_recoverySession, pageId: _pageId);
 
-  /// The words stored in [from] are in a note of their own now, where the
-  /// editor goes on.
-  void _leaveStoredDraft(Note? from) {
+  /// The words stored in [from] are in [kept] now, a note of one's own, where
+  /// the editor goes on.
+  void _leaveStoredDraft(Note? from, {required Note kept}) {
     if (!_draftStored) return;
     _draftStoredSub?.close();
     _draftStored = false;
     final db = _openDb;
     if (db == null || from == null) return;
-    unawaited(dropKeptNoteDraft(_container, db, from.id, _pageId, _openUserId));
+    final (:text, :title) = _persistence.known;
+    unawaited(
+      dropKeptNoteDraft(_container, db, from.id, (
+        pageId: _pageId,
+        texts: [kept.markdownContent, ?text],
+        titles: [kept.title, ?title],
+      ), _openUserId).catchError(
+        (Object error, StackTrace stackTrace) =>
+            _logFailure('note-draft-drop-failed', error, stackTrace),
+      ),
+    );
   }
 
   Future<void> _discardStoredDraft() async {
@@ -3057,7 +3086,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
     if (!mounted) return;
     setState(() => _savingAsOwnNote = false);
-    if (!gone) _showError(AppLocalizations.of(context)!.errorMessage);
+    if (!gone) return _showError(AppLocalizations.of(context)!.errorMessage);
+    if (!_persistence.dirty) return;
+    // What was typed since goes along with them.
+    _persistence.discard(_recovery.forgetPendingRetry);
+    if (!_draftStored) {
+      _persistence.writeRefused = false;
+      await _loadNote();
+    }
   }
 
   void _discardDraft() {

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
@@ -9,10 +11,12 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -25,8 +29,10 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fleather/fleather.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +74,17 @@ class _Notes extends ApiService {
   String owner = 'ada';
   bool write = true;
   bool reached = true;
+
+  /// No recording is ever taken: it waits.
+  @override
+  Future<String> uploadFile(
+    String filePath,
+    String fileName, {
+    String? contentType,
+    Map<String, dynamic>? metadata,
+    CancelToken? cancelToken,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => throw DioException(requestOptions: RequestOptions(path: '/'));
 
   /// The note's pages, where it has several.
   List<Map<String, dynamic>>? pages;
@@ -201,8 +218,12 @@ void main() {
     const own = ValueKey<String>('note-save-as-own');
     const discard = ValueKey<String>('note-discard-draft');
 
-    /// The editor with them, stored but never sent.
-    Future<AppLocalizations> write(WidgetTester tester) async {
+    /// The editor with them, stored but never sent, and with [typedOn] typed
+    /// as the right goes, too late to be stored.
+    Future<AppLocalizations> write(
+      WidgetTester tester, {
+      String typedOn = '',
+    }) async {
       api.owner = 'rae';
       final l10n = await open(tester);
       tester
@@ -213,6 +234,13 @@ void main() {
       await settle(tester);
       expect((await db.notesDao.getNote(_tides))!.dirtyData, isTrue);
       expect(find.byKey(own), findsNothing);
+      if (typedOn.isNotEmpty) {
+        tester
+            .widget<FleatherEditor>(find.byType(FleatherEditor))
+            .controller
+            .replaceText(0, 0, typedOn);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       api.write = false;
       await db.notesDao.storeNoteAccessProjection(_tides, writeAccess: false);
       await settle(tester);
@@ -283,20 +311,137 @@ void main() {
       });
     }
 
-    testWidgets(
-      'go into a note of the user\'s own, and out of the shared one',
-      (tester) async {
-        await write(tester);
+    for (final typedOn in ['', 'Wind. ']) {
+      testWidgets('go into a note of the user\'s own, and out of the shared one'
+          '${typedOn.isEmpty ? '' : ', with what was typed right before'}', (
+        tester,
+      ) async {
+        await write(tester, typedOn: typedOn);
         await tester.tap(find.byKey(own));
         await settle(tester);
         expect(find.byKey(own), findsNothing);
-        expect(shown(tester), 'Low at noon. High at six');
+        expect(shown(tester), '${typedOn}Low at noon. High at six');
         final rows = await db.select(db.notes).get();
         expect(rows.where((row) => row.id == _tides), isEmpty);
         expect(rows.single.id, startsWith('local:'));
         await close(tester);
-      },
-    );
+      });
+    }
+
+    testWidgets('and what was typed right before it went, which nothing had '
+        'stored, are the note\'s again once the right is back', (tester) async {
+      final l10n = await write(tester, typedOn: 'Wind. ');
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+      expect(shown(tester), 'Wind. Low at noon. High at six');
+
+      api.write = true;
+      await db.notesDao.mergeServerNote(
+        serverRaw: await api.getNoteById(_tides),
+        readerId: 'ada',
+      );
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(shown(tester), 'Wind. Low at noon. High at six');
+      expect(find.byKey(own), findsNothing);
+      final row = (await db.notesDao.getNote(_tides))!;
+      expect(
+        Note.fromJson(noteRowToServer(row)).markdownContent.trim(),
+        'Wind. Low at noon. High at six',
+      );
+      await close(tester);
+    });
+
+    testWidgets('are given up with what was typed right before it went', (
+      tester,
+    ) async {
+      await write(tester, typedOn: 'Wind. ');
+      await tester.tap(find.byKey(discard));
+      await settle(tester);
+      await settle(tester);
+      expect(shown(tester), 'High at six');
+      expect(find.byKey(discard), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('go into a note of the user\'s own, but not what another '
+        'editor has stored since', (tester) async {
+      await write(tester);
+      final row = (await db.notesDao.getNote(_tides))!;
+      await (db.update(db.notes)..where((t) => t.id.equals(_tides))).write(
+        NotesCompanion(
+          data: Value(row.data.replaceAll('Low at noon.', 'Low at one.')),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(own));
+      await settle(tester);
+      expect(shown(tester), 'Low at noon. High at six');
+      final left = await db.notesDao.getNote(_tides);
+      expect(left?.dirtyData, isTrue);
+      expect(left?.data, contains('Low at one.'));
+      await close(tester);
+    });
+
+    testWidgets('leave what was recorded on another page with the shared note', (
+      tester,
+    ) async {
+      Map<String, dynamic> page(String id, String text) => {
+        'id': id,
+        'title': id,
+        'content': {'md': text, 'html': '', 'json': null},
+        'revision': 1,
+      };
+      api.pages = [page('main', 'High at six'), page('p2', 'Buoys')];
+      await write(tester);
+      final folder = Directory.systemTemp.createTempSync('note-editor');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final recordings = NoteAudioUploadStore(
+        applicationSupportDirectory: () async => folder,
+        temporaryDirectory: () async => folder,
+      );
+      // The page makes its own store, in the app's folders.
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            ..setMockMethodCallHandler(paths, (_) async => folder.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+      await tester.runAsync(() async {
+        for (final page in ['main', 'p2']) {
+          final file = await File('${folder.path}/$page.m4a').writeAsBytes([1]);
+          await recordings.stage(
+            source: file,
+            serverId: 'harbour',
+            accountId: noteAudioAccountId('ada')!,
+            noteId: _tides,
+            fileName: '$page.m4a',
+            pageId: page,
+          );
+        }
+      });
+      Future<void> storeIsRead() async {
+        // Each file access ends outside of the test's own time.
+        for (var i = 0; i < 300; i++) {
+          await tester.runAsync(pumpEventQueue);
+          await tester.pump();
+        }
+      }
+
+      await tester.tap(find.byKey(own));
+      await storeIsRead();
+      expect(find.byKey(own), findsNothing);
+      // Read from the files: the store waits for work of the test's own time.
+      final stored = [
+        for (final file in folder.listSync(recursive: true).whereType<File>())
+          if (file.path.endsWith('manifest.json'))
+            jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
+      ];
+      expect(
+        {for (final item in stored) item['fileName']: item['noteId'] == _tides},
+        {'main.m4a': false, 'p2.m4a': true},
+      );
+      await close(tester);
+    });
 
     testWidgets('are given up only once the server can be asked', (
       tester,

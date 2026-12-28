@@ -104,6 +104,9 @@ final class _Api extends ApiService {
   }
 }
 
+String noteDataMarkdown(NoteRow row) =>
+    notePageMarkdown(decodeNoteData(row.data), kNoteMainPageId);
+
 void main() {
   late AppDatabase db;
   late _Api api;
@@ -216,6 +219,28 @@ void main() {
     check((await db.notesDao.getNote('rope-list'))!.dirtyData).isFalse();
   });
 
+  test('kept as a note of one\'s own, what another window has stored since '
+      'stays', () async {
+    NoteSave own({List<Map<String, dynamic>>? baseOps, String? baseTitle}) =>
+        NoteSave(
+          title: 'Rope list',
+          markdown: 'Four ropes',
+          baseOps: baseOps,
+          baseTitle: baseTitle,
+          draftOf: 'rope-list',
+        );
+    // This window shows an older text, or what is stored with more typed on.
+    for (final (shown, stays) in [('Two ropes', true), ('Three ropes', false)]) {
+      if (shown == 'Three ropes') await notes.get('rope-list');
+      await notes.save(own(baseOps: quillOpsFromMarkdown(shown)));
+      final row = await db.notesDao.getNote('rope-list');
+      check(because: shown, row?.dirtyData ?? false).equals(stays);
+      if (stays) {
+        check(noteDataMarkdown(row!)).equals('Three ropes');
+      }
+    }
+  });
+
   test('of a note with several pages, they are let go of once the only page '
       'that holds some is kept', () async {
     Map<String, dynamic> page(String id, String md) => {
@@ -235,9 +260,10 @@ void main() {
       (null, true, false),
     ]) {
       await db.notesDao.purgeReconciledNote('rope-list');
+      final pages = [page('main', 'Two ropes'), page('p2', 'Three hooks')];
       final data = {
-        'content': {'md': ''},
-        'pages': [page('main', 'Two ropes'), page('p2', 'Three hooks')],
+        'content': {'md': noteCombinedMarkdown(pages)},
+        'pages': pages,
         kNoteDirtyPagesKey: ?dirty,
       };
       await db
@@ -263,6 +289,23 @@ void main() {
         because: '$dirty, seen: $seen',
         (row?.dirtyData ?? false) || (row?.dirtyTitle ?? false),
       ).equals(stays);
+      if (dirty case ['main', 'p2']) {
+        // The page that was kept is no more sent there, and is read anew.
+        final left = decodeNoteData(row!.data);
+        check(noteDirtyPageIds(left)).deepEquals(['main']);
+        final there = {
+          ..._there(write: true),
+          'data': {
+            'content': {'md': ''},
+            'pages': [page('main', 'One rope'), page('p2', 'One hook')],
+          },
+        };
+        await db.notesDao.mergeServerNote(serverRaw: there, readerId: 'ren');
+        final merged = await db.notesDao.getNote('rope-list');
+        final now = decodeNoteData(merged!.data);
+        check(notePageMarkdown(now, 'p2')).equals('One hook');
+        check(notePageMarkdown(now, 'main')).equals('Two ropes');
+      }
     }
   });
 

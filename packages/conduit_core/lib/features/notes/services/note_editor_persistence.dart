@@ -113,6 +113,10 @@ final class NoteEditorPersistence {
   /// The stored Markdown the editor was given last for the page it shows, or
   /// saved itself since. Never what a write or an attachment merely found.
   String? _shownText;
+
+  /// The text and the title the editor knows to be stored.
+  ({String? text, String? title}) get known =>
+      (text: _shownText, title: _savedTitle);
   int _refresh = 0;
 
   /// Moves on each save started and each change that ends every save under
