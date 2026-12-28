@@ -95,6 +95,26 @@ internal class PushNotifier(context: Context) {
             .forEach { (tag, id) -> manager.cancel(tag, id) }
     }
 
+    /**
+     * Removes the waiting notifications of the chat [group] of [scope], told
+     * by their tags: a push's (`<scope>|<group>:waiting:…`) and the app's own
+     * (`<scope>|waiting:local:…`, `appNotificationForWaitingPrompt`).
+     */
+    fun cancelWaiting(scope: String, group: String) {
+        val manager = manager()
+        try {
+            manager.activeNotifications
+                .filter {
+                    it.notification.group == "$scope|$group" &&
+                        (it.tag?.startsWith("$scope|$group:waiting:") == true ||
+                            it.tag?.startsWith("$scope|waiting:local:") == true)
+                }
+                .forEach { manager.cancel(it.tag, it.id) }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not list active notifications", error)
+        }
+    }
+
     /** The group of each notification shown now, by the system's own key for it. */
     fun delivered(): Map<String, String> = manager().activeNotifications.mapNotNull {
         it.notification.group?.let { group -> it.key to group }

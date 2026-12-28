@@ -85,6 +85,7 @@ final class NotificationService: UNNotificationServiceExtension {
       // From here the push alerts with its content also if time runs out
       // while it waits for the lock.
       bestAttempt.set(shown, from: delivery, withdrawn: withdrawn)
+      Self.removeEndedWaiting(delivery)
       publish(delivery, shown)
     case .duplicate(let delivery):
       if signedOut(delivery) { return }
@@ -127,6 +128,25 @@ final class NotificationService: UNNotificationServiceExtension {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [localId])
       }
     }
+  }
+
+  /// Removes what says that `delivery`'s chat waits, once it no longer does.
+  /// Asked for before the push is handed over, as iOS may end the extension
+  /// after that; a list that takes long is not waited for.
+  private static func removeEndedWaiting(_ delivery: PushDelivery) {
+    // Nothing is listed for a push that ends no wait.
+    guard delivery.payload.endsWaiting else { return }
+    let center = UNUserNotificationCenter.current()
+    let removed = DispatchSemaphore(value: 0)
+    center.getDeliveredNotifications { notifications in
+      let shown = notifications.map(\.request).map {
+        (id: $0.identifier, thread: $0.content.threadIdentifier, userInfo: $0.content.userInfo)
+      }
+      let ended = delivery.payload.endedWaiting(among: shown, scope: delivery.scope)
+      if !ended.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ended) }
+      removed.signal()
+    }
+    _ = removed.wait(timeout: .now() + 2)
   }
 
   /// Hands `content` to the system once; later calls are ignored.

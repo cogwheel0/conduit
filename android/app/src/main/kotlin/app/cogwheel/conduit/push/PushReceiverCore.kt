@@ -20,6 +20,9 @@ interface PushDelivery {
     /** Main thread. Takes back the app's reminder scheduled under [localNotificationId]. */
     fun cancelLocal(localNotificationId: String)
 
+    /** Main thread. Removes what says that the chat [group] of [scope] waits for the user. */
+    fun cancelWaiting(scope: String, group: String)
+
     fun testReceived(sid: String, nonce: String)
 
     fun dropped(reason: String)
@@ -89,6 +92,7 @@ class PushReceiverCore(
                 delivery.dropped("already shown")
                 return@runOnMain
             }
+            if (payload.endsWaiting) payload.group?.let { delivery.cancelWaiting(scope, it) }
             if (claim is PushClaim.TakesOverPending) {
                 // In place of the app's reminder: posted as the reminder would
                 // be, since Dart may show nothing in the foreground. The

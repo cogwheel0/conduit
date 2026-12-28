@@ -248,7 +248,9 @@ the same body to it. The connector instance is the `sid`.
    `waiting` or `cron_failed` push shows a fixed line written on the device
    instead of `b`. A `waiting` push whose `ts` is more than 15 minutes old is
    shown quietly (no sound or banner), because the prompt has most likely
-   expired.
+   expired. A `reply` or `reply_failed` push from Hermes takes away the
+   `waiting` notifications still shown for its session, which has nothing
+   open once its turn ended.
    A `calendar` push shows its title and a line the device writes with the
    start time from `ids.start`, as a system notification in the foreground
    too, never left to the app's in-app banner: it may be the start's only

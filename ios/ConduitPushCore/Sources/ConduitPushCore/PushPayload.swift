@@ -91,6 +91,34 @@ public struct PushPayload: Equatable {
     return timestamp
   }
 
+  /// Whether nothing in this push's chat waits for the user any more: a Hermes
+  /// session's reply finished or failed. An Open WebUI chat can have one answer
+  /// done while another still waits.
+  public var endsWaiting: Bool {
+    source == "hermes" && (kind == .reply || kind == .replyFailed)
+  }
+
+  /// Those of `shown` that say this push's chat waits, pushed or the app's own,
+  /// when it no longer does.
+  public func endedWaiting(
+    among shown: [(id: String, thread: String, userInfo: [AnyHashable: Any])], scope: String
+  ) -> [String] {
+    guard endsWaiting, let group else { return [] }
+    return shown.filter { $0.thread == "\(scope)|\(group)" && Self.waits($0.userInfo) }.map(\.id)
+  }
+
+  /// Whether a notification with `userInfo` says that a chat waits.
+  private static func waits(_ userInfo: [AnyHashable: Any]) -> Bool {
+    if let tap = userInfo[PushUserInfoKey.tap] as? [String: Any], let json = tap["payload"] as? String {
+      return (try? parse(Data(json.utf8)))?.kind == .waiting
+    }
+    // As flutter_local_notifications keeps what the app gave it.
+    guard let json = userInfo["payload"] as? String,
+      let own = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    else { return false }
+    return own["kind"] as? String == "chat_waiting"
+  }
+
   /// The app-wide dedup key shared with socket-driven notifications.
   public func appDedupKey(scope: String) -> String {
     "\(scope)|\(dedupKey)"

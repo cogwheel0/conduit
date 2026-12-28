@@ -128,6 +128,8 @@ internal class AndroidPushDelivery(private val context: Context) : PushDelivery 
         localNotificationId.toIntOrNull()?.let { ConduitScheduledNotifications.cancel(context, it) }
     }
 
+    override fun cancelWaiting(scope: String, group: String) = PushNotifier(context).cancelWaiting(scope, group)
+
     override fun testReceived(sid: String, nonce: String) {
         PushRuntime.mainHandler.post { PushRuntime.bridge?.notifyTestReceived(sid, nonce) }
     }

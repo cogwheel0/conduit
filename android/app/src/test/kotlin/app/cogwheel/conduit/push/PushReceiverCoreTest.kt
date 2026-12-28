@@ -23,6 +23,7 @@ class PushReceiverCoreTest {
         val tests = mutableListOf<Pair<String, String>>()
         val drops = mutableListOf<String>()
         val cancelledLocal = mutableListOf<String>()
+        val cancelledWaiting = mutableListOf<String>()
 
         override fun runOnMain(block: () -> Unit) {
             beforeMain()
@@ -42,6 +43,9 @@ class PushReceiverCoreTest {
         }
         override fun cancelLocal(localNotificationId: String) {
             cancelledLocal += localNotificationId
+        }
+        override fun cancelWaiting(scope: String, group: String) {
+            cancelledWaiting += "$scope|$group"
         }
         override fun testReceived(sid: String, nonce: String) {
             tests += sid to nonce
@@ -91,6 +95,25 @@ class PushReceiverCoreTest {
         assertEquals(listOf("owui:acct-1|chat:4f1c2a7e:b9d0e3f1"), delivery.posted.map { it.tag })
         // The app's own notification for the same reply now loses the claim.
         assertEquals(false, ledger.claim("owui:acct-1|chat:4f1c2a7e:b9d0e3f1", "9"))
+    }
+
+    @Test
+    fun aHermesReplyEndsItsSessionsWait() {
+        for (foreground in listOf(false, true)) {
+            delivery.foreground = foreground
+            for (kind in listOf("waiting", "reply", "reply_failed", "cron")) {
+                val json = """{"v":1,"k":"$kind","src":"hermes","dk":"$kind:$foreground","g":"hermes:s1"}"""
+                val (sid, body) = custom("hermes_reply", json)
+                core.handle(sid, body)
+            }
+            val scope = subscriptions.values.single().scope
+            assertEquals(List(2) { "$scope|hermes:s1" }, delivery.cancelledWaiting)
+            delivery.cancelledWaiting.clear()
+        }
+        // One answer of an Open WebUI chat can wait while another is done.
+        val (sid, body) = body("owui_reply")
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledWaiting.isEmpty())
     }
 
     @Test
