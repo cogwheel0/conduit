@@ -33,6 +33,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
+use crate::views::chat::error_words::{refusal_text, with_server_words};
 use crate::views::dates;
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
@@ -88,7 +89,7 @@ pub fn short_hash(hash: &str) -> &str {
 /// What a restore the daemon refused comes to, in words: that it may have
 /// been made, when Hermes did not answer (`reason: outcomeUnknown`), and
 /// whether the chat was read again since (`refreshed`); else that it could
-/// not be made, with the refusal's own text.
+/// not be made, with what Hermes said.
 pub fn restore_failed_words(error: &conduit_protocol::RpcError, l: &L10n) -> String {
     if error.args.get("reason").map(String::as_str) == Some("outcomeUnknown") {
         return if error.args.get("refreshed").map(String::as_str) == Some("true") {
@@ -97,7 +98,7 @@ pub fn restore_failed_words(error: &conduit_protocol::RpcError, l: &L10n) -> Str
             l.desktop_hermes_checkpoint_restore_unknown_not_refreshed()
         };
     }
-    l.desktop_hermes_checkpoint_restore_failed(error.debug_message.as_deref().unwrap_or_default())
+    refusal_text(l.desktop_hermes_checkpoint_restore_failed(), error, l)
 }
 
 /// The diff as the sheet shows it, its first [`DIFF_LINES`] lines, and how
@@ -119,8 +120,9 @@ pub fn shown_diff(diff: &str) -> (String, usize) {
 /// failed.
 pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) -> (String, bool) {
     if !result.success {
-        let why = result.error.clone().unwrap_or_default();
-        return (l.desktop_hermes_checkpoint_restore_failed(&why), true);
+        let failed = l.desktop_hermes_checkpoint_restore_failed();
+        let said = with_server_words(failed, Some("Hermes"), result.error.as_deref(), l);
+        return (said, true);
     }
     // Restored on the gateway; the chat could not be read again.
     let mut lines = vec![if result.refreshed {
@@ -676,7 +678,7 @@ mod tests {
         assert!(failed);
         assert_eq!(
             text,
-            "Couldn't restore the checkpoint: checkpoint not found"
+            "Couldn't restore the checkpoint.\nHermes says: \"checkpoint not found\""
         );
         // Restored, but the chat was not read again: it says so, and is no
         // failure of the restore.
@@ -702,7 +704,7 @@ mod tests {
 
     /// A restore Hermes did not answer may have been made: it says so, and
     /// whether the chat was read again since. One it refused says it could
-    /// not, with the refusal's text alone.
+    /// not, with what Hermes said and never a text for developers.
     #[test]
     fn a_failed_restore_says_whether_it_may_have_been_made() {
         let l = L10n::new("en");
@@ -723,10 +725,18 @@ mod tests {
             l.desktop_hermes_checkpoint_restore_unknown_not_refreshed()
         );
         let mut refused = conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::Internal);
-        refused.debug_message = Some("checkpoint not found".into());
+        refused.debug_message = Some("that chat is answering or changing".into());
         assert_eq!(
             restore_failed_words(&refused, &l),
-            l.desktop_hermes_checkpoint_restore_failed("checkpoint not found")
+            l.desktop_hermes_checkpoint_restore_failed()
+        );
+        refused.args.insert("name".into(), "Hermes".into());
+        refused
+            .args
+            .insert("detail".into(), "checkpoint not found".into());
+        assert_eq!(
+            restore_failed_words(&refused, &l),
+            "Couldn't restore the checkpoint.\nHermes says: \"checkpoint not found\""
         );
     }
 

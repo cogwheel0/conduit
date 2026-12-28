@@ -2105,7 +2105,7 @@
   "desktopHermesCheckpointRestored": "Kontrolní bod {hash} byl obnoven.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{Z tohoto chatu byla odebrána 1 zpráva.} few{Z tohoto chatu byly odebrány {count} zprávy.} many{Z tohoto chatu bylo odebráno {count} zprávy.} other{Z tohoto chatu bylo odebráno {count} zpráv.}}",
   "desktopHermesCheckpointKeptEdits": "Vaše vlastní úpravy souborů {files} zůstaly zachovány.",
-  "desktopHermesCheckpointRestoreFailed": "Kontrolní bod se nepodařilo obnovit: {error}",
+  "desktopHermesCheckpointRestoreFailed": "Kontrolní bod se nepodařilo obnovit.",
   "desktopHermesCheckpointRestoredNotRefreshed": "Kontrolní bod {hash} byl obnoven, ale tento chat se nepodařilo obnovit. Otevřete ho znovu a uvidíte obnovenou konverzaci.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes neodpověděl, takže kontrolní bod mohl být obnoven. Chat teď ukazuje, co má brána.",
   "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes neodpověděl, takže kontrolní bod mohl být obnoven, a tento chat se nepodařilo obnovit. Otevřete ho znovu a uvidíte, co má brána.",

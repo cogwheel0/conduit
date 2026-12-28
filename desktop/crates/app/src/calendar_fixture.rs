@@ -136,6 +136,7 @@ fn tasks() -> AutomationList {
     AutomationList {
         available: true,
         failure: None,
+        said: None,
         stale: false,
         query: String::new(),
         status: "all".into(),

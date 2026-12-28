@@ -5930,6 +5930,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hasMore: true,
   ),
   'automationToggle': const AutomationToggle(id: 'task-digest', active: false),
+  'serverSaidDto': const ServerSaidDto(
+    name: 'Garden Server',
+    words: 'Schedule too frequent.',
+  ),
+  'automationRunRefused': const AutomationRunProgress(
+    id: 'task-digest',
+    failure: 'failed',
+    said: ServerSaidDto(name: 'Garden Server', words: 'Try again tomorrow.'),
+  ),
   'automationRunProgress': const AutomationRunProgress(
     id: 'task-digest',
     phase: 'finished',

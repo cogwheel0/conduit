@@ -2105,7 +2105,7 @@
   "desktopHermesCheckpointRestored": "チェックポイント {hash} を復元しました。",
   "desktopHermesCheckpointRewound": "{count, plural, other{このチャットから {count} 件のメッセージを取り除きました。}}",
   "desktopHermesCheckpointKeptEdits": "{files} への自分の編集はそのまま残しました。",
-  "desktopHermesCheckpointRestoreFailed": "チェックポイントを復元できませんでした: {error}",
+  "desktopHermesCheckpointRestoreFailed": "チェックポイントを復元できませんでした。",
   "desktopHermesCheckpointRestoredNotRefreshed": "チェックポイント {hash} を復元しましたが、このチャットを更新できませんでした。もう一度開くと、復元された会話が表示されます。",
   "desktopHermesCheckpointRestoreUnknown": "Hermes から応答がなかったため、チェックポイントが復元された可能性があります。チャットにはゲートウェイ上の内容が表示されています。",
   "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes から応答がなかったため、チェックポイントが復元された可能性があり、このチャットを更新できませんでした。もう一度開くと、ゲートウェイ上の内容が表示されます。",

@@ -1,0 +1,9 @@
+{
+  "id": "task-digest",
+  "phase": "idle",
+  "failure": "failed",
+  "said": {
+    "name": "Garden Server",
+    "words": "Try again tomorrow."
+  }
+}

@@ -2105,7 +2105,7 @@
   "desktopHermesCheckpointRestored": "Punto de control {hash} restaurado.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{Se quitó 1 mensaje de este chat.} other{Se quitaron {count} mensajes de este chat.}}",
   "desktopHermesCheckpointKeptEdits": "Se conservaron tus propias ediciones de {files}.",
-  "desktopHermesCheckpointRestoreFailed": "No se pudo restaurar el punto de control: {error}",
+  "desktopHermesCheckpointRestoreFailed": "No se pudo restaurar el punto de control.",
   "desktopHermesCheckpointRestoredNotRefreshed": "Punto de control {hash} restaurado, pero este chat no se pudo actualizar. Vuelve a abrirlo para ver la conversación restaurada.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes no respondió, así que puede que el punto de control se haya restaurado. El chat muestra ahora lo que tiene la pasarela.",
   "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes no respondió, así que puede que el punto de control se haya restaurado, y este chat no se pudo actualizar. Vuelve a abrirlo para ver lo que tiene la pasarela.",

@@ -30,6 +30,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
@@ -377,10 +378,11 @@ impl ValvesSheet {
                             }
                             Err(e) => {
                                 log::warn!("workspace.saveValves: {e}");
-                                s.failure = Some(match e.args.get("detail") {
-                                    Some(detail) => detail.clone(),
-                                    None => l10n.desktop_workspace_tool_valves_save_failed(),
-                                });
+                                s.failure = Some(refusal_text(
+                                    l10n.desktop_workspace_tool_valves_save_failed(),
+                                    &e,
+                                    &l10n,
+                                ));
                             }
                         }
                         cx.notify();
@@ -437,13 +439,11 @@ impl ValvesSheet {
                             let refused = tailscale_always_refusal(&e, &l10n);
                             s.failure =
                                 refused.or(Some(match e.args.get("reason").map(String::as_str) {
-                                    Some("invalid") => match e.args.get("detail") {
-                                        Some(detail) => format!(
-                                            "{} {detail}",
-                                            l10n.personal_tool_settings_invalid()
-                                        ),
-                                        None => l10n.personal_tool_settings_invalid(),
-                                    },
+                                    Some("invalid") => refusal_text(
+                                        l10n.personal_tool_settings_invalid(),
+                                        &e,
+                                        &l10n,
+                                    ),
                                     Some("ownerChanged") => {
                                         l10n.personal_tool_settings_owner_changed()
                                     }

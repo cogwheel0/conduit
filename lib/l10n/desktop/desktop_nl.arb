@@ -2105,7 +2105,7 @@
   "desktopHermesCheckpointRestored": "Controlepunt {hash} hersteld.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 bericht uit deze chat gehaald.} other{{count} berichten uit deze chat gehaald.}}",
   "desktopHermesCheckpointKeptEdits": "Je eigen bewerkingen van {files} zijn behouden.",
-  "desktopHermesCheckpointRestoreFailed": "Kan het controlepunt niet herstellen: {error}",
+  "desktopHermesCheckpointRestoreFailed": "Kan het controlepunt niet herstellen.",
   "desktopHermesCheckpointRestoredNotRefreshed": "Controlepunt {hash} hersteld, maar deze chat kon niet worden vernieuwd. Open hem opnieuw om het herstelde gesprek te zien.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes antwoordde niet, dus het controlepunt is misschien hersteld. De chat toont nu wat de gateway heeft.",
   "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes antwoordde niet, dus het controlepunt is misschien hersteld, en deze chat kon niet worden vernieuwd. Open hem opnieuw om te zien wat de gateway heeft.",

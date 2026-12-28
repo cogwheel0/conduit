@@ -7148,15 +7148,9 @@
       }
     }
   },
-  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint: {error}",
+  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint.",
   "@desktopHermesCheckpointRestoreFailed": {
-    "description": "Notice when a Hermes checkpoint restore failed. {error} is the gateway's own explanation, in English.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "checkpoint not found"
-      }
-    }
+    "description": "Notice when a Hermes checkpoint restore failed. What the gateway said about it can follow on a line of its own."
   },
   "desktopHermesCheckpointRestoredNotRefreshed": "Restored checkpoint {hash}, but this chat couldn't be refreshed. Open it again to see the restored conversation.",
   "@desktopHermesCheckpointRestoredNotRefreshed": {
