@@ -220,3 +220,19 @@ extension _Echo on ChatVoiceModeController {
     );
   }
 }
+
+extension _Over on ChatVoiceModeSnapshot {
+  /// Nothing of the call is left on screen.
+  ChatVoiceModeSnapshot get over => copyWith(
+    phase: ChatVoiceModePhase.ended,
+    transcript: '',
+    assistantPreview: '',
+    clearSpokenResponse: true,
+    intensity: 0,
+    elapsed: Duration.zero,
+    clearStartedAt: true,
+    clearActiveCallId: true,
+    isMuted: false,
+    isSpeakerphoneEnabled: false,
+  );
+}

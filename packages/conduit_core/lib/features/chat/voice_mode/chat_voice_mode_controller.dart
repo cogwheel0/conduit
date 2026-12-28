@@ -1103,6 +1103,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> stop() {
     _hangUp();
+    // What a start waits for can fail to answer, and the clean-up waits its
+    // turn behind it: the panel closes now.
+    if (state.phase case ChatVoiceModePhase.starting ||
+        ChatVoiceModePhase.error) {
+      state = state.over;
+    }
     return _enqueue(() => _stopInternal(endCallKit: true));
   }
 
@@ -2255,31 +2261,27 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _stopInternal({required bool endCallKit}) async {
-    if (!state.isActive && state.phase != ChatVoiceModePhase.error) {
+    if (state.phase != ChatVoiceModePhase.error &&
+        !state.isActive &&
+        _account == null) {
       return;
     }
 
-    ++_token;
-    final stopToken = _token;
-    state = state.copyWith(phase: ChatVoiceModePhase.ending);
-    await _disposeResources(
-      endCallKit: endCallKit && !_stoppingFromCallKit,
-      ownershipToken: stopToken,
-    );
-    if (!_isCurrent(stopToken)) return;
-    _stoppingFromCallKit = false;
-    state = state.copyWith(
-      phase: ChatVoiceModePhase.ended,
-      transcript: '',
-      assistantPreview: '',
-      clearSpokenResponse: true,
-      intensity: 0,
-      elapsed: Duration.zero,
-      clearStartedAt: true,
-      clearActiveCallId: true,
-      isMuted: false,
-      isSpeakerphoneEnabled: false,
-    );
+    final stopToken = ++_token;
+    if (state.phase != ChatVoiceModePhase.ended) {
+      state = state.copyWith(phase: ChatVoiceModePhase.ending);
+    }
+    try {
+      await _disposeResources(
+        endCallKit: endCallKit && !_stoppingFromCallKit,
+        ownershipToken: stopToken,
+      );
+    } finally {
+      if (_isCurrent(stopToken)) {
+        _stoppingFromCallKit = false;
+        state = state.over;
+      }
+    }
   }
 
   Future<void> _disposeResources({

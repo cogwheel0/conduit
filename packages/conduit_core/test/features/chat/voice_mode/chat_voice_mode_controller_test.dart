@@ -610,6 +610,48 @@ void main() {
         .equals(conversation.id);
   });
 
+  for (final givenUp in [false, true]) {
+    test('End Call closes the panel at once while the start waits for an '
+        'answer that never comes${givenUp ? ', also once it was given up' : ''}, '
+        'and the next call starts once it is there', () {
+      fakeAsync((clock) {
+        final question = Completer<bool>();
+        final input = _FakeVoiceInputService()..permissionGate = question;
+        final container = _callContainer(input);
+        final controller = container.read(
+          chatVoiceModeControllerProvider.notifier,
+        );
+        ChatVoiceModePhase phase() =>
+            container.read(chatVoiceModeControllerProvider).phase;
+
+        unawaited(controller.start(startNewConversation: false));
+        clock.flushMicrotasks();
+        check(input.permissionCalls).equals(1);
+        check(phase()).equals(ChatVoiceModePhase.starting);
+        if (givenUp) {
+          clock.elapse(const Duration(minutes: 2));
+          check(phase()).equals(ChatVoiceModePhase.error);
+        }
+        controller.stop().ignore();
+        check(phase()).equals(ChatVoiceModePhase.ended);
+        clock.elapse(const Duration(minutes: 2));
+        check(phase()).equals(ChatVoiceModePhase.ended);
+
+        question.complete(false);
+        input.permissionGate = null;
+        clock.elapse(const Duration(seconds: 1));
+        check(phase()).equals(ChatVoiceModePhase.ended);
+        unawaited(controller.start(startNewConversation: false));
+        clock.elapse(const Duration(seconds: 1));
+        check(phase()).equals(ChatVoiceModePhase.listening);
+        controller.stop().ignore();
+        clock.elapse(const Duration(seconds: 1));
+        container.dispose();
+        clock.elapse(const Duration(seconds: 1));
+      });
+    });
+  }
+
   test('stop cancels a start waiting for voice readiness', () async {
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
