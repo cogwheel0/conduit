@@ -381,8 +381,9 @@ final class OpenWebUiUserSettingsCache {
     // One that counted as the turn asked still does when its wait is over, also
     // where the clock was set meanwhile.
     final askedAt = _clock.now().subtract(asked.elapsed);
-    _SettingsCopy? copy() =>
-        needed ? null : _copyFor(ownerKey, _lasts, askedAt);
+    _SettingsCopy? copy() => needed
+        ? null
+        : _copyFor(ownerKey, _lasts, askedAt) ?? _copyFor(ownerKey, _lasts);
     OpenWebUiTurnSettingsRead? kept() => switch (copy()) {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
