@@ -632,9 +632,8 @@ final class ChatsService {
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
-    // No announcement of its own. If the pull changes the list, the
-    // projection listener above says so, and if it changes nothing there is
-    // nothing to say.
+    // No announcement of its own: the projection listener above says what the
+    // pull changes.
     unawaited(_pullForList(scope));
   }
 
