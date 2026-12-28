@@ -22,8 +22,13 @@ final class _Store extends ComposerDraftStore {
   /// Holds the next write until it is completed, with an error to refuse it.
   Completer<void>? held;
 
+  final unreadable = <String>{};
+
   @override
-  Future<String?> read(String scope, String chatId) async => rows[chatId];
+  Future<String?> read(String scope, String chatId) async =>
+      unreadable.contains(chatId)
+      ? throw StateError('Synthetic disk failure')
+      : rows[chatId];
 
   @override
   Future<void> saveOver(
@@ -289,26 +294,39 @@ void main() {
       ('the box is closed', () => box.dispose()),
       ('the caret moves', () => type(input.text)),
     ]) {
-      for (final sent in [false, true]) {
-        test('are kept with those as $what${sent ? ', after a message' : ''}, '
-            'and written alone without any', () async {
-          for (final newer in ['', 'Newer words']) {
-            store.rows.clear();
-            here = chat(newer.isEmpty ? 'reef' : 'tide');
-            await box.bind(here);
-            if (sent) {
-              await type(draft('Sent'));
-              await box.markSent(here, draft('Sent'));
-              check(store.rows[here.chatId]).equals('');
-            }
-            await fail('Old words');
-            if (newer.isNotEmpty) store.rows[here.chatId] = draft(newer);
-            await (newer.isEmpty ? box.flush() : again());
-            await pumpEventQueue();
-            check(held(here.chatId)).equals(('Old words', newer));
-          }
-        });
-      }
+      test('are kept with those as $what', () async {
+        await box.bind(here);
+        await fail('Old words');
+        store.rows['tide'] = draft('Newer words');
+        await again();
+        await pumpEventQueue();
+        check(held('tide')).equals(('Old words', 'Newer words'));
+      });
+    }
+
+    test('are written alone without any, also after a message', () async {
+      await box.bind(here);
+      await type(draft('Sent'));
+      await box.markSent(here, draft('Sent'));
+      await fail('Old words');
+      await box.flush();
+      check(held('tide')).equals(('Old words', ''));
+    });
+
+    for (final (what, newer) in [
+      ('with those', 'Newer words'),
+      ('alone without any', ''),
+    ]) {
+      test('or whose new id could not be read, are kept $what as the chat is '
+          'moved', () async {
+        await box.bind(here);
+        await type(draft('Old words'));
+        store.unreadable.add('stored');
+        await box.bind(chat('stored'), remapped: true);
+        if (newer.isNotEmpty) store.rows['stored'] = draft(newer);
+        await type(draft('Old words, and more'));
+        check(held('stored')).equals(('Old words, and more', newer));
+      });
     }
 
     test('are kept with those from a chat left before', () async {
@@ -357,12 +375,36 @@ void main() {
       });
     }
 
-    test('are kept where the row only ends in the same letters', () async {
+    for (final (what, words) in [
+      ('only ends in the same letters', 'words'),
+      ('has no draft under it and they say null', 'null'),
+    ]) {
+      test('are kept where the row $what', () async {
+        await box.bind(here);
+        await fail(words);
+        store.rows['tide'] = draft('Newer words');
+        await box.flush();
+        check(held('tide')).equals((words, 'Newer words'));
+      });
+    }
+
+    test('are kept where the row names another by the same name', () async {
+      String naming(String id) => jsonEncode({
+        'v': 1,
+        'text': '@wren',
+        'mentions': [
+          {'start': 0, 'end': 5, 'id': id},
+        ],
+      });
       await box.bind(here);
-      await fail('words');
-      store.rows['tide'] = draft('Newer words');
+      store.fails.add('tide');
+      await type(naming('one'));
+      store
+        ..fails.clear()
+        ..rows['tide'] = naming('other');
       await box.flush();
-      check(held('tide')).equals(('words', 'Newer words'));
+      final (:shown, :covered) = uncoverDraft(store.rows['tide']!);
+      check((shown, covered?.draft)).equals((naming('one'), naming('other')));
     });
 
     test('are kept without the draft under them twice', () async {

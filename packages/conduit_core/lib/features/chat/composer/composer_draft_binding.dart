@@ -12,6 +12,7 @@ import 'composer_draft_store.dart'
         coverDraft,
         draftHolds,
         joinDrafts,
+        takeDraftOut,
         uncoverDraft;
 
 /// An editor owns the rendering and serialization of mentions. The binding
@@ -76,9 +77,7 @@ class _Draft {
 
   /// Its [text] was taken out of the row.
   void rowCleared(String text) {
-    if (row == null) return;
-    final (:shown, :covered) = uncoverDraft(row!);
-    if (shown == text) row = covered?.draft ?? '';
+    if (row case final held?) row = takeDraftOut(held, text) ?? held;
   }
 
   /// The draft that the [text] shown here moved to, and the last write before
@@ -451,9 +450,7 @@ class ComposerDraftBinding {
         (identical(previous.store, next.store) || previous.store == null);
     if (moves) {
       _drafts.remove(_find(next));
-      from!
-        ..context = next
-        ..row = null;
+      from!.context = next;
     }
     final draft = _draft = moves ? from! : _find(next) ?? _Draft(next);
     _drafts
@@ -476,9 +473,11 @@ class ComposerDraftBinding {
       _loading = true;
       _edited = false;
       final revision = _revision;
+      var unread = next.store != null;
       try {
         await next.store?.remap(next.scope, previous.chatId, next.chatId);
         final saved = await next.store?.read(next.scope, next.chatId);
+        unread = false;
         if (!_current(next, version)) return;
         if (next.store != null) draft.row = saved ?? '';
         if (next.store != null && revision == _revision && !edited) {
@@ -494,6 +493,8 @@ class ComposerDraftBinding {
         }
       } catch (error) {
         _logFailure('draft-move-failed', error);
+        // The row there may be another box's, newer than the one moved.
+        if (unread) draft.unsaved = true;
         if (_current(next, version)) {
           _loadFailed = true;
           _report(next, loading: true);
