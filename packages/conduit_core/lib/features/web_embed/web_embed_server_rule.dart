@@ -8,13 +8,20 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart';
 
 import '../../providers/app_providers.dart';
+import '../../providers/backend_mode_providers.dart';
 import '../../services/connectivity_service.dart';
 
 /// The rule of the active account's server, a content security policy; empty
-/// for none. Null while it isn't known: no such page is shown then. The server is
-/// asked again once the device is back online.
+/// for none, as where no Open WebUI account is in charge. Null while it isn't
+/// known: no such page is shown then. The server is asked again once the device
+/// is back online.
 final webEmbedServerRuleProvider = Provider<String?>((ref) {
-  final server = ref.watch(activeServerProvider).value?.id;
+  if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    return '';
+  }
+  final active = ref.watch(activeServerProvider);
+  final server = active.value?.id;
+  if (server == null && !active.isLoading && !active.hasError) return '';
   final config = ref.watch(backendConfigProvider).value;
   final rule = server != null && config?.serverId == server
       ? config?.embedRule

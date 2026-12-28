@@ -18,6 +18,7 @@ use gpui_webview::WebView;
 use super::super::held_page::{self, HeldPage};
 use super::PreviewKind;
 use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::ChatStore;
 
 /// What a Preview window shows and offers.
 pub struct Opened {
@@ -25,8 +26,10 @@ pub struct Opened {
     pub title: String,
     /// The chat it came from.
     pub subtitle: Option<String>,
-    /// Its id, for the rule the page is under.
-    pub chat: Option<String>,
+    pub chat: Option<WeakEntity<ChatStore>>,
+    /// The rule the page is under, for good once it is known: the window
+    /// outlasts its chat and the account.
+    pub rule: Option<String>,
     pub kind: PreviewKind,
     /// The block's code (Copy Code, Save…).
     pub code: String,
@@ -53,23 +56,31 @@ struct PreviewWindow {
     theme: Option<super::PreviewTheme>,
     /// The colours its page was last loaded in.
     drawn_in: super::PreviewTheme,
-    /// Follows the rule its page is under.
-    _session: Option<gpui_kit::Subscription>,
+    /// Wait for the rule its page is under.
+    _rule: Vec<gpui_kit::Subscription>,
     _reset: Option<Task<()>>,
 }
 
 impl PreviewWindow {
     fn document(&self, theme: &super::PreviewTheme, cx: &App) -> String {
-        let (kind, chat) = (self.opened.kind, self.opened.chat.as_deref());
-        let rule = super::rule_for(kind, chat, cx);
-        super::shown_document(kind, &self.opened.code, rule, theme, cx)
+        let rule = self.opened.rule.clone();
+        super::shown_document(self.opened.kind, &self.opened.code, rule, theme, cx)
     }
 
-    /// The account's server said its rule, or another one.
-    fn rule_changed(&mut self, cx: &mut Context<Self>) {
-        let theme = self.drawn_in.clone();
-        let html = self.document(&theme, cx);
-        if html != self.opened.html {
+    /// The account's server may have said its rule, or the chat its kind.
+    fn look_for_rule(&mut self, cx: &mut Context<Self>) {
+        if self.opened.rule.is_some() {
+            return;
+        }
+        let kind = self.opened.kind;
+        self.opened.rule = match &self.opened.chat {
+            Some(chat) => chat
+                .upgrade()
+                .and_then(|chat| super::rule_for(kind, Some(chat.read(cx)), cx)),
+            None => super::rule_for(kind, None, cx),
+        };
+        if self.opened.rule.is_some() {
+            let html = self.document(&self.drawn_in, cx);
             self.page.load(&html);
             self.opened.html = html;
             cx.notify();
@@ -319,12 +330,21 @@ pub fn open(
         let session = cx
             .try_global::<crate::AppState>()
             .map(|state| state.stores.session.clone());
+        let chat = opened.chat.as_ref().and_then(WeakEntity::upgrade);
         cx.new(|cx| PreviewWindow {
-            _session: session.map(|session| {
-                cx.observe(&session, |this: &mut PreviewWindow, _, cx| {
-                    this.rule_changed(cx)
+            _rule: session
+                .map(|session| {
+                    cx.observe(&session, |this: &mut PreviewWindow, _, cx| {
+                        this.look_for_rule(cx)
+                    })
                 })
-            }),
+                .into_iter()
+                .chain(chat.map(|chat| {
+                    cx.observe(&chat, |this: &mut PreviewWindow, _, cx| {
+                        this.look_for_rule(cx)
+                    })
+                }))
+                .collect(),
             drawn_in,
             opened,
             webview,

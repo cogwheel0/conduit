@@ -3,6 +3,7 @@
   "cases": [
     {
       "case":"no account or server",
+      "embedRule":"",
       "enabled":[]
     },
     {
@@ -29,6 +30,7 @@
     {
       "case":"which are not LibreChat's",
       "inputs":["openWebUi","temporaryOnly"],
+      "embedRule":"",
       "libreChat":{},
       "enabled":[],
       "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","mcpServers","temporaryChat"]
@@ -41,6 +43,7 @@
     {
       "case":"nor is that LibreChat's",
       "inputs":["openWebUi","temporaryOff"],
+      "embedRule":"",
       "libreChat":{},
       "enabled":[],
       "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","mcpServers","temporaryChat"]
@@ -65,27 +68,32 @@
     },
     {
       "case":"device model requires host support and opt in",
+      "embedRule":"",
       "inputs":["appleSupported","appleEnabled"],
       "enabled":["appleOnDeviceModels"]
     },
     {
       "case":"unsupported Apple host",
+      "embedRule":"",
       "inputs":["appleEnabled"],
       "enabled":[]
     },
     {
       "case":"supported Apple host with setting off",
+      "embedRule":"",
       "inputs":["appleSupported"],
       "enabled":[]
     },
     {
       "case":"LibreChat agents, tools and public links",
+      "embedRule":"",
       "libreChat":{"permissions":{"SHARED_LINKS":{"SHARE_PUBLIC":true}},"endpoints":{"agents":{"capabilities":["web_search","execute_code","file_search"]}}},
       "enabled":[],
       "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","webSearch","codeInterpreter","fileSearch","mcpServers","agents","sharedLinks","temporaryChat"]
     },
     {
       "case":"LibreChat restricts editing and opts out of tools",
+      "embedRule":"",
       "libreChat":{"startup":{"interface":{"webSearch":false,"mcpServers":{"use":false},"agents":false,"prompts":false}},"permissions":{"MEMORIES":{"CREATE":false,"UPDATE":false,"OPT_OUT":false},"RUN_CODE":{"USE":false},"SHARED_LINKS":{"CREATE":true}},"endpoints":{"agents":{"capabilities":["web_search","execute_code"]}}},
       "enabled":[],
       "libreEnabled":["memories","temporaryChat"]

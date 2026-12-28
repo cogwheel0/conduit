@@ -66,6 +66,7 @@ use crate::shell::open_files;
 use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
+use crate::stores::chat::ChatStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
@@ -1885,6 +1886,13 @@ pub fn is_quick_ask_window(handle: AnyWindowHandle, cx: &App) -> bool {
     cx.try_global::<Desktop>()
         .and_then(|d| d.quick_ask.as_ref())
         .is_some_and(|(h, _)| *h == handle)
+}
+
+/// The chat in `handle`'s window, when that is the Quick Ask panel.
+pub fn quick_ask_chat(handle: AnyWindowHandle, cx: &App) -> Option<Entity<ChatStore>> {
+    let (window, view) = cx.try_global::<Desktop>()?.quick_ask.as_ref()?;
+    let chat = view.read(cx).chat.as_ref()?;
+    (*window == handle).then(|| chat.store.clone())
 }
 
 /// Whether the Quick Ask panel is on screen and has focus.

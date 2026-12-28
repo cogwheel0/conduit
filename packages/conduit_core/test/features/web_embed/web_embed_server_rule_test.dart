@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -10,17 +13,24 @@ import 'package:test/test.dart';
 void main() {
   const rule = "default-src 'none'";
 
-  Future<(ProviderContainer, _Config)> start(BackendConfig? config) async {
+  Future<(ProviderContainer, _Config)> start(
+    BackendConfig? config, {
+    bool account = true,
+    PrimaryAccountKind inCharge = PrimaryAccountKind.openWebUi,
+  }) async {
     final notifier = _Config(config);
     final container = ProviderContainer(
       overrides: [
         activeServerProvider.overrideWith(
-          (ref) async => const ServerConfig(
-            id: 'harbour',
-            name: 'Harbour',
-            url: 'https://chat.example.test',
-          ),
+          (ref) async => account
+              ? const ServerConfig(
+                  id: 'harbour',
+                  name: 'Harbour',
+                  url: 'https://chat.example.test',
+                )
+              : null,
         ),
+        primaryAccountKindProvider.overrideWithValue(inCharge),
         backendConfigProvider.overrideWith(() => notifier),
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
       ],
@@ -46,6 +56,33 @@ void main() {
       final (container, _) = await start(config);
       check(container.read(webEmbedServerRuleProvider)).equals(known);
     }
+  });
+
+  test('is none where no Open WebUI account is in charge', () async {
+    final (alone, _) = await start(null, account: false);
+    check(alone.read(webEmbedServerRuleProvider)).equals('');
+    final (libreChat, _) = await start(
+      const BackendConfig(serverId: 'harbour', embedRule: rule),
+      inCharge: PrimaryAccountKind.libreChat,
+    );
+    check(libreChat.read(webEmbedServerRuleProvider)).equals('');
+  });
+
+  test('is not known before the account is', () {
+    final container = ProviderContainer(
+      overrides: [
+        activeServerProvider.overrideWith(
+          (ref) => Completer<ServerConfig?>().future,
+        ),
+        backendConfigProvider.overrideWith(() => _Config(null)),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        isOnlineProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(container.read(webEmbedServerRuleProvider)).isNull();
   });
 
   test('not known, it is asked for once the device is online again', () async {

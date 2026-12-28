@@ -139,7 +139,7 @@ void main() {
       await pumpEventQueue();
       final result = service.current;
       if (inputs.isEmpty && libre == null && config == null) {
-        expect(result, Capabilities.none);
+        expect(result, Capabilities.none.copyWith(embedRule: ''));
       }
       Iterable<String> enabled(Map<String, dynamic> flags) =>
           flags.keys.where((key) => flags[key] == true);

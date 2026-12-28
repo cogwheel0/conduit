@@ -21,10 +21,11 @@
 //! a file: `.html`, `.mmd` or `.json`) and Open in Browser (the same
 //! sandboxed page, written to a temporary file).
 
-use gpui_kit::{App, AppContext as _, Window};
+use gpui_kit::{App, AppContext as _, Entity, WeakEntity, Window};
 
 use super::held_page::NETWORK_SCRIPT;
 use super::server_rule;
+use crate::stores::chat::ChatStore;
 
 /// mermaid 12.2.0, pinned by its SHA-256 in `assets/preview/README.md`.
 /// The inline diagram renderer ([`super::diagram`]) uses this copy too.
@@ -537,15 +538,18 @@ fn embed_page(scheme: &str, csp: &str, body: &str) -> String {
 /// Opens a Preview window for a code block (the markdown plugin's hook):
 /// subtitled with the main window's open chat when the block is in it
 /// (Quick Ask's has no title of its own to show).
-///
-/// Another window's block is taken for one of the account's server.
 pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut App) {
     let main = cx
         .try_global::<crate::AppState>()
         .and_then(|s| s.main_window)
         .is_some_and(|h| h == window.window_handle());
     let subtitle = if main { open_chat_title(cx) } else { None };
-    let chat = if main { open_chat(cx) } else { None };
+    let chat = if main {
+        open_chat(cx)
+    } else {
+        crate::desktop::quick_ask_chat(window.window_handle(), cx)
+    };
+    let chat = chat.map(|chat| chat.downgrade());
     open_preview_titled(lang, code, subtitle, chat, cx);
 }
 
@@ -586,10 +590,10 @@ pub fn side_pane_here(
 }
 
 /// The main window's open chat.
-fn open_chat(cx: &App) -> Option<String> {
-    let state = cx.try_global::<crate::AppState>()?;
-    let chat = state.stores.navigation.read(cx).selected_chat()?;
-    Some(chat.to_string())
+fn open_chat(cx: &App) -> Option<Entity<ChatStore>> {
+    let view = cx.try_global::<crate::AppState>()?.main_view.as_ref()?;
+    let pane = view.read(cx).chat_pane.read(cx);
+    Some(pane.chat.as_ref()?.store.clone())
 }
 
 /// The main window's open chat's title, if it has one.
@@ -611,7 +615,8 @@ fn open_chat_title(cx: &App) -> Option<String> {
 /// returns it.
 pub fn open_preview(lang: &str, code: &str, cx: &mut App) -> Option<gpui_kit::AnyWindowHandle> {
     let subtitle = open_chat_title(cx);
-    open_preview_titled(lang, code, subtitle, open_chat(cx), cx)
+    let chat = open_chat(cx).map(|chat| chat.downgrade());
+    open_preview_titled(lang, code, subtitle, chat, cx)
 }
 
 /// The file a block saves as: its kind's extension on `stem` (the chat's
@@ -642,7 +647,7 @@ pub fn open_preview_titled(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
-    chat: Option<String>,
+    chat: Option<WeakEntity<ChatStore>>,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let theme = PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
@@ -655,12 +660,16 @@ pub fn open_preview_themed(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
-    chat: Option<String>,
+    chat: Option<WeakEntity<ChatStore>>,
     theme: PreviewTheme,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let kind = preview_kind(lang)?;
-    let html = shown_document(kind, code, rule_for(kind, chat.as_deref(), cx), &theme, cx);
+    let rule = {
+        let chat = chat.as_ref().and_then(WeakEntity::upgrade);
+        rule_for(kind, chat.as_ref().map(|chat| chat.read(cx)), cx)
+    };
+    let html = shown_document(kind, code, rule.clone(), &theme, cx);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
         PreviewKind::Html => l10n.desktop_preview_html_title(),
@@ -679,6 +688,7 @@ pub fn open_preview_themed(
                 title,
                 subtitle,
                 chat,
+                rule,
                 kind,
                 code: code.to_string(),
                 html,
@@ -692,14 +702,14 @@ pub fn open_preview_themed(
     // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (subtitle, chat, theme);
+        let _ = (subtitle, chat, rule, theme);
         open_in_browser(&title, &html, cx);
         None
     }
 }
 
 /// The rule a preview of `kind` in `chat` is under: only HTML is under any.
-pub fn rule_for(kind: PreviewKind, chat: Option<&str>, cx: &App) -> Option<String> {
+pub fn rule_for(kind: PreviewKind, chat: Option<&ChatStore>, cx: &App) -> Option<String> {
     match (kind, chat) {
         (PreviewKind::Html, Some(chat)) => server_rule::of_chat(chat, cx),
         (PreviewKind::Html, None) => server_rule::of_account(cx),

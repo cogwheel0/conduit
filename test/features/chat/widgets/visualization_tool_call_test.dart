@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/structured_output.dart';
@@ -459,10 +460,20 @@ void main() {
               key: ValueKey(rule),
               overrides: [
                 webEmbedServerRuleProvider.overrideWith((ref) => rule),
+                activeServerProvider.overrideWithValue(
+                  const AsyncData(
+                    ServerConfig(
+                      id: 'harbour',
+                      name: 'Harbour',
+                      url: 'https://chat.example.test',
+                    ),
+                  ),
+                ),
               ],
               child: WebEmbedServerScope(
                 playsMedia: true,
                 underRule: true,
+                server: 'harbour',
                 child: _visualization(
                   arguments: _arguments('<svg><rect width="4"/></svg>'),
                   result: _accepted,

@@ -191,7 +191,7 @@ pub struct EmbedView {
     _follow: Option<crate::shell::sso::tailscale_proxy::Following>,
     _store: Option<Subscription>,
     /// Waits for the rule of the server's admin ([`Self::wait_for_rule`]).
-    _admin_rule: Option<Subscription>,
+    _admin_rule: Vec<Subscription>,
 }
 
 impl EmbedView {
@@ -229,7 +229,7 @@ impl EmbedView {
             _page: None,
             _held: None,
             _rule: None,
-            _admin_rule: None,
+            _admin_rule: Vec::new(),
             #[cfg(target_os = "macos")]
             _follow: None,
             _store: subscription,
@@ -255,7 +255,7 @@ impl EmbedView {
         self.view = None;
         self._held = None;
         self._rule = None;
-        self._admin_rule = None;
+        self._admin_rule.clear();
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -430,7 +430,7 @@ impl EmbedView {
     /// The rule of the server's admin a tool's page is under.
     fn rule(&self, cx: &App) -> Option<String> {
         match self.store.upgrade() {
-            Some(store) => server_rule::of_chat(store.read(cx).chat_id(), cx),
+            Some(store) => server_rule::of_chat(store.read(cx), cx),
             None => server_rule::of_account(cx),
         }
     }
@@ -439,18 +439,27 @@ impl EmbedView {
     fn wait_for_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state = State::Failed(cx.l10n().we_couldnt_reach_server());
         cx.notify();
-        let Some(session) = cx
-            .try_global::<crate::AppState>()
-            .map(|state| state.stores.session.clone())
-        else {
-            return;
-        };
-        self._admin_rule = Some(cx.observe_in(&session, window, |this, _, window, cx| {
-            if this.rule(cx).is_some() {
-                this._admin_rule = None;
+        let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if !this._admin_rule.is_empty() && this.rule(cx).is_some() {
+                this._admin_rule.clear();
                 this.open(window, cx);
             }
-        }));
+        };
+        self._admin_rule.clear();
+        if let Some(state) = cx.try_global::<crate::AppState>() {
+            let session = state.stores.session.clone();
+            let said = cx.observe_in(&session, window, move |this, _, window, cx| {
+                look(this, window, cx)
+            });
+            self._admin_rule.push(said);
+        }
+        // Once read, the chat may turn out to be under no rule.
+        if let Some(chat) = self.store.upgrade() {
+            let read = cx.observe_in(&chat, window, move |this, _, window, cx| {
+                look(this, window, cx)
+            });
+            self._admin_rule.push(read);
+        }
     }
 
     /// Asks for the Tailscale rule for the page `reach` shows (by its

@@ -4,6 +4,7 @@ import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider, activeServerProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,7 +36,11 @@ class WebEmbedServerScope extends InheritedWidget {
     final scope = of(context);
     if (scope == null || !scope.underRule) return '';
     final rule = ref.watch(webEmbedServerRuleProvider);
-    return ref.watch(activeServerProvider).value?.id == scope.server
+    final server = scope.server;
+    return server != null &&
+            ref.watch(activeServerProvider).value?.id == server &&
+            ref.watch(primaryAccountKindProvider) ==
+                PrimaryAccountKind.openWebUi
         ? rule
         : null;
   }

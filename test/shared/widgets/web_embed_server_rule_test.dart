@@ -13,6 +13,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold;
@@ -36,6 +37,7 @@ void main() {
         webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
         activeConversationProvider.overrideWith(() => _Open(keeper)),
         webEmbedMediaAccountProvider.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWith((ref) => ref.watch(_inCharge)),
         activeServerProvider.overrideWith(
           (ref) async => ServerConfig(
             id: ref.watch(_server),
@@ -104,10 +106,12 @@ void main() {
         .not((it) => it.contains('Content-Security-Policy'));
   });
 
-  testWidgets(
-    "a page still on screen as another account's server takes over is "
-    "not under that one's rule, and goes",
-    (tester) async {
+  for (final (next, server, kind) in [
+    ("another account's server", 'quay', PrimaryAccountKind.openWebUi),
+    ('LibreChat', 'harbour', PrimaryAccountKind.libreChat),
+  ]) {
+    testWidgets('a page still on screen as $next takes over is not under that '
+        "one's rule, and goes", (tester) async {
       final webViews = installPages();
       final container = await show(tester, keeper: ChatStorageKind.openWebUi);
       container.read(_rule.notifier).set(rule);
@@ -117,15 +121,16 @@ void main() {
       check(webViews.pages).length.equals(1);
       check(find.byKey(pageOfHeightKey).evaluate()).isNotEmpty();
 
-      container.read(_server.notifier).set('quay');
+      container.read(_server.notifier).set(server);
+      container.read(_inCharge.notifier).set(kind);
       container.read(_rule.notifier).set('');
       for (var frame = 0; frame < 3; frame++) {
         await tester.pump();
       }
       check(find.byKey(pageOfHeightKey).evaluate()).isEmpty();
       check(webViews.pages).length.equals(1);
-    },
-  );
+    });
+  }
 
   for (final (what, keeper, transport, source, under) in [
     (
@@ -158,6 +163,16 @@ void main() {
       check(webViews.pages.isEmpty).equals(under);
     });
   }
+}
+
+final _inCharge = NotifierProvider<_InCharge, PrimaryAccountKind>(
+  _InCharge.new,
+);
+
+class _InCharge extends Notifier<PrimaryAccountKind> {
+  @override
+  PrimaryAccountKind build() => PrimaryAccountKind.openWebUi;
+  void set(PrimaryAccountKind kind) => state = kind;
 }
 
 final _server = NotifierProvider<_Server, String>(_Server.new);

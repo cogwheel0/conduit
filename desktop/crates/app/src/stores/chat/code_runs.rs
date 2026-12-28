@@ -106,7 +106,15 @@ impl ChatStore {
         self.same_account(cx) && self.detail.as_ref().is_some_and(|d| d.abilities.run_code)
     }
 
-    fn same_account(&self, cx: &App) -> bool {
+    /// Whether the chat is an Open WebUI account's, saved or temporary; `None`
+    /// until it was read.
+    pub fn is_open_web_ui(&self) -> Option<bool> {
+        let offers = &self.detail.as_ref()?.abilities;
+        Some(offers.open_web_ui || offers.run_code)
+    }
+
+    /// Whether the account it was opened for is still in charge.
+    pub fn same_account(&self, cx: &App) -> bool {
         cx.try_global::<HeldEdits>().map_or(0, |h| h.epoch) == self.held_epoch
     }
 

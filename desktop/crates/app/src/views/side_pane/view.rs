@@ -286,13 +286,10 @@ impl SidePane {
         }
     }
 
-    fn chat_id(&self, cx: &App) -> Option<String> {
-        Some(self.chat.as_ref()?.read(cx).chat_id().to_string())
-    }
-
     /// The rule the page for `shown` is under, `None` while it isn't known.
     fn rule(&self, shown: &Shown, cx: &App) -> Option<String> {
-        preview::rule_for(shown.kind, self.chat_id(cx).as_deref(), cx)
+        let chat = self.chat.as_ref().map(|chat| chat.read(cx));
+        preview::rule_for(shown.kind, chat, cx)
     }
 
     fn chat_title(&self, cx: &App) -> Option<String> {
@@ -380,7 +377,7 @@ impl SidePane {
     /// stays a white page in a dark window there too.
     fn open_in_window(&mut self, shown: &Shown, cx: &mut Context<Self>) {
         let subtitle = self.chat_title(cx);
-        let chat = self.chat_id(cx);
+        let chat = self.chat.as_ref().map(|chat| chat.downgrade());
         let theme = page_theme(shown, cx.conduit());
         if preview::open_preview_themed(&shown.lang, &shown.code, subtitle, chat, theme, cx)
             .is_some()

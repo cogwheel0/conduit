@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/account_features_provider.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -78,6 +79,10 @@ final class CapabilitiesService {
       appleOnDeviceEnabledProvider,
       (_, _) => _updateSoon(),
     );
+    _embedRule = _container.listen<String?>(
+      webEmbedServerRuleProvider,
+      (_, _) => _updateSoon(),
+    );
     // Whether the user can choose where new Direct chats go: no flag, but
     // windows read the Direct connections again on this.
     _history = _container.listen<bool>(
@@ -107,6 +112,7 @@ final class CapabilitiesService {
   late final ProviderSubscription<bool> _temporaryAllowed;
   late final ProviderSubscription<bool> _apple;
   late final ProviderSubscription<bool> _appleOn;
+  late final ProviderSubscription<String?> _embedRule;
   late final ProviderSubscription<bool> _history;
   late final ProviderSubscription<int> _devices;
 
@@ -148,6 +154,7 @@ final class CapabilitiesService {
           !ownedByLibreChat && _container.read(temporaryChatEnforcedProvider),
       temporaryChatsOff:
           !ownedByLibreChat && !_container.read(temporaryChatAllowedProvider),
+      embedRule: _embedRule.read(),
       notOffered: _notOffered,
     );
     final historyOffered = _container.read(directChatsReachOpenWebUiProvider);
@@ -183,6 +190,7 @@ final class CapabilitiesService {
     _temporaryAllowed.close();
     _apple.close();
     _appleOn.close();
+    _embedRule.close();
     _history.close();
     _devices.close();
   }
@@ -241,7 +249,6 @@ final class CapabilitiesService {
               sharedLinks: libreChat.sharedLinks,
               temporaryChat: libreChat.temporaryChat,
             ),
-      embedRule: config?.embedRule,
     );
   }
 }
