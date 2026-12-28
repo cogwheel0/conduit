@@ -9,7 +9,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_protocol::{RpcError, WorkspaceDetail, WorkspaceItem};
+use conduit_protocol::{ErrorCode, RpcError, WorkspaceDetail, WorkspaceItem};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -19,9 +19,11 @@ use gpui_kit::{
 
 use super::{ItemCommand, WorkspaceMenu, WorkspacePane, display_name};
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::views::chat::error_words::refusal_text;
-use crate::views::forms;
+use crate::views::chat_pane::send_refusal::or_by_code;
+use crate::views::{forms, not_loaded};
 
 /// What an editor tells the pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +42,9 @@ pub enum EditorEvent {
 pub trait ItemEditor {
     /// The item it edits; None while it makes a new one.
     fn item_id(&self) -> Option<String>;
+    /// The item it edits, while that wasn't read, or not yet: there is no form
+    /// then.
+    fn unread(&self) -> Option<&String>;
     /// The form differs from what was loaded.
     fn is_dirty(&self, cx: &App) -> bool;
     /// Reads the item again.
@@ -72,9 +77,17 @@ pub fn detail_id(detail: &WorkspaceDetail) -> Option<String> {
         .or_else(|| detail.skill.as_ref().map(|s| s.id.clone()))
 }
 
-/// [`refused_text`] for a call with no sentence of its own.
+/// [`refused_text`] for a call with no sentence of its own: that the server
+/// wasn't reached or the session ended, where that is why.
 pub fn failure_text(e: &RpcError, l: &L10n) -> String {
-    refused_text(e, l.error_message(), l)
+    let reason = e.args.get("reason").map(String::as_str);
+    let why = or_by_code(l.desktop_action_failed(), Some(&e.code), reason, l);
+    let what = if why == l.desktop_action_failed() {
+        l.error_message()
+    } else {
+        why
+    };
+    refused_text(e, what, l)
 }
 
 /// What a failed workspace call says: `what` did not work, with the server's
@@ -89,6 +102,15 @@ pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
         _ => what,
     };
     refusal_text(sentence, e, l)
+}
+
+/// Why an item wasn't read. The session looks for a server that wasn't reached
+/// from then on, and says when it is back ([`WorkspacePane::read_failed_again`]).
+pub fn not_read(e: &RpcError, stores: &Stores, cx: &mut App) -> String {
+    if e.code == ErrorCode::ConnectionFailed {
+        stores.session.update(cx, |s, cx| s.refresh_server(cx));
+    }
+    failure_text(e, cx.l10n())
 }
 
 /// A form row with its label over a full-width control (a text area, the
@@ -153,7 +175,9 @@ pub struct Frame {
     pub can_save: bool,
     pub read_only: bool,
     pub creating: bool,
-    pub loading: bool,
+    /// [`ItemEditor::unread`]: in place of the form stands `failure` with Try
+    /// Again, or that it loads.
+    pub unread: Option<String>,
     pub failure: Option<String>,
     /// The body's scroll position, when the editor keeps one (to bring a
     /// section into view).
@@ -229,7 +253,7 @@ pub type EditorFn<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 /// the buttons along the bottom. `revert` (Cancel for a new item) and
 /// `save` run the editor's.
 #[allow(clippy::too_many_arguments)]
-pub fn frame<V: 'static>(
+pub fn frame<V: ItemEditor + 'static>(
     id: &'static str,
     frame: Frame,
     pane: WeakEntity<WorkspacePane>,
@@ -242,6 +266,14 @@ pub fn frame<V: 'static>(
     let r = t.roles;
     let l = cx.l10n().clone();
     let section = frame.section;
+    let unread = frame.unread.is_some();
+    // Headed as the list calls it, while it says nothing of itself.
+    let listed = frame.unread.as_ref().and_then(|id| {
+        let pane = pane.upgrade()?;
+        let item = pane.read(cx).lists.get(&section)?.item(id)?;
+        Some(display_name(item))
+    });
+    let title = listed.unwrap_or_else(|| frame.title.clone());
     let item = frame.item.clone();
     let commands: Vec<Option<(String, ItemCommand)>> = match (&item, pane.upgrade()) {
         (Some(item), Some(p)) => p
@@ -279,7 +311,7 @@ pub fn frame<V: 'static>(
                         .text_size(px(t.metrics.body + 4.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(r.text)
-                        .child(frame.title.clone()),
+                        .child(title.clone()),
                 )
                 .when_some(frame.subtitle.clone(), |d, s| {
                     d.child(
@@ -354,7 +386,7 @@ pub fn frame<V: 'static>(
                 .gap(px(16.))
                 .children(content),
         );
-    let footer = (!frame.read_only && !frame.loading).then(|| {
+    let footer = (!frame.read_only && !unread).then(|| {
         let revert_view = cx.entity().downgrade();
         let save_view = cx.entity().downgrade();
         let revert_fn = revert.clone();
@@ -421,10 +453,11 @@ pub fn frame<V: 'static>(
     });
     let save_key = save.clone();
     let key_view = cx.entity().downgrade();
+    let retry = Rc::new(cx.listener(|v, _, window, cx| v.reload(window, cx)));
     div()
         .id(id)
         .role(Role::Form)
-        .aria_label(SharedString::from(frame.title.clone()))
+        .aria_label(SharedString::from(title))
         .size_full()
         .flex()
         .flex_col()
@@ -436,20 +469,28 @@ pub fn frame<V: 'static>(
             let k = &e.keystroke;
             let m = &k.modifiers;
             if k.key == "s" && crate::keymap::held(m).only_primary() {
-                let f = save_key.clone();
-                let _ = key_view.update(cx, |v, cx| f(v, window, cx));
+                if !unread {
+                    let f = save_key.clone();
+                    let _ = key_view.update(cx, |v, cx| f(v, window, cx));
+                }
                 cx.stop_propagation();
             }
         })
         .child(heading)
-        .child(if frame.loading {
+        .child(if unread {
             div()
                 .flex_1()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(r.text_subtle)
-                .child(frame.failure.clone().unwrap_or_else(|| l.desktop_loading()))
+                .map(|d| match frame.failure.clone() {
+                    Some(why) => {
+                        let line = not_loaded::line("workspace-editor-retry", why, retry, cx);
+                        d.child(line.items_center().max_w(px(420.)).text_center())
+                    }
+                    None => d.child(l.desktop_loading()),
+                })
                 .into_any_element()
         } else {
             scroll.into_any_element()
@@ -531,6 +572,28 @@ pub mod bench {
     }
 }
 
+impl WorkspacePane {
+    /// The network or the server came back, or the machine woke: each section
+    /// whose last read failed (and is not being read) is read once more, and
+    /// so is an open item that has nothing to show.
+    pub(super) fn read_failed_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let failed: Vec<WorkspaceSection> = self
+            .lists
+            .iter()
+            .filter(|(_, l)| l.error.is_some() && !l.loading)
+            .map(|(s, _)| *s)
+            .collect();
+        for section in failed {
+            self.load(section, false, cx);
+        }
+        for editor in self.editors.values() {
+            if editor.unread(cx) {
+                editor.reload_if_clean(window, cx);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,5 +613,61 @@ mod tests {
             failure_text(&refused, &l),
             l.server_takes_files_https_only()
         );
+    }
+
+    /// An item that can't be read shows why, with Try Again, and no form that
+    /// could be taken for an empty item. It is read by that button, or once
+    /// the network or the server is back.
+    #[gpui_kit::test]
+    fn an_item_that_cannot_be_read_offers_try_again(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::connection::ConnectionEvent;
+        use crate::stores::session::{SERVER_RECHECK, tests::server};
+        use conduit_protocol::{ServerReachability, WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        for (section, kind) in [
+            (WorkspaceSection::Models, WorkspaceKind::Models),
+            (WorkspaceSection::Knowledge, WorkspaceKind::Knowledge),
+            (WorkspaceSection::Prompts, WorkspaceKind::Prompts),
+            (WorkspaceSection::Tools, WorkspaceKind::Tools),
+            (WorkspaceSection::Skills, WorkspaceKind::Skills),
+        ] {
+            for way in ["button", "network", "server"] {
+                let away = conduit_daemon::protocol::error("net.connectionFailed", "away");
+                daemon.once::<methods::WorkspaceGet>(Err(away));
+                daemon.returns::<methods::ServersStatus>(server(ServerReachability::Unreachable));
+                pane.update_in(page, |p, window, cx| {
+                    p.section = section;
+                    p.open_now(section, Some("trail".into()), window, cx);
+                });
+                page.run_until_parked();
+                let retry = page.debug_bounds("workspace-editor-retry");
+                let retry = retry.unwrap_or_else(|| panic!("{kind:?}: no Try Again"));
+                daemon.returns::<methods::WorkspaceGet>(bench::detail(
+                    kind,
+                    serde_json::json!({"id": "trail", "name": "Trail"}),
+                ));
+                match way {
+                    "button" => {
+                        page.simulate_click(retry.center(), gpui_kit::Modifiers::none());
+                    }
+                    "network" => stores
+                        .connection
+                        .update(page, |_, cx| cx.emit(ConnectionEvent::Reachable)),
+                    _ => {
+                        let back = server(ServerReachability::Reachable);
+                        daemon.returns::<methods::ServersStatus>(back);
+                        page.executor().advance_clock(SERVER_RECHECK);
+                    }
+                }
+                page.run_until_parked();
+                pane.read_with(page, |p, cx| {
+                    assert!(!p.editors[&section].unread(cx), "{kind:?} {way}")
+                });
+                assert!(page.debug_bounds("workspace-editor-retry").is_none());
+            }
+        }
     }
 }

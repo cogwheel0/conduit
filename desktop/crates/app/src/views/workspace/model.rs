@@ -26,7 +26,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, Entity, EventEmitter, FontWeight, Image,
     ImageFormat, PathPromptOptions, Role, SharedString, Subscription, Task, WeakEntity, Window,
-    div, img, px, relative,
+    div, img, px,
 };
 
 mod options;
@@ -288,7 +288,6 @@ pub struct ModelEditor {
     id_typed: bool,
     submitted: bool,
     saving: bool,
-    loading: bool,
     failure: Option<String>,
     _subscriptions: Vec<Subscription>,
     _load: Option<Task<()>>,
@@ -399,7 +398,6 @@ impl ModelEditor {
             id_typed: false,
             submitted: false,
             saving: false,
-            loading: false,
             failure: None,
             _subscriptions: subscriptions,
             _load: None,
@@ -1111,6 +1109,10 @@ impl ItemEditor for ModelEditor {
         self.id.clone()
     }
 
+    fn unread(&self) -> Option<&String> {
+        self.id.as_ref().filter(|_| self.detail.is_none())
+    }
+
     fn is_dirty(&self, cx: &App) -> bool {
         let (form, params, builtin) = self.form(cx);
         // A new model: any field filled in or changed (its base, abilities,
@@ -1125,7 +1127,7 @@ impl ItemEditor for ModelEditor {
         let Some(id) = self.id.clone() else {
             return;
         };
-        self.loading = self.detail.is_none();
+        self.failure.take_if(|_| self.detail.is_none());
         let call = self.rpc.call::<methods::WorkspaceGet>(&WorkspaceRef {
             kind: WorkspaceKind::Models,
             id,
@@ -1136,12 +1138,11 @@ impl ItemEditor for ModelEditor {
                 let result = call.await;
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        s.loading = false;
                         match result {
                             Ok(detail) => s.adopt(detail, window, cx),
                             Err(e) => {
                                 log::warn!("workspace.get model: {e}");
-                                s.failure = Some(editor::failure_text(&e, &cx.l10n().clone()));
+                                s.failure = Some(editor::not_read(&e, &s.stores, cx));
                             }
                         }
                         cx.notify();
@@ -1712,7 +1713,6 @@ impl Render for ModelEditor {
             .as_ref()
             .and_then(|d| editor::subtitle(d.owner_name.as_deref(), d.write_access, &l));
         let dirty = self.is_dirty(cx);
-        let _ = relative(1.);
         editor::frame(
             "model-editor",
             Frame {
@@ -1725,7 +1725,7 @@ impl Render for ModelEditor {
                 can_save: !self.submitted || self.valid(cx),
                 read_only: !writable,
                 creating,
-                loading: self.loading,
+                unread: self.unread().cloned(),
                 failure: self.failure.clone(),
                 scroll: Some(self.scroll.clone()),
             },

@@ -97,7 +97,6 @@ pub struct KnowledgeEditor {
     /// What runs now ("Uploading 2 files…"), or None.
     pub busy: Option<String>,
     saving: bool,
-    loading: bool,
     submitted: bool,
     failure: Option<String>,
     files_failure: Option<String>,
@@ -161,7 +160,6 @@ impl KnowledgeEditor {
             directory: String::new(),
             busy: None,
             saving: false,
-            loading: false,
             submitted: false,
             failure: None,
             files_failure: None,
@@ -1368,6 +1366,10 @@ impl ItemEditor for KnowledgeEditor {
         self.id.clone()
     }
 
+    fn unread(&self) -> Option<&String> {
+        self.id.as_ref().filter(|_| self.detail.is_none())
+    }
+
     fn is_dirty(&self, cx: &App) -> bool {
         self.detail.is_some() && self.form(cx) != self.initial
     }
@@ -1376,7 +1378,7 @@ impl ItemEditor for KnowledgeEditor {
         let Some(id) = self.id.clone() else {
             return;
         };
-        self.loading = self.detail.is_none();
+        self.failure.take_if(|_| self.detail.is_none());
         let call = self.rpc.call::<methods::WorkspaceGet>(&WorkspaceRef {
             kind: WorkspaceKind::Knowledge,
             id,
@@ -1387,12 +1389,11 @@ impl ItemEditor for KnowledgeEditor {
                 let result = call.await;
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
-                        s.loading = false;
                         match result {
                             Ok(detail) => s.adopt(detail, window, cx),
                             Err(e) => {
                                 log::warn!("workspace.get knowledge: {e}");
-                                s.failure = Some(editor::failure_text(&e, &cx.l10n().clone()));
+                                s.failure = Some(editor::not_read(&e, &s.stores, cx));
                             }
                         }
                         cx.notify();
@@ -1612,7 +1613,7 @@ impl Render for KnowledgeEditor {
                 can_save: !form.name.is_empty(),
                 read_only: !writable,
                 creating: false,
-                loading: self.loading,
+                unread: self.unread().cloned(),
                 failure: self.failure.clone(),
                 scroll: None,
             },

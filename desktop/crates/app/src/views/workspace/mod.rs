@@ -57,6 +57,7 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
+use crate::stores::session::SessionEvent;
 use crate::views::settings::controls::{self, Choice};
 
 pub use editor::{EditorEvent, ItemEditor};
@@ -278,6 +279,17 @@ impl EditorView {
         }
     }
 
+    /// It has nothing of its item to show ([`ItemEditor::unread`]).
+    fn unread(&self, cx: &App) -> bool {
+        match self {
+            Self::Model(e) => e.read(cx).unread().is_some(),
+            Self::Knowledge(e) => e.read(cx).unread().is_some(),
+            Self::Prompt(e) => e.read(cx).unread().is_some(),
+            Self::Tool(e) => e.read(cx).unread().is_some(),
+            Self::Skill(e) => e.read(cx).unread().is_some(),
+        }
+    }
+
     pub fn is_dirty(&self, cx: &App) -> bool {
         match self {
             Self::Model(e) => e.read(cx).is_dirty(cx),
@@ -350,7 +362,7 @@ impl WorkspacePane {
         stores.connection.update(cx, |c, _| {
             c.subscribe("workspace", &[events::WORKSPACE_CHANGED], vec![])
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(&search, window, |this, state, e: &InputEvent, _, cx| {
                 if matches!(e, InputEvent::Change) {
                     let query = state.read(cx).value().to_string();
@@ -370,24 +382,26 @@ impl WorkspacePane {
                     ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
                         this.refresh_all(cx);
                     }
-                    ConnectionEvent::Reachable => this.read_failed_again(cx),
+                    ConnectionEvent::Reachable => this.read_failed_again(window, cx),
                     _ => {}
                 },
+            ),
+            // The server is back while the network never went.
+            cx.subscribe_in(
+                &stores.session,
+                window,
+                |this, _, _: &SessionEvent, window, cx| this.read_failed_again(window, cx),
             ),
         ];
         // Another account's workspace: nothing of this one's stays.
         let mut account = active_account(&stores, cx);
-        let subscriptions = {
-            let mut subscriptions = subscriptions;
-            subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
-                let now = active_account(&this.stores, cx);
-                if now != account && this.stores.accounts.read(cx).list.is_some() {
-                    account = now;
-                    this.reset(cx);
-                }
-            }));
-            subscriptions
-        };
+        subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
+            let now = active_account(&this.stores, cx);
+            if now != account && this.stores.accounts.read(cx).list.is_some() {
+                account = now;
+                this.reset(cx);
+            }
+        }));
         let mut this = Self {
             stores,
             rpc,
@@ -535,20 +549,6 @@ impl WorkspacePane {
         });
         self.loads.insert(section, task);
         cx.notify();
-    }
-
-    /// The network came back, or the machine woke: each section whose
-    /// last read failed (and is not being read) is read once more.
-    fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        let failed: Vec<WorkspaceSection> = self
-            .lists
-            .iter()
-            .filter(|(_, l)| l.error.is_some() && !l.loading)
-            .map(|(s, _)| *s)
-            .collect();
-        for section in failed {
-            self.load(section, false, cx);
-        }
     }
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
