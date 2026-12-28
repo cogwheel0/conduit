@@ -624,7 +624,7 @@ impl NotesList {
         if let Some(owner) = &note.owner {
             label.push_str(&format!(", {}", l.shared_folder_owner(owner)));
         }
-        if !note.can_edit {
+        if read_only(note) {
             label.push_str(&format!(", {}", l.read_only()));
         }
         if !preview.is_empty() {
@@ -760,7 +760,7 @@ impl NotesList {
                                             }),
                                     ),
                             )
-                            .when(note.owner.is_some() || !note.can_edit, |d| {
+                            .when(note.owner.is_some() || read_only(note), |d| {
                                 // Who shared it, and that it only reads, as
                                 // the phone's row badges it.
                                 let mut line = note
@@ -768,7 +768,7 @@ impl NotesList {
                                     .as_ref()
                                     .map(|o| l.shared_folder_owner(o))
                                     .unwrap_or_default();
-                                if !note.can_edit {
+                                if read_only(note) {
                                     if !line.is_empty() {
                                         line.push_str(" \u{00b7} ");
                                     }
@@ -832,6 +832,12 @@ impl NotesList {
                 }),
             )
     }
+}
+
+/// Whether the server says that `note` may only be read. Until it has said
+/// either, nothing is claimed.
+fn read_only(note: &NoteSummary) -> bool {
+    !note.can_edit && !note.access_unverified
 }
 
 fn heading_row(

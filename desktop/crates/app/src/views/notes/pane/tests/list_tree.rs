@@ -133,6 +133,37 @@ fn the_notes_list_holds_only_its_notes(cx: &mut gpui_kit::TestAppContext) {
     );
 }
 
+/// "Read-only" is said of a note the server says may only be read, not of one
+/// it has said nothing about yet.
+#[gpui_kit::test]
+fn a_note_reads_read_only_only_when_known(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, _area, vcx) = bench::open(cx);
+    let note = |id: &str, title: &str, can_edit, access_unverified| NoteSummary {
+        can_edit,
+        access_unverified,
+        ..summary(id, title)
+    };
+    daemon.returns::<methods::NotesList>(NoteList {
+        notes: vec![
+            note("n1", "Trail log", true, false),
+            note("n2", "Seed swap", false, false),
+            note("n3", "Rope list", false, true),
+        ],
+    });
+    stores
+        .areas
+        .update(vcx, |a, cx| a.set_wanted(&[Area::Notes], cx));
+    vcx.run_until_parked();
+    let (root, nodes) = tree(vcx);
+    let read_only: Vec<&str> = under(&nodes, &root)
+        .into_iter()
+        .filter(|n| role(n) == "ListBoxOption" && label(n).contains("Read-only"))
+        .map(label)
+        .collect();
+    assert_eq!(read_only.len(), 1, "{read_only:?}");
+    assert!(read_only[0].starts_with("Seed swap"), "{read_only:?}");
+}
+
 /// How many times "No Notes Found" has been announced.
 fn heard_none_found(vcx: &mut VisualTestContext) -> usize {
     vcx.update(|window, _| window.refresh());

@@ -82,6 +82,7 @@ Note _noteFromListEntry(NoteListEntry entry) {
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     isPinned: entry.isPinned,
+    writeAccess: entry.writeAccess,
   );
 }
 
