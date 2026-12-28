@@ -30,32 +30,19 @@ bool _conversationIsBranchableByUser(
     !isReadOnlySharedConversation(conversation, currentUserId);
 
 /// Whether the signed-in account may import chats, which is what the server
-/// requires to fork one. Fails closed: an unreadable permission set grants
-/// nothing, while a permission the server does not report follows its default
-/// (allowed). The shared [userPermissionsProvider] owns the transport; this
-/// adds no request, and an answer for an earlier account or session is denied.
-final openWebUiChatImportAllowedProvider = FutureProvider<bool>((ref) async {
-  if (ref.watch(reviewerModeProvider)) return false;
-  final api = ref.watch(apiServiceProvider);
-  final user = ref.watch(currentUserProvider2);
-  final epoch = ref.watch(openWebUiAuthSessionEpochProvider);
-  if (api == null || user == null) return false;
-  if (user.role == 'admin') return true;
-  try {
-    final permissions = await ref.watch(userPermissionsProvider.future);
-    if (!ref.mounted ||
-        !identical(api, ref.read(apiServiceProvider)) ||
-        !identical(epoch, ref.read(openWebUiAuthSessionEpochProvider)) ||
-        user.id != ref.read(currentUserProvider2)?.id) {
-      return false;
-    }
-    final chat = permissions['chat'];
-    final allowed = chat is Map ? chat['import'] : null;
-    return allowed is bool ? allowed : true;
-  } catch (_) {
-    return false;
-  }
-});
+/// requires to fork one ([openWebUiChatActionAllowedProvider]).
+final openWebUiChatImportAllowedProvider = FutureProvider<bool>(
+  (ref) async =>
+      !ref.watch(reviewerModeProvider) &&
+      await ref.watch(openWebUiChatActionAllowedProvider('import').future),
+);
+
+/// [openWebUiChatImportAllowedProvider] for a menu, which waits for nothing.
+final openWebUiChatImportOfferedProvider = Provider<bool>(
+  (ref) =>
+      !ref.watch(reviewerModeProvider) &&
+      ref.watch(openWebUiChatActionOfferedProvider('import')),
+);
 
 /// What the fork action can do for the active chat right now.
 enum ChatForkAvailability {
@@ -90,9 +77,9 @@ final chatForkAvailabilityProvider = Provider<ChatForkAvailability>((ref) {
   if (!ref.watch(chatBranchControlsProvider)) {
     return ChatForkAvailability.hidden;
   }
-  final allowed =
-      ref.watch(openWebUiChatImportAllowedProvider).asData?.value ?? false;
-  if (!allowed) return ChatForkAvailability.hidden;
+  if (!ref.watch(openWebUiChatImportOfferedProvider)) {
+    return ChatForkAvailability.hidden;
+  }
   if (!ref.watch(isOnlineProvider)) return ChatForkAvailability.offline;
   if (ref.watch(isChatStreamingProvider)) {
     return ChatForkAvailability.responseRunning;
