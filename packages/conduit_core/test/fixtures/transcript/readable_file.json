@@ -1058,6 +1058,41 @@
       ]
     },
     {
+      "name": "a reference that was never finished takes no section along",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "High at six.\n\n[the gauge\n\n<think>Which day?</think>\n\n]: https://tides.example/today\n\n<think>At noon, then.</think>\n\nLow at noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "High at six.",
+        "",
+        "[the gauge",
+        "",
+        "> **Thinking**",
+        ">",
+        "> Which day?",
+        "",
+        "]: https://tides.example/today",
+        "",
+        "> **Thinking**",
+        ">",
+        "> At noon, then.",
+        "",
+        "Low at noon."
+      ]
+    },
+    {
       "name": "a reference that a picture and a link share stays",
       "title": "Tides",
       "thinking": false,

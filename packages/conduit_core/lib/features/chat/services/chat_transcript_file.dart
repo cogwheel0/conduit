@@ -150,11 +150,16 @@ List<String> answerBlocks(
       sections.add(written);
     }
   }
+  var stretches = words('$text', place).split(place);
+  if (stretches.length <= sections.length) {
+    // A link that was never finished ran across a section, and its place went
+    // with it: each stretch is cleaned alone.
+    stretches = [
+      for (final stretch in '$text'.split(place)) words(stretch, place),
+    ];
+  }
   return [
-    for (final (index, stretch) in words(
-      '$text',
-      place,
-    ).split(place).indexed) ...[
+    for (final (index, stretch) in stretches.indexed) ...[
       stretch,
       if (index < sections.length) sections[index],
     ],
