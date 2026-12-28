@@ -288,6 +288,14 @@ class DrawerChromeCompositionScope extends InheritedWidget {
           ?.composeNativeChrome ??
       true;
 
+  /// Whether [context] is in no closed drawer, asked once: later changes do
+  /// not rebuild it.
+  static bool isOpenAround(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<DrawerChromeCompositionScope>()
+          ?.composeNativeChrome ??
+      true;
+
   @override
   bool updateShouldNotify(DrawerChromeCompositionScope oldWidget) =>
       composeNativeChrome != oldWidget.composeNativeChrome;
