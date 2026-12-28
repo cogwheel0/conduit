@@ -138,13 +138,16 @@ final class DraftItemsService {
 
   /// [draft] holds exactly [items] from now on. A copy that is not this
   /// account's is not named. False for a deleted chat's, which holds nothing.
+  /// Nothing is written when [atWrite] throws.
   Future<bool> save(
     ComposerDraftContext draft,
-    List<DraftItemDto> items,
-  ) async {
+    List<DraftItemDto> items, {
+    required void Function() atWrite,
+  }) async {
     final store = draft.store!;
     final before = await store.readItems(draft.scope, draft.chatId);
     final known = {
+      for (final payload in before) ?StoredComposerItem.keptName(payload),
       ...await _namedIn(_inCharge),
       for (final MapEntry(:key, :value) in _made.entries)
         if (value.isSameAccount) key,
@@ -155,6 +158,7 @@ final class DraftItemsService {
       for (final payload in before)
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
+    atWrite();
     final stored = await store.saveItems(draft.scope, draft.chatId, after);
     if (!stored) return false;
     final names = {

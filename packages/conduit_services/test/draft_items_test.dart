@@ -15,14 +15,25 @@ import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatDatabaseManagerProvider, libreChatDatabaseProvider;
+    show
+        activeLibreChatAccountProvider,
+        libreChatDatabaseManagerProvider,
+        libreChatDatabaseProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show AuthNavigationState;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show keptFilesDirectoryName;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show TableUpdateQuery, Value;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -41,7 +52,21 @@ final _sessionProvider = NotifierProvider<_Session, Object>(_Session.new);
 /// The storage of a LibreChat account that is signed in, too.
 final class _Parked {
   AppDatabase? database;
+
+  /// Whether that account has the chats.
+  bool inCharge = false;
+
+  void reset() {
+    database = null;
+    inCharge = false;
+  }
 }
+
+const _parkedAccount = LibreChatAccount(
+  id: 'librechat-1',
+  server: LibreChatServer(baseUrl: 'https://quay.example.com'),
+  userId: 'wren',
+);
 
 final _parked = _Parked();
 
@@ -68,7 +93,7 @@ void main() {
     final before = ShareStagingPort.hostDefault;
     ShareStagingPort.hostDefault = _KeptIn(root);
     addTearDown(() => ShareStagingPort.hostDefault = before);
-    _parked.database = null;
+    _parked.reset();
     runtime = await startTestCore(
       root,
       overrides: [
@@ -76,6 +101,15 @@ void main() {
           (ref) => ref.watch(_sessionProvider),
         ),
         libreChatDatabaseProvider.overrideWith((ref) => _parked.database),
+        libreChatAuthNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        activeLibreChatAccountProvider.overrideWithValue(_parkedAccount),
+        primaryAccountKindProvider.overrideWith(
+          (ref) => _parked.inCharge
+              ? PrimaryAccountKind.libreChat
+              : PrimaryAccountKind.openWebUi,
+        ),
         hermesActiveConnectionIdProvider.overrideWithValue('shed'),
         hermesConnectionsProvider.overrideWithValue(const [
           HermesConnectionProfile(
@@ -414,6 +448,49 @@ void main() {
     final item = (await services.drafts.get(const DraftRef())).items!.single;
     check((item.file!.kept, item.file!.failed)).equals((null, true));
     check((await read(routes, kept)).status).equals(404);
+  });
+
+  test('a save ends with its account: what its draft holds stays as it '
+      'is', () async {
+    final (services, routes) = run();
+    final container = runtime.container;
+    final database = container
+        .read(libreChatDatabaseManagerProvider)
+        .openForServerId('librechat-1');
+    void inCharge(bool libreChat) {
+      _parked
+        ..database = database
+        ..inCharge = libreChat;
+      container
+        ..invalidate(libreChatDatabaseProvider)
+        ..invalidate(primaryAccountKindProvider);
+    }
+
+    inCharge(true);
+    final kept = await keep(routes);
+    DraftSave holding(List<DraftItemDto> items, {String? text}) =>
+        DraftSave(text: text, items: items, account: 'librechat-1');
+    await services.drafts.save(holding([file(kept)]));
+
+    // The words are stored, and then another account is chosen.
+    final switched = database
+        .tableUpdates(TableUpdateQuery.onTable(database.composerDrafts))
+        .first
+        .then((_) => inCharge(false));
+    await check(
+      services.drafts.save(holding([file(kept), note], text: 'High tide?')),
+    ).throws<RpcError>(
+      (it) => it
+          .has((error) => error.code, 'code')
+          .equals(ConduitErrorCodes.sessionExpired),
+    );
+    await switched;
+    await services.draftItems!.sweep();
+    check(copies()).deepEquals([kept]);
+    inCharge(true);
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.text).equals('High tide?');
+    check(draft.items).isNotNull().deepEquals([file(kept)]);
   });
 
   test('a draft of another account is refused, also before it is known which '

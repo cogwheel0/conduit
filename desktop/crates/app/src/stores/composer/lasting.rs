@@ -147,6 +147,12 @@ fn of_file(file: DraftFileDto) -> DraftItemDto {
     }
 }
 
+/// The id that `file` has on the server its message goes to.
+fn on_its_server(file: &DraftFileDto) -> Option<String> {
+    let to = file.destination.as_deref().and_then(destination);
+    (file.file_id.clone()).filter(|_| to == Some(UploadTo::OpenWebUi) && !file.failed)
+}
+
 /// The copies that `items` name.
 fn copies_of(items: &[DraftItemDto]) -> HashSet<String> {
     let files = items.iter().filter_map(|item| item.file.as_ref());
@@ -605,14 +611,15 @@ impl ComposerStore {
         let to = file.destination.as_deref().and_then(destination);
         let account = to.and_then(|to| self.accounts.of(to));
         let elsewhere = account.is_some() && file.account.is_some() && account != file.account;
+        let mut stored = file.clone();
+        stored.failed |= elsewhere;
         let mut back = self.new_attachment(
             file.name.clone(),
             file.size.max(0) as u64,
             content_type_for(&file.name),
         );
         (back.to, back.added_for) = (to, None);
-        let uploaded =
-            (file.file_id.clone()).filter(|_| to == Some(UploadTo::OpenWebUi) && !elsewhere);
+        let uploaded = on_its_server(&stored);
         if let Some(file_id) = &uploaded {
             back.state = UploadState::Done {
                 file_id: file_id.clone(),
@@ -637,8 +644,6 @@ impl ComposerStore {
         if uploaded.is_some() && !picture {
             return back;
         }
-        let mut stored = file.clone();
-        stored.failed |= elsewhere;
         self.lasting.coming.insert(id, stored);
         if uploaded.is_none() {
             self.parked.push(back.clone());
@@ -658,8 +663,12 @@ impl ComposerStore {
                 if bytes != Err(NoCopy::NotNow) {
                     s.copy_read(id, bytes.ok(), cx);
                 } else if s.lasting.coming.contains_key(&id) {
+                    let uploaded = (s.lasting.coming.get(&id)).and_then(on_its_server);
                     s.lasting.unread.insert(id, (key, name));
-                    s.fail(id, "its copy could not be read".into(), true, cx);
+                    // One on its server only has no picture for now.
+                    if uploaded.is_none() {
+                        s.fail(id, "its copy could not be read".into(), true, cx);
+                    }
                 }
             });
         })
@@ -671,7 +680,8 @@ impl ComposerStore {
         let Some((key, name)) = self.lasting.unread.remove(&id) else {
             return false;
         };
-        if let Some(file) = self.get(id) {
+        let uploaded = (self.lasting.coming.get(&id)).and_then(on_its_server);
+        if let Some(file) = self.get(id).filter(|_| uploaded.is_none()) {
             file.state = UploadState::Reading;
         }
         // What was said about it no longer holds.
@@ -696,7 +706,7 @@ impl ComposerStore {
         let Some(file) = self.get(id) else {
             return;
         };
-        let uploaded = matches!(file.state, UploadState::Done { .. });
+        let uploaded = on_its_server(&stored).is_some();
         let Some(bytes) = bytes else {
             let copy = if uploaded {
                 FileCopy::None

@@ -819,3 +819,38 @@ fn a_draft_says_whose_it_is(cx: &mut TestAppContext) {
         assert_eq!(save["account"], "reef", "{save}");
     }
 }
+
+/// A picture on its server already, whose copy can't be read just now, is there
+/// all the same: it is not sent again as the copy is read later, and what is
+/// stored of it stays.
+#[gpui_kit::test]
+fn an_uploaded_picture_is_not_sent_again_for_its_copy(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "kite.png", cx);
+    let stored = disk.items("a");
+    assert_eq!(disk.uploads.lock().unwrap().len(), 1);
+    for gone in [false, true] {
+        disk.silent.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+        assert_eq!(files(&store, cx), [done("kite.png")]);
+        store.read_with(cx, |s, _| assert!(s.attachments[0].image.is_none()));
+        disk.silent
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if gone {
+            disk.kept.lock().unwrap().clear();
+        }
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        assert_eq!(files(&store, cx), [done("kite.png")], "gone: {gone}");
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.attachments[0].image.is_some(), !gone)
+        });
+        assert_eq!(disk.uploads.lock().unwrap().len(), 1, "sent again");
+        let ids = |items: &[DraftItemDto]| {
+            let files = items.iter().map(|item| item.file.clone().unwrap().file_id);
+            files.collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&disk.items("a")), ids(&stored));
+    }
+}

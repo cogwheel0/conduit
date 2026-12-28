@@ -82,12 +82,17 @@ final class DraftsService {
         );
       }
     }
+    // To the end: once another account is in charge, nothing more is written.
+    final its = _account();
+    void sameAccount() => _checkAccount(its, settling: true);
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) return Draft(text: text ?? '', stored: false);
     try {
+      sameAccount();
       if (text != null) await store.save(context.scope, context.chatId, text);
-      if (items != null && await _items?.save(context, items) == false) {
+      if (items != null &&
+          await _items?.save(context, items, atWrite: sameAccount) == false) {
         return Draft(text: text ?? '', stored: false);
       }
     } on StateError catch (error) {
