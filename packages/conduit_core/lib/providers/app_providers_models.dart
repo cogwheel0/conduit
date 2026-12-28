@@ -17,8 +17,9 @@ enum _ListRead {
 }
 
 /// For Sync Now's equals on the phones, pulling a list down: reads the models
-/// again too ([Models.readAgain]), where anything shows them.
+/// again too, where anything shows them, and the admin's rule a page waits for.
 void readModelsAgain(ProviderContainer container) {
+  container.read(webEmbedServerRuleWaitProvider).askNow();
   if (!container.read(modelsProvider.exists)) return;
   unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
 }

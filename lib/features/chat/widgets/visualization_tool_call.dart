@@ -24,6 +24,7 @@ import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/features/visualizations/visualization_recorded.dart';
+import 'package:conduit/shared/widgets/web_embed_rule_wait.dart';
 import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedShownHeight;
@@ -866,12 +867,17 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             if (status != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
-                child: Text(
+                child: switch (Text(
                   status.text,
                   style: AppTypography.bodySmallStyle.copyWith(
                     color: status.isError ? theme.error : theme.textSecondary,
                   ),
-                ),
+                )) {
+                  final line when _serverRule == null => WaitsForServerRule(
+                    child: line,
+                  ),
+                  final line => line,
+                },
               ),
           ],
         ),

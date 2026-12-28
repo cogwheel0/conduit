@@ -192,6 +192,7 @@ pub struct EmbedView {
     _store: Option<Subscription>,
     /// Waits for the rule of the server's admin ([`Self::wait_for_rule`]).
     _admin_rule: Vec<Subscription>,
+    _asks: Option<gpui_kit::Task<()>>,
 }
 
 impl EmbedView {
@@ -230,6 +231,7 @@ impl EmbedView {
             _held: None,
             _rule: None,
             _admin_rule: Vec::new(),
+            _asks: None,
             #[cfg(target_os = "macos")]
             _follow: None,
             _store: subscription,
@@ -256,6 +258,7 @@ impl EmbedView {
         self._held = None;
         self._rule = None;
         self._admin_rule.clear();
+        self._asks = None;
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -442,6 +445,7 @@ impl EmbedView {
         let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             if !this._admin_rule.is_empty() && this.rule(cx).is_some() {
                 this._admin_rule.clear();
+                this._asks = None;
                 this.open(window, cx);
             }
         };
@@ -460,6 +464,7 @@ impl EmbedView {
             });
             self._admin_rule.push(read);
         }
+        self._asks = server_rule::wait(cx);
     }
 
     /// Asks for the Tailscale rule for the page `reach` shows (by its

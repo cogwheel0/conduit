@@ -83,6 +83,8 @@ pub struct SidePane {
     /// The document that is not shown, as its web view could not be held to
     /// what it may reach.
     refused: Option<u64>,
+    /// Its page waits for the rule of the server's admin.
+    _asks: Option<Task<()>>,
     _held: Option<Task<()>>,
     copied: bool,
     /// What a Save… that failed saved (kind and text): said while the
@@ -130,6 +132,7 @@ impl SidePane {
             web: None,
             loaded: None,
             refused: None,
+            _asks: None,
             _held: None,
             copied: false,
             save_failed: None,
@@ -174,6 +177,7 @@ impl SidePane {
     /// edge ends.
     pub fn release(&mut self) {
         self.drop_page();
+        self._asks = None;
         self.made = None;
         self.resizing = false;
     }
@@ -406,8 +410,12 @@ impl SidePane {
         let theme = page_theme(shown, cx.conduit());
         let Some(rule) = self.rule(shown, cx) else {
             self.drop_page();
+            if self._asks.is_none() {
+                self._asks = crate::views::chat::server_rule::wait(cx);
+            }
             return None;
         };
+        self._asks = None;
         let hash = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (

@@ -143,6 +143,7 @@ void main() {
         EventBus(),
         embedNetwork: network,
         embedReady: ready,
+        ruleWait: Duration.zero,
       );
       addTearDown(service.dispose);
       return service.embedDocument(EmbedDocumentQuery(embed: embed));
@@ -186,6 +187,14 @@ void main() {
       expect((await page(html)).html, contains('script-src &amp;#39;none&amp;#39;'));
       say(null);
       await expectLater(page(html), throwsA(isA<RpcError>()));
+      // Who asks early waits for it.
+      final waits = McpAppsService(runtime.container, EventBus());
+      addTearDown(waits.dispose);
+      final early = waits.embedDocument(const EmbedDocumentQuery(embed: html));
+      await pumpEventQueue();
+      say("script-src 'none'");
+      expect((await early).html, contains('script-src &amp;#39;none&amp;#39;'));
+      say(null);
       await page(
         const EmbedDto(kind: EmbedKind.url, source: 'https://example.com/cam'),
       );

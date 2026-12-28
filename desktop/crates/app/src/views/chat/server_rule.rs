@@ -3,7 +3,10 @@
 //! a preview of code, a terminal's file. It stands in the page beside the
 //! policy of the app's own, before anything of the page.
 
-use gpui_kit::App;
+use std::time::Duration;
+
+use conduit_protocol::{EmbedDocumentQuery, EmbedDto, EmbedKind, methods};
+use gpui_kit::{App, Task};
 
 use super::preview::escape_html;
 use crate::stores::areas::is_hermes_chat;
@@ -46,6 +49,42 @@ pub fn of_chat(chat: &ChatStore, cx: &App) -> Option<String> {
     chat.same_account(cx).then(|| of_account(cx)).flatten()
 }
 
+/// Held by a page for as long as it waits for the rule: the daemon asks the
+/// server again and again meanwhile. It knows of the page by a request for one,
+/// which it answers once the rule is known, or refuses after a minute. The answer
+/// itself isn't used: the page is made here, once the session has the rule.
+#[must_use]
+pub fn wait(cx: &App) -> Option<Task<()>> {
+    let rpc = cx
+        .try_global::<crate::AppState>()?
+        .stores
+        .connection
+        .read(cx)
+        .rpc();
+    let page = EmbedDocumentQuery {
+        embed: EmbedDto {
+            kind: EmbedKind::Html,
+            source: Some("<p></p>".into()),
+            args_text: String::new(),
+            app: None,
+        },
+    };
+    Some(cx.spawn(async move |cx| {
+        while rpc
+            .call_with_timeout::<methods::EmbedsDocument>(&page, LONGEST_WAIT)
+            .await
+            .is_err()
+        {
+            // The daemon may be gone for a moment.
+            cx.background_executor().timer(PAUSE).await;
+        }
+    }))
+}
+
+/// Longer than the daemon lets a page wait.
+const LONGEST_WAIT: Duration = Duration::from_secs(75);
+const PAUSE: Duration = Duration::from_secs(1);
+
 /// `rule` as an element of the page's head.
 pub fn element(rule: &str) -> String {
     if rule.is_empty() {
@@ -67,6 +106,39 @@ mod tests {
     use super::*;
     use crate::stores::chat::Subscribe;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    #[gpui_kit::test]
+    fn a_page_that_waits_has_the_daemon_ask_until_it_goes(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::EmbedsDocument>(|_| {
+            Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::DISCONNECTED,
+                "not known",
+            ))
+        });
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let asks = || daemon.calls::<methods::EmbedsDocument>().len();
+        let page = cx.update(|cx| wait(cx));
+        cx.run_until_parked();
+        assert_eq!(asks(), 1);
+        cx.executor().advance_clock(PAUSE);
+        cx.run_until_parked();
+        assert_eq!(asks(), 2);
+        drop(page);
+        cx.executor().advance_clock(PAUSE * 10);
+        cx.run_until_parked();
+        assert_eq!(asks(), 2);
+
+        daemon
+            .on::<methods::EmbedsDocument>(|_| Ok(serde_json::json!({"html": "", "baseUrl": ""})));
+        let _page = cx.update(|cx| wait(cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(PAUSE * 10);
+        cx.run_until_parked();
+        assert_eq!(asks(), 3, "asked on although the rule is known");
+    }
 
     #[gpui_kit::test]
     fn a_chat_is_under_the_rule_of_its_own_server(cx: &mut TestAppContext) {

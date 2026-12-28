@@ -19,6 +19,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import '../chat_action_button.dart' show NativeSymbolGlyph;
 import '../held_web_view.dart' show heldNetworkScript;
 import '../web_content_embed.dart';
+import '../web_embed_rule_wait.dart';
 import '../web_embed_scope.dart';
 import '../webview_content_height.dart';
 import '../horizontal_gesture_ownership.dart';
@@ -958,9 +959,11 @@ class ConduitMarkdown {
                     colorScheme: materialTheme.colorScheme,
                     tokens: tokens,
                   ),
-                  null => Padding(
-                    padding: const EdgeInsets.all(Spacing.sm),
-                    child: Text(l10n?.weCouldntReachServer ?? ''),
+                  null => WaitsForServerRule(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Spacing.sm),
+                      child: Text(l10n?.weCouldntReachServer ?? ''),
+                    ),
                   ),
                 },
           ),

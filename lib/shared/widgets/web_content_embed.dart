@@ -13,7 +13,6 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
 import 'package:conduit_core/features/web_embed/web_embed_policy.dart';
-import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../features/direct_connections/widgets/direct_mcp_app_view.dart'
@@ -24,6 +23,7 @@ import 'held_web_view.dart';
 import 'horizontal_gesture_ownership.dart';
 import 'page_touches.dart';
 import 'web_embed_media_player.dart';
+import 'web_embed_rule_wait.dart';
 import 'web_embed_scope.dart';
 import 'webview_content_height.dart';
 
@@ -1061,9 +1061,6 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
             return;
           }
           const PageOpenedNotification().dispatch(context);
-          if (widget.serverRule == null) {
-            askForWebEmbedServerRule(ProviderScope.containerOf(context));
-          }
           setState(() {
             _isExpanded = true;
           });
@@ -1072,11 +1069,13 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     }
 
     if (widget.serverRule == null) {
-      return _EmbedFallbackCard(
-        source: widget.source,
-        message:
-            l10n?.weCouldntReachServer ??
-            const _EmbedLoadFailure().message(null),
+      return WaitsForServerRule(
+        child: _EmbedFallbackCard(
+          source: widget.source,
+          message:
+              l10n?.weCouldntReachServer ??
+              const _EmbedLoadFailure().message(null),
+        ),
       );
     }
 

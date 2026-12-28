@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/rule_waits.dart';
 import '../../../support/web_view_features.dart';
 
 /// The web views on screen: a page runs as long as its own is mounted.
@@ -166,8 +167,10 @@ final class _Page extends PlatformInAppWebViewController {
 
 void main() {
   late _WebViews webViews;
+  late RuleWaits waits;
 
   setUp(() {
+    waits = RuleWaits();
     final previous = InAppWebViewPlatform.instance;
     InAppWebViewPlatform.instance = webViews = _WebViews();
     addTearDown(() {
@@ -185,6 +188,7 @@ void main() {
         overrides: [
           workerPortProvider.overrideWithValue(worker),
           webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
+          webEmbedServerRuleWaitProvider.overrideWithValue(waits),
           backendConfigProvider.overrideWith(_NoConfig.new),
         ],
         child: MaterialApp(
@@ -375,6 +379,7 @@ void main() {
     expect(webViews.shown, isEmpty);
     expect(find.text('The source'), findsOneWidget);
     expect(note("couldn't reach the server"), findsOneWidget);
+    expect(waits.pages, 1);
 
     await say("script-src 'none'");
     expect(find.text('The source'), findsNothing);

@@ -34,6 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/web_view_features.dart';
+import '../../../support/rule_waits.dart';
 
 /// Plays the web view plugin: records each web view the view builds.
 final class _WebViews extends InAppWebViewPlatform {
@@ -228,6 +229,7 @@ Widget _harness({
   required List<String> fetched,
   bool Function()? serverHasLibraries,
   Conversation? chat,
+  RuleWaits? waits,
 }) => ProviderScope(
   overrides: [
     visualizationLibrariesProvider.overrideWithValue(
@@ -239,6 +241,7 @@ Widget _harness({
         return '/* $path */';
       }),
     ),
+    webEmbedServerRuleWaitProvider.overrideWithValue(waits ?? RuleWaits()),
     if (chat != null)
       activeConversationProvider.overrideWith(() => _Active(chat)),
   ],
@@ -460,10 +463,12 @@ void main() {
       tester,
     ) async {
       final webViews = _installWebViews();
+      final waits = RuleWaits();
       Future<void> under(String? rule) async {
         await tester.pumpWidget(
           _harness(
             fetched: [],
+            waits: waits,
             child: ProviderScope(
               key: ValueKey(rule),
               overrides: [
@@ -498,10 +503,12 @@ void main() {
 
       await under(null);
       expect(webViews.built, isEmpty);
+      expect(waits.pages, 1);
       final l10n = lookupAppLocalizations(const Locale('en'));
       expect(find.text(l10n.weCouldntReachServer), findsOneWidget);
       expect(find.text('tool row'), findsOneWidget);
       await under("img-src 'none'");
+      expect(waits.pages, 0);
       expect(
         tester
             .widget<InAppWebView>(find.byType(InAppWebView))

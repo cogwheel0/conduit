@@ -14,7 +14,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 Future<HtmlFileDocument> htmlFileDocument(
   HtmlFileQuery file,
   WorkerManager workers, {
-  required String Function() serverRule,
+  required Future<String> Function() serverRule,
 }) async {
   if (!isHtmlFile(name: file.name, contentType: file.contentType)) {
     return const HtmlFileDocument();
@@ -31,9 +31,10 @@ Future<HtmlFileDocument> htmlFileDocument(
       ),
     );
   }
+  final rule = await serverRule();
   final page = await workers.schedule(
     htmlFilePage,
-    (html: file.text, serverRule: serverRule()),
+    (html: file.text, serverRule: rule),
     debugLabel: 'html_file_page',
   );
   return HtmlFileDocument(

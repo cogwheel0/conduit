@@ -9,6 +9,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/web_content_embed.dart';
+import '../../../shared/widgets/web_embed_rule_wait.dart';
 import '../../hermes/services/hermes_dashboard_webview_policy.dart';
 
 /// An HTML file drawn as a page, with its [source] a tap away.
@@ -55,9 +56,6 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
       });
       if (rule != null) _makePage();
     }, fireImmediately: true);
-    if (_rule == null) {
-      askForWebEmbedServerRule(ProviderScope.containerOf(context, listen: false));
-    }
   }
 
   @override
@@ -132,7 +130,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
           else if (_webViewTooOld)
             note(l10n.htmlFileWebViewTooOld)
           else if (_rule == null)
-            note(l10n.weCouldntReachServer)
+            WaitsForServerRule(child: note(l10n.weCouldntReachServer))
           else if (!_failed) ...[
             AdaptiveSegmentedControl(
               labels: [l10n.htmlFilePage, l10n.htmlFileSource],

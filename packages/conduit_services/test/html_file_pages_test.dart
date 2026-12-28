@@ -27,7 +27,7 @@ void main() {
       withPage: withPage,
     ),
     workers,
-    serverRule: () => rule ?? (throw StateError('not known')),
+    serverRule: () async => rule ?? (throw StateError('not known')),
   );
 
   test("the server's rule is asked for a page alone", () async {

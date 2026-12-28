@@ -48,6 +48,7 @@ final class McpAppsService {
     this._container,
     this._events, {
     UiRequestsService? uiRequests,
+    this.ruleWait = const Duration(minutes: 1),
     this.startTimeout = const Duration(seconds: 30),
     this.embedNetwork = WebEmbedNetwork.blocked,
     this.embedReady,
@@ -76,6 +77,9 @@ final class McpAppsService {
 
   /// How long an app has to finish its handshake.
   final Duration startTimeout;
+
+  /// How long a page waits for the rule in one request.
+  final Duration ruleWait;
 
   /// Whether an embed's page may reach the network
   /// ([ProtocolHostPorts.embedNetwork]).
@@ -292,7 +296,7 @@ final class McpAppsService {
   Future<EmbedDocument> embedDocument(EmbedDocumentQuery request) async {
     final embed = request.embed;
     final source = embed.source ?? '';
-    final rule = embed.kind == EmbedKind.html ? _serverRule() : '';
+    final rule = embed.kind == EmbedKind.html ? await _serverRule() : '';
     final page = switch (embed.kind) {
       EmbedKind.html when source.trim().isNotEmpty &&
           !isRemoteWebEmbedSource(source) =>
@@ -336,12 +340,31 @@ final class McpAppsService {
   }
 
   /// The rule the server's admin set for embedded pages. No page is made while it
-  /// isn't known.
-  String _serverRule() {
+  /// isn't known: whoever asks for one waits, for [ruleWait] at most, and is the
+  /// page that waits ([webEmbedServerRuleWaitProvider]). A window whose page still
+  /// waits then asks again.
+  Future<String> _serverRule() async {
     if (_container.read(webEmbedServerRuleProvider) case final rule?) {
       return rule;
     }
-    askForWebEmbedServerRule(_container);
+    final said = Completer<String?>();
+    final heard = _container.listen<String?>(webEmbedServerRuleProvider, (
+      _,
+      rule,
+    ) {
+      if (rule != null && !said.isCompleted) said.complete(rule);
+    });
+    final limit = Timer(ruleWait, () {
+      if (!said.isCompleted) said.complete(null);
+    });
+    final release = _container.read(webEmbedServerRuleWaitProvider).begin();
+    try {
+      if (await said.future case final rule?) return rule;
+    } finally {
+      release();
+      limit.cancel();
+      heard.close();
+    }
     throw const RpcError(
       code: ConduitErrorCodes.connectionFailed,
       debugMessage: "the server's rule for this page isn't known",

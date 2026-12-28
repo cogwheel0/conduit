@@ -57,6 +57,7 @@ struct PreviewWindow {
     drawn_in: super::PreviewTheme,
     /// Wait for the rule its page is under.
     _rule: Vec<gpui_kit::Subscription>,
+    _asks: Option<Task<()>>,
     _reset: Option<Task<()>>,
 }
 
@@ -74,6 +75,7 @@ impl PreviewWindow {
         let opened = &self.opened;
         self.opened.rule = super::rule_for(opened.kind, &opened.code, &opened.place, cx);
         if self.opened.rule.is_some() {
+            self._asks = None;
             let html = self.document(&self.drawn_in, cx);
             self.page.load(&html);
             self.opened.html = html;
@@ -328,7 +330,13 @@ pub fn open(
             super::Place::Chat(chat, _) => chat.upgrade(),
             _ => None,
         };
+        let asks = opened
+            .rule
+            .is_none()
+            .then(|| super::server_rule::wait(cx))
+            .flatten();
         cx.new(|cx| PreviewWindow {
+            _asks: asks,
             _rule: session
                 .map(|session| {
                     cx.observe(&session, |this: &mut PreviewWindow, _, cx| {

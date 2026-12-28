@@ -26,11 +26,15 @@ import 'package:material_ui/material_ui.dart'
     show MaterialApp, Scaffold, Widget;
 
 import '../../support/pages_of_height.dart';
+import '../../support/rule_waits.dart';
 
 /// The rule a server's admin sets for embedded pages, on the phones.
 void main() {
   const rule = "script-src 'none'";
   final unable = find.textContaining("couldn't reach the server");
+
+  late RuleWaits waits;
+  setUp(() => waits = RuleWaits());
 
   Future<ProviderContainer> show(
     WidgetTester tester, {
@@ -43,6 +47,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
+        webEmbedServerRuleWaitProvider.overrideWithValue(waits),
         activeConversationProvider.overrideWith(() => _Open(keeper)),
         webEmbedMediaAccountProvider.overrideWithValue(null),
         primaryAccountKindProvider.overrideWith((ref) => ref.watch(_inCharge)),
@@ -90,12 +95,14 @@ void main() {
     final container = await show(tester, keeper: ChatStorageKind.openWebUi);
     check(webViews.pages).isEmpty();
     check(unable.evaluate()).isNotEmpty();
+    check(waits.pages).equals(1);
 
     container.read(_rule.notifier).set(rule);
     await tester.pump();
     await tester.pump();
     await tester.pump();
     check(unable.evaluate()).isEmpty();
+    check(waits.pages).equals(0);
     check(webViews.pages.single.document)
         .isNotNull()
         .contains('script-src &amp;#39;none&amp;#39;');

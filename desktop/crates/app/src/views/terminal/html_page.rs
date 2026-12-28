@@ -45,6 +45,7 @@ pub struct HtmlPage {
     /// The rule of the server's admin it is under; the source stands alone
     /// while it isn't known.
     rule: Option<String>,
+    _asks: Option<Task<()>>,
     web: Option<Rc<InlineWebView>>,
     question: LinkQuestion,
     /// The app's own message handler and UI delegate on `web`.
@@ -69,6 +70,7 @@ impl HtmlPage {
             side: Side::Page,
             failed: !InlineWebView::HELD,
             rule: server_rule::of_account(cx),
+            _asks: None,
             web: None,
             question: LinkQuestion::new(began),
             #[cfg(target_os = "macos")]
@@ -83,6 +85,7 @@ impl HtmlPage {
                 let rule = server_rule::of_account(cx);
                 if rule != page.rule {
                     page.rule = rule;
+                    page.ask_for_rule(cx);
                     page.drop_view(cx);
                     page.make(window, cx);
                     cx.notify();
@@ -90,9 +93,15 @@ impl HtmlPage {
             })
             .detach();
         }
+        page.ask_for_rule(cx);
         page.make(window, cx);
         cx.on_release(|page, cx| page.question.close(cx)).detach();
         page
+    }
+
+    /// Has the rule asked for while the page waits for it.
+    fn ask_for_rule(&mut self, cx: &mut Context<Self>) {
+        self._asks = self.waits().then(|| server_rule::wait(cx)).flatten();
     }
 
     /// What is shown now: the source alone where there is no page.
