@@ -41,12 +41,48 @@ class PushLedgerTest {
         assertFalse(ledger.claim("owui:a|chat:c:m", null))
     }
 
+    /** Claims [key] before and after the reminder is handed over, as the app does. */
+    private fun PushLedger.handOver(key: String, id: String, alertsAt: Long) {
+        assertTrue(claimReminder(key, id, alertsAt))
+        assertTrue(claimReminder(key, id, alertsAt))
+    }
+
+    @Test
+    fun aPushAlertsForAReminderTheSystemNeverGot() {
+        val file = AtomicBytesFile(tempFile("ledger-planned.json"))
+        val alertsAt = now + 600_000
+        val stopped = ledger(file)
+        listOf("pushed", "reopened").forEach { assertTrue(stopped.claimReminder(it, "7", alertsAt)) }
+
+        // The app was stopped before it handed the reminder over.
+        now = alertsAt + 60_000
+        val later = ledger(file)
+        assertEquals(PushClaim.TakesOverPending("7"), later.claimForPush("pushed"))
+        // Not shown after all: the next push still alerts, and once only.
+        assertEquals(PushClaim.TakesOverPending("7"), later.claimForPush("pushed"))
+        later.takeOver("pushed", "7")
+        assertEquals(PushClaim.Duplicate, ledger(file).claimForPush("pushed"))
+
+        // Opened again, the app reminds under a new id.
+        later.handOver("reopened", "9", now)
+        assertEquals(PushClaim.Duplicate, ledger(file).claimForPush("reopened"))
+    }
+
+    @Test
+    fun entriesWithoutThePlannedMarkCountAsHandedOver() {
+        val raw = tempFile("ledger-before-planned.json")
+        raw.writeText("""{"v":1,"claims":[{"k":"k","t":${now - 100_000},"l":"7","a":${now - 50_000}}]}""")
+        val ledger = ledger(AtomicBytesFile(raw))
+        assertFalse(ledger.claimReminder("k", "9", now))
+        assertEquals(PushClaim.Duplicate, ledger.claimForPush("k"))
+    }
+
     @Test
     fun aPushBeforeAPendingReminderTakesItOverAndAfterItIsADuplicate() {
         val ledger = ledger()
         val alertsAt = now + 600_000
-        assertTrue(ledger.claimReminder("pending", "7", alertsAt))
-        assertTrue(ledger.claimReminder("fired", "8", alertsAt))
+        ledger.handOver("pending", "7", alertsAt)
+        ledger.handOver("fired", "8", alertsAt)
 
         assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("pending"))
         // Shown: the app's next claim finds the push alerted, and takes its

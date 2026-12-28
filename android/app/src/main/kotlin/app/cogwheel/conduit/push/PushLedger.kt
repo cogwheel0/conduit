@@ -21,8 +21,9 @@ sealed class PushClaim {
     data object Claimed : PushClaim()
 
     /**
-     * The app's reminder under this id holds it and has not alerted yet: the
-     * push alerts, and the reminder is taken back.
+     * The app's reminder under this id holds it and has not alerted yet, or
+     * the app never said the system has it: the push alerts, and the reminder
+     * is taken back.
      */
     data class TakesOverPending(val localNotificationId: String) : PushClaim()
 
@@ -44,6 +45,11 @@ class PushLedger internal constructor(
         val alertsAtMillis: Long? = null,
         /** A push alerted after the app claimed it under [localNotificationId]. */
         val pushDelivered: Boolean = false,
+        /**
+         * The app meant to hand this reminder over, and has not said yet that
+         * the system took it. An entry without the mark was handed over.
+         */
+        val planned: Boolean = false,
     ) {
         /** The app's own, and no push has shown it. */
         val heldByApp: Boolean get() = localNotificationId != null && !pushDelivered
@@ -84,9 +90,9 @@ class PushLedger internal constructor(
         val alertsAt = existing.alertsAtMillis
         // One due within the lead is left to its alarm, which may already be
         // on its way to this process: it alerts, and keeps the claim.
-        if (!existing.heldByApp || localId == null || alertsAt == null || alertsAt <= now + TAKE_OVER_LEAD_MILLIS) {
-            return PushClaim.Duplicate
-        }
+        // One only planned may never alert.
+        val pending = existing.planned || (alertsAt != null && alertsAt > now + TAKE_OVER_LEAD_MILLIS)
+        if (!existing.heldByApp || localId == null || !pending) return PushClaim.Duplicate
         // Recorded by [takeOver] once the push is shown, not here.
         return PushClaim.TakesOverPending(localId)
     }
@@ -105,10 +111,12 @@ class PushLedger internal constructor(
     }
 
     /**
-     * Claims [key] for a reminder the app schedules under [localNotificationId]
-     * to alert at [alertsAtMillis]. Until then the claim is pending: a push
-     * takes it over and alerts. True when the reminder may be handed over: the
-     * key was free, or held by the app's own pending reminder.
+     * Claims [key] for the app's reminder under [localNotificationId], which
+     * alerts at [alertsAtMillis]. The first claim under an id says it is
+     * planned, the next that the system has it. Until it has, and until it
+     * alerts, a push takes the claim over and alerts. True when the reminder
+     * may be handed over, or stay: the key was free, or held by the app's own
+     * reminder, planned or pending.
      */
     @Synchronized
     fun claimReminder(key: String, localNotificationId: String, alertsAtMillis: Long): Boolean {
@@ -116,15 +124,14 @@ class PushLedger internal constructor(
         val now = clock()
         prune(entries, now)
         val existing = entries[key]
+        val again = existing?.localNotificationId == localNotificationId
         if (existing != null) {
-            val own = existing.localNotificationId == localNotificationId || (existing.alertsAtMillis ?: 0) > now
+            val own = again || existing.planned || (existing.alertsAtMillis ?: 0) > now
             if (!existing.heldByApp || !own) return false
-            if (existing.localNotificationId == localNotificationId && existing.alertsAtMillis == alertsAtMillis) {
-                return true
-            }
+            if (again && !existing.planned && existing.alertsAtMillis == alertsAtMillis) return true
         }
         entries.remove(key)
-        entries[key] = Claim(key, now, localNotificationId, alertsAtMillis)
+        entries[key] = Claim(key, now, localNotificationId, alertsAtMillis, planned = !again)
         persist(entries)
         return true
     }
@@ -189,6 +196,7 @@ class PushLedger internal constructor(
                         localNotificationId = if (item.isNull("l")) null else item.optString("l"),
                         alertsAtMillis = if (item.has("a")) item.getLong("a") else null,
                         pushDelivered = item.optBoolean("p"),
+                        planned = item.optBoolean("n"),
                     )
                 }
             }
@@ -213,6 +221,7 @@ class PushLedger internal constructor(
                 .put("l", claim.localNotificationId ?: JSONObject.NULL)
             claim.alertsAtMillis?.let { item.put("a", it) }
             if (claim.pushDelivered) item.put("p", true)
+            if (claim.planned) item.put("n", true)
             array.put(item)
         }
         try {

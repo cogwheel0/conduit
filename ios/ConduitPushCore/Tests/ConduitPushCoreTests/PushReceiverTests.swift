@@ -243,6 +243,7 @@ final class PushReceiverTests: XCTestCase {
     try subscribe(vector)
     let key = vector.app_dedup_key
     XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
 
     let afterReminder = try delivery(receiver.receive(userInfo: userInfo(vector)))
     XCTAssertEqual(afterReminder.replacesLocalNotificationId, "1234")
@@ -321,6 +322,10 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertTrue(
       try ledger.claimReminder(
         vector.app_dedup_key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+    // The system has it.
+    XCTAssertTrue(
+      try ledger.claimReminder(
+        vector.app_dedup_key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
     let push = try delivery(receiver.receive(userInfo: userInfo(vector)))
     var did: [String] = []
     XCTAssertEqual(
@@ -387,6 +392,7 @@ final class PushReceiverTests: XCTestCase {
     let now = Date()
     let ledger = PushLedger(directory: try temporaryDirectory(), now: { now })
     let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
     XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
 
     let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))
