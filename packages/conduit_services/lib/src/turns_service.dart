@@ -4125,19 +4125,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (info == null) {
         // While its chat's change is being sent an answer behind it shows as
         // no waiting one.
-        final asked = await actions.untilChangeTried(
-          session.chatId ?? ref.chatId,
-          ref.messageId,
-        );
-        if (!asked) _throwNotQueued();
-        session.scope.container.invalidate(
-          queuedCompletionInfoByMessageProvider,
-        );
-        info = await _queuedInfoOrNull(session, ref.messageId);
+        final tried = await actions.onceTried(ref.messageId);
+        if (!tried.asked) _throwNotQueued();
+        info = tried.info;
       }
       account.require('the queued answer was sent again');
       if (info == null) {
-        // It went along with the change, or goes by itself.
+        // Its request went out meanwhile, or is gone.
         return RetryQueuedResult(effortCleared: !ref.withoutReasoningEffort);
       }
       var cleared = true;

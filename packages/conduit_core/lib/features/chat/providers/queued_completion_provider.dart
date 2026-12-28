@@ -556,6 +556,13 @@ Map<String, Map<String, AnswerState>> answerStates(
   return states;
 }
 
+/// Only a chat's own ops hold its answers up: a note or folder op that shares
+/// the id runs in its own domain.
+bool _isOfChat(OutboxOp op) {
+  final kind = OutboxKind.fromName(op.kind);
+  return kind != null && !kind.isFolderKind && !kind.isNoteKind;
+}
+
 /// Each request-completion in [ops] that shows, with what it shows and the
 /// earlier op of its chat that holds it up, if any, in order
 /// ([queuedCompletionDisplaysOf]).
@@ -593,12 +600,8 @@ _queuedCompletionDisplayEntries(
         yield (op: op, shown: shown, blocker: blocker);
       }
     }
-    // Only the chat's own ops hold its answers up: a note or folder op that
-    // shares the id runs in its own domain.
-    final kind = OutboxKind.fromName(op.kind);
-    final chatDomain = kind != null && !kind.isFolderKind && !kind.isNoteKind;
     if (chatId != null &&
-        chatDomain &&
+        _isOfChat(op) &&
         !stuck.containsKey(chatId) &&
         (op.status != OutboxStatus.inFlight ||
             op.lastError == kRefusedRunsAgain) &&
@@ -726,40 +729,104 @@ class QueuedCompletionActions {
 
   final Ref _ref;
 
-  /// Waits for an attempt under way of a change that answer [messageId]'s
-  /// request in [chatId] goes behind: a retry can't bring that attempt forward,
-  /// and what comes of it is retried. An earlier answer is not waited for.
-  /// Returns whether the answer has a request at all.
-  Future<bool> untilChangeTried(String chatId, String messageId) async {
+  /// Answer [messageId] of the open chat for [retry], also while it doesn't
+  /// show as queued, as when a change its request goes behind is being sent:
+  /// that is waited for. [asked] says whether it had a request at all; without
+  /// an info that request is gone since, or on its way.
+  Future<({bool asked, QueuedCompletionInfo? info})> onceTried(
+    String messageId,
+  ) async {
+    const none = (asked: false, info: null);
     final db = _ref.read(appDatabaseProvider);
-    if (db == null) return false;
-    int? requestIn(List<OutboxOp> ops) => ops
-        .where(
-          (op) =>
-              op.kind == OutboxKind.requestCompletion.name &&
-              requestCompletionAnswerIds(op.payload).contains(messageId),
-        )
-        .firstOrNull
-        ?.seq;
-    bool tried(List<OutboxOp> ops) {
-      final request = requestIn(ops);
-      return request == null ||
-          !ops.any(
-            (op) =>
-                op.seq < request &&
-                op.status == OutboxStatus.inFlight &&
-                op.kind != OutboxKind.requestCompletion.name,
-          );
+    final chat = _ref.read(activeConversationProvider);
+    if (db == null || chat == null) return none;
+    final session = captureOpenWebUiConversationRead(_ref, database: db);
+    if (session == null) return none;
+    final waited = await _untilChangeTried(db, chat.id, messageId);
+    if (!waited.asked) return none;
+    final op = _requestIn(
+      await db.outboxDao.chatQueueWithCompletions(chat.id),
+      messageId,
+    );
+    if (op == null ||
+        op.status == OutboxStatus.inFlight ||
+        requestCompletionSubmitted(op.payload) ||
+        requestCompletionStopped(op.payload)) {
+      return (asked: true, info: null);
+    }
+    final scopedChatId = ChatStorageIdentity(
+      rawId: chat.id,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
+    return (
+      asked: true,
+      info: QueuedCompletionInfo._owned(
+        ownership: _QueuedCompletionOwnership(
+          session: session,
+          scopedChatId: scopedChatId,
+        ),
+        seq: op.seq,
+        blockedBySeq: waited.change,
+        chatId: chat.id,
+        scopedChatId: scopedChatId,
+        assistantMessageId: messageId,
+        phase: op.status == OutboxStatus.failed
+            ? QueuedCompletionPhase.failed
+            : QueuedCompletionPhase.pending,
+        isOffline: false,
+        lastError: op.lastError,
+        nextAttemptAt: op.nextAttemptAt,
+        parentGone: op.lastError == kStaleParentError,
+      ),
+    );
+  }
+
+  static OutboxOp? _requestIn(List<OutboxOp> ops, String messageId) => ops
+      .where(
+        (op) =>
+            op.kind == OutboxKind.requestCompletion.name &&
+            requestCompletionAnswerIds(op.payload).contains(messageId),
+      )
+      .firstOrNull;
+
+  /// Waits for an attempt under way of a change that answer [messageId]'s
+  /// request goes behind: a retry can't bring that attempt forward, and what
+  /// comes of it is retried. An earlier answer is not waited for. Returns
+  /// whether the answer has a request, and the first [change] still ahead of
+  /// it then, also one whose failure shows nowhere yet.
+  static Future<({bool asked, int? change})> _untilChangeTried(
+    AppDatabase db,
+    String chatId,
+    String messageId,
+  ) async {
+    Iterable<OutboxOp> ahead(List<OutboxOp> ops) {
+      final request = _requestIn(ops, messageId)?.seq ?? 0;
+      return ops.where(
+        (op) =>
+            op.seq < request &&
+            _isOfChat(op) &&
+            op.kind != OutboxKind.requestCompletion.name,
+      );
     }
 
-    final now = await db.outboxDao.chatQueueWithCompletions(chatId);
-    if (requestIn(now) == null) return false;
-    if (!tried(now)) {
-      await db.outboxDao
+    bool tried(List<OutboxOp> ops) =>
+        !ahead(ops).any((op) => op.status == OutboxStatus.inFlight);
+
+    var ops = await db.outboxDao.chatQueueWithCompletions(chatId);
+    if (_requestIn(ops, messageId) == null) return (asked: false, change: null);
+    if (!tried(ops)) {
+      ops = await db.outboxDao
           .watchChatQueuesWithCompletions(chatId: chatId)
           .firstWhere(tried, orElse: () => const []);
     }
-    return true;
+    final change = ahead(ops)
+        .where(
+          (op) =>
+              op.status == OutboxStatus.pending ||
+              OutboxDao.parkedOpHoldsUpLaterOps(op),
+        )
+        .firstOrNull;
+    return (asked: true, change: change?.seq);
   }
 
   Future<void> retry(QueuedCompletionInfo info) async {
@@ -770,14 +837,18 @@ class QueuedCompletionActions {
         !info._isCurrent(_ref)) {
       return;
     }
-    await untilChangeTried(info.chatId, info.assistantMessageId);
+    final (asked: _, :change) = await _untilChangeTried(
+      db,
+      info.chatId,
+      info.assistantMessageId,
+    );
 
     final result = await _runSessionAtomicMutation<bool>(
       info: info,
       database: db,
       mutation: () async {
         if (await _parentGone(db, info.seq)) return false;
-        await _rearm(db, info);
+        await _rearm(db, info, change);
         return true;
       },
       afterCommit: () async {
@@ -788,12 +859,17 @@ class QueuedCompletionActions {
     if (!result.committed) return;
   }
 
-  /// Re-arms [info]'s request, and first the op that holds it up: neither
+  /// Re-arms [info]'s request, and first the op that holds it up, also the
+  /// [change] ahead of it that [info] doesn't know of: neither
   /// one refused, as stored now, for a gone parent (sent again it would be
   /// refused again). Each re-arm touches the op only in the state it names.
-  Future<void> _rearm(AppDatabase db, QueuedCompletionInfo info) async {
+  Future<void> _rearm(
+    AppDatabase db,
+    QueuedCompletionInfo info,
+    int? change,
+  ) async {
     final now = _ref.read(syncClockProvider).nowEpochSeconds();
-    if (info.blockedBySeq case final blocker?) {
+    for (final blocker in {?info.blockedBySeq, ?change}) {
       if (await _parentGone(db, blocker)) return;
       await db.outboxDao.noteRetryAsked(blocker);
       await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
@@ -819,7 +895,11 @@ class QueuedCompletionActions {
         !info._isCurrent(_ref)) {
       return;
     }
-    await untilChangeTried(info.chatId, info.assistantMessageId);
+    final (asked: _, :change) = await _untilChangeTried(
+      db,
+      info.chatId,
+      info.assistantMessageId,
+    );
 
     final result = await _runSessionAtomicMutation<bool>(
       info: info,
@@ -831,7 +911,7 @@ class QueuedCompletionActions {
         )) {
           return false;
         }
-        await _rearm(db, info);
+        await _rearm(db, info, change);
         return true;
       },
       afterCommit: () async {

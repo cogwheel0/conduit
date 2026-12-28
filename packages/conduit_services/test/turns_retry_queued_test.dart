@@ -163,7 +163,8 @@ void main() {
 
   /// Sends into the chat while its server is away, with the picker and the
   /// chat opted in to a high effort: the answer that waits in the outbox.
-  Future<String> queuedAnswer() async {
+  /// Not [tried], nothing of it was: the device was offline before.
+  Future<String> queuedAnswer({bool tried = true}) async {
     final chats = owui.chats..seed(chatId, userId: 'user-ada');
     events.attach('probe', (envelope) {
       if (envelope.event == ConduitEvents.turnCompleted) {
@@ -190,16 +191,19 @@ void main() {
     );
 
     chats.stopServer();
+    if (!tried) runtime.reportNetwork(online: false);
     final sent = await clock.during(
       turns.send(
         const SendTurn(chatId: chatId, model: 'gpt-5', text: 'And egrets?'),
       ),
     );
-    await clock.during(
-      db.outboxDao
-          .watchChatQueuesWithCompletions(chatId: chatId)
-          .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
-    );
+    if (tried) {
+      await clock.during(
+        db.outboxDao
+            .watchChatQueuesWithCompletions(chatId: chatId)
+            .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
+      );
+    }
     runtime.reportNetwork(online: false);
     await until(() => !runtime.container.read(isOnlineProvider));
     await until(() => queued.isQueued(chatId, sent.assistantMessageId));
@@ -278,11 +282,12 @@ void main() {
     expect(retried, const RetryQueuedResult(effortCleared: false));
   });
 
-  for (final arrives in [true, false]) {
-    test('Retry while the chat\'s change before the answer is being sent, which '
+  for (final (arrives, tried) in [(true, true), (false, true), (false, false)]) {
+    test('Retry while the chat\'s change before the answer is being sent, '
+        '${tried ? 'again' : 'for the first time'}, which '
         '${arrives ? 'arrives' : 'does not arrive'}: the answer goes out, '
         'once', () async {
-      final answerId = await queuedAnswer();
+      final answerId = await queuedAnswer(tried: tried);
       final chats = owui.chats
         ..dropHeldChats = !arrives
         ..chatSaveAsked = Completer<void>();

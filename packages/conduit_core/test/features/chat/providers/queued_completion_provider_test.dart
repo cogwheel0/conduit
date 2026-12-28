@@ -257,44 +257,60 @@ void main() {
     ).contains(update);
   });
 
-  test('Retry on an answer whose chat\'s update is being sent waits for that '
-      'attempt, and has it go again at once when it fails', () async {
-    const chatId = 'c1';
-    const assistantId = 'a1';
-    final update = await db.transaction(
-      () => db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId),
-    );
-    await enqueueCompletion(chatId, assistantId);
-    await db.outboxDao.markOfflineDeferred(update, nextAttemptAt: 0);
-    final container = ProviderContainer(
-      overrides: [
-        appDatabaseProvider.overrideWith((ref) => db),
-        isOnlineProvider.overrideWith((ref) => true),
-        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(activeConversationProvider.notifier).set(conv(chatId));
-    final info = await firstInfo(container, assistantId);
-    final sending = await db.outboxDao.claimNextRunnable(
-      nowEpochSeconds: 1,
-      busyChatIds: const {},
-    );
-    check(sending?.seq).equals(update);
+  for (final (readWhileSent, failsFirst) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    test('Retry on an answer whose chat\'s update is being sent waits for that '
+        'attempt, and has it go again at once when it fails, the answer read '
+        '${readWhileSent ? 'meanwhile' : 'before'}'
+        '${failsFirst ? ', Retry pressed right after' : ''}', () async {
+      const chatId = 'c1';
+      const assistantId = 'a1';
+      final update = await db.transaction(
+        () => db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId),
+      );
+      final request = await enqueueCompletion(chatId, assistantId);
+      await db.outboxDao.markOfflineDeferred(update, nextAttemptAt: 0);
+      // It waits on its own account too.
+      await db.outboxDao.markOfflineDeferred(request, nextAttemptAt: 0);
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          isOnlineProvider.overrideWith((ref) => true),
+          syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(activeConversationProvider.notifier).set(conv(chatId));
+      var info = readWhileSent ? null : await firstInfo(container, assistantId);
+      final sending = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: 1,
+        busyChatIds: const {},
+      );
+      check(sending?.seq).equals(update);
+      info ??= await firstInfo(container, assistantId);
+      check(info?.blockedBySeq).equals(readWhileSent ? null : update);
 
-    final retried = container.read(queuedCompletionActionsProvider).retry(info!);
-    await pumpEventQueue();
-    const later = 99999999999;
-    await db.outboxDao.markFailedRetryable(
-      update,
-      error: 'Connection closed',
-      nextAttemptAt: later,
-    );
-    await retried;
+      const later = 99999999999;
+      Future<void> fails() => db.outboxDao.markFailedRetryable(
+        update,
+        error: 'Connection closed',
+        nextAttemptAt: later,
+      );
+      if (failsFirst) await fails();
+      final retried = container
+          .read(queuedCompletionActionsProvider)
+          .retry(info!);
+      await pumpEventQueue();
+      if (!failsFirst) await fails();
+      await retried;
 
-    final op = await db.outboxDao.opBySeq(update);
-    check(op?.nextAttemptAt).isNotNull().isLessThan(later);
-  });
+      final op = await db.outboxDao.opBySeq(update);
+      check(op?.nextAttemptAt).isNotNull().isLessThan(later);
+    });
+  }
 
   test('an answer held up behind a request refused for its gone parent shows '
       'as that one does; Remove on it drops only its own request and answer, '
