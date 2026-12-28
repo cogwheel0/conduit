@@ -252,7 +252,7 @@ class TtsManager {
   /// Whether server TTS is available.
   bool get serverAvailable => _serverSpeech?.canSynthesize == true;
 
-  /// Whether the user picks the server voice in Audio settings; see
+  /// Whether the user picks the server voice in Voice settings; see
   /// [ServerSpeechProvider.offersVoiceChoice].
   bool get serverOffersVoiceChoice => _serverSpeech?.offersVoiceChoice == true;
 

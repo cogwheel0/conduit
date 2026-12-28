@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
@@ -32,6 +35,33 @@ final class HermesConnectionStore {
       HermesConnectionsDocument.decode(
         PreferencesStore.getString(PreferenceKeys.hermesConnections),
       );
+
+  /// The identity of each saved connection
+  /// ([HermesLocalDocumentTrustStore.connectionIdentity]). Null unless all of
+  /// them can be told: one that can't be read, or that is without its address
+  /// while it is changed, is not one that is gone.
+  static Set<String>? savedIdentities() {
+    final source = PreferencesStore.getString(PreferenceKeys.hermesConnections);
+    final document = HermesConnectionsDocument.decode(source);
+    if (document == null) return null;
+    final rows = (jsonDecode(source!) as Map)['connections'] as List;
+    if (rows.length != document.connections.length) return null;
+    final identities = <String>{};
+    for (final (index, profile) in document.connections.indexed) {
+      final endpoint = HermesConfig.connectionEndpoint(profile.baseUrl);
+      final principal = (rows[index] as Map)['document_trust_principal_id'];
+      if (endpoint == null || principal != profile.documentTrustPrincipalId) {
+        return null;
+      }
+      identities.add(
+        HermesLocalDocumentTrustStore.connectionIdentity(
+          endpointIdentity: endpoint,
+          principalId: profile.documentTrustPrincipalId,
+        ),
+      );
+    }
+    return identities;
+  }
 
   static String? readActiveId() {
     final value = PreferencesStore.getString(

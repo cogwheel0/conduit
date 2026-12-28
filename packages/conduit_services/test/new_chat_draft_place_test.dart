@@ -7,9 +7,14 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -40,11 +45,42 @@ class _Opening extends OpenWebUiAccountStorageIsolation {
   }
 }
 
+String _principal(String name) => '${name * 8}-0000-4000-8000-000000000000';
+
+/// Where new chats of the saved Hermes connection [name] keep their drafts.
+String _newHermes(String name) {
+  final identity = HermesLocalDocumentTrustStore.connectionIdentity(
+    endpointIdentity: HermesConfig.connectionEndpoint(
+      'https://$name.example.test',
+    )!,
+    principalId: _principal(name),
+  );
+  return 'new:hermes:$identity:';
+}
+
 typedef _Ask = Future<Object> Function(DraftsService drafts);
 
 /// The draft of a new chat on a host whose windows each show a model of their
 /// own, as the Mac's do.
 void main() {
+  setUp(
+    () => PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(<String, Object?>{
+        PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+          connections: [
+            for (final name in ['a', 'b', 'c'])
+              HermesConnectionProfile(
+                id: _principal(name),
+                name: name,
+                baseUrl: 'https://$name.example.test',
+                documentTrustPrincipalId: _principal(name),
+              ),
+          ],
+        ).encode(),
+      }),
+    ),
+  );
+  tearDown(PreferencesStore.debugReset);
   const account = Model(id: 'heron', name: 'Heron');
   final agent = hermesSyntheticModel();
   const marsh = ServerConfig(
@@ -190,10 +226,10 @@ void main() {
       'own', () async {
     final db = database();
     await kept(db, 'new:', 'Any herons?');
-    await kept(db, 'new:hermes:a:', 'Read the log', at: 2, recording: 'r1');
-    await kept(db, 'new:hermes:b:', 'And the tides', at: 3);
-    await kept(db, 'new:hermes:c:', '', recording: 'r2');
-    await kept(db, 'new:hermes:a:garden', 'Water the ferns');
+    await kept(db, _newHermes('a'), 'Read the log', at: 2, recording: 'r1');
+    await kept(db, _newHermes('b'), 'And the tides', at: 3);
+    await kept(db, _newHermes('c'), '', recording: 'r2');
+    await kept(db, '${_newHermes('a')}garden', 'Water the ferns');
     final (:container, :drafts) = start(accountDb: db);
     await container.read(activeServerProvider.future);
 
@@ -215,8 +251,8 @@ void main() {
   test('has nothing of what another storage keeps, which stays '
       'there', () async {
     final (device, first, second) = (database(), database(), database());
-    await kept(device, 'new:hermes:a:', 'Read the log', recording: 'r1');
-    await kept(first, 'new:hermes:a:', 'And the tides');
+    await kept(device, _newHermes('a'), 'Read the log', recording: 'r1');
+    await kept(first, _newHermes('a'), 'And the tides');
     for (final libreChat in [true, false]) {
       final (:container, :drafts) = start(
         accountDb: libreChat ? first : second,
@@ -235,7 +271,7 @@ void main() {
   test('that cannot be moved stays where it was, and is moved below the new '
       'words once it can be', () async {
     final db = database();
-    await kept(db, 'new:hermes:a:', 'Read the log', recording: 'r1');
+    await kept(db, _newHermes('a'), 'Read the log', recording: 'r1');
     await db.customStatement(
       'CREATE TRIGGER stay BEFORE DELETE ON composer_drafts '
       "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
@@ -478,8 +514,8 @@ void main() {
   test("takes nothing of another account's that comes into use as it is "
       'moved', () async {
     final (first, second) = (database(), database());
-    await kept(first, 'new:hermes:a:', 'Read the log');
-    await kept(second, 'new:hermes:a:', 'Not for the first account');
+    await kept(first, _newHermes('a'), 'Read the log');
+    await kept(second, _newHermes('a'), 'Not for the first account');
     var (opened, epoch) = (first, Object());
     late ProviderContainer container;
     final DraftsService drafts;
@@ -508,7 +544,7 @@ void main() {
       (second, 'Not for the first account'),
     ]) {
       final row = (await db.select(db.composerDrafts).get()).single;
-      check((row.scope, row.content)).equals(('new:hermes:a:', text));
+      check((row.scope, row.content)).equals((_newHermes('a'), text));
     }
     // Asked again, it is the account in use's.
     check(await words(drafts)).equals('Not for the first account');
@@ -517,8 +553,8 @@ void main() {
   test('is held to the account that is known only as its storage '
       'opens', () async {
     final (first, second) = (database(), database());
-    await kept(first, 'new:hermes:a:', 'Read the log');
-    await kept(second, 'new:hermes:a:', 'Not for the first account');
+    await kept(first, _newHermes('a'), 'Read the log');
+    await kept(second, _newHermes('a'), 'Not for the first account');
     final before = Completer<ServerConfig>();
     var server = before.future;
     AppDatabase? opened;
@@ -578,7 +614,7 @@ void main() {
   test('without an account is kept on the device, also when it is asked for '
       'before that is known', () async {
     final device = database();
-    await kept(device, 'new:hermes:a:', 'Read the log');
+    await kept(device, _newHermes('a'), 'Read the log');
     final (container: _, :drafts) = start(deviceDb: device);
     check(await words(drafts)).equals('Read the log');
     await drafts.save(const DraftSave(text: 'Any herons?'));
@@ -617,7 +653,7 @@ void main() {
   test("stays where the app's own message box keeps it, on a host that shows "
       'that', () async {
     final db = database();
-    await kept(db, 'new:hermes:a:', 'Read the log');
+    await kept(db, _newHermes('a'), 'Read the log');
     final (:container, :drafts) = start(
       accountDb: db,
       windowsPickModels: false,
@@ -626,6 +662,6 @@ void main() {
     select(container, account);
     check(await words(drafts)).isEmpty();
     final left = await db.select(db.composerDrafts).get();
-    check(left.map((row) => row.scope)).deepEquals(['new:hermes:a:']);
+    check(left.map((row) => row.scope)).deepEquals([_newHermes('a')]);
   });
 }

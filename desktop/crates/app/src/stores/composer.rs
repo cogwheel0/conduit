@@ -203,6 +203,9 @@ pub struct UploadError {
     /// limit, for a sentence that says what to do.
     pub reason: Option<String>,
     pub limit: Option<u64>,
+    /// What is wrong with the file itself (`reason: fileRefused`): the core's
+    /// `FileRefusalReason`, with [`Self::limit`].
+    pub refusal: Option<String>,
 }
 
 /// [`UploadError::reason`] where the model the file is for is no longer there.
@@ -217,6 +220,7 @@ impl UploadError {
             wait: Duration::ZERO,
             reason: None,
             limit: None,
+            refusal: None,
         }
     }
 
@@ -235,16 +239,22 @@ impl UploadError {
             .and_then(|ms| ms.parse::<u64>().ok())
             .map(Duration::from_millis)
             .unwrap_or(Duration::from_secs(5));
+        let refusal = (e.args.get("reason").is_some_and(|r| r == "fileRefused"))
+            .then(|| e.args.get("refusal").cloned())
+            .flatten();
         Self {
             message: e.to_string(),
             retry,
             wait,
             // A model that is gone is only named (`args.model`).
-            reason: (e.args.get("reason").cloned()).or_else(|| {
-                (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
-                    .then(|| MODEL_GONE.into())
-            }),
+            reason: (e.args.get("reason").cloned())
+                .filter(|_| refusal.is_none())
+                .or_else(|| {
+                    (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
+                        .then(|| MODEL_GONE.into())
+                }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
+            refusal,
         }
     }
 }
@@ -565,7 +575,7 @@ pub struct Attachment {
 type HeldFor = (String, Option<String>, u64);
 
 /// Why an attachment is left out of the next message ([`Attachment::refusal`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The next message's model takes no file from here now: the core
     /// refuses it ([`Files::Refused`]), it is a LibreChat model, whose files
@@ -575,6 +585,9 @@ pub enum Refusal {
     /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
     /// elsewhere, and its file never rides along.
     OpenWebUiOnly,
+    /// Something is wrong with the file itself: the core's
+    /// `FileRefusalReason`, with the limit it met.
+    File { reason: String, limit: Option<u64> },
 }
 
 impl std::fmt::Debug for Attachment {
@@ -705,7 +718,7 @@ impl Attachment {
     /// Why it is left out of the next message, when that is the reason it
     /// failed.
     pub fn refusal(&self) -> Option<Refusal> {
-        self.refused.filter(|_| self.failed())
+        self.refused.clone().filter(|_| self.failed())
     }
 }
 
@@ -809,6 +822,13 @@ pub enum ComposerEvent {
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
+        id: u64,
+        name: String,
+        reason: String,
+        limit: Option<u64>,
+    },
+    /// Something is wrong with a file itself ([`Refusal::File`]).
+    FileRefused {
         id: u64,
         name: String,
         reason: String,
@@ -4083,6 +4103,31 @@ impl ComposerStore {
                 self.fail(id, e.message, bytes.is_some(), cx);
                 self.check_refused_again(cx);
             }
+            // The file is too large, empty or not what its name says: kept for
+            // Try Again, as the message may go to a server that takes it.
+            (_, bytes) if e.refusal.is_some() => {
+                let Some(a) = self.get(id) else {
+                    return;
+                };
+                log::warn!("attachment {}: {}", a.name, e.message);
+                let name = a.name.clone();
+                let (reason, limit) = (e.refusal.unwrap_or_default(), e.limit);
+                a.refused = Some(Refusal::File {
+                    reason: reason.clone(),
+                    limit,
+                });
+                a.state = UploadState::Failed {
+                    error: e.message,
+                    retry: bytes.is_some(),
+                };
+                cx.emit(ComposerEvent::FileRefused {
+                    id,
+                    name,
+                    reason,
+                    limit,
+                });
+                cx.notify();
+            }
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
@@ -4169,12 +4214,14 @@ impl ComposerStore {
         let Some(a) = self.get(local_id) else {
             return;
         };
-        // Only a file for the Hermes gateway keeps its destination: one for
-        // Open WebUI goes where the next message goes now.
-        if matches!(
-            a.to,
-            Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
-        ) {
+        // Only a file for the Hermes gateway keeps its destination, unless that
+        // refused it: one for Open WebUI goes where the next message goes now.
+        if matches!(a.refused, Some(Refusal::File { .. }))
+            || matches!(
+                a.to,
+                Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
+            )
+        {
             a.to = None;
         }
         // Try Again sends it where the message goes now: bound to the model
@@ -9174,6 +9221,7 @@ mod tests {
                 wait: Duration::from_secs(5),
                 reason: None,
                 limit: None,
+                refusal: None,
             }),
             uploaded("f1"),
             Err(UploadError::manual("the server may have it")),
@@ -9939,6 +9987,7 @@ mod tests {
                     wait: Duration::from_secs(5),
                     reason: None,
                     limit: None,
+                    refusal: None,
                 })
             })
         });
@@ -10028,6 +10077,7 @@ mod tests {
                     wait: Duration::from_secs(10),
                     reason: None,
                     limit: None,
+                    refusal: None,
                 })
             })
         });

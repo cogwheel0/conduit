@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -21,8 +23,19 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// number: the least recently opened copies go first. A full sign-out deletes
 /// that database.
 final class HermesCopiedHistoryStore {
-  HermesCopiedHistoryStore(this._database, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  /// [account] is the open account's database, when one is: it has what New
+  /// Chat holds unsent for a Hermes model.
+  HermesCopiedHistoryStore(
+    this._database, {
+    DateTime Function()? clock,
+    AppDatabase? Function()? account,
+  }) : _clock = clock ?? DateTime.now,
+       _account = account;
+
+  factory HermesCopiedHistoryStore.of(Ref ref) => HermesCopiedHistoryStore(
+    ref.watch(directLocalDatabaseProvider),
+    account: () => ref.read(appDatabaseProvider),
+  );
 
   /// Copies whose earlier messages are kept, across all connections.
   static const int maxCopies = 32;
@@ -38,6 +51,7 @@ final class HermesCopiedHistoryStore {
 
   final AppDatabase _database;
   final DateTime Function() _clock;
+  final AppDatabase? Function()? _account;
 
   // Released once drained so a completed chain does not keep its creating
   // zone alive.
@@ -140,8 +154,13 @@ final class HermesCopiedHistoryStore {
     if (connection.isEmpty) return;
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
-    await _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix));
-    await _database.composerDraftsDao.forgetHermesConnection(connection);
+    final account = _account?.call();
+    // Each on its own: what fails keeps nothing of the others.
+    await Future.wait([
+      _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix)),
+      for (final database in {_database, ?account})
+        database.composerDraftsDao.forgetHermesConnection(connection),
+    ]);
   }
 
   static String? _key(String connectionIdentity, String sessionId) {

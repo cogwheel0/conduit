@@ -7,7 +7,7 @@
 //! `dictation`:
 //! * the composer's mic, with its shortcut; ⇧⌘L (the real keystroke)
 //!   starts dictating after what is typed;
-//! * the server's engine: the pause ends it (Settings › Audio's silence
+//! * the server's engine: the pause ends it (Settings › Voice's silence
 //!   duration), the whole recording goes to the server in the chosen
 //!   language (the fake model's log), its words land in the composer, and
 //!   the recording is kept with the draft;
@@ -245,7 +245,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     )
     .await;
     pass &= ok(
-        "Settings › Audio: the server's engine",
+        "Settings › Voice: the server's engine",
         save_voice(
             VoiceSettingsEdit {
                 stt_engine: Some("server".into()),
@@ -451,7 +451,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     );
     shoot_main(dir, "dictation-mic-denied", cx).await;
     // This Mac's recognizer turned off reads the same way (its words, and
-    // Audio Settings…).
+    // Voice Settings…).
     cx.update(|cx| {
         if let Some(d) = dictation(cx) {
             d.update(cx, |d, cx| {
@@ -511,7 +511,7 @@ async fn whisper(speech: &Path, dir: &Path, cx: &mut AsyncApp) -> bool {
     )
     .await;
     let mut pass = ok(
-        "Settings › Audio: Whisper on This Mac",
+        "Settings › Voice: Whisper on This Mac",
         save_voice(
             VoiceSettingsEdit {
                 stt_engine: Some("local".into()),
@@ -530,7 +530,7 @@ async fn whisper(speech: &Path, dir: &Path, cx: &mut AsyncApp) -> bool {
     };
     let models = rpc.call::<methods::VoiceModels>(&NoParams).await;
     if !models.as_ref().is_ok_and(downloaded) {
-        // Downloaded now, its progress shown in Settings › Audio (open
+        // Downloaded now, its progress shown in Settings › Voice (open
         // first: a small model can arrive in seconds).
         cx.update(|cx| crate::open_settings(Some(Tab::Audio), cx));
         settle(cx, 600).await;

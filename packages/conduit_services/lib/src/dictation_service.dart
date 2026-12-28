@@ -36,7 +36,7 @@ final class DictationService {
   final ProviderContainer _container;
   final VoiceService _voice;
 
-  /// Which engine dictation uses now (Settings › Audio), and what each can
+  /// Which engine dictation uses now (Settings › Voice), and what each can
   /// do for [target].
   Future<DictationStatus> status(DictationTarget target) async {
     final stored = _container.read(appSettingsProvider);

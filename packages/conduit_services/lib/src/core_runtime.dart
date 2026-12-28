@@ -14,12 +14,15 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show
         effectiveDirectConnectionProfilesFutureProvider,
         openWebUiDirectCompletionSocketRelayProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatDatabaseManagerProvider, libreChatHttpClientProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
+import 'package:conduit_core/features/notes/services/left_note_recordings.dart'
+    show leftNoteRecordingsCleanupProvider;
 import 'package:conduit_core/navigation/route_redirect.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -568,6 +571,8 @@ void holdCoreSession(ProviderContainer container) {
   // would keep only the first.
   container.listen(socketServiceManagerProvider, (_, _) {});
 
+  container.listen(leftNoteRecordingsCleanupProvider, (_, _) {});
+
   // Open WebUI's own direct connections: when a chat uses one, the server
   // asks the client, over the socket, to make the request. The core's
   // relay answers; mobile keeps it for the whole session, and so does this.
@@ -598,6 +603,8 @@ void holdCoreSession(ProviderContainer container) {
   // The same for the account's database, which the same checks compare:
   // read cold, the first answer and the next could differ.
   container.listen<Object?>(appDatabaseProvider, (_, _) {});
+  // Mobile's startup holds the same one.
+  container.listen<void>(hermesGoneDraftsProvider, (_, _) {});
   // The connection coming back sends what the outbox holds: a message sent
   // while the server was out of reach, and the chat's changes before it. On
   // mobile `syncTriggers` does this; this host does not run those triggers

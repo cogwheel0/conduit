@@ -1281,6 +1281,46 @@ NativeSheetItemConfig buildNativeLoadingItem(
   );
 }
 
+/// What the Profile page shows. Its editors save every field, so they come with
+/// the account's profile as the server has it, or the copy held of it.
+enum NativeProfilePageState { loading, shown, unavailable }
+
+/// The Profile page of an account whose profile couldn't be read.
+NativeSheetDetailConfig buildNativeProfileUnavailableDetail(
+  AppLocalizations l10n,
+) => NativeSheetDetailConfig(
+  id: NativeSheetRoutes.profile,
+  title: nativeProfileTitle(l10n),
+  items: buildNativeDetailErrorItems(
+    NativeSheetRoutes.profile,
+    l10n.unableToLoadProfile,
+    retry: l10n.retry,
+  ),
+);
+
+/// Page [detailId] once it couldn't be loaded; [retry] is what the row that
+/// loads it again reads, where that can help.
+List<NativeSheetItemConfig> buildNativeDetailErrorItems(
+  String detailId,
+  String title, {
+  String? retry,
+}) => [
+  NativeSheetItemConfig(
+    id: '$detailId-error',
+    title: title,
+    sfSymbol: 'exclamationmark.triangle',
+    kind: NativeSheetItemKind.info,
+  ),
+  if (retry != null)
+    NativeSheetItemConfig(
+      id: '$nativeDetailRetryPrefix$detailId',
+      title: retry,
+      sfSymbol: 'arrow.clockwise',
+      accent: true,
+      showsDisclosure: false,
+    ),
+];
+
 /// Whether [page] is a [buildNativeLoadingDetail].
 bool isNativeLoadingDetail(NativeSheetDetailConfig page) =>
     page.items.singleOrNull?.id == '${page.id}-loading';

@@ -1065,7 +1065,7 @@ class ConduitMarkdownPreprocessor {
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '')
         .transform(_linksAsTheirText)
         // A footnote's words are text, its number is not.
-        .replaceAll(RegExp(r'^\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
+        .replaceAll(RegExp(r'^[ \t]*\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
         .replaceAll(_heading, '')
         .replaceAll(_listMarker, '')
         .replaceAll(RegExp(r'^\s*>[> ]*', multiLine: true), '')

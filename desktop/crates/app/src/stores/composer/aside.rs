@@ -116,8 +116,8 @@ impl ComposerStore {
     }
 
     /// Something comes in from outside, over `text` and its `mentions`. True
-    /// when it has the box for itself; false when an earlier one, changed
-    /// since, stays in the box with it.
+    /// when it has the box for itself; false when an earlier one, not sent
+    /// yet, stays in the box with it.
     pub fn begin_outside(
         &mut self,
         text: &str,
@@ -125,7 +125,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.from_outside() {
-            if !self.outside_ends(true, text) {
+            if !self.outside_ends(false, text) {
                 self.outside = Some(Outside::default());
                 return false;
             }

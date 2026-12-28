@@ -3539,9 +3539,13 @@ fn attachment_view(
     let detail = match (&a.state, progress) {
         (UploadState::Failed { .. }, _) => {
             use crate::stores::composer::Refusal;
+            use crate::views::chat_pane::send_refusal::attached_file_refusal_text;
             match a.refusal() {
                 Some(Refusal::NotYetForModel) => l10n.desktop_attachment_not_for_this_model(),
                 Some(Refusal::OpenWebUiOnly) => l10n.desktop_attachment_open_web_ui_only(),
+                Some(Refusal::File { reason, limit }) => {
+                    attached_file_refusal_text(&reason, &a.name, limit, &l10n)
+                }
                 None => l10n.desktop_attachment_failed(&a.name),
             }
         }

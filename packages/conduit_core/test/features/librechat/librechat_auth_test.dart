@@ -145,6 +145,11 @@ void main() {
                 (auth) =>
                     auth.verifyTwoFactor(tempToken: 'temp', code: '123456'),
               ),
+              // What single sign-on left.
+              (
+                '/api/auth/refresh',
+                (auth) => auth.sessionFromCookies(session.cookies),
+              ),
             ]) {
           final (auth, network) = at();
           final error = await _thrown<LibreChatSignInNeedsHttps>(send(auth));
@@ -605,12 +610,50 @@ void main() {
         }
       });
 
+      test('at another port offers it, asked there with nothing of the '
+          'server\'s', () async {
+        for (final (base, port, answer, address) in [
+          (
+            'http://chat.example/team',
+            3443,
+            null,
+            'https://chat.example:3443/team',
+          ),
+          ('http://chat.example:3080', 443, null, 'https://chat.example'),
+          (
+            'http://chat.example:3080',
+            3443,
+            () => ResponseBody.fromString('<html></html>', 200),
+            null,
+          ),
+        ]) {
+          final network = _SendsOnToHttps(answer, null, port);
+          final result = await probeLibreChatServer(
+            LibreChatServer(
+              baseUrl: base,
+              customHeaders: const {'X-Gate': 'open'},
+            ),
+            adapter: network,
+            toHttps: (atHttps) async => atHttps,
+          );
+          if (address == null) {
+            check(result).isA<LibreChatProbeNotLibreChat>();
+          } else {
+            check(result)
+                .isA<LibreChatProbeNeedsHttps>()
+                .has((it) => it.address, 'address')
+                .equals(address);
+          }
+          check(network.asked).length.equals(2);
+          check(network.headers.last.keys).not((it) => it.contains('X-Gate'));
+        }
+      });
+
       test('follows it nowhere else, and not at all for a saved '
           'server', () async {
         for (final (base, location, toHttps) in [
           ('http://chat.example', 'https://else.example/api/config', true),
           ('http://chat.example', 'https://chat.example/login', true),
-          ('http://chat.example:3080', 'https://chat.example/api/config', true),
           ('http://chat.example', 'https://chat.example/api/config', false),
         ]) {
           final network = _SendsOnToHttps(null, location);

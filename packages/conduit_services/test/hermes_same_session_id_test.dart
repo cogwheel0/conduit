@@ -4,6 +4,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/database/database_provider.dart'
+    show directLocalDatabaseProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
+    show hermesConnectionIdentityInUseProvider;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
@@ -260,6 +265,108 @@ final class _Bench {
 /// Two gateways whose sessions share an id: nothing of one is shown, asked
 /// or sent as the other's.
 void main() {
+  test('what is written in a deleted chat is kept again once the server has '
+      'the chat again', () async {
+    final bench = await _Bench.start();
+    bench.harbour.fake.rest['DELETE /api/sessions/$_session'] = (_, _) =>
+        (200, {'ok': true});
+    final identity = bench.container.read(
+      hermesConnectionIdentityInUseProvider,
+    );
+    final drafts = ComposerDraftStore(
+      bench.container.read(directLocalDatabaseProvider),
+    );
+    Future<void> write() =>
+        drafts.save('hermes:$identity', _chat, 'Half a thought');
+    await write();
+    await bench.hermes.delete(_session);
+    await expectLater(write(), throwsStateError);
+    // Another Hermes app still had it open, and wrote to it.
+    expect(await bench.hermes.transcript(_session), hasLength(2));
+    await write();
+    expect(await drafts.read('hermes:$identity', _chat), 'Half a thought');
+
+    // Deleted while it was read: that read knows nothing of it since.
+    final hold = (
+      matches: (Object? _) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    bench.harbour.fake.holds['GET /api/sessions/$_session/messages'] = hold;
+    final reading = bench.hermes.transcript(_session, reload: true);
+    await hold.arrived.future;
+    await bench.hermes.delete(_session);
+    hold.release.complete();
+    expect(await reading, hasLength(2));
+    await expectLater(write(), throwsStateError);
+    // Nor is it kept for the next one.
+    bench.harbour.rows = [];
+    expect(await bench.hermes.transcript(_session), isEmpty);
+  });
+
+  test('a deleted chat is listed again once the server has it again, and not '
+      'by a list read before', () async {
+    final bench = await _Bench.start();
+    bench.harbour.fake.rest['DELETE /api/sessions/$_session'] = (_, _) {
+      bench.harbour.listed = false;
+      return (200, {'ok': true});
+    };
+    List<String> ids(HermesSessions lists) => [
+      for (final session in lists.sessions) session.id,
+    ];
+    expect(ids(await bench.hermes.sessions()), [_session]);
+    final hold = (
+      matches: (Object? _) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    // The chats are read by then, the archive isn't.
+    bench.harbour.fake.holds['GET /api/sessions?archived=only'] = hold;
+    final reading = bench.hermes.sessions();
+    await hold.arrived.future;
+    expect(ids(await bench.hermes.delete(_session)), isEmpty);
+    // Another Hermes app still had it open, and wrote to it.
+    bench.harbour.listed = true;
+    hold.release.complete();
+    expect(ids(await reading), isEmpty);
+    expect(ids(await bench.hermes.sessions()), [_session]);
+  });
+
+  test('a list read before a chat was deleted does not have it, also once its '
+      'messages were read since', () async {
+    final bench = await _Bench.start();
+    final deleted = Completer<void>();
+    bench.harbour.fake.rest['DELETE /api/sessions/$_session'] = (_, _) {
+      bench.harbour.listed = false;
+      deleted.complete();
+      return (200, {'ok': true});
+    };
+    // Both the list read before and the delete's own wait for the archive.
+    final release = Completer<void>();
+    Future<void> archiveAsked() {
+      final arrived = Completer<void>();
+      bench.harbour.fake.holds['GET /api/sessions?archived=only'] = (
+        matches: (Object? _) => true,
+        arrived: arrived,
+        release: release,
+      );
+      return arrived.future;
+    }
+
+    final before = archiveAsked();
+    final reading = bench.hermes.sessions();
+    await before;
+    final after = archiveAsked();
+    final deleting = bench.hermes.delete(_session);
+    await deleted.future;
+    await after;
+    // Another Hermes app still had it open, and wrote to it.
+    expect(await bench.hermes.transcript(_session), hasLength(2));
+    release.complete();
+    expect([for (final row in (await reading).sessions) row.id], isEmpty);
+    await deleting;
+  });
+
   test('a chat left behind is shown and read aloud as it was, and the '
       'connection in use hears nothing of it', () async {
     final bench = await _Bench.start();

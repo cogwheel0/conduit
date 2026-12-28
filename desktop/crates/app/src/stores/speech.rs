@@ -335,7 +335,7 @@ impl SpeechStore {
         self.adopt(call, cx);
     }
 
-    /// Settings › Audio's Preview, or stops it.
+    /// Settings › Voice's Preview, or stops it.
     pub fn preview(&mut self, text: String, cx: &mut Context<Self>) {
         let call = self
             .rpc
