@@ -416,6 +416,8 @@ impl NavigationStore {
         self.back.clear();
         self.forward.clear();
         self.set_quietly(Selection::New { temporary: false }, cx);
+        // Also where a new chat is shown already: it goes in none of these now.
+        cx.notify();
     }
 
     /// Whether Back has somewhere to go that `usable` accepts.
