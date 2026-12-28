@@ -100,6 +100,7 @@ class _PersonalValvesSheetState extends ConsumerState<PersonalValvesSheet> {
       maxLines: failure.reason == PersonalValvesFailureReason.invalid
           ? AdaptiveSnackBar.foreignWordLines
           : null,
+      ownFirst: true,
       type: AdaptiveSnackBarType.error,
     );
   }

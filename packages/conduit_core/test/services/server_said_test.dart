@@ -87,10 +87,56 @@ void main() {
     check(said.words)
       ..startsWith('Unknown gate ')
       ..not((it) => it.contains('4711'));
+    // A label's value may stand on the next line.
+    check(
+        serverSaidIn(
+          'It read\npass\u200Bword:\norchid-private-note\nand stopped',
+          name: 'Harbour',
+        )!.words,
+      )
+      ..startsWith('It read\n')
+      ..not((it) => it.contains('orchid'));
     // Nothing fit to show stays nothing.
     final page = refused('<html></html>');
     keepServerSaid(page, (raw) => serverSaidIn(raw, name: 'Harbour'));
     check(serverSaid(page)).isNull();
+  });
+
+  test('what somebody typed that can hold a secret is found in the request, '
+      'and nothing else', () {
+    Set<String> typed(Object? body, {String path = '/api/v1/tides'}) =>
+        typedSecrets(RequestOptions(path: path, data: body));
+    const hook = 'https://Hooks.example/in/harbour-4711-tide?to=lighthouse-9';
+    check(
+      typed({
+        'url': hook,
+        'events': <String>['tide.high'],
+      }),
+    ).deepEquals({
+      hook,
+      'https://hooks.example/in/harbour-4711-tide?to=lighthouse-9',
+      '/in/harbour-4711-tide',
+      '/in/harbour-4711-tide?to=lighthouse-9',
+      'harbour-4711-tide',
+      'lighthouse-9',
+    });
+    check(typed(['https://hooks.example/a%zz-harbour/b%E0%A4-harbour/low%20water%209']))
+      ..contains('a%zz-harbour')
+      ..contains('low water 9');
+    check(
+      typed({
+        'name': 'High tide reminder',
+        'content': 'See https://tides.example for more.',
+        'api_key': 'orchid-note',
+        'auth': {'password': 'low-water'},
+      }),
+    ).deepEquals({'orchid-note', 'low-water'});
+    check(
+      typed({
+        'gate': 'orchid-note',
+        'unit': 'm',
+      }, path: '/api/v1/tools/id/tides/valves/user/update'),
+    ).deepEquals({'orchid-note'});
   });
 
   test('a reason about several files keeps a line for each', () {
@@ -110,9 +156,9 @@ void main() {
       ..isLessOrEqual(kMaxAnswerServerWords)
       ..isGreaterThan(kMaxAnswerServerWords - 25);
     check(many).endsWith('.pdf: too large');
-    check(
-      serverSaidIn('${'ß' * 900}\nmore', name: 'Harbour')!.words.runes,
-    ).length.equals(kMaxAnswerServerWords);
+    check(serverSaidIn('${'ß' * 900}\nmore', name: 'Harbour')!.words.runes)
+        .length
+        .equals(kMaxAnswerServerWords);
   });
 
   test('LibreChat\'s own words count, the app\'s about LibreChat do not', () {
@@ -130,8 +176,29 @@ void main() {
     LibreChatApiException answeredBy(int status, [Object? body]) =>
         libreChatErrorOf(refused(body, status: status));
     LibreChatApiException unanswered(DioExceptionType type) => libreChatErrorOf(
-      DioException(requestOptions: RequestOptions(path: '/'), type: type),
+      DioException(
+        requestOptions: RequestOptions(path: '/'),
+        type: type,
+      ),
     );
+    LibreChatApiException movedToHttps(int status) {
+      final request = RequestOptions(
+        path: 'http://harbour.example/api/memories',
+      );
+      return libreChatErrorOf(
+        DioException(
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: status,
+            headers: Headers.fromMap({
+              'location': ['https://harbour.example/api/memories'],
+            }),
+          ),
+        ),
+      );
+    }
+
     const refusedOne = AnswerErrorCode.refused;
     const signedOut = AnswerErrorCode.signedOut;
     // What a message says of it, then a change: a memory's, or the switch.
@@ -157,8 +224,14 @@ void main() {
           (
             const LibreChatApiException(message: 'x', needsHttps: true),
             AnswerErrorCode.httpsOnly,
-            null,
+            AnswerErrorCode.httpsOnly,
           ),
+          for (final status in [301, 308])
+            (
+              movedToHttps(status),
+              AnswerErrorCode.httpsOnly,
+              AnswerErrorCode.httpsOnly,
+            ),
           for (final body in [null, '', '<html>Not here</html>']) ...[
             (answeredBy(400, body), refusedOne, null),
             (answeredBy(401, body), signedOut, signedOut),
@@ -182,10 +255,14 @@ void main() {
           (const LibreChatApiException(message: 'No answer came.'), null, null),
           (answered({'detail': 'No tides today.'}), null, null),
         ]) {
-      check(because: '$error, a message', refusalCode(error, aMessage: true))
-          .equals(message);
-      check(because: '$error, a change', refusalCode(error, aMessage: false))
-          .equals(change);
+      check(
+        because: '$error, a message',
+        refusalCode(error, aMessage: true),
+      ).equals(message);
+      check(
+        because: '$error, a change',
+        refusalCode(error, aMessage: false),
+      ).equals(change);
     }
   });
 }

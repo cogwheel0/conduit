@@ -238,6 +238,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             aMessage: true,
           ),
           maxLines: AdaptiveSnackBar.foreignWordLines,
+          ownFirst: true,
           whileMeant: whileChatShown(context),
         );
       default:

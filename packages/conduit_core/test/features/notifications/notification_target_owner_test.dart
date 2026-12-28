@@ -496,6 +496,24 @@ void main() {
       check(caught.toString()).not((text) => text.contains('s3cr3t'));
       check((caught as DioException).error.toString())
           .not((text) => text.contains('s3cr3t'));
+
+      // It may quote where it could not go.
+      final path = Uri.parse(_secretUrl).path;
+      session.server.writeRejection = 'No answer at $path today';
+      try {
+        await notifier.create(
+          url: _secretUrl,
+          enabled: true,
+          events: const [],
+          delivery: 'away',
+          owner: notifier.captureOwner()!,
+        );
+      } catch (error) {
+        caught = error;
+      }
+      check(serverSaid(caught)!.words)
+        ..startsWith('No answer at ')
+        ..not((words) => words.contains('s3cr3t'));
     });
   });
 }
