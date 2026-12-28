@@ -150,14 +150,15 @@ final class LibreChatService {
       adapter: _container.read(libreChatHttpAdapterProvider),
       toHttps: _asSaved,
     );
+    if (result is! LibreChatProbeUnreachable) {
+      // It answered: where it led before counts no more.
+      _sentOn.remove(baseUrl);
+      _offered.removeWhere((_, from) => from == baseUrl);
+    }
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         _probed[server.baseUrl] = info;
-        if (server.baseUrl == baseUrl) {
-          _sentOn.remove(baseUrl);
-        } else {
-          _sentOn[baseUrl] = server.baseUrl;
-        }
+        if (server.baseUrl != baseUrl) _sentOn[baseUrl] = server.baseUrl;
         return LibreChatProbeResult(
           outcome: LibreChatProbeOutcome.found,
           server: LibreChatServerDto(

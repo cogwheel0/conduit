@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -631,6 +632,68 @@ void main() {
       check(named).equals(picked);
     }
   });
+
+  for (final (what, now) in [
+    ('answers by itself', 200),
+    ('leads elsewhere', 301),
+    ('is no LibreChat', 404),
+    ('can\'t be reached', null),
+  ]) {
+    test('the https address a server saved at http led to is '
+        '${now == null ? 'still' : 'no longer'} asked as that server is once '
+        'its http one $what', () async {
+      const http = 'http://chat.example.com:3080';
+      const https = 'https://chat.example.com:3443';
+      int? status = 301;
+      var leadsTo = https;
+      fake.on('GET', '/api/config', (request, _) {
+        if (request.uri.isScheme('https') || status == 200) {
+          return FakeLibreChatResponse.json(fake.startupConfig);
+        }
+        return status == 301
+            ? FakeLibreChatResponse(
+                301,
+                headers: {'location': '$leadsTo/api/config'},
+              )
+            : FakeLibreChatResponse.text('Not Found', statusCode: status!);
+      });
+      fake.onRequest = (request) {
+        if (status == null && request.uri.isScheme('http')) {
+          throw const SocketException('synthetic');
+        }
+      };
+      final registry = LibreChatRegistry(
+        accounts: [
+          LibreChatAccount.forUser(
+            const LibreChatServer(
+              baseUrl: http,
+              customHeaders: {'X-Gate': 'open'},
+            ),
+            const LibreChatUser(id: 'from-before'),
+          ),
+        ],
+      );
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, routing, info}) =>
+            fail('nothing to save'),
+        asSaved: (asked) async => registry.asSaved(asked),
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.startAt(http);
+      check(controller.httpsAddress).equals(https);
+      status = now;
+      leadsTo = 'https://chat.example.com:4443';
+      await controller.startAt(http);
+      if (controller.step == LibreChatSignInStep.methods) controller.back();
+      await controller.startAt(https);
+
+      check(controller.step).equals(LibreChatSignInStep.methods);
+      check(fake.requests.last.header('X-Gate'))
+          .equals(now == null ? 'open' : null);
+    });
+  }
 
   test('a server saved only at https is checked there as it is saved, when '
       'typed with http', () async {

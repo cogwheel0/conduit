@@ -75,6 +75,21 @@ void _httpsAddressTests(_Bench Function() benchOf) {
 
     expect(await savedBy(null), ServerTailscaleRouting.never);
     expect(await savedBy('auto'), ServerTailscaleRouting.auto);
+
+    // Not any more, once its http address answers by itself.
+    bench.fake
+      ..requests.clear()
+      ..on(
+        'GET',
+        '/api/config',
+        (request, match) =>
+            FakeLibreChatResponse.json(bench.fake.startupConfig),
+      );
+    await bench.service.probe(
+      const LibreChatProbe(url: 'http://chat.example.com:3080'),
+    );
+    await bench.service.probe(LibreChatProbe(url: offered.httpsAddress!));
+    expect(gates(), [null]);
   });
 
   test('a sign-in whose address was never checked says where to sign in, '

@@ -117,7 +117,8 @@ class LibreChatSignInController extends ChangeNotifier {
   /// Where [LibreChatSignInIssue.needsHttps] says to sign in.
   String? httpsAddress;
 
-  /// The http address that led to each https one. Only that: how its server is
+  /// The http address that led to each https one when it was checked last. Only
+  /// that: how its server is
   /// reached is looked up whenever it is needed.
   final Map<String, String> _ledFrom = {};
 
@@ -184,6 +185,10 @@ class LibreChatSignInController extends ChangeNotifier {
       adapter: _adapter,
       toHttps: _saved,
     );
+    if (result is! LibreChatProbeUnreachable) {
+      // It answered: where it led before counts no more.
+      _ledFrom.removeWhere((_, from) => from == baseUrl);
+    }
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         if (server.baseUrl != baseUrl) _ledFrom[server.baseUrl] = baseUrl;
