@@ -21,15 +21,16 @@ String withServerSaid(
 
 /// [withServerSaid] for a LibreChat request that failed with [error]: the app's
 /// own sentence for why, as an answer's error has it, takes the place of
-/// [sentence].
+/// [sentence]. [aMessage] as in [refusalCode].
 String libreChatRefusalSentence(
   AppLocalizations l10n,
   String sentence,
-  Object error,
-) => withServerSaid(
+  Object error, {
+  required bool aMessage,
+}) => withServerSaid(
   l10n,
   tailscaleHeldAnswerText(l10n, error) ??
-      switch (refusalCode(error)) {
+      switch (refusalCode(error, aMessage: aMessage)) {
         final code? => answerErrorSentence(
           code,
           strings: CoreStrings.of(l10n.localeName),

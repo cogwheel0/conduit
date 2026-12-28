@@ -136,7 +136,7 @@ impl LibreChatMemoriesView {
                                     editor.saving = false;
                                     let l10n = cx.l10n().clone();
                                     editor.error =
-                                        Some(refusal_text(l10n.error_message(), &e, &l10n));
+                                        Some(refusal_text(l10n.artifact_save_failed(), &e, &l10n));
                                 }
                                 _ => s.failed = true,
                             }

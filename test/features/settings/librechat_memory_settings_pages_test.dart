@@ -116,7 +116,7 @@ void main() {
     final rows = rig.rows(_work);
     expect(
       rows.first.title,
-      'Something went wrong. Please try again.\n'
+      'A change wasn\'t saved.\n'
       'LibreChat says: "Memory with this key already exists."',
     );
     expect(

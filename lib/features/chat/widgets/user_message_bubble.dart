@@ -235,6 +235,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             l10n,
             l10n.errorMessage,
             refusal,
+            aMessage: true,
           ),
           maxLines: AdaptiveSnackBar.foreignWordLines,
           whileMeant: whileChatShown(context),

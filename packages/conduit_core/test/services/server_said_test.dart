@@ -132,32 +132,60 @@ void main() {
     LibreChatApiException unanswered(DioExceptionType type) => libreChatErrorOf(
       DioException(requestOptions: RequestOptions(path: '/'), type: type),
     );
-    for (final (error, code) in <(Object, AnswerErrorCode?)>[
-      (const LibreChatSessionExpiredException(), AnswerErrorCode.signedOut),
-      (const LibreChatBannedException(), AnswerErrorCode.accountBlocked),
-      (
-        answeredBy(403, {'message': LibreChatApiException.bannedMessage}),
-        AnswerErrorCode.accountBlocked,
-      ),
-      (const LibreChatIllegalRequestException(), AnswerErrorCode.refused),
-      (
-        unanswered(DioExceptionType.connectionError),
-        AnswerErrorCode.unreachable,
-      ),
-      (unanswered(DioExceptionType.receiveTimeout), AnswerErrorCode.timedOut),
-      (
-        const LibreChatApiException(message: 'x', needsHttps: true),
-        AnswerErrorCode.httpsOnly,
-      ),
-      (answeredBy(429), AnswerErrorCode.tooManyRequests),
-      (answeredBy(500), AnswerErrorCode.serverProblem),
-      (answeredBy(502, '<html>Bad Gateway</html>'), AnswerErrorCode.serverProblem),
-      (answeredBy(403), AnswerErrorCode.refused),
-      (answeredBy(400, {'message': 'Too many memories.'}), null),
-      (const LibreChatApiException(message: 'No answer came.'), null),
-      (answered({'detail': 'No tides today.'}), null),
-    ]) {
-      check(because: '$error', refusalCode(error)).equals(code);
+    const refusedOne = AnswerErrorCode.refused;
+    const signedOut = AnswerErrorCode.signedOut;
+    // What a message says of it, then a change: a memory's, or the switch.
+    for (final (error, message, change)
+        in <(Object, AnswerErrorCode?, AnswerErrorCode?)>[
+          (const LibreChatSessionExpiredException(), signedOut, signedOut),
+          (
+            answeredBy(403, {'message': LibreChatApiException.bannedMessage}),
+            AnswerErrorCode.accountBlocked,
+            AnswerErrorCode.accountBlocked,
+          ),
+          (const LibreChatIllegalRequestException(), refusedOne, null),
+          (
+            unanswered(DioExceptionType.connectionError),
+            AnswerErrorCode.unreachable,
+            AnswerErrorCode.unreachable,
+          ),
+          (
+            unanswered(DioExceptionType.receiveTimeout),
+            AnswerErrorCode.timedOut,
+            AnswerErrorCode.timedOut,
+          ),
+          (
+            const LibreChatApiException(message: 'x', needsHttps: true),
+            AnswerErrorCode.httpsOnly,
+            null,
+          ),
+          for (final body in [null, '', '<html>Not here</html>']) ...[
+            (answeredBy(400, body), refusedOne, null),
+            (answeredBy(401, body), signedOut, signedOut),
+            (answeredBy(402, body), AnswerErrorCode.noCredit, null),
+            (answeredBy(403, body), refusedOne, null),
+            (answeredBy(404, body), refusedOne, null),
+            (
+              answeredBy(429, body),
+              AnswerErrorCode.tooManyRequests,
+              AnswerErrorCode.tooManyRequests,
+            ),
+            (
+              answeredBy(502, body),
+              AnswerErrorCode.serverProblem,
+              AnswerErrorCode.serverProblem,
+            ),
+          ],
+          // It gave its own reason.
+          (answeredBy(400, {'message': 'Too many memories.'}), null, null),
+          (answeredBy(401, {'message': 'Not today.'}), null, null),
+          (const LibreChatApiException(message: 'No answer came.'), null, null),
+          (answered({'detail': 'No tides today.'}), null, null),
+        ]) {
+      check(because: '$error, a message', refusalCode(error, aMessage: true))
+          .equals(message);
+      check(because: '$error, a change', refusalCode(error, aMessage: false))
+          .equals(change);
     }
   });
 }

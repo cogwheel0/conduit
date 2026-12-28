@@ -466,8 +466,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       if (session != _session) return;
       _listNotice = libreChatRefusalSentence(
         l10n,
-        l10n.errorMessage,
+        l10n.artifactSaveFailed,
         error,
+        aMessage: false,
       );
     }
     if (session != _session) return;
@@ -526,8 +527,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       if (session != _session || !_sameAccount) return;
       _notices[pageId] = libreChatRefusalSentence(
         l10n,
-        l10n.errorMessage,
+        l10n.artifactSaveFailed,
         error,
+        aMessage: false,
       );
       await _applyPage(l10n, pageId, memory, draft);
       return;

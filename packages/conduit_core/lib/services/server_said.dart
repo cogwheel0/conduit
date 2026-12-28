@@ -57,18 +57,35 @@ ServerSaid? serverSaid(Object error) => switch (error) {
   _ => null,
 };
 
-/// Why LibreChat did not do what was asked, where the app has a sentence for
-/// it: it takes the place of the general one. Null for a refusal that LibreChat
-/// gave its own reason for ([serverSaid]), and for any other error.
-AnswerErrorCode? refusalCode(Object error) => switch (error) {
-  LibreChatApiException() =>
-    libreChatFailureCode(error) ??
-        (error.needsHttps
-            ? AnswerErrorCode.httpsOnly
-            : error.statusCode != null && serverSaid(error) == null
-            ? answerErrorCodeOf(status: error.statusCode)
-            : null),
-  _ => null,
+/// Why LibreChat did not do what was asked, where the app has a sentence for it:
+/// it takes the place of the general one. Null for a refusal that LibreChat gave
+/// its own reason for ([serverSaid]), and for any other error. Some sentences
+/// are about a message to be answered ("pick another model"): they are only for
+/// [aMessage], not for a changed memory, say.
+AnswerErrorCode? refusalCode(Object error, {required bool aMessage}) {
+  if (error is! LibreChatApiException) return null;
+  final code =
+      libreChatFailureCode(error) ??
+      switch (error.statusCode) {
+        final _ when serverSaid(error) != null => null,
+        null => null,
+        401 => AnswerErrorCode.signedOut,
+        final status => answerErrorCodeOf(status: status),
+      };
+  return aMessage
+      ? code ?? (error.needsHttps ? AnswerErrorCode.httpsOnly : null)
+      : _trueOfAnyRequest.contains(code)
+      ? code
+      : null;
+}
+
+const _trueOfAnyRequest = {
+  AnswerErrorCode.unreachable,
+  AnswerErrorCode.timedOut,
+  AnswerErrorCode.signedOut,
+  AnswerErrorCode.tooManyRequests,
+  AnswerErrorCode.serverProblem,
+  AnswerErrorCode.accountBlocked,
 };
 
 String? _reasonIn(Response<dynamic> response, DioException error) =>
