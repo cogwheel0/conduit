@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use conduit_protocol::{Event, methods};
-use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use super::*;
@@ -285,4 +285,33 @@ fn copy_as_markdown_of_no_words_leaves_the_clipboard(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     assert_eq!(clipboard(vcx), "Rake it.");
+}
+
+/// An answer run again under its own id while its Copy waits: the one that
+/// was on screen is copied, not the core's newer one.
+#[gpui_kit::test]
+fn copy_takes_the_answer_it_was_pressed_on(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::MessagesCopyText>(|_| Ok(json!({"text": "Carrots."})));
+    let (store, vcx) = open(&daemon, cx);
+    vcx.run_until_parked();
+    let item = stored(&store, 0, vcx);
+    // Stored in its place already, or only heard to begin.
+    for stored_too in [true, false] {
+        vcx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("before".into())));
+        let held = daemon.hold_one::<methods::MessagesCopyText>(0);
+        begin(&store, &item, vcx);
+        vcx.run_until_parked();
+        store.update(vcx, |s, cx| {
+            if stored_too {
+                s.detail.as_mut().unwrap().messages[0].content = "Carrots.".into();
+            } else {
+                let data = json!({"chatId": "c1", "messageId": "a1", "model": "k"});
+                s.on_event(&Event::decode("turn.started", data).unwrap(), cx);
+            }
+        });
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(clipboard(vcx), "Beans for \\$5.");
+    }
 }

@@ -353,26 +353,41 @@ impl ChatStore {
 
     /// Answer `id`'s words as the core copies them, as [`Self::copy_ref`]
     /// names it: no thinking and no tool work. None where the core can't say,
-    /// and for an answer being written or just ended: its stored copy may
-    /// still be the one before.
+    /// for an answer being written or just ended, whose stored copy may still
+    /// be the one before, and for one that another took the place of
+    /// meanwhile: the core's words may be that one's.
     pub fn answer_copy(
         &self,
         id: &str,
         parts: &[String],
         cx: &mut Context<Self>,
     ) -> Task<Option<String>> {
-        let behind = |id: &str| {
-            let overlays = self.live.iter().chain(&self.companions);
-            self.ended_at.contains_key(id) || overlays.into_iter().any(|l| l.message_id == id)
+        let ids = match parts {
+            [] => vec![id.to_string()],
+            parts => parts.to_vec(),
         };
-        if behind(id) || parts.iter().any(|p| behind(p)) {
-            return Task::ready(None);
-        }
-        let Some(copy) = self.copy_ref(id, parts) else {
+        let (Some(copy), Some(pressed)) = (self.copy_ref(id, parts), self.settled_words(&ids))
+        else {
             return Task::ready(None);
         };
         let copy = self.rpc.call::<methods::MessagesCopyText>(&copy);
-        cx.background_spawn(async move { Some(copy.await.ok()?.text) })
+        cx.spawn(async move |this, cx| {
+            let copied = copy.await.ok()?.text;
+            let now = this.read_with(cx, |s, _| s.settled_words(&ids)).ok()?;
+            (now? == pressed).then_some(copied)
+        })
+    }
+
+    /// What answers `ids` hold as stored; None while one of them is written,
+    /// or its stored copy may be the one before.
+    fn settled_words(&self, ids: &[String]) -> Option<Vec<String>> {
+        let behind = |id: &String| {
+            let overlays = self.live.iter().chain(&self.companions);
+            self.ended_at.contains_key(id) || overlays.into_iter().any(|l| &l.message_id == id)
+        };
+        ids.iter()
+            .map(|id| self.version_text(id).filter(|_| !behind(id)))
+            .collect()
     }
 
     /// What Auto-Copy takes of answer `id`, which just ended with `text`:
