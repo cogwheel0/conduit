@@ -33,7 +33,9 @@ extension on ChannelsService {
         // has failed, what was known goes on: the tries that follow take long.
         try {
           await readFirstAnswer(_container, provider);
-        } on Object catch (_) {}
+        } on Object catch (error) {
+          if (refusesChannel(error)) rethrow;
+        }
         _sameAccount(session);
       }
       await list.loadMore();

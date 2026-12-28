@@ -99,16 +99,11 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   ///
   /// Any previous subscription is cleaned up before registering the new one.
   void subscribe(String channelId) {
+    // Listened to already: what is on its way still comes.
+    if (_ownsSubscription(channelId, _subscriptionGeneration)) return;
     final socket = ref.read(socketServiceProvider);
-    // Listened to again at once: that is no break.
-    final goesOn =
-        _activeChannelId == channelId &&
-        _subscriptionSocket != null &&
-        identical(_subscriptionSocket, socket);
-    final stretch = goesOn ? _stretch : null;
     unsubscribe();
     _activeChannelId = channelId;
-    _stretch = stretch;
 
     if (socket == null) return;
     _bindSubscription(

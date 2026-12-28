@@ -27,6 +27,15 @@ const _server = ServerConfig(
   url: 'https://owui.example.test',
 );
 
+DioException _refusal(String path, int status) {
+  final request = RequestOptions(path: path);
+  return DioException.badResponse(
+    statusCode: status,
+    requestOptions: request,
+    response: Response(requestOptions: request, statusCode: status),
+  );
+}
+
 /// Channels whose posts are pages of messages, or a thread's when named
 /// `channel/thread`, newest first. Counts the pages asked for.
 final class _Posts extends ApiService {
@@ -70,14 +79,7 @@ final class _Posts extends ApiService {
     asked.add(key);
     final page = [...?posts[key]?.skip(skip).take(limit)];
     await held?.future;
-    if (refused case final status?) {
-      final request = RequestOptions(path: key);
-      throw DioException.badResponse(
-        statusCode: status,
-        requestOptions: request,
-        response: Response(requestOptions: request, statusCode: status),
-      );
-    }
+    if (refused case final status?) throw _refusal(key, status);
     return page;
   }
 
@@ -364,6 +366,28 @@ void main() {
         // Long before the page is tried again.
         await pumpEventQueue();
         check(older).isNotNull().length.equals(71);
+      });
+
+      test('says that the server refuses it also to who waits for older '
+          'ones', () async {
+        await open('c1');
+        await open('c2');
+        final page = api.held = Completer<void>();
+        await open('c1');
+        await pumpEventQueue();
+        final older = check(
+          channels.messages(
+            ChannelMessagesQuery(
+              channelId: 'c1',
+              parentId: thread,
+              older: true,
+            ),
+          ),
+        ).throws<DioException>();
+        await pumpEventQueue();
+        api.held = null;
+        page.completeError(_refusal('c1', 403));
+        await older;
       });
 
       test('tells of no older ones as removed when it starts over from the '

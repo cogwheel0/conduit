@@ -439,10 +439,11 @@ void main() {
     check(badge()).equals(server.unread);
   });
 
-  for (final (name, fails, leaves) in [
-    ('until its data is there', false, false),
-    ('until reading its data has failed', true, false),
-    ('when the channel is left before that', false, true),
+  for (final (name, fails, leaves, again) in [
+    ('until its data is there', false, false, false),
+    ('until reading its data has failed', true, false, false),
+    ('when the channel is left before that', false, true, false),
+    ('until its data is there, listened to once more', false, false, true),
   ]) {
     test('a message whose data is still being read is not read with the reply '
         'after it $name', () async {
@@ -460,6 +461,9 @@ void main() {
       check(server.unread).equals(2);
 
       if (leaves) show(null);
+      if (again) {
+        container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      }
       final asked = server.requests;
       if (fails) {
         data.completeError(TimeoutException('the data'));
