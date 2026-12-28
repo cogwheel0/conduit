@@ -178,17 +178,19 @@ extension _UploadExecution on MediaUploadCoordinator {
   /// The chat of the file at [filePath], and its model once one is chosen: with
   /// none, nobody knows where the file goes. Left for another chat, the file
   /// waits with its own, whatever is chosen there. Throws when it is taken off,
-  /// or its chat goes.
+  /// or its chat goes. [refused]: the [_choice] the chat has no model with.
   Future<({Conversation? chat, Model model})> _modelOnceChosen(
     String filePath,
-    UploadAttempt inflight,
-  ) async {
+    UploadAttempt inflight, {
+    String? refused,
+  }) async {
     while (true) {
       final done = Completer<void>();
       void look() {
         final over =
             inflight.isCancelled ||
             _ref.read(selectedModelProvider) != null &&
+                (refused == null || _choice != refused) &&
                 !_box.isAside(inflight.attachmentOwner);
         // Asking can bring the box up to date, which calls this again.
         if (over && !done.isCompleted) done.complete();
@@ -199,6 +201,8 @@ extension _UploadExecution on MediaUploadCoordinator {
       final heard = [
         _ref.container.listen(selectedModelProvider, (_, _) => look()),
         _ref.container.listen(attachedFilesProvider, (_, _) => look()),
+        if (refused != null)
+          _ref.container.listen(modelsProvider, (_, _) => look()),
       ];
       inflight.abortRequest = look;
       look();
@@ -212,11 +216,22 @@ extension _UploadExecution on MediaUploadCoordinator {
       }
       _throwIfOperationNotActive(filePath, inflight);
       final chat = _ref.read(activeConversationProvider);
-      final model = await _modelWhileShown(chat, inflight);
-      _throwIfOperationNotActive(filePath, inflight);
-      if (model != null) return (chat: chat, model: model);
+      try {
+        final model = await _modelWhileShown(chat, inflight);
+        _throwIfOperationNotActive(filePath, inflight);
+        if (model != null) return (chat: chat, model: model);
+      } on ChatBackendNotReadyException catch (error) {
+        if (!error.reason.isModelGone) rethrow;
+        refused = _choice;
+      }
     }
   }
+
+  /// The model selected, and those there are to select.
+  String get _choice => [
+    _ref.read(selectedModelProvider)?.id,
+    ...?_ref.read(modelsProvider).value?.map((model) => model.id),
+  ].join('\n');
 
   /// [chatTurnModel] of [chat], the open one; null when it is left before that
   /// is known, with the file at [inflight] put aside.
@@ -255,25 +270,32 @@ extension _UploadExecution on MediaUploadCoordinator {
     // The model decides where the file goes: that of the chat it was added in.
     final left = _box.leftIn(inflight.attachmentOwner);
     var chat = left == null ? _ref.read(activeConversationProvider) : left.chat;
-    final asked =
-        nativeShareIdentity?.model ??
-        (left == null ? chatTurnModel(_ref, chat) : left.model);
-    final known = asked is Future<Model?>
-        ? await _modelWhileShown(chat, inflight, asked)
-        : asked;
-    _throwIfOperationNotActive(filePath, inflight);
     // One tried again has its place, and a share is not taken without a model.
-    final waits =
-        known == null &&
-        nativeShareIdentity == null &&
-        inflight.attachedFor == null;
+    final mayWait = nativeShareIdentity == null && inflight.attachedFor == null;
+    Model? known;
+    String? refused;
+    try {
+      final asked =
+          nativeShareIdentity?.model ??
+          (left == null ? chatTurnModel(_ref, chat) : left.model);
+      known = asked is Future<Model?>
+          ? await _modelWhileShown(chat, inflight, asked)
+          : asked;
+    } on ChatBackendNotReadyException catch (error) {
+      if (!mayWait || !error.reason.isModelGone) rethrow;
+      refused = _choice;
+    }
+    _throwIfOperationNotActive(filePath, inflight);
+    final waits = known == null && mayWait;
     if (waits) {
-      if (left == null) _throwIfSendRefused(chat, null);
+      if (left == null && refused == null) _throwIfSendRefused(chat, null);
       onLocalOwnershipAcquired?.call(inflight);
       _captureCurrentAttachment(filePath, inflight);
       inflight.markAccepted();
     }
-    final chosen = waits ? await _modelOnceChosen(filePath, inflight) : null;
+    final chosen = waits
+        ? await _modelOnceChosen(filePath, inflight, refused: refused)
+        : null;
     if (chosen != null) chat = chosen.chat;
     final selectedModel = chosen?.model ?? known;
     inflight.askedOf = selectedModel?.id;

@@ -22,6 +22,12 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 const _server = Model(id: 'river', name: 'River');
+final _profile = DirectConnectionProfile(
+  id: 'local',
+  name: 'Local',
+  adapterKey: kOllamaAdapterKey,
+  baseUrl: 'http://local.example',
+);
 const _picture = 'data:image/png;base64,AQ==';
 
 final class _Selected extends SelectedModel {
@@ -57,6 +63,7 @@ void main() {
   late Model sighted;
   late Completer<Model?> standIn;
   late List<String> sent;
+  late List<Model> listed;
   Future<String?> Function() encode = () async => _picture;
 
   setUp(() async {
@@ -75,17 +82,13 @@ void main() {
     );
     final registry = DirectModelRegistry();
     [blind, sighted] = registry.replaceProfileModels(
-      DirectConnectionProfile(
-        id: 'local',
-        name: 'Local',
-        adapterKey: kOllamaAdapterKey,
-        baseUrl: 'http://local.example',
-      ),
+      _profile,
       [
         DirectRemoteModel(id: 'blind'),
         DirectRemoteModel(id: 'sighted', isMultimodal: true),
       ],
     );
+    listed = [blind, sighted];
     uploads = Provider(
       (ref) => MediaUploadCoordinator(
         ref,
@@ -103,7 +106,7 @@ void main() {
         activeServerProvider.overrideWith((ref) async => null),
         selectedModelProvider.overrideWith(_Selected.new),
         activeConversationProvider.overrideWith(_OpenChat.new),
-        modelsProvider.overrideWith(() => _Models(() => [blind, sighted])),
+        modelsProvider.overrideWith(() => _Models(() => listed)),
         directModelDiscoveryProvider.overrideWith(_Discovery.new),
         defaultModelProvider.overrideWith((ref) => standIn.future),
         directModelRegistryProvider.overrideWithValue(registry),
@@ -210,6 +213,52 @@ void main() {
       container.read(attachedFilesProvider.notifier).clearAll();
     }
   });
+
+  for (final back in [false, true]) {
+    test('a file in a chat whose model is gone waits for '
+        '${back ? 'it to come back' : 'another'}', () async {
+      final gone = Model(id: DirectModelId.encode('local', 'gone'), name: '');
+      final date = DateTime(2026);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            annotateConversationStorage(
+              Conversation(
+                id: 'river',
+                title: 'River',
+                createdAt: date,
+                updatedAt: date,
+                model: gone.id,
+              ),
+              ChatStorageKind.directLocal,
+            ),
+          );
+      choose(gone);
+      standIn.complete(null);
+      final attached = attach('river.png');
+      await pumpEventQueue();
+      check(only().status).equals(FileUploadStatus.pending);
+
+      if (back) {
+        listed = container
+            .read(directModelRegistryProvider)
+            .replaceProfileModels(_profile, [
+              DirectRemoteModel(id: 'gone', isMultimodal: true),
+            ]);
+        container.invalidate(modelsProvider);
+      } else {
+        applyChatModelPick(
+          container,
+          sighted,
+          target: captureChatModelPickTarget(container),
+        );
+      }
+      await attached;
+      await settle();
+      check(only().fileId).equals(_picture);
+      check(sent).isEmpty();
+    });
+  }
 
   test('a model of a server gets no file kept for one of this device, and the '
       'file says why', () async {
