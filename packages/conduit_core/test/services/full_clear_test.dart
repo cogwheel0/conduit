@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
-import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -15,6 +17,9 @@ import 'package:fake_async/fake_async.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../support/sign_out_device.dart' show FakeWebView;
+import '../support/two_kinds_device.dart';
 
 final class _Secrets extends InMemorySecureKeyValueStore {
   bool fails = false;
@@ -65,6 +70,46 @@ void main() {
     secrets.fails = false;
     check(await clear(may: true)).isTrue();
     check(ran).deepEquals(['begun', 'whole: false', 'begun', 'whole: true']);
+  });
+
+  test('no database of an account that is gone is opened again', () async {
+    final device = await TwoKindsDevice.open();
+    addTearDown(device.close);
+    // The browser's data outlasts the databases.
+    final webView = FakeWebView()..holdPurges = Completer<void>();
+    final wiped = Completer<void>();
+    final process = await device.start(
+      save: ['owui', 'work'],
+      overrides: [
+        cookieJarProvider.overrideWithValue(webView),
+        openWebUiDatabaseSweepProvider.overrideWith((ref) {
+          final manager = ref.watch(databaseManagerProvider);
+          return () => manager.finishPendingWipe().then(wiped.complete);
+        }),
+      ],
+    );
+    await process.opened();
+    final app = process.container;
+    // As the chat list does, and whatever else shows the account's data.
+    var opened = 0;
+    app.listen(appDatabaseProvider, (_, database) {
+      if (database == null) return;
+      opened++;
+      database.customSelect('SELECT 1').get().ignore();
+    }, fireImmediately: true);
+    check(opened).equals(1);
+    final databases = app.read(databaseManagerProvider);
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: false);
+    await webView.purgeAsked.future;
+    await wiped.future;
+    await pumpEventQueue();
+    webView.holdPurges!.complete();
+    await signingOut;
+    await pumpEventQueue();
+    check(opened).equals(1);
+    check(await databases.serverDatabaseFileNames()).isEmpty();
   });
 
   test("Hermes's answers stop at once, and their server is waited for only so "

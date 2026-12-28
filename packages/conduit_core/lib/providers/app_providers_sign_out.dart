@@ -220,46 +220,63 @@ final class SignOutCoordinator {
     // none can be committed before this ends. It asks no server, and the
     // files, held since the clear began, are deleted behind it.
     Future<void>? filesGo;
+
+    // What could not be cleared is tried once more, unless the servers stay.
+    // Until that has settled nothing is written, and nothing begins anew.
+    var triedAgain = keepServerDetails;
+    var waitsForRetry = false;
+
+    Future<void> beginAnew({required bool whole}) async {
+      if (whole) {
+        await disarmIncompleteAppDataClearMarker();
+        directProfiles.finishAppDataClear();
+        directMcpServers.finishAppDataClear();
+        hermesConfig.finishAppDataClear();
+      } else {
+        // What could not be deleted of them must not come back.
+        directMcpServers.revokeRuntimeAfterIncompleteAppDataClear();
+        hermesConfig.revokeRuntimeAfterIncompleteAppDataClear();
+        await directProfiles.revokeRuntimeAfterIncompleteAppDataClear();
+      }
+      PreferencesStore.resumeWritesAfterAppDataClear();
+      SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
+      // Their database first: what is read again below would open it.
+      _ref.invalidate(appDatabaseProvider);
+      _resetProvidersAfterFullAppDataClear(_ref);
+    }
+
     Future<void> forgetEverythingHere({required bool whole}) async {
+      waitsForRetry = !whole && !triedAgain;
+      triedAgain = true;
       directRuns.commitAppDataClear();
+      // Whoever waits for the account's database would open it anew as soon
+      // as its file is gone, and the account is named for longer than that.
+      _ref
+          .read(openWebUiAccountStorageIsolationProvider.notifier)
+          .beginAccountSwitch();
       forgetWaitingMessages(_ref.container);
       // Signed out for good: every account's notifications go now, so a
       // purge that fails can't leave their previews on screen.
       notifyHostSignedOut(_ref, null);
       final auth = _ref.read(authStateManagerProvider.notifier);
-      letRenewalsRun();
+      if (!waitsForRetry) letRenewalsRun();
       // The wipe took the sessions' tokens with it: tell the servers and
       // identity providers now, before a purge can fail.
       unawaited(auth.revokeSessions(inactiveSessions));
       unawaited(auth.revokeBrowserSignInSessions(browserSessions));
-      final libreChatGoes = forgetLibreChatAccounts();
+      final libreChatGoes = waitsForRetry ? null : forgetLibreChatAccounts();
       // Opened at once or not at all, the device's own chats have to be gone
       // before anything new begins here: should that fail, nothing does.
-      Future<void> beginAnew() async {
+      Future<void> deviceChatsGo({required bool thenBegin}) async {
         await _ref.read(directLocalDatabasePurgeProvider)();
-        if (whole) {
-          await disarmIncompleteAppDataClearMarker();
-          directProfiles.finishAppDataClear();
-          directMcpServers.finishAppDataClear();
-          hermesConfig.finishAppDataClear();
-        } else {
-          // What could not be deleted of them must not come back.
-          directMcpServers.revokeRuntimeAfterIncompleteAppDataClear();
-          hermesConfig.revokeRuntimeAfterIncompleteAppDataClear();
-          await directProfiles.revokeRuntimeAfterIncompleteAppDataClear();
-        }
-        PreferencesStore.resumeWritesAfterAppDataClear();
-        SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
-        // Their database first: what is read again below would open it.
-        _ref.invalidate(appDatabaseProvider);
-        _resetProvidersAfterFullAppDataClear(_ref);
+        if (thenBegin) await beginAnew(whole: whole);
       }
 
-      final begunAnew = beginAnew();
+      final begunAnew = deviceChatsGo(thenBegin: !waitsForRetry);
       filesGo = Future.wait<void>([
         begunAnew,
         _purgeAccountDatabases(),
-        libreChatGoes,
+        ?libreChatGoes,
       ])..ignore();
       try {
         await begunAnew.timeout(_deviceChatsGoLimit);
@@ -277,7 +294,15 @@ final class SignOutCoordinator {
             afterClear: forgetEverythingHere,
           )
           .whenComplete(letRenewalsRun);
-      if (filesGo case final going?) return await going;
+      if (filesGo case final going?) {
+        await going;
+        if (waitsForRetry) {
+          // The second try gave way, or got no further.
+          await forgetLibreChatAccounts();
+          await beginAnew(whole: false);
+        }
+        return;
+      }
       // Nothing was cleared.
       if (outcome == FullAppDataClearOutcome.ownershipYielded) {
         await disarmIncompleteAppDataClearMarker();
@@ -330,7 +355,6 @@ extension on SignOutCoordinator {
     for (var attempt = 1; attempt <= attempts; attempt++) {
       try {
         await _ref.read(openWebUiDatabaseSweepProvider)();
-        await _ref.read(databaseManagerProvider).finishPendingWipe();
         return;
       } catch (error, stackTrace) {
         DebugLogger.error(
@@ -345,16 +369,10 @@ extension on SignOutCoordinator {
         }
       }
     }
-    // Name the files left, so the next start deletes those and not an account
-    // signed in to after this.
-    Set<String>? leftover;
     try {
-      leftover = await _ref.read(openWebUiDatabaseFilesProvider)();
-    } catch (_) {}
-    try {
-      // Kept closed in this run too: an account signed in to again here has
-      // the same file, and would lose what it wrote at the next start.
-      await _ref.read(databaseManagerProvider).recordPendingWipe(leftover);
+      // They stay closed in this run too: an account signed in to again here
+      // has the same file, and would lose what it wrote at the next start.
+      await _ref.read(databaseManagerProvider).namePendingWipe();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'sign-out-pending-database-wipe-failed',

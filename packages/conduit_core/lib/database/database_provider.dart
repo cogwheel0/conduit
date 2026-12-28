@@ -145,9 +145,11 @@ Future<void> finishDeviceDatabaseWipe(ProviderContainer container) async {
   }
 }
 
-/// Holds every database closed from the moment a full sign-out clears the
-/// device until its file is gone, also over an end of the app.
-final holdDatabasesForWipeProvider = Provider<Future<void> Function()>((ref) {
+/// The first act of a full sign-out's clear. It holds every database closed
+/// until its file is gone, also over an end of the app, and puts the recordings
+/// that wait for a note out of reach: here and never later, when a new sign-in
+/// may have made its own.
+final beginDeviceWipeProvider = Provider<Future<void> Function()>((ref) {
   return () async {
     for (final manager in [
       ref.read(databaseManagerProvider),
@@ -163,6 +165,21 @@ final holdDatabasesForWipeProvider = Provider<Future<void> Function()>((ref) {
           scope: 'db/manager',
           error: error,
           stackTrace: stackTrace,
+        );
+      }
+    }
+    final recordings = ref.read(noteAudioUploadStoreProvider);
+    for (var attempt = 1; recordings != null && attempt <= 3; attempt++) {
+      try {
+        await recordings.removeAll();
+        break;
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'sign-out-note-recordings-not-removed',
+          scope: 'notes/audio',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'attempt': attempt},
         );
       }
     }
@@ -249,26 +266,13 @@ final openWebUiDatabasePurgeProvider = Provider<OpenWebUiDatabasePurge>((ref) {
 
 typedef OpenWebUiDatabaseSweep = Future<void> Function();
 
-/// Testable boundary deleting every Open WebUI account's database and the
-/// recordings that wait for its notes, each whatever becomes of the other, used by
-/// the full-data sign-out.
+/// Testable boundary deleting every Open WebUI account's database, used by
+/// the full-data sign-out: those its clear began to hold
+/// ([beginDeviceWipeProvider]), and none made after they were gone.
 final openWebUiDatabaseSweepProvider = Provider<OpenWebUiDatabaseSweep>((ref) {
   final manager = ref.watch(databaseManagerProvider);
-  final recordings = ref.watch(noteAudioUploadStoreProvider);
-  return () async {
-    try {
-      await recordings?.removeAll();
-    } finally {
-      await manager.deleteAllServerDatabases();
-    }
-  };
+  return manager.finishPendingWipe;
 });
-
-/// The account database files now on disk, for a sign-out that could not
-/// delete them to name what is left.
-final openWebUiDatabaseFilesProvider = Provider<Future<Set<String>> Function()>(
-  (ref) => ref.watch(databaseManagerProvider).serverDatabaseFileNames,
-);
 
 /// The active server's database, or null when no active server / reviewer
 /// mode (mirrors `apiServiceProvider`'s gate).

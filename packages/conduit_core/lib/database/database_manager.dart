@@ -635,6 +635,16 @@ class DatabaseManager {
     }();
   }
 
+  /// Names the files a pending wipe of every account's has left, so that the
+  /// others open. None of them is newer than the wipe: until it is named here,
+  /// or over, no file is made.
+  Future<void> namePendingWipe() async {
+    final pending = _pendingWipe;
+    if (pending == null || pending.files != null) return;
+    final left = await serverDatabaseFileNames();
+    if (identical(_pendingWipe, pending)) await recordPendingWipe(left);
+  }
+
   bool _heldForPendingWipe(String serverId) {
     final pending = _pendingWipe;
     if (pending == null) return false;

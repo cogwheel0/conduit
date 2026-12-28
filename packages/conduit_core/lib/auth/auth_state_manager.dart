@@ -5223,7 +5223,7 @@ class AuthStateManager extends _$AuthStateManager {
               remotelyRevokedToken: revokedToken,
             ),
             preserveServerDetails: keepServerDetails,
-            onClear: ref.read(holdDatabasesForWipeProvider),
+            onClear: ref.read(beginDeviceWipeProvider),
             onCleared: afterFullAppDataClear,
           );
         } finally {
