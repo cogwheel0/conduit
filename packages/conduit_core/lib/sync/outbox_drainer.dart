@@ -211,7 +211,7 @@ class OutboxDrainer {
   final Set<String> _busy = <String>{};
 
   /// The workers of the running pass, [kPoolSize] at most. One out of work is
-  /// gone, and a failed op that comes due meanwhile puts another in its place.
+  /// gone, and a drain asked for meanwhile puts another in its place.
   final Set<Future<void>> _workers = <Future<void>>{};
 
   /// What the first of them to fail in this pass threw.
@@ -282,8 +282,9 @@ class OutboxDrainer {
   /// One drain: spins up to [kPoolSize] workers, each claiming + running ops
   /// until `claimNextRunnable` returns null. Single-flight — overlapping
   /// triggers collapse to at most one queued rerun (mirrors
-  /// `SyncEngine._startCycle`). A re-arm of parked ops runs beside the
-  /// workers, and the drain lasts until it ends, so what it re-arms is sent.
+  /// `SyncEngine._startCycle`), and a free worker takes at once what can go.
+  /// A re-arm of parked ops runs beside the workers, and the drain lasts until
+  /// it ends, so what it re-arms is sent.
   ///
   /// Without [retries] what failed, or was put off for another reason, is left
   /// where it is: the host drains only for an op put off for a time of its own,
@@ -304,7 +305,6 @@ class OutboxDrainer {
     // Due, and so tried now if it can be; one that cannot (a parked op goes
     // first, say, or it is gone) is not come back to.
     final now = _clock.nowEpochSeconds();
-    final waiting = _retries.length + _putOff.length;
     if (_takesRetries) _retries.removeWhere((_, at) => at <= now);
     _putOff.removeWhere((_, op) => op.at <= now);
     // One a pull asks for says nothing, as what waits may itself have pulled,
@@ -315,9 +315,7 @@ class OutboxDrainer {
     }
     if (_draining) {
       _askRerun();
-      if (freed || _retries.length + _putOff.length < waiting) {
-        _startSpareWorker();
-      }
+      _startSpareWorker();
       await _tellWait(running: true);
       return;
     }
@@ -577,8 +575,8 @@ class OutboxDrainer {
     }
   }
 
-  /// Takes what can go now while a pass runs, so that a long reply another
-  /// worker has does not hold it up.
+  /// Takes what can go now while a pass runs, so that a slow save or a long
+  /// reply another worker has does not hold it up.
   void _startSpareWorker() {
     if (_workers.isNotEmpty && _workers.length < kPoolSize) _startWorker();
   }

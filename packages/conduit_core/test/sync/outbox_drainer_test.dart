@@ -1375,10 +1375,10 @@ void main() {
 }
 
 /// Runs [onEmptyClaim] once a drainer's claim that found nothing to run has
-/// committed, before that claim returns.
+/// committed, before that claim returns, but outside its ending transaction.
 final class _EmptyClaimWatch extends QueryInterceptor {
   Future<void> Function()? onEmptyClaim;
-  final _empty = <TransactionExecutor>{};
+  final _empty = <TransactionExecutor>{}, _zone = Zone.current;
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -1398,7 +1398,7 @@ final class _EmptyClaimWatch extends QueryInterceptor {
   @override
   Future<void> commitTransaction(TransactionExecutor inner) async {
     await inner.send();
-    if (_empty.remove(inner)) await onEmptyClaim?.call();
+    if (_empty.remove(inner)) await _zone.run(() async => onEmptyClaim?.call());
   }
 }
 

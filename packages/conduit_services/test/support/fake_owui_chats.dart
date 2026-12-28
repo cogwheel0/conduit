@@ -111,9 +111,6 @@ final class FakeOwuiChats {
   Completer<void>? holdChatSaves;
   Completer<void> chatSaveAsked = Completer<void>();
 
-  /// While set, [holdChatSaves] holds only this chat's saves.
-  String? holdChatSavesOf;
-
   /// Completed with the chat's id, and cleared, once a save of a chat it
   /// keeps is applied.
   Completer<String>? chatSaved;
@@ -986,11 +983,7 @@ final class FakeOwuiChats {
     }
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
-      var held = !post
-          ? holdChatReads
-          : holdChatSavesOf == null || holdChatSavesOf == chatId
-          ? holdChatSaves
-          : null;
+      var held = post ? holdChatSaves : holdChatReads;
       if (held != null && !post && chatReadsToPass > 0) {
         chatReadsToPass--;
         held = null;
