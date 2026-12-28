@@ -2,17 +2,24 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show composerDraftContextProvider;
+import 'package:conduit_core/features/chat/composer/draft_items.dart'
+    show draftItemsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, durableSend, isChatStreamingProvider;
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -33,6 +40,31 @@ void main() {
   late FakeOwuiAuthServer owui;
   late EventBus events;
   late TurnsService turns;
+  late AccountsService accounts;
+  late AuthService auth;
+  late String ada;
+
+  Future<void> inCharge(String account) => until(
+    runtime.container,
+    openWebUiCertifiedDatabaseServerProvider,
+    (server) => server == account,
+  );
+
+  /// Adds the account of [user], and answers with its id.
+  Future<String> signIn(String user) async {
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      PasswordLogin(username: '$user@example.com', password: 'pw-$user'),
+    );
+    final account = (await accounts.list()).activeAccountId!;
+    await inCharge(account);
+    return account;
+  }
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('leave-account');
@@ -47,6 +79,7 @@ void main() {
                 name: 'Ada',
                 password: 'pw-ada',
               ),
+              'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw-bo'),
             },
           )
           ..models = const ['kettle-model'];
@@ -54,29 +87,11 @@ void main() {
     events = EventBus();
     turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
-    final accounts = AccountsService(
-      runtime.container,
-      events: events,
-      turns: turns,
-    );
+    accounts = AccountsService(runtime.container, events: events, turns: turns);
     addTearDown(accounts.dispose);
-    final auth = AuthService(runtime.container);
+    auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    await accounts.add(
-      AddAccount(
-        server: ServerDraft(name: 'Lab', url: owui.url),
-        force: true,
-      ),
-    );
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
-    final ada = (await accounts.list()).activeAccountId;
-    await until(
-      runtime.container,
-      openWebUiCertifiedDatabaseServerProvider,
-      (server) => server == ada,
-    );
+    ada = await signIn('ada');
     owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..holdStream = Completer<void>();
@@ -87,7 +102,15 @@ void main() {
       (request['user_message'] as Map?)?['content'],
   ];
 
-  test("in the app's own chat, it stays there until it is asked for", () async {
+  Future<void> openChat() async {
+    final app = runtime.container;
+    app
+        .read(activeConversationProvider.notifier)
+        .set(await readSettled(app, loadConversationProvider(chatId).future));
+  }
+
+  /// Opens the chat in the app's own page and asks there.
+  Future<({Future<void> answer})> ask() async {
     final app = runtime.container;
     for (final kept in [
       app.listen(activeChatIdsProvider, (_, _) {}),
@@ -99,12 +122,16 @@ void main() {
     await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
     final models = await readSettled(app, modelsProvider.future);
     app.read(selectedModelProvider.notifier).set(models.single);
-    app
-        .read(activeConversationProvider.notifier)
-        .set(await readSettled(app, loadConversationProvider(chatId).future));
+    await openChat();
     final first = durableSend(app, 'Is the kettle on?', null);
     await owui.chats.taskStarted.future;
     await until(app, isChatStreamingProvider, (streaming) => streaming);
+    return (answer: first);
+  }
+
+  test("in the app's own chat, it stays there until it is asked for", () async {
+    final app = runtime.container;
+    final (answer: first) = await ask();
     final queue = app.read(chatDraftQueueProvider.notifier);
     check(queue.enqueue('And the lid?')).isNotNull();
 
@@ -126,6 +153,40 @@ void main() {
     await owui.chats.taskStarted.future;
     await until(app, isChatStreamingProvider, (streaming) => !streaming);
     check(asked()).deepEquals(['Is the kettle on?', 'And the lid?']);
+  });
+
+  test("in the app's own chat, it is in the message box again with its "
+      'account', () async {
+    final app = runtime.container;
+    app.read(draftItemsProvider);
+    final bo = await signIn('bo');
+    final switcher = app.read(primaryAccountSwitcherProvider);
+    await switcher.switchOpenWebUi(ada);
+    await inCharge(ada);
+    final (answer: first) = await ask();
+    final queue = app.read(chatDraftQueueProvider.notifier)
+      ..enqueue('And the lid?');
+    app
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'n1', displayName: 'Tea times');
+    queue.enqueue('Then pour.');
+
+    await switcher.switchOpenWebUi(bo, force: true);
+    await inCharge(bo);
+    await first;
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    check(app.read(contextAttachmentsProvider)).isEmpty();
+
+    await switcher.switchOpenWebUi(ada);
+    await inCharge(ada);
+    await openChat();
+    final box = app.read(composerDraftContextProvider);
+    final words = jsonDecode((await box.store!.read(box.scope, chatId))!);
+    check((words as Map)['text']).equals('And the lid?\n\nThen pour.');
+    await until(app, contextAttachmentsProvider, (held) => held.isNotEmpty);
+    check(app.read(contextAttachmentsProvider).single.displayName)
+        .equals('Tea times');
+    check(asked()).deepEquals(['Is the kettle on?']);
   });
 
   test("in a window's chat, too", () async {

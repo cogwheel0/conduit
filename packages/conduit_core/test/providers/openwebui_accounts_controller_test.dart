@@ -311,7 +311,7 @@ void main() {
     hasSession: hasSession,
   );
 
-  ProviderContainer container() {
+  ProviderContainer container({bool keepFails = false}) {
     final container = ProviderContainer(
       overrides: [
         optimizedStorageServiceProvider.overrideWithValue(storage),
@@ -327,6 +327,10 @@ void main() {
           callsEnded++;
           callsLoseTheirChats = deletes;
         }),
+        if (keepFails)
+          keepWaitingMessagesProvider.overrideWithValue(
+            () => Future.error(StateError('the disk is full')),
+          ),
       ],
     );
     addTearDown(container.dispose);
@@ -386,6 +390,17 @@ void main() {
           .equals(OpenWebUiAccountChangeResult.done);
       check(repliesStopped).equals(1);
       check(auth.switchedTo).deepEquals(['b']);
+    });
+
+    test('leaves all as it is when what waits there cannot be kept', () async {
+      replyInProgress = true;
+      final controller = container(
+        keepFails: true,
+      ).read(openWebUiAccountsControllerProvider);
+
+      await check(controller.switchTo('b', force: true)).throws<StateError>();
+      check((repliesStopped, callsEnded)).equals((0, 0));
+      check(auth.switchedTo).isEmpty();
     });
 
     test('reports an account that needs a sign-in', () async {

@@ -69,6 +69,10 @@ bool _noPush(AppNotification notification) => false;
 
 bool _bannerAlwaysSeen() => true;
 
+bool _bannerNeverWaits() => false;
+
+Object? _oneAccount() => null;
+
 /// The single decision point for whether and how to surface a classified
 /// [AppNotification]. UI-free and dependency-injected so every gating branch is
 /// unit-testable. The widget/provider layer supplies the collaborators.
@@ -78,6 +82,8 @@ class NotificationRouter {
     required ActiveView Function() readActiveView,
     required bool Function() isAppForeground,
     bool Function() bannerSeen = _bannerAlwaysSeen,
+    bool Function() bannerWaits = _bannerNeverWaits,
+    Object? Function() inUse = _oneAccount,
     required NotificationDeliveryPort localNotifications,
     required NotificationSoundPort sound,
     required void Function(AppNotification) showInAppBanner,
@@ -93,6 +99,8 @@ class NotificationRouter {
        _readActiveView = readActiveView,
        _isAppForeground = isAppForeground,
        _bannerSeen = bannerSeen,
+       _bannerWaits = bannerWaits,
+       _inUse = inUse,
        _localNotifications = localNotifications,
        _sound = sound,
        _showInAppBanner = showInAppBanner,
@@ -128,6 +136,26 @@ class NotificationRouter {
   /// Whether a banner drawn over the app's page would be seen: not while a
   /// native page covers it.
   final bool Function() _bannerSeen;
+
+  /// Whether something lies over the app's page that the user closes again
+  /// soon, a native sheet: a banner waits for that.
+  final bool Function() _bannerWaits;
+
+  /// The account and connection in use: a banner that waited says nothing
+  /// once they are others.
+  final Object? Function() _inUse;
+
+  /// The banners that wait, oldest first, each with its [signOutMark] and what
+  /// was [_inUse].
+  final List<
+    ({
+      AppNotification notification,
+      bool claimed,
+      (int, int) before,
+      Object? inUse,
+    })
+  >
+  _bannersWaiting = [];
   final NotificationDeliveryPort _localNotifications;
   final NotificationSoundPort _sound;
   final void Function(AppNotification) _showInAppBanner;
@@ -287,7 +315,43 @@ class NotificationRouter {
 
   /// The app may have come to the front, or its page into view: what was held
   /// back and had nowhere to show goes if so.
-  void appInFront() => _waitingHeld.keys.toList().forEach(_routeHeld);
+  void appInFront() {
+    _waitingHeld.keys.toList().forEach(_routeHeld);
+    _showWaitingBanner();
+  }
+
+  /// Shows the newest banner that waited and still means something. One takes
+  /// the other's place, so the older ones would not be seen.
+  void _showWaitingBanner() {
+    if (_bannersWaiting.isEmpty ||
+        !_isAppForeground() ||
+        !_bannerSeen() ||
+        _bannerWaits()) {
+      return;
+    }
+    final settings = _readSettings();
+    final view = _readActiveView();
+    final inUse = _inUse();
+    bool stillMeant(AppNotification notification) =>
+        settings.notificationInAppBanner &&
+        notificationAlertsEnabled(
+          settings,
+          notification.kind,
+          scopeEnabled: _scopeNotificationsEnabled?.call(notification.scope),
+          scope: notification.scope,
+        ) &&
+        !view.isViewing(notification);
+    final newest = _bannersWaiting.reversed
+        .where(
+          (waiting) =>
+              waiting.inUse == inUse &&
+              signOutMark(waiting.notification.scope) == waiting.before &&
+              stillMeant(waiting.notification),
+        )
+        .firstOrNull;
+    _bannersWaiting.clear();
+    if (newest != null) _showInAppBanner(newest.notification);
+  }
 
   void _dropHeld(
     bool Function(String group, AppNotification notification, bool claimed) drop,
@@ -304,6 +368,10 @@ class NotificationRouter {
     _waitingPushShown.remove(key);
     if (_waitingAlertRouting.containsKey(key)) _waitingSettledRouting.add(key);
     _dropHeld((group, _, claimed) => group == key && claimed);
+    _bannersWaiting.removeWhere(
+      (waiting) =>
+          waiting.claimed && _waitingGroupKey(waiting.notification) == key,
+    );
     _waitingSettles.update(key, (count) => count + 1, ifAbsent: () => 1);
   }
 
@@ -314,11 +382,15 @@ class NotificationRouter {
       : null;
 
   /// Takes back the alert [dedupKey] raised for a prompt that is answered:
-  /// its system notification, or the one still on its way. A banner is
-  /// left to go by itself. A reply's notification in the same chat stays.
+  /// its system notification, or the one still on its way. A banner on
+  /// screen is left to go by itself. A reply's notification in the same chat
+  /// stays.
   Future<void> withdrawWaiting(String dedupKey) async {
     _waitingAlertShown.removeWhere((_, shown) => shown == dedupKey);
     _dropHeld((_, notification, _) => notification.dedupKey == dedupKey);
+    _bannersWaiting.removeWhere(
+      (waiting) => waiting.notification.dedupKey == dedupKey,
+    );
     if (_waitingPosted.containsKey(dedupKey)) {
       _waitingToCancel.add(dedupKey);
     } else {
@@ -559,7 +631,16 @@ class NotificationRouter {
         foreground: _isAppForeground() && _bannerSeen(),
       );
       if (surface == NotificationSurface.banner) {
-        _showInAppBanner(notification);
+        if (_bannerWaits()) {
+          _bannersWaiting.add((
+            notification: notification,
+            claimed: alreadyClaimed,
+            before: before,
+            inUse: _inUse(),
+          ));
+        } else {
+          _showInAppBanner(notification);
+        }
         shown();
       } else if (surface == NotificationSurface.system) {
         // Another source (a push) may already have shown this event.
