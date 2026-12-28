@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -33,7 +35,8 @@ class TerminalFilesSection extends StatelessWidget {
     required this.currentPath,
     required this.entries,
     required this.noServersConfigured,
-    required this.loading,
+    required this.state,
+    this.searching = false,
     super.key,
   });
 
@@ -43,7 +46,10 @@ class TerminalFilesSection extends StatelessWidget {
   final String currentPath;
   final List<TerminalFileEntry> entries;
   final bool noServersConfigured;
-  final bool loading;
+  final TerminalListState state;
+
+  /// Whether [entries] are only those a search left.
+  final bool searching;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +73,7 @@ class TerminalFilesSection extends StatelessWidget {
         const SliverToBoxAdapter(child: SizedBox(height: Spacing.md)),
         SliverToBoxAdapter(child: Text(l10n.files, style: filesLabelStyle)),
         const SliverToBoxAdapter(child: SizedBox(height: Spacing.xs)),
-        if (loading)
+        if (state == TerminalListState.loading)
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -88,9 +94,20 @@ class TerminalFilesSection extends StatelessWidget {
                   : l10n.terminalSelectServer,
             ),
           )
-        else if (entries.isEmpty)
-          SliverToBoxAdapter(child: TerminalInfoCard(l10n.terminalNoFiles))
-        else
+        else if (state == TerminalListState.failed)
+          SliverToBoxAdapter(
+            child: TerminalInfoCard(
+              l10n.terminalFailedToLoadFiles,
+              onRetry: () => unawaited(coordinator.reloadBrowser()),
+            ),
+          )
+        else if (state == TerminalListState.read && entries.isEmpty)
+          SliverToBoxAdapter(
+            child: TerminalInfoCard(
+              searching ? l10n.noResults : l10n.terminalNoFiles,
+            ),
+          )
+        else if (state == TerminalListState.read)
           DecoratedSliver(
             decoration: BoxDecoration(
               color: theme.surfaceContainer.withValues(alpha: 0.68),

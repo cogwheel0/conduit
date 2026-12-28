@@ -1,0 +1,158 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit/features/terminal/models/terminal_models.dart';
+import 'package:conduit/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit/features/terminal/services/terminal_service.dart';
+import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+
+const _noFiles = 'No files in this directory.';
+const _filesFailed = 'Unable to load terminal files.';
+const _portsFailed = 'Unable to load listening ports.';
+
+void main() {
+  Future<ProviderContainer> open(
+    WidgetTester tester,
+    _Terminal terminal,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalServiceProvider.overrideWithValue(terminal),
+          terminalAutoConnectProvider.overrideWithValue(false),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: TerminalTab()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return ProviderScope.containerOf(tester.element(find.byType(TerminalTab)));
+  }
+
+  testWidgets('a folder that could not be read is not called empty', (
+    tester,
+  ) async {
+    final terminal = _Terminal();
+    final container = await open(tester, terminal);
+
+    // Said once: by the list, without a notice beside it.
+    check(find.text(_filesFailed).evaluate()).length.equals(1);
+    check(find.text(_noFiles).evaluate()).isEmpty();
+
+    container
+        .read(terminalSidebarPanelProvider.notifier)
+        .setPanel(TerminalSidebarPanel.console);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Listening Ports'));
+    await tester.pumpAndSettle();
+    check(find.text(_portsFailed).evaluate()).length.equals(1);
+    check(find.text('No listening ports detected.').evaluate()).isEmpty();
+
+    terminal.reachable = true;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    check(find.text('No listening ports detected.').evaluate()).length
+        .equals(1);
+
+    container
+        .read(terminalSidebarPanelProvider.notifier)
+        .setPanel(TerminalSidebarPanel.files);
+    await tester.pumpAndSettle();
+    check(find.text(_noFiles).evaluate()).length.equals(1);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a folder that did not open is told of while the one shown is '
+      'read again', (tester) async {
+    final terminal = _Terminal()
+      ..reachable = true
+      ..files = const [
+        TerminalFileEntry(name: 'sea', path: '/sea', isDirectory: true),
+      ];
+    final container = await open(tester, terminal);
+    terminal
+      ..reachable = false
+      ..again = Completer();
+    await tester.tap(find.text('sea'));
+    container
+        .read(terminalSelectionControllerProvider)
+        .requestTerminalRefresh();
+    // A spinner turns, for the folder read again.
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    check(find.text(_filesFailed).evaluate()).length.equals(1);
+
+    terminal.again!.complete(terminal.files);
+    await tester.pumpAndSettle();
+    check(find.text('sea').evaluate()).length.equals(1);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+}
+
+class _Api extends Mock implements ApiService {}
+
+class _Terminal extends TerminalService {
+  _Terminal() : super(_Api());
+
+  bool reachable = false;
+  List<TerminalFileEntry> files = const [];
+
+  /// The answer to the folder shown, once it is asked for again.
+  Completer<List<TerminalFileEntry>>? again;
+
+  Future<T> _answer<T>(T value) async =>
+      reachable ? value : throw StateError('unreachable');
+
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() async => [
+    TerminalServerInfo(
+      kind: TerminalServerKind.direct,
+      selectionId: 'https://terminal.example',
+      baseUrl: Uri.parse('https://terminal.example'),
+      name: 'Workspace',
+    ),
+  ];
+
+  @override
+  Future<Map<String, dynamic>> updateDirectTerminalSelection(
+    String? selectedSelectionId,
+  ) async => {};
+
+  @override
+  Future<TerminalServerFeatures> getFeatures(
+    TerminalServerInfo server, {
+    String? sessionScopeId,
+  }) => _answer(const TerminalServerFeatures());
+
+  @override
+  Future<String?> getCwd(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) => _answer('/');
+
+  @override
+  Future<List<TerminalFileEntry>> listFiles(
+    TerminalServerInfo server,
+    String directory, {
+    required String sessionScopeId,
+  }) => directory == '/' && again != null ? again!.future : _answer(files);
+
+  @override
+  Future<List<TerminalListeningPort>> getListeningPorts(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) => _answer(const []);
+}
