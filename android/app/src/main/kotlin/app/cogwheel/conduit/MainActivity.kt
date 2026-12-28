@@ -518,6 +518,15 @@ class MainActivity : FlutterFragmentActivity() {
         keyboardShortcuts.addTo(data, getString(R.string.app_name))
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Flutter draws the focus of its own controls: Android's frame for a
+        // focused view would go round the whole app.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            findViewById<View>(FlutterFragment.FLUTTER_VIEW_ID)?.defaultFocusHighlightEnabled = false
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         browserAuthBridge.onResume()

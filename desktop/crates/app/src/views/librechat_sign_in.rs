@@ -302,6 +302,9 @@ impl LibreChatSignInView {
                                 let first = s.first_field();
                                 forms::focus_invalid(&first, window, cx);
                             }
+                            LibreChatProbeOutcome::NeedsHttps => {
+                                s.error = Some(needs_https(found.https_address, &l10n, cx));
+                            }
                             other => s.error = Some(probe_error(other, &l10n)),
                         },
                         Err(e) => {
@@ -588,13 +591,14 @@ impl LibreChatSignInView {
                 self.flow_id = None;
                 self.error = Some(l10n.sign_in_two_step_verification_required());
             }
-            O::Rejected => {
-                self.error = Some(
-                    result
+            O::Rejected | O::NeedsHttps => {
+                self.error = Some(match result.outcome {
+                    O::NeedsHttps => needs_https(result.https_address, &l10n, cx),
+                    _ => result
                         .server_message
                         .filter(|m| !m.trim().is_empty())
                         .unwrap_or_else(|| l10n.desktop_sign_in_failed()),
-                );
+                });
                 let field = if self.step == Step::TwoFactor {
                     self.code.clone()
                 } else {
@@ -1158,8 +1162,15 @@ fn switch_while_in_charge(
     })
 }
 
+/// That a sign-in goes on at `address`.
+fn needs_https(address: Option<String>, l10n: &L10n, cx: &App) -> String {
+    let address = address.unwrap_or_default();
+    l10n.sign_in_https_needed(&privacy::host(&address, cx))
+}
+
 #[cfg(test)]
 mod tests {
+    mod https;
     mod overtaken;
 
     use gpui_kit::TestAppContext;

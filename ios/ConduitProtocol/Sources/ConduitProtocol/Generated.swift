@@ -32221,6 +32221,10 @@ public enum LibreChatProbeOutcome: Codable, Hashable, Sendable {
   case unreachable
   /// The address is not one a server can be reached at.
   case invalidAddress
+  /// The http address leads to [LibreChatProbeResult.httpsAddress], at another
+  /// port, where a LibreChat server answers. Asked for that address, the check
+  /// goes on there.
+  case needsHttps
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -32231,6 +32235,7 @@ public enum LibreChatProbeOutcome: Codable, Hashable, Sendable {
     case "openWebUi": self = .openWebUi
     case "unreachable": self = .unreachable
     case "invalidAddress": self = .invalidAddress
+    case "needsHttps": self = .needsHttps
     default: self = .unknown(rawValue)
     }
   }
@@ -32243,6 +32248,7 @@ public enum LibreChatProbeOutcome: Codable, Hashable, Sendable {
     case .openWebUi: return "openWebUi"
     case .unreachable: return "unreachable"
     case .invalidAddress: return "invalidAddress"
+    case .needsHttps: return "needsHttps"
     case .unknown(let raw): return raw
     }
   }
@@ -32393,30 +32399,37 @@ public struct LibreChatProbeResult: Codable, Equatable, Sendable {
   public var outcome: LibreChatProbeOutcome
   /// Set when [outcome] is [LibreChatProbeOutcome.found].
   public var server: LibreChatServerDto?
+  /// Set when [outcome] is [LibreChatProbeOutcome.needsHttps].
+  public var httpsAddress: String?
 
   public init(
     outcome: LibreChatProbeOutcome,
-    server: LibreChatServerDto? = nil
+    server: LibreChatServerDto? = nil,
+    httpsAddress: String? = nil
   ) {
     self.outcome = outcome
     self.server = server
+    self.httpsAddress = httpsAddress
   }
 
   private enum CodingKeys: String, CodingKey {
     case outcome
     case server
+    case httpsAddress
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.outcome = try container.decode(LibreChatProbeOutcome.self, forKey: .outcome)
     self.server = try container.decodeIfPresent(LibreChatServerDto.self, forKey: .server)
+    self.httpsAddress = try container.decodeIfPresent(String.self, forKey: .httpsAddress)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.server, forKey: .server)
+    try container.encodeIfPresent(self.httpsAddress, forKey: .httpsAddress)
   }
 }
 
@@ -32808,6 +32821,10 @@ public enum LibreChatSignInOutcome: Codable, Hashable, Sendable {
   case ssoUnfinished
   /// Something else failed, such as saving the session.
   case failed
+  /// Nothing was sent: the server's http address leads to
+  /// [LibreChatSignInResult.httpsAddress], where a password or a code can be
+  /// used. [LibreChatSignInResult.serverMessage] says so.
+  case needsHttps
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -32822,6 +32839,7 @@ public enum LibreChatSignInOutcome: Codable, Hashable, Sendable {
     case "blockedByActiveReply": self = .blockedByActiveReply
     case "ssoUnfinished": self = .ssoUnfinished
     case "failed": self = .failed
+    case "needsHttps": self = .needsHttps
     default: self = .unknown(rawValue)
     }
   }
@@ -32838,6 +32856,7 @@ public enum LibreChatSignInOutcome: Codable, Hashable, Sendable {
     case .blockedByActiveReply: return "blockedByActiveReply"
     case .ssoUnfinished: return "ssoUnfinished"
     case .failed: return "failed"
+    case .needsHttps: return "needsHttps"
     case .unknown(let raw): return raw
     }
   }
@@ -32864,19 +32883,23 @@ public struct LibreChatSignInResult: Codable, Equatable, Sendable {
   public var serverMessage: String?
   /// The accounts after the step.
   public var accounts: AccountList?
+  /// For [LibreChatSignInOutcome.needsHttps].
+  public var httpsAddress: String?
 
   public init(
     outcome: LibreChatSignInOutcome,
     flowId: String? = nil,
     accountId: String? = nil,
     serverMessage: String? = nil,
-    accounts: AccountList? = nil
+    accounts: AccountList? = nil,
+    httpsAddress: String? = nil
   ) {
     self.outcome = outcome
     self.flowId = flowId
     self.accountId = accountId
     self.serverMessage = serverMessage
     self.accounts = accounts
+    self.httpsAddress = httpsAddress
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -32885,6 +32908,7 @@ public struct LibreChatSignInResult: Codable, Equatable, Sendable {
     case accountId
     case serverMessage
     case accounts
+    case httpsAddress
   }
 
   public init(from decoder: Decoder) throws {
@@ -32894,6 +32918,7 @@ public struct LibreChatSignInResult: Codable, Equatable, Sendable {
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.serverMessage = try container.decodeIfPresent(String.self, forKey: .serverMessage)
     self.accounts = try container.decodeIfPresent(AccountList.self, forKey: .accounts)
+    self.httpsAddress = try container.decodeIfPresent(String.self, forKey: .httpsAddress)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -32903,6 +32928,7 @@ public struct LibreChatSignInResult: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.serverMessage, forKey: .serverMessage)
     try container.encodeIfPresent(self.accounts, forKey: .accounts)
+    try container.encodeIfPresent(self.httpsAddress, forKey: .httpsAddress)
   }
 }
 
@@ -41716,7 +41742,7 @@ public struct DirectVoiceProviderDto: Codable, Equatable, Sendable {
 }
 
 /// The settings core keeps in `AppSettings` that the phone's Settings pages
-/// expose (Chats, Personalization, Data & Connection, Audio, Voice
+/// expose (Chats, Personalization, Data & Connection, Voice, Voice
 /// Provider), named as core names them so a host reads them by the same
 /// names. Reply to `settings.get` and `settings.set`. `settings.changed`
 /// carries no payload: read them again with `settings.get`.
@@ -52658,7 +52684,7 @@ public enum Methods {
   }
 
   /// Core's `AppSettings` (the Chats, Personalization, Data & Connection,
-  /// Audio and Voice Provider settings); `settings.changed` follows them.
+  /// Voice and Voice Provider settings); `settings.changed` follows them.
   ///
   /// `settings.get`: no params -> AppSettingsDto.
   public enum SettingsGet: ConduitMethod {
@@ -60899,12 +60925,12 @@ let wireEntries: [UInt64] = [
   0x92e2e37f954e, // dto LibreChatMemoryRef
   0x42d783dd90d8, // dto LibreChatMemoryToggle
   0x900a84ba62db, // dto LibreChatProbe
-  0x234d478e0425, // dto LibreChatProbeResult
+  0x6f24059b0a16, // dto LibreChatProbeResult
   0x88dfc4de566a, // dto LibreChatServerDto
   0xccd0c69f053b, // dto LibreChatSetRouting
   0x0659d43128a8, // dto LibreChatSetRoutingResult
   0x6ebb1fd833f1, // dto LibreChatSignIn
-  0xf465ec9bb83d, // dto LibreChatSignInResult
+  0xff1fd8d11a7a, // dto LibreChatSignInResult
   0x0b545042b904, // dto LibreChatSsoCompletion
   0xb3117515a1a8, // dto LibreChatSsoPlan
   0xdc3299787ba3, // dto LibreChatSsoProviderDto
@@ -61352,10 +61378,10 @@ let wireEntries: [UInt64] = [
   0x5dc8a3e75355, // enum HermesSettingOutcome
   0x6cc1d754a01e, // enum HermesSettingReason
   0xf3aa7dbba99a, // enum HostNamespace
-  0x32531e304c97, // enum LibreChatProbeOutcome
+  0x5f53bccc004c, // enum LibreChatProbeOutcome
   0x08ac1cb66fcf, // enum LibreChatSessionPhase
   0x181cd63a694a, // enum LibreChatSetRoutingOutcome
-  0x7c798a9f3873, // enum LibreChatSignInOutcome
+  0x3cf05b529740, // enum LibreChatSignInOutcome
   0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
   0x1ddb857248d1, // enum LocationCommandKind
   0x46e870e9663d, // enum LocationPermission

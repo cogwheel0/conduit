@@ -15,7 +15,7 @@
 //! * Esc cancels: the text is put back and the recording dropped;
 //! * a saved recording transcribed on the server, exported, discarded;
 //! * Whisper on This Mac: a model downloaded (progress in Settings ›
-//!   Audio) and used -- skipped, with the reason, when it cannot be had;
+//!   Voice) and used -- skipped, with the reason, when it cannot be had;
 //! * This Mac's recognizer, partial words and all -- skipped, with the
 //!   reason, unless Speech Recognition is already allowed (the pass never
 //!   asks macOS for it);
