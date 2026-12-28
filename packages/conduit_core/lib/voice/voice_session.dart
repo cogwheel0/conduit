@@ -85,8 +85,9 @@ enum ChatVoiceModeError {
   /// The voice provider set up in the app did not take the call.
   callRefused,
 
-  /// `errorMessage` is text meant for the user (the server's reply error, or
-  /// why a call cannot start): show it as it is.
+  /// `errorMessage` is text meant for the user: show it as it is. It says why a
+  /// call cannot start, or why the reply failed, in the app's language and
+  /// without the server's words.
   message,
 
   /// Anything else; `errorMessage` is an exception's text and is only for

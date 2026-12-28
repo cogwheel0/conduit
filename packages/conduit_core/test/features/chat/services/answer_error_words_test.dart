@@ -56,6 +56,39 @@ void main() {
     });
   }
 
+  for (final failure in cases('failures')) {
+    test('says ${failure['code']} of a connection by its name', () {
+      final words = failure['words'] as String?;
+      final error = ChatMessageError(
+        content: 'Stored English.',
+        failure: AnswerFailure(
+          AnswerErrorCode.parse(failure['code'])!,
+          name: 'Home Ollama',
+          words: words,
+        ),
+      );
+      String line(String key) => (german[key] as String)
+          .replaceAll('{name}', 'Home Ollama')
+          .replaceAll('{words}', words ?? '');
+      final said = line(failure['key'] as String);
+      check(said.contains('Home Ollama')).equals(failure['named'] as bool);
+      check(call(error)).equals(said);
+      check(chat(error)).equals(
+        [said, if (words != null) line('answerErrorServerSays')].join('\n'),
+      );
+    });
+  }
+
+  test('a name at the start gets a capital, whichever letter it is', () {
+    for (final (name, start) in [('attic', 'Attic '), ('𐐨ttic', '𐐀ttic ')]) {
+      final error = answerErrorFor(
+        AnswerErrorCode.refused,
+        AnswerSource(AnswerSource.genericKind, name: name),
+      );
+      check(call(error)).startsWith(start);
+    }
+  });
+
   for (final failure in [...cases('failures'), ...cases('savedFailures')]) {
     test('a call says no server\'s words: '
         '${failure['name'] ?? failure['code']}', () {
