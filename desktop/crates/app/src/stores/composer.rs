@@ -59,6 +59,7 @@ mod model_lines;
 mod new_chat;
 mod no_model;
 mod owed;
+mod picture_fit;
 mod pins;
 mod search;
 mod settings;
@@ -569,6 +570,8 @@ pub struct Attachment {
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
+    /// Its bytes are a JPEG made here of the picture added: not made again.
+    converted: bool,
 }
 
 /// The model, the chat (none for a new one) and the daemon session a file
@@ -631,6 +634,7 @@ impl Attachment {
             added_for: None,
             over_limit: false,
             refused_by: None,
+            converted: false,
         }
     }
 
@@ -652,6 +656,12 @@ impl Attachment {
             (Some(UploadTo::LibreChat), UploadState::Failed { .. }) => self.kept_file_id.clone(),
             _ => self.held_id(),
         }
+    }
+
+    fn is_picture(&self) -> bool {
+        self.content_type
+            .as_deref()
+            .is_some_and(|t| t.starts_with("image/"))
     }
 
     /// Read, and held until the open chat's models say where its message
@@ -2511,13 +2521,7 @@ impl ComposerStore {
         let (model, chat, _) = self.held_for_now().unwrap_or_default();
         let tray = self
             .tray_before(id)
-            .map(|a| {
-                let image = a
-                    .content_type
-                    .as_deref()
-                    .is_some_and(|t| t.starts_with("image/"));
-                (a.name.clone(), a.size, image)
-            })
+            .map(|a| (a.name.clone(), a.size, a.is_picture()))
             .collect();
         DirectTarget { model, chat, tray }
     }
@@ -3510,6 +3514,7 @@ impl ComposerStore {
         if converter.is_some()
             && let Some(a) = self.get(id)
         {
+            a.converted = true;
             a.state = UploadState::Converting;
         }
         let read = cx.background_executor().spawn(async move {
@@ -3710,6 +3715,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_by: None,
+            converted: false,
         }
     }
 
@@ -4189,49 +4195,56 @@ impl ComposerStore {
                     self.upload(id, bytes, cx);
                     return;
                 }
-                let Some(a) = self.get(id) else {
-                    return;
-                };
-                log::warn!("attachment {}: {}", a.name, e.message);
-                let name = a.name.clone();
-                // Not a failure: the model does not take it (the chip says
-                // so, the notice says what to do).
-                a.refused = Some(match e.reason.as_deref() {
-                    Some("uploadsNotAllowed") => Refusal::NotAllowed,
-                    _ => Refusal::NotYetForModel,
-                });
-                a.over_limit = over_limit;
-                // About the model, not the file or how many there are.
-                a.refused_by = matches!(
-                    e.reason.as_deref(),
-                    Some("noImages" | "unsupportedDocument")
-                )
-                .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
-                .flatten();
-                let frees = !a.over_limit;
-                a.state = UploadState::Failed {
-                    error: e.message,
-                    retry: bytes.is_some(),
-                };
-                cx.emit(ComposerEvent::DirectFileRefused {
-                    id,
-                    name,
-                    reason: e.reason.unwrap_or_default(),
-                    limit: e.limit,
-                });
-                // Refused for what it is, it no longer counts beside the others.
-                if frees {
-                    self.make_room(cx);
+                if !self.fit_picture(id, &e, cx) {
+                    self.refuse_file(id, e, over_limit, cx);
                 }
-                // Another may have been chosen while this one was asked.
-                self.check_refused_again(cx);
-                cx.notify();
             }
             (retry, bytes) => {
                 let https_only = retry == Retry::HttpsOnly;
                 self.fail_for(id, e.message, bytes.is_some(), https_only, cx)
             }
         }
+    }
+
+    /// The model does not take file `id`, for `e`'s reason; `over_limit`
+    /// when it might with another file gone.
+    fn refuse_file(&mut self, id: u64, e: UploadError, over_limit: bool, cx: &mut Context<Self>) {
+        let Some(a) = self.get(id) else {
+            return;
+        };
+        log::warn!("attachment {}: {}", a.name, e.message);
+        let name = a.name.clone();
+        // Not a failure: the model does not take it (the chip says so, the
+        // notice says what to do).
+        a.refused = Some(match e.reason.as_deref() {
+            Some("uploadsNotAllowed") => Refusal::NotAllowed,
+            _ => Refusal::NotYetForModel,
+        });
+        a.over_limit = over_limit;
+        // About the model, not the file or how many there are.
+        a.refused_by = matches!(
+            e.reason.as_deref(),
+            Some("noImages" | "unsupportedDocument")
+        )
+        .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
+        .flatten();
+        a.state = UploadState::Failed {
+            error: e.message,
+            retry: a.bytes.is_some(),
+        };
+        cx.emit(ComposerEvent::DirectFileRefused {
+            id,
+            name,
+            reason: e.reason.unwrap_or_default(),
+            limit: e.limit,
+        });
+        // Refused for what it is, it no longer counts beside the others.
+        if !over_limit {
+            self.make_room(cx);
+        }
+        // Another may have been chosen while this one was asked.
+        self.check_refused_again(cx);
+        cx.notify();
     }
 
     /// Try Again on a failed upload: from the first try.

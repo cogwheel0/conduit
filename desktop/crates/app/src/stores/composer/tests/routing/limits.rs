@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod picture_fit;
+
 /// What a message's pictures may weigh together for the test's Direct
 /// model, as the core's limits say.
 const PICTURES_BUDGET: u64 = 20 * 1024 * 1024;
@@ -89,6 +91,14 @@ fn open_all_gates(gates: &NamedGates, cx: &mut TestAppContext) {
 /// A store whose uploads go through [`budget_uploader`], on a Direct
 /// chat.
 fn budget_store(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>, NamedGates) {
+    budget_store_with(None, cx)
+}
+
+/// [`budget_store`], its pictures turned into JPEGs by `converter`.
+fn budget_store_with(
+    converter: Option<Converter>,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerStore>, NamedGates) {
     const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
     let daemon = FakeDaemon::new();
     core_verdicts(&daemon, true);
@@ -97,7 +107,7 @@ fn budget_store(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>, 
     let gates: NamedGates = Arc::default();
     let rpc = daemon.rpc();
     let uploader = budget_uploader(gates.clone());
-    let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+    let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(converter));
     open_chat(&store, "c-direct", cx);
     (daemon, store, gates)
 }

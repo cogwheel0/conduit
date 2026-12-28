@@ -89,6 +89,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "noImages" => l10n.file_refusal_model_reads_no_images(),
             "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
+            // The limit is whole megabytes, as the core's words have it.
+            "fileTooLarge" => l10n.file_refusal_file_too_large(name, count(limit) / (1024 * 1024)),
             _ => l10n.desktop_attachment_failed(name),
         },
         ComposerEvent::FileRefused {
