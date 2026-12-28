@@ -17,6 +17,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 
 part 'database_provider.g.dart';
@@ -131,6 +132,22 @@ final directLocalDatabaseProvider = Provider<AppDatabase>((ref) {
   }
   final manager = ref.watch(directLocalDatabaseManagerProvider);
   return manager.openForServerId(kDirectLocalDatabaseId);
+});
+
+/// Asks whether chats are kept on this device alone: those with Direct
+/// connections and Apple's models, and the earlier messages of copied Hermes
+/// chats ([HermesCopiedHistoryStore]).
+final deviceChatsExistProvider = Provider<Future<bool> Function()>((ref) {
+  return () async {
+    final database = ref.read(directLocalDatabaseProvider);
+    return (await database.chatsDao.getChatPage(
+          limit: 1,
+          offset: 0,
+        )).isNotEmpty ||
+        (await database.appCacheDao.keysWithPrefix(
+          HermesCopiedHistoryStore.keyPrefix,
+        )).isNotEmpty;
+  };
 });
 
 /// Owns per-server database lifecycle; never recreated (keepAlive).

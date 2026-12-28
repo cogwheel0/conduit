@@ -167,10 +167,12 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Wylogowanie czyści preferencje aplikacji oraz połączenia Direct i Hermes z tego urządzenia. Zapisane rozmowy i dane na serwerze pozostają nietknięte.",
+  "signOutOptionsDescription": "Wylogowanie usuwa z tego urządzenia preferencje aplikacji, konta oraz połączenia Direct i Hermes. Czaty i dane na Twoich serwerach pozostają nietknięte.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
   },
+  "signOutDeletesChatsHere": "Czaty zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
+  "signOutDeletesChatsAndNotesHere": "Czaty i notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "keepServerDetails": "Zachowaj dane serwera",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."

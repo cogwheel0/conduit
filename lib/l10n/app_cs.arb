@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace a připojení Direct a Hermes. Uložené konverzace a data na serveru zůstanou beze změny.",
+  "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace, účty a připojení Direct a Hermes. Chaty a data na vašich serverech zůstanou beze změny.",
+  "signOutDeletesChatsHere": "Chaty uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
+  "signOutDeletesChatsAndNotesHere": "Chaty a poznámky uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
   "keepServerDetails": "Zachovat údaje serveru",
   "keepServerDetailsDescription": "Adresa serveru a necitlivá nastavení připojení; tokeny a hlavičky Cookie budou odstraněny",
   "defaultModel": "Výchozí model",

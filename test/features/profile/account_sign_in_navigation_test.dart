@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -87,6 +89,7 @@ void main() {
     String from = Routes.profile,
     ServerConfig inUse = _home,
     OpenWebUiAccountChangeResult restored = OpenWebUiAccountChangeResult.done,
+    bool unsent = false,
   }) async {
     active = inUse;
     auth = AuthNavigationState.authenticated;
@@ -110,6 +113,7 @@ void main() {
       overrides: [
         activeServerProvider.overrideWith((ref) async => active),
         openWebUiAccountsControllerProvider.overrideWithValue(accounts),
+        databaseManagerProvider.overrideWithValue(_Unsent(chats: unsent)),
         if (libreChat) ...[
           primaryAccountKindProvider.overrideWithValue(
             PrimaryAccountKind.libreChat,
@@ -208,6 +212,26 @@ void main() {
   bool sidebarClosed() => app.read(sidebarOverlayDismissRequestProvider) > 0;
 
   String location() => router.routerDelegate.currentConfiguration.uri.path;
+
+  for (final unsent in [false, true]) {
+    testWidgets('signing out of an account says first what only it has here '
+        '(${unsent ? 'chats' : 'nothing'})', (tester) async {
+      await pumpProfile(tester, next: null, unsent: unsent);
+      await tester.tap(find.text('sign out'));
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(tester.element(find.text('sign out')))!;
+      check(
+        find
+            .text(
+              [
+                if (unsent) l10n.signOutDeletesChatsHere,
+                l10n.accountsSignOutConfirmMessage,
+              ].join('\n\n'),
+            )
+            .evaluate(),
+      ).length.equals(1);
+    });
+  }
 
   testWidgets('switching to an account that needs sign-in opens it', (
     tester,
@@ -489,4 +513,15 @@ class _SignedOutHandover extends Fake implements OpenWebUiAccountsController {
     String accountId, {
     bool force = false,
   }) => _change(force);
+}
+
+/// What [_homeEntry]'s server never got.
+final class _Unsent extends DatabaseManager {
+  _Unsent({required this.chats});
+
+  final bool chats;
+
+  @override
+  Future<KeptOnlyHere> neverSent({String? serverId}) async =>
+      (chats: chats && serverId == _home.id, notes: false);
 }
