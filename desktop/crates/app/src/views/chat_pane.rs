@@ -7600,6 +7600,7 @@ mod tests {
         }
 
         mod compare_refusals;
+        mod drawings;
         mod earlier_messages;
         mod files;
         mod first_message;

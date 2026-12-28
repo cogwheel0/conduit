@@ -984,7 +984,7 @@ impl AssistantRow {
                         calls
                             .iter()
                             .enumerate()
-                            .map(|(j, call)| self.tool_call(i, j, call, &l10n, &t, cx)),
+                            .map(|(j, call)| self.call(i, j, call, &l10n, &t, cx)),
                     )
                     .children(embeds)
                     .into_any_element()

@@ -37,6 +37,7 @@ mod made_item_chip;
 pub mod markdown;
 pub mod pace;
 pub mod page_holes;
+mod page_message;
 pub mod page_scroll;
 pub mod pdf_card;
 pub mod popovers;
@@ -59,6 +60,7 @@ mod terminal_file_chip;
 mod time_line;
 pub mod transcript;
 pub mod video;
+pub mod visualization;
 pub mod web_guard;
 
 use gpui_kit::{Global, WeakEntity};

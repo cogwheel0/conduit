@@ -8,21 +8,37 @@ impl QuickAskView {
     /// Sends `text`, a suggestion of the transcript's, as the next message, with
     /// the chat's model and tools. The composer keeps what it holds.
     pub fn send_suggestion(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let composer = self.composer_store.read(cx);
-        if self.chat.is_none() || !composer.can_name_model() {
-            let free = composer.holds_nothing();
+        // The words wait in the field, unless that is in use: then the
+        // suggestion is still there to click.
+        if !self.send_alone(text.clone(), window, cx) {
+            let free = self.composer_store.read(cx).holds_nothing();
             self.composer_store
                 .update(cx, |c, cx| c.ask_list_again(true, cx));
             if free && self.composer.read(cx).text(cx).trim().is_empty() {
                 self.composer
                     .update(cx, |c, cx| c.restore_with(&text, &[], window, cx));
             }
-            return;
+        }
+    }
+
+    /// Sends `text` as [`Self::send_suggestion`] does, or nothing while the
+    /// chat's own list has not answered: the turn would name another chat's
+    /// model. Whether it went.
+    pub fn send_alone(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let composer = self.composer_store.read(cx);
+        if self.chat.is_none() || !composer.can_name_model() {
+            return false;
         }
         let options = composer.words_alone();
         let model = composer.selected_model().map(|m| m.name.clone());
         self.notice = None;
         self.send_here(options, PendingMessage::new(text), model, None, window, cx);
+        true
     }
 
     /// Sends `pending` in the panel's chat. Refused, what it `used` goes back
