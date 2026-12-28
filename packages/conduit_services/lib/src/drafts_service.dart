@@ -4,6 +4,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -11,6 +12,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show kLibreChatModelIdPrefix;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -105,6 +108,47 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     return Draft(text: text ?? '');
+  }
+
+  /// Keeps the message that [request] sends until it is safe, and has it out of
+  /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same
+  /// write. Null where nothing is kept of it, as of a temporary chat's, and for
+  /// all but LibreChat: Open WebUI and Direct messages are stored in their chat
+  /// before they are sent. A draft that can't be reached holds up no message.
+  Future<SentMessage?> keepSent(SendTurn request) async {
+    final model = request.model;
+    if (model == null
+        ? _account().kind != PrimaryAccountKind.libreChat
+        : !model.startsWith(kLibreChatModelIdPrefix)) {
+      return null;
+    }
+    if (request.chatId == null &&
+        (request.temporary || _container.read(temporaryChatEnforcedProvider))) {
+      return null;
+    }
+    try {
+      // The app's own composer sends all but a follow-up.
+      final fromBox = !_windowsPickModels && !request.followUp;
+      final sent = _container
+          .read(sentMessagesProvider)
+          .keep(
+            await contextFor(request.chatId, request.folderId),
+            request.text,
+            plain: _windowsPickModels,
+            withItems: fromBox || request.fromDraft,
+            takes: request.fromDraft,
+            boxHasIt: fromBox,
+          );
+      await sent?.stored;
+      return sent;
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'sent-words-not-kept',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what

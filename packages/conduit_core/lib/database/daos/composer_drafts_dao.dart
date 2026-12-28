@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../app_database.dart';
 import '../tables/composer_drafts.dart';
+import 'sent_words.dart';
 
 part 'composer_drafts_dao.g.dart';
 
@@ -157,9 +158,10 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   /// The identity of the Hermes connection [scope]'s chats are of, new ones
   /// too (`resolveComposerDraftContext`'s scopes); null for any other scope.
   static String? hermesIdentityOf(String scope) => switch (scope.split(':')) {
-    // A folder's id can have colons of its own.
-    ['hermes', final identity] || ['new', 'hermes', final identity, _, ...] =>
-      identity,
+    // A folder's id can have colons of its own, and the scope of a message sent
+    // from there goes on ([SentWordsRows]).
+    ['hermes', final identity, ...] ||
+    ['new', 'hermes', final identity, _, ...] => identity,
     _ => null,
   };
 
@@ -254,6 +256,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     await (delete(composerDrafts)..where(
       (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
     )).go();
+    await attachedDatabase.discardSentWords(scope, resolved);
     if (scope == 'chat') await _deleteExact(recoveredChatScope, resolved);
   });
 
@@ -266,6 +269,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       serverId,
     );
     await attachedDatabase.composerItemsDao.remap(scope, localId, serverId);
+    await attachedDatabase.moveSentWords(scope, localId, scope, serverId);
     if (scope == 'chat') {
       final recovered = await _readExact(recoveredChatScope, localId);
       if (recovered != null) {

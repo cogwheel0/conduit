@@ -47246,6 +47246,11 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// [context], [knowledge] or [compareModels], nor without [openChat]
   /// (`invalidParams`).
   public var followUp: Bool
+  /// The windows' message box sends what it holds: the draft stored for it
+  /// (`drafts.get`), words and files, goes with the message. False for
+  /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+  /// draft stays as it is.
+  public var fromDraft: Bool
   /// In a temporary chat, a turn on a model that runs elsewhere than the one
   /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
   /// nothing: everything said in the chat would go to the account's server, or
@@ -47289,6 +47294,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     openChat: Bool = false,
     shownTray: [String]? = nil,
     followUp: Bool = false,
+    fromDraft: Bool = false,
     earlierMessages: String? = nil
   ) {
     self.chatId = chatId
@@ -47310,6 +47316,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = openChat
     self.shownTray = shownTray
     self.followUp = followUp
+    self.fromDraft = fromDraft
     self.earlierMessages = earlierMessages
   }
 
@@ -47333,6 +47340,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case openChat
     case shownTray
     case followUp
+    case fromDraft
     case earlierMessages
   }
 
@@ -47357,6 +47365,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
     self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
     self.followUp = try container.decodeIfPresent(Bool.self, forKey: .followUp) ?? false
+    self.fromDraft = try container.decodeIfPresent(Bool.self, forKey: .fromDraft) ?? false
     self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
@@ -47381,6 +47390,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encode(self.openChat, forKey: .openChat)
     try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
     try container.encode(self.followUp, forKey: .followUp)
+    try container.encode(self.fromDraft, forKey: .fromDraft)
     try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
@@ -61356,7 +61366,7 @@ let wireEntries: [UInt64] = [
   0xc5494f0a7df8, // dto SavedCredentialsResult
   0xddf54be14e5a, // dto SectionGroupDto
   0xee8a5854cb31, // dto SelectModel
-  0xe9abcb9d7124, // dto SendTurn
+  0xe6a38485dc61, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
   0x4900cda6eef7, // dto ServerAddressCheckRequest
   0x09ebcc6e94ef, // dto ServerAddressCheckResult
