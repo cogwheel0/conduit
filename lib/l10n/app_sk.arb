@@ -890,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Nové chaty do priečinka",
+  "newChatFolderDescription": "Nové chaty sa začínajú v tomto priečinku s jeho predvoleným modelom. Dočasný chat sa tam presunie, keď ho uložíte. Chaty uložené v tomto zariadení, chaty Hermes a chaty účtu LibreChat priečinok nemajú.",
+  "newChatFolderUse": "Použiť pre nové chaty",
+  "newChatFolderOfChat": "Priečinok tohto chatu",
   "more": "Viac",
   "done": "Hotovo",
   "@more": {

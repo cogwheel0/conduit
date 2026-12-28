@@ -64,6 +64,21 @@ abstract base class CoreStrings {
   /// Option to let the app pick a suitable model automatically.
   String get autoSelect;
 
+  /// New Chats Go To
+  ///
+  /// Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder.
+  String get newChatFolder;
+
+  /// New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.
+  ///
+  /// Under the New Chats Go To row: what it does, and which chats have no folder.
+  String get newChatFolderDescription;
+
+  /// No Folder
+  ///
+  /// Option to remove a chat from any folder.
+  String get noFolder;
+
   /// Default Image Generation Model
   ///
   /// Label for choosing the default image generation model.
@@ -1470,6 +1485,15 @@ final class _CoreStringsEn extends CoreStrings {
   String get autoSelect => 'Server Provided';
 
   @override
+  String get newChatFolder => 'New Chats Go To';
+
+  @override
+  String get newChatFolderDescription => 'New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.';
+
+  @override
+  String get noFolder => 'No Folder';
+
+  @override
   String get defaultImageGenerationModel => 'Default Image Generation Model';
 
   @override
@@ -2321,6 +2345,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do složky';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.';
+
+  @override
+  String get noFolder => 'Žádná složka';
 
   @override
   String get defaultImageGenerationModel => 'Výchozí model generování obrázků';
@@ -3176,6 +3209,15 @@ final class _CoreStringsDe extends CoreStrings {
   String get autoSelect => 'Serverstandard';
 
   @override
+  String get newChatFolder => 'Neue Chats ablegen in';
+
+  @override
+  String get newChatFolderDescription => 'Neue Chats beginnen in diesem Ordner, mit seinem Standardmodell. Ein temporärer Chat kommt dorthin, wenn du ihn speicherst. Chats, die auf diesem Gerät bleiben, Hermes-Chats und Chats eines LibreChat-Kontos haben keinen Ordner.';
+
+  @override
+  String get noFolder => 'Kein Ordner';
+
+  @override
   String get defaultImageGenerationModel => 'Standardmodell für die Bildgenerierung';
 
   @override
@@ -4027,6 +4069,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get autoSelect => 'Predeterminado del servidor';
+
+  @override
+  String get newChatFolder => 'Los chats nuevos van a';
+
+  @override
+  String get newChatFolderDescription => 'Los chats nuevos empiezan en esta carpeta, con su modelo predeterminado. Un chat temporal va ahí cuando lo guardas. Los chats que se quedan en este dispositivo, los de Hermes y los de una cuenta de LibreChat no tienen carpeta.';
+
+  @override
+  String get noFolder => 'Sin carpeta';
 
   @override
   String get defaultImageGenerationModel => 'Modelo predeterminado de generación de imágenes';
@@ -4882,6 +4933,15 @@ final class _CoreStringsFr extends CoreStrings {
   String get autoSelect => 'Fourni par le serveur';
 
   @override
+  String get newChatFolder => 'Dossier des nouveaux chats';
+
+  @override
+  String get newChatFolderDescription => 'Les nouveaux chats commencent dans ce dossier, avec son modèle par défaut. Un chat temporaire y va quand vous l’enregistrez. Les chats gardés sur cet appareil, ceux d’Hermes et ceux d’un compte LibreChat n’ont pas de dossier.';
+
+  @override
+  String get noFolder => 'Aucun dossier';
+
+  @override
   String get defaultImageGenerationModel => 'Modèle de génération d’images par défaut';
 
   @override
@@ -5733,6 +5793,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get autoSelect => 'Predefinito del server';
+
+  @override
+  String get newChatFolder => 'Le nuove chat vanno in';
+
+  @override
+  String get newChatFolderDescription => 'Le nuove chat iniziano in questa cartella, con il suo modello predefinito. Una chat temporanea ci va quando la salvi. Le chat conservate su questo dispositivo, quelle di Hermes e quelle di un account LibreChat non hanno una cartella.';
+
+  @override
+  String get noFolder => 'Nessuna cartella';
 
   @override
   String get defaultImageGenerationModel => 'Modello predefinito per la generazione di immagini';
@@ -6588,6 +6657,15 @@ final class _CoreStringsJa extends CoreStrings {
   String get autoSelect => 'サーバー提供';
 
   @override
+  String get newChatFolder => '新しいチャットの保存先';
+
+  @override
+  String get newChatFolderDescription => '新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。';
+
+  @override
+  String get noFolder => 'フォルダーなし';
+
+  @override
   String get defaultImageGenerationModel => 'デフォルトの画像生成モデル';
 
   @override
@@ -7439,6 +7517,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get autoSelect => '서버 기본값';
+
+  @override
+  String get newChatFolder => '새 채팅을 넣을 폴더';
+
+  @override
+  String get newChatFolderDescription => '새 채팅은 이 폴더에서 폴더의 기본 모델로 시작합니다. 임시 채팅은 저장하면 여기로 들어갑니다. 이 기기에 보관되는 채팅, Hermes 채팅, LibreChat 계정의 채팅에는 폴더가 없습니다.';
+
+  @override
+  String get noFolder => '폴더 없음';
 
   @override
   String get defaultImageGenerationModel => '기본 이미지 생성 모델';
@@ -8294,6 +8381,15 @@ final class _CoreStringsNl extends CoreStrings {
   String get autoSelect => 'Serverstandaard';
 
   @override
+  String get newChatFolder => 'Nieuwe chats gaan naar';
+
+  @override
+  String get newChatFolderDescription => 'Nieuwe chats beginnen in deze map, met het standaardmodel ervan. Een tijdelijke chat gaat erheen als je hem bewaart. Chats die op dit apparaat blijven, Hermes-chats en chats van een LibreChat-account hebben geen map.';
+
+  @override
+  String get noFolder => 'Geen map';
+
+  @override
   String get defaultImageGenerationModel => 'Standaardmodel voor afbeeldingsgeneratie';
 
   @override
@@ -9145,6 +9241,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get autoSelect => 'Dostarczany przez serwer';
+
+  @override
+  String get newChatFolder => 'Folder nowych czatów';
+
+  @override
+  String get newChatFolderDescription => 'Nowe czaty zaczynają się w tym folderze, z jego domyślnym modelem. Czat tymczasowy trafia tam po zapisaniu. Czaty przechowywane na tym urządzeniu, czaty Hermes i czaty konta LibreChat nie mają folderu.';
+
+  @override
+  String get noFolder => 'Bez folderu';
 
   @override
   String get defaultImageGenerationModel => 'Domyślny model generowania obrazów';
@@ -10000,6 +10105,15 @@ final class _CoreStringsRu extends CoreStrings {
   String get autoSelect => 'По умолчанию сервера';
 
   @override
+  String get newChatFolder => 'Папка для новых чатов';
+
+  @override
+  String get newChatFolderDescription => 'Новые чаты начинаются в этой папке, с её моделью по умолчанию. Временный чат попадает туда, когда вы его сохраняете. У чатов, хранящихся на этом устройстве, чатов Hermes и чатов учётной записи LibreChat папки нет.';
+
+  @override
+  String get noFolder => 'Без папки';
+
+  @override
   String get defaultImageGenerationModel => 'Модель генерации изображений по умолчанию';
 
   @override
@@ -10851,6 +10965,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do priečinka';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty sa začínajú v tomto priečinku s jeho predvoleným modelom. Dočasný chat sa tam presunie, keď ho uložíte. Chaty uložené v tomto zariadení, chaty Hermes a chaty účtu LibreChat priečinok nemajú.';
+
+  @override
+  String get noFolder => 'Žiadny priečinok';
 
   @override
   String get defaultImageGenerationModel => 'Predvolený model generovania obrázkov';
@@ -11706,6 +11829,15 @@ final class _CoreStringsZh extends CoreStrings {
   String get autoSelect => '服务器默认';
 
   @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天会在此文件夹中开始，并使用其默认模型。临时聊天在保存后会放入此处。保留在此设备上的聊天、Hermes 聊天以及 LibreChat 账户的聊天没有文件夹。';
+
+  @override
+  String get noFolder => '无文件夹';
+
+  @override
   String get defaultImageGenerationModel => '默认图像生成模型';
 
   @override
@@ -12557,6 +12689,15 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get autoSelect => '伺服器預設';
+
+  @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天會在此資料夾中開始，並使用其預設模型。暫時聊天在儲存後會放入此處。保留在此裝置上的聊天、Hermes 聊天以及 LibreChat 帳號的聊天沒有資料夾。';
+
+  @override
+  String get noFolder => '無資料夾';
 
   @override
   String get defaultImageGenerationModel => '預設圖像生成模型';

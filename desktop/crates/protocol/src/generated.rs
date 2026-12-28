@@ -7798,6 +7798,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    #[serde(default)]
+    pub chat_in_folder: bool,
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
@@ -7837,6 +7842,7 @@ impl Default for ComposerOptions {
             account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
+            chat_in_folder: Default::default(),
             folder_terminal: None,
         }
     }
@@ -17673,6 +17679,12 @@ pub struct AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     /// The model OpenRouter generates images with; null is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
@@ -17742,6 +17754,7 @@ impl Default for AppSettingsDto {
             citation_background: default_app_settings_dto_citation_background(),
             advanced_features_enabled: Default::default(),
             default_model: None,
+            new_chat_folder: None,
             open_router_image_generation_model: None,
             socket_transport_mode: default_app_settings_dto_socket_transport_mode(),
             voice_call_mode: default_app_settings_dto_voice_call_mode(),
@@ -17835,6 +17848,8 @@ pub struct AppSettingsPatch {
     pub advanced_features_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -18676,6 +18691,10 @@ pub struct SpeechProgress {
     /// or `tts_preview` for Settings' preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// The voice heard without choosing it (`SpeechPreview.voice`), while its
+    /// sample plays or has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_voice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<SpeechEngine>,
     /// The sentence being said, or -1.
@@ -18715,6 +18734,7 @@ impl Default for SpeechProgress {
             reading: Default::default(),
             chat_id: None,
             message_id: None,
+            sample_voice: None,
             engine: None,
             sentence: default_speech_progress_sentence(),
             word_start: None,
@@ -18772,11 +18792,16 @@ pub struct SpeechSeek {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechPreview {
     pub text: String,
+    /// A voice of the engine to hear without choosing it (empty: the engine's
+    /// default). Null reads in the voice chosen. A window offers none during
+    /// a call, which has the speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 /// What `speech.command` asks the window's speech engine to do.
@@ -34564,8 +34589,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0xce39f7e59429, // dto AppSettingsDto
-    0x699436733881, // dto AppSettingsPatch
+    0x00c271929c60, // dto AppSettingsDto
+    0x8170f15aa0d9, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34729,7 +34754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x212a8a0759c4, // dto ComposerOptions
+    0x54d8957460c3, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -35208,8 +35233,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2292161bdeae, // dto SkillList
     0x51b3c5867d86, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
-    0xc88e2968cd0b, // dto SpeechPreview
-    0x71289dfe54bc, // dto SpeechProgress
+    0x1b482879ca31, // dto SpeechPreview
+    0xaeaef44f5af9, // dto SpeechProgress
     0x9b8fe71ce732, // dto SpeechReport
     0x05b02f1b9fc7, // dto SpeechSeek
     0xe9e57bfa421d, // dto SpeechState

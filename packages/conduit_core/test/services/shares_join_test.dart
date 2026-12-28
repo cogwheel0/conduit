@@ -9,6 +9,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -103,12 +104,13 @@ void main() {
     (String?, bool) words() =>
         (container.read(prefilledInputTextProvider), prefilled.below);
 
-    final [tides, lamps, nets, sails] = [
-      for (final words in ['Tides', 'Lamps', 'Nets', 'Sails']) share(words),
+    final [tides, lamps, nets, sails, ropes] = [
+      for (final words in ['Tides', 'Lamps', 'Nets', 'Sails', 'Ropes'])
+        share(words),
     ];
     await take(tides);
     await take(lamps, after: tides);
-    check(words()).equals(('Tides\n\nLamps', false));
+    check(words()).equals(('Tides\n\nLamps', true));
     check(files()).equals(2);
 
     // Tried again once the message box has them, they do not come again.
@@ -133,7 +135,7 @@ void main() {
     open();
     await take(lamps, after: tides);
     check(container.read(activeConversationProvider)).isNull();
-    check(words()).equals(('Lamps', false));
+    check(words()).equals(('Lamps', true));
 
     // One that joins goes below what the message box holds by then.
     prefilled.clear();
@@ -141,10 +143,22 @@ void main() {
     check(words()).equals(('Nets', true));
     check(files()).equals(2);
 
-    // Not in the new chat the user began since.
+    // So does one that comes later on its own, in that same new chat, while it
+    // still holds something.
     prefilled.clear();
-    startNewChat(container);
-    await take(sails, after: nets);
-    check(words()).equals(('Sails', false));
+    final picks = container.read(chatPicksSessionProvider.notifier);
+    final chat = picks.conversation;
+    await take(sails);
+    check(words()).equals(('Sails', true));
+    check(files()).equals(3);
+    check(picks.conversation).identicalTo(chat);
+
+    // Once nothing is left in it, one has a new chat of its own.
+    prefilled.clear();
+    container.read(attachedFilesProvider.notifier).clearAll();
+    await take(ropes);
+    check(words()).equals(('Ropes', true));
+    check(files()).equals(1);
+    check(picks.conversation).not((it) => it.identicalTo(chat));
   });
 }

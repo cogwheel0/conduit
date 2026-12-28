@@ -14,6 +14,7 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show hermesSentSecrets;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -415,15 +416,16 @@ Future<bool> dispatchHermesTurn({
           sawTerminal = true;
           completedSuccessfully = true;
           if (!completer.isCompleted) completer.complete();
-        case HermesRunError(:final surface):
+        case HermesRunError(:final surface, :final before):
           sawTerminal = true;
           // A classified failure that is not a partial answer: what streamed
           // before it was its error copy, which its card shows, not a reply.
           // A partial answer, or a failure without a card, keeps its text.
           if (gotContent && surface != null && !surface.partial) {
             gotContent = false;
+            finalOutput = null;
             streamedText.clear();
-            replaceContent?.call('');
+            replaceContent?.call(before);
           }
           if (!completer.isCompleted) completer.complete();
         default:
@@ -766,7 +768,7 @@ Future<void> dispatchHermesRun({
   // Hermes v0.23 sends `run.queued` and closes the stream when it restarts
   // before the run starts; the input is saved and runs once it is back.
   var queuedForRestart = false;
-  final streamedText = StringBuffer();
+  final answer = HermesAnswerSegments();
   String? finalOutput;
   Object? streamError;
 
@@ -809,8 +811,9 @@ Future<void> dispatchHermesRun({
           if (sawTerminal || runCancelToken.isCancelled) return;
           if (event is HermesTokenDelta) {
             gotContent = true;
-            streamedText.write(event.content);
+            answer.add(event.content);
           }
+          if (event is HermesToolProgress && !event.subagent) answer.seal();
           if (event is HermesFinalOutput) finalOutput = event.text;
           if (event is HermesLifecycle) {
             queuedForRestart = event.status == 'queued';
@@ -863,9 +866,10 @@ Future<void> dispatchHermesRun({
     // `run.completed.output` is authoritative. Reconcile a missing terminal
     // suffix even when earlier deltas were received, without duplicating text.
     if (sawTerminal && finalOutput != null && finalOutput!.isNotEmpty) {
+      final streamedText = answer.text;
       _appendAuthoritativeOutput(
-        finalOutput!,
-        streamedText: streamedText.toString(),
+        answer.complete(finalOutput!),
+        streamedText: streamedText,
         gotContent: gotContent,
         appendContent: appendContent,
         replaceContent: replaceContent,
@@ -1003,9 +1007,10 @@ Future<void> dispatchHermesRun({
         }
         if (runCancelToken.isCancelled) return;
         if (recovered.text.isNotEmpty) {
+          final streamedText = answer.text;
           _appendAuthoritativeOutput(
-            recovered.text,
-            streamedText: streamedText.toString(),
+            answer.complete(recovered.text),
+            streamedText: streamedText,
             gotContent: gotContent,
             appendContent: appendContent,
             replaceContent: replaceContent,

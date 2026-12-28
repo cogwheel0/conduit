@@ -74,7 +74,9 @@ void remapRouteSync(Ref ref) {
           scope: 'chat/remap',
           data: {'from': event.fromId, 'to': event.toId},
         );
-        ref.read(pendingFolderIdProvider.notifier).set(event.toId);
+        ref
+            .read(pendingFolderIdProvider.notifier)
+            .renamed(event.fromId, event.toId);
       }
       goRemappedRoute(
         remappedFolderRouteForTesting(

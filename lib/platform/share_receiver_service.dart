@@ -523,9 +523,11 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (taking != null && taking.id != importId) return;
 
     if (await revealChatForIncomingShare(ref)) {
-      final moved = ref.read(frontRequestsProvider).moving();
-      startNewChat(ref);
-      moved();
+      if (!imports.unsentIsOpen) {
+        final moved = ref.read(frontRequestsProvider).moving();
+        startNewChat(ref);
+        moved();
+      }
       if (importId != null) {
         preparedShareImportIds.add(importId);
       }

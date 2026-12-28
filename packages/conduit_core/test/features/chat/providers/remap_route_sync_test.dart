@@ -5,6 +5,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -64,6 +66,7 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         syncApiClientProvider.overrideWith((ref) => client),
         isAuthenticatedProvider2.overrideWith((ref) => true),
+        foldersAvailableProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);
@@ -228,6 +231,45 @@ void main() {
     );
 
     check(container.read(pendingFolderIdProvider)).equals('srv-folder');
+  });
+
+  test('the folder chosen for new chats keeps being it under the id the '
+      'server gives it', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final container = makeContainer();
+    container.read(remapRouteSyncProvider);
+    const localFolder = 'local:f3';
+    await _seedBareLocalFolder(db, localFolder);
+    await container.read(foldersProvider.future);
+    await container
+        .read(newChatFolderChoiceProvider.notifier)
+        .choose(localFolder);
+    final went = <String?>[];
+    container.listen(
+      pendingFolderIdProvider,
+      (_, next) => went.add(next),
+      fireImmediately: true,
+    );
+
+    await _runRemapAndWait(
+      remapperOf(container),
+      (remapper) => remapper.remapFolder(
+        localId: localFolder,
+        serverId: 'srv-folder-3',
+        serverUpdatedAt: 1,
+      ),
+    );
+    await _waitUntil(
+      () =>
+          container.read(foldersProvider).value?.single.id == 'srv-folder-3' &&
+          container.read(newChatFolderChoiceProvider) == 'srv-folder-3',
+    );
+    await pumpEventQueue();
+
+    check(went).deepEquals([localFolder, 'srv-folder-3']);
+    check(PreferencesStore.getString(PreferenceKeys.newChatFolder))
+        .equals('srv-folder-3');
   });
 
   test(

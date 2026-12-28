@@ -1188,6 +1188,22 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "New Chats Go To",
+  "@newChatFolder": {
+    "description": "Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder."
+  },
+  "newChatFolderDescription": "New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.",
+  "@newChatFolderDescription": {
+    "description": "Under the New Chats Go To row: what it does, and which chats have no folder."
+  },
+  "newChatFolderUse": "Use for New Chats",
+  "@newChatFolderUse": {
+    "description": "Item of a folder's menu, with a tick when it is on: new chats start in this folder."
+  },
+  "newChatFolderOfChat": "Folder of this chat",
+  "@newChatFolderOfChat": {
+    "description": "Read by screen readers for the menu above the message box of a new chat that names its folder."
+  },
   "more": "More",
   "@more": {
     "description": "Opens additional actions or content."
