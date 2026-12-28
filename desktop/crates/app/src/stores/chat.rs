@@ -414,6 +414,8 @@ pub struct RowItem {
     /// Stable across frames: the message id, or `pending`.
     pub key: String,
     pub role: Role,
+    /// Who asked the question, where that was somebody else than the account.
+    pub author: Option<String>,
     /// The message's text (the shown version's, for answers).
     pub text: String,
     /// A question's text as drawn, where it is another ([`RowItem::shown`]).
@@ -2950,6 +2952,7 @@ impl ChatStore {
                     } else {
                         Role::User
                     },
+                    author: m.author_name.clone(),
                     text,
                     shown_text: shown.map_or(&m.shown_text, |v| &v.shown_text).clone(),
                     blocks,
@@ -3219,6 +3222,13 @@ impl ChatStore {
         self.detail
             .as_ref()
             .is_some_and(|d| d.read_only || d.summary.read_only)
+    }
+
+    /// Another person's chat that takes this account's messages: the message box
+    /// is there, though the chat is [`Self::read_only`].
+    pub fn takes_replies(&self) -> bool {
+        let detail = self.detail.as_ref().filter(|_| !self.missing);
+        detail.is_some_and(|d| d.abilities.takes_replies)
     }
 
     /// Edit, regenerate and rate apply: a stored chat of this account with
@@ -4595,6 +4605,7 @@ mod tests {
             merged: None,
             answer: None,
             question_actions: None,
+            author_name: None,
             retry_without_effort: false,
             comparison: vec![],
             mergeable_ids: vec![],
@@ -5953,6 +5964,7 @@ mod tests {
             assert!(s.read_only());
             // No edit, regenerate or rating on a stored chat that isn't ours.
             assert!(!s.can_branch());
+            assert!(!s.takes_replies());
         });
 
         // The account's own chat branches as before.

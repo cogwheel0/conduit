@@ -198,6 +198,13 @@ impl ChatStore {
                         if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none()
                         {
                             s.failed(ChatAction::Send, e, cx);
+                            // Its owner allows no replies any more.
+                            if e.args
+                                .get("reason")
+                                .is_some_and(|why| why == "sharedReplies")
+                            {
+                                s.fetch(cx);
+                            }
                         }
                     }
                 }

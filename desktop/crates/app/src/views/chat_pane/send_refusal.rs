@@ -27,6 +27,7 @@ pub fn send_failure_text(
     let reason = args.get("reason").map(String::as_str);
     let named = || model_names(args.get("models").map(String::as_str), models, l10n);
     match reason {
+        Some("sharedReplies") => l10n.read_only_shared_chat(),
         Some("unavailable" | "wrongModelCount") => l10n.chat_compare_error_unavailable(),
         Some("modelUnavailable") => {
             let (listed, count) = named();

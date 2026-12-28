@@ -208,7 +208,14 @@ impl ComposerStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, _| match result {
-                Ok(_) => s.owed.drafts.retain(|_, (last, _)| *last != save),
+                // Words nothing stores stay owed, which keeps them while the app
+                // runs: another person's chat. Not a temporary one, which leaves
+                // nothing behind.
+                Ok(draft) => (s.owed.drafts).retain(|key, (last, words)| {
+                    let id = key.chat_id.as_deref();
+                    let on_server = id.is_some_and(|id| !id.starts_with("local:"));
+                    *last != save || !draft.stored && !words.is_empty() && on_server
+                }),
                 Err(e) => log::warn!("drafts.save: {e}"),
             });
         })
@@ -589,6 +596,46 @@ impl ComposerStore {
         self.lasting.forget();
     }
 
+    /// A send in another person's chat is over: the read before it may have shown
+    /// that an earlier reply did not arrive, whose words go into the box.
+    pub(crate) fn ask_returned_words(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.draft.clone().filter(|_| self.draft_reading.is_none()) else {
+            return;
+        };
+        let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
+            chat_id: key.chat_id.clone(),
+            folder_id: key.folder_id.clone(),
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Ok(draft) = call.await else { return };
+            if draft.stored {
+                return;
+            }
+            let _ = this.update(cx, |s, cx| {
+                s.items_back(&key, &draft.items.unwrap_or_default(), cx);
+                if draft.text.is_empty() {
+                    return;
+                }
+                if s.draft.as_ref() == Some(&key) {
+                    cx.emit(ComposerEvent::DraftLoaded {
+                        key,
+                        text: draft.text,
+                    });
+                } else {
+                    // Left meanwhile: behind what is kept for it.
+                    let kept = s
+                        .owed
+                        .drafts
+                        .get(&key)
+                        .map_or("", |(_, text)| text.as_str());
+                    let text = joined(kept, &draft.text);
+                    s.save_now(&key, &text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// `key`'s draft: what is owed for it, else the stored one.
     pub(super) fn get_draft(
         &mut self,
@@ -604,6 +651,8 @@ impl ComposerStore {
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let read = call.await;
+            // From where nothing is stored come words the core gave back, once.
+            let returned = matches!(&read, Ok(draft) if !draft.stored);
             let (mut stored, items) = match read {
                 Ok(draft) => (Ok(draft.text), draft.items),
                 Err(e) => (Err(e), None),
@@ -614,9 +663,23 @@ impl ComposerStore {
                     return;
                 }
                 let key = s.owed.now(&key);
-                s.items_read(&key, items, cx);
+                match returned {
+                    true => s.items_back(&key, &items.unwrap_or_default(), cx),
+                    false => s.items_read(&key, items, cx),
+                }
+                let words = stored.as_ref().map_or("", String::as_str).to_string();
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
-                    stored = Ok(text.clone());
+                    stored = Ok(match returned {
+                        true => joined(text, &words),
+                        false => text.clone(),
+                    });
+                }
+                // Given only this once.
+                if returned
+                    && !words.is_empty()
+                    && let Ok(text) = &stored
+                {
+                    s.save_now(&key, text, cx);
                 }
                 if let Some((chat, words)) = &s.owed.saving
                     && key.chat_id.as_deref() == Some(chat)
@@ -852,6 +915,93 @@ mod tests {
                 })],
                 "on its way: {on_its_way}"
             );
+        }
+    }
+
+    /// Words of a chat that stores none, as another person's shared with
+    /// replies: there again after a look at another chat, gone once sent. Not
+    /// those of a temporary chat.
+    #[gpui_kit::test]
+    fn words_nothing_stores_stay_while_the_app_runs(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "", "stored": false})));
+        daemon.on::<methods::DraftsSave>(|p| {
+            Ok(serde_json::json!({"text": p["text"], "stored": false}))
+        });
+        let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
+        let mut left_and_back = |id: &str, typed: &str| {
+            for (id, words) in [(id, ""), ("b", typed), (id, "")] {
+                store.update(cx, |s, cx| s.switch_draft(chat(id), words, cx));
+                cx.run_until_parked();
+            }
+            store.read_with(cx, |s, _| s.draft_saved.clone())
+        };
+        assert_eq!(left_and_back("a", "And storks?"), "And storks?");
+        assert_eq!(left_and_back("a", ""), "");
+        assert_eq!(left_and_back("local:t1", "And storks?"), "");
+        assert!(store.read_with(cx, |s, _| s.owed.drafts.is_empty()));
+    }
+
+    /// Words the core gives back to a chat that stores none, of a reply that did
+    /// not arrive, come once: they go behind what is kept, and stay.
+    #[gpui_kit::test]
+    fn words_given_back_once_stay(cx: &mut TestAppContext) {
+        for typed in ["", "Or egrets?"] {
+            let daemon = FakeDaemon::new();
+            daemon.on::<methods::DraftsSave>(|p| {
+                Ok(serde_json::json!({"text": p["text"], "stored": false}))
+            });
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
+                text: String::new(),
+                stored: false,
+                items: None,
+                model: None,
+            });
+            let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
+            let open = |id: &str, words: &str, cx: &mut TestAppContext| {
+                store.update(cx, |s, cx| s.switch_draft(chat(id), words, cx));
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| s.draft_saved.clone())
+            };
+            open("a", "", cx);
+            open("b", typed, cx);
+            let tides = conduit_protocol::DraftFileDto {
+                name: "Tides.pdf".into(),
+                size: 3,
+                kept: None,
+                file_id: Some("tides".into()),
+                destination: Some("openWebUi".into()),
+                account: None,
+                failed: false,
+                error: None,
+            };
+            daemon.once::<methods::DraftsGet>(Ok(conduit_protocol::Draft {
+                text: "And storks?".into(),
+                stored: false,
+                items: Some(vec![conduit_protocol::DraftItemDto {
+                    file: Some(tides),
+                    context: None,
+                }]),
+                model: None,
+            }));
+            let files = |cx: &mut TestAppContext| {
+                store.read_with(cx, |s, _| {
+                    let files = s.attachments.iter();
+                    files
+                        .map(|f| (f.name.clone(), f.state.clone()))
+                        .collect::<Vec<_>>()
+                })
+            };
+            let done = UploadState::Done {
+                file_id: "tides".into(),
+            };
+            let both = joined(typed, "And storks?");
+            assert_eq!(open("a", "", cx), both);
+            assert_eq!(files(cx), [("Tides.pdf".to_string(), done.clone())]);
+            open("b", &both, cx);
+            assert_eq!(files(cx), []);
+            assert_eq!(open("a", "", cx), both);
+            assert_eq!(files(cx), [("Tides.pdf".to_string(), done)]);
         }
     }
 }

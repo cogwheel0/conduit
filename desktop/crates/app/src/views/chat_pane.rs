@@ -3002,7 +3002,7 @@ impl ChatPane {
             if s.shared_link().is_some() {
                 return ComposerPlace::SharedLinkNotice;
             }
-            if s.read_only() {
+            if s.read_only() && !s.takes_replies() {
                 return ComposerPlace::ReadOnlyNotice;
             }
         }
@@ -3025,13 +3025,21 @@ impl ChatPane {
     }
 
     /// The pane shows a composer: a new chat, or a chat that takes
-    /// messages (a temporary or Hermes chat too). Another user's chat, or a
-    /// Hermes session another Hermes app owns, shows a notice instead.
+    /// messages (a temporary or Hermes chat too, and another user's shared with
+    /// replies). Any other chat of another user, or a Hermes session another
+    /// Hermes app owns, shows a notice instead.
     pub fn has_composer(&self, cx: &App) -> bool {
         !self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
-            s.read_only() || s.hermes_read_only()
+            s.read_only() && !s.takes_replies() || s.hermes_read_only()
         })
+    }
+
+    /// A call can be had here: not in another user's chat, as what is said in
+    /// one is stored, and nothing of such a chat is.
+    fn takes_calls(&self, cx: &App) -> bool {
+        let shared = (self.chat.as_ref()).is_some_and(|c| c.store.read(cx).takes_replies());
+        self.has_composer(cx) && !shared
     }
 
     /// Chat › Ask Conduit has a composer to give the selection to, in a
@@ -3144,7 +3152,7 @@ impl ChatPane {
     /// chosen model, and the window is online.
     pub fn call_startable(&self, cx: &App) -> bool {
         let composer = self.composer.read(cx);
-        self.has_composer(cx) && composer.call_ready && !composer.offline
+        self.takes_calls(cx) && composer.call_ready && !composer.offline
     }
 
     /// Chat › Start Voice Call, or End Voice Call while one is on.
@@ -3195,7 +3203,7 @@ impl ChatPane {
     /// model (`ComposerOptions::voice_call`, the phone's rule: a Hermes
     /// chat's call is a Standard one).
     fn sync_call_offer(&mut self, cx: &mut Context<Self>) {
-        let offer = self.has_composer(cx);
+        let offer = self.takes_calls(cx);
         let on = self.stores.call.read(cx).is_active();
         let ready = !on && self.composer_store.read(cx).call_ready();
         self.composer.update(cx, |c, cx| {
@@ -4766,7 +4774,7 @@ impl Render for ChatPane {
                         .unwrap_or_else(|| l10n.desktop_new_conversation()),
                     s.temporary,
                     s.missing,
-                    s.read_only(),
+                    s.read_only() && !s.takes_replies(),
                     s.hermes().cloned(),
                 )
             }
@@ -7628,6 +7636,7 @@ mod tests {
         mod files;
         mod first_message;
         mod settings;
+        mod shared_replies;
         mod stop_after_send;
         mod stored_chat_files;
         mod temporary_off;

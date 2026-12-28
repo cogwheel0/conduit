@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
+    show undecidedRepliesProvider;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
@@ -31,6 +35,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
@@ -85,7 +90,12 @@ final class DraftsService {
   Future<Draft> get(DraftRef ref) async {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
-    if (store == null) return const Draft(stored: false);
+    if (store == null) {
+      return switch (ref.chatId) {
+        final chatId? => _returnedTo(chatId),
+        null => const Draft(stored: false),
+      };
+    }
     if (ref.chatId case final chatId?
         when await store.hasUnsettledEdits(context.scope, context.chatId)) {
       try {
@@ -103,6 +113,36 @@ final class DraftsService {
         final model? when ref.chatId == null => _told(model),
         _ => null,
       },
+    );
+  }
+
+  /// The replies that did not arrive in another person's chat, once, with what
+  /// went along.
+  Draft _returnedTo(String chatId) {
+    final items = <DraftItemDto>[];
+    final words = _container
+        .read(undecidedRepliesProvider)
+        .takeReturned(
+          chatId,
+          into: (along) => items.addAll([
+            for (final file in along.files)
+              DraftItemDto(
+                file: DraftFileDto(
+                  name: file.fileName,
+                  size: file.fileSize,
+                  fileId: file.fileId,
+                  destination: AttachmentDestination.openWebUi.name,
+                  account: _container.read(apiServiceProvider)?.serverConfig.id,
+                ),
+              ),
+            for (final item in along.context)
+              DraftItemDto(context: contextToDto(item)),
+          ]),
+        );
+    return Draft(
+      text: words.join('\n\n'),
+      items: items.isEmpty ? null : items,
+      stored: false,
     );
   }
 

@@ -6698,6 +6698,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return text.isEmpty ? null : text;
   }
 
+  /// A reply in another person's chat that is not in it: `sharedReplies` once
+  /// that takes none, else why, as an answer that failed says it.
+  static RpcError _sharedReplyRefusal(SharedReplyNotSent error) => RpcError(
+    code: switch (error.refusal) {
+      SharedReplyRefusal.notAllowed => ConduitErrorCodes.unauthorized,
+      SharedReplyRefusal.unreachable => ConduitErrorCodes.connectionFailed,
+      SharedReplyRefusal.refused => ConduitErrorCodes.serverError,
+    },
+    args: error.refusal == SharedReplyRefusal.notAllowed
+        ? const {'reason': 'sharedReplies'}
+        : failureArgs(error.reason?.failure),
+    debugMessage: error.message,
+  );
+
   RpcError _rpcErrorFor(Object error, AnswerSource source) {
     if (error is EarlierMessagesNotSent) {
       return _notAgreed(error.earlier);
@@ -6709,6 +6723,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'a temporary chat needs a live connection to its server',
       );
     }
+    if (error is SharedReplyNotSent) return _sharedReplyRefusal(error);
     if (error is ChatSendNotSent) {
       return RpcError(
         code: ConduitErrorCodes.conflict,

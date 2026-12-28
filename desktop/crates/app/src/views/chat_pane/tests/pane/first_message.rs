@@ -495,7 +495,7 @@ fn a_temporary_chats_lost_words_are_told_and_not_stored(cx: &mut TestAppContext)
     }
 }
 
-fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
+pub(super) fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
     use crate::stores::accounts::tests::{account, list};
     stores.accounts.update(vcx, |a, cx| {
         a.adopt(
