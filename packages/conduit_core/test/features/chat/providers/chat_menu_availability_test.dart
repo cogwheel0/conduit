@@ -64,8 +64,8 @@ Conversation _chat(String id, ChatStorageKind storage) =>
 
 _Reads _account({
   bool sharedLinks = false,
-  AsyncValue<bool> export = const AsyncData<bool>(true),
-  AsyncValue<bool> import = const AsyncData<bool>(true),
+  bool export = true,
+  bool import = true,
   bool online = true,
 }) => _Reads(<Object, Object?>{
   currentUserProvider2: _quinn,
@@ -74,8 +74,8 @@ _Reads _account({
     LibreChatCapabilities(sharedLinks: sharedLinks),
   ),
   chatMarkUnreadSupportedProvider: true,
-  openWebUiChatActionAllowedProvider('export'): export,
-  openWebUiChatImportAllowedProvider: import,
+  openWebUiChatActionOfferedProvider('export'): export,
+  openWebUiChatImportOfferedProvider: import,
   isOnlineProvider: online,
   foldersAvailableProvider: true,
   openWebUiChatPermissionsProvider: kEveryChatPermission,
@@ -102,15 +102,11 @@ void main() {
 
   for (final row in (fixture['menus'] as List).cast<Map<String, dynamic>>()) {
     test(row['case'] as String, () {
-      AsyncValue<bool> permission(String key) =>
-          row.containsKey(key) && row[key] == null
-          ? const AsyncLoading<bool>()
-          : AsyncData(row[key] != false);
       final account = _account(
         sharedLinks: row['sharedLinks'] == true,
         online: row['online'] != false,
-        import: permission('import'),
-        export: permission('export'),
+        import: row['import'] != false,
+        export: row['export'] != false,
       );
       account.values[foldersAvailableProvider] = row['folders'] != false;
       account.values[chatMarkUnreadSupportedProvider] =
