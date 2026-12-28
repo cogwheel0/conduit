@@ -1218,8 +1218,8 @@ fn file_row(
         .role(Role::ListBoxOption)
         .aria_label(SharedString::from(label))
         .aria_selected(is_selected)
+        .w_full()
         .h(px(ROW_HEIGHT))
-        .mx(px(6.))
         .px(px(10.))
         .flex()
         .items_center()
@@ -1251,7 +1251,6 @@ fn file_row(
             d = d
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_size(px(m.control))
@@ -1307,7 +1306,8 @@ fn file_row(
                 },
             );
     }
-    d.into_any_element()
+    // The list gives a row its own width, which a margin would not count in.
+    div().w_full().px(px(6.)).child(d).into_any_element()
 }
 
 /// The last part of `path`, a file's or a folder's.
