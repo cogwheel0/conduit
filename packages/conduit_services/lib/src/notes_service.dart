@@ -615,6 +615,7 @@ final class NotesService {
               db,
               await db.notesDao.resolveNoteRemapTarget(from),
               () async {
+                account.require('the draft of note $from was made a note');
                 final made = await create();
                 account.require('the draft of note $from went');
                 return (

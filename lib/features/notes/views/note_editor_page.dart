@@ -295,6 +295,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       currentNote: () => _note,
       readDraft: _draftSnapshot,
       kept: _persistence.kept,
+      known: () => (
+        pageId: _pageId,
+        text: _persistence.known.text,
+        title: _persistence.known.title,
+      ),
       untitledTitle: () => AppLocalizations.of(context)!.untitled,
       isOpen: () => mounted,
       hasUnsavedChanges: () => _persistence.dirty,
@@ -307,8 +312,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             required savedMarkdown,
             required changedDuringRecovery,
           }) {
-            _leaveStoredDraft(_note, kept: note);
+            _standingSub?.close();
             setState(() {
+              _standing = null;
               _note = note;
               _pageId = kNoteMainPageId;
               _linkBase = _pageMarkdown(note);
@@ -740,6 +746,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     unawaited(_followStanding());
   }
 
+  /// Whether the note shown is closed to edits, though it may be edited by now.
+  bool get _mayGoOn =>
+      _persistence.writeRefused ||
+      (_standing?.mayEdit ?? false) &&
+          _note != null &&
+          noteWriteAccess(_note!, accountId: _openUserId) !=
+              NoteWriteAccess.allowed;
+
   /// Goes on where nothing stored waits for a choice any more: with the note as
   /// it is stored, or, where the editor holds words that never were, with those,
   /// once the note may be edited again. Not while a choice is being carried out:
@@ -747,7 +761,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   Future<void> _followStanding() async {
     bool goesOn() =>
         mounted &&
-        _persistence.writeRefused &&
+        _mayGoOn &&
         !_draftStored &&
         !_savingAsOwnNote &&
         _recovery.pendingRetry == null;
@@ -3059,36 +3073,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// on them.
   Future<void> _saveDraftAsOwnNoteOnce() =>
       _recovery.recover(_recoverySession, pageId: _pageId);
-
-  /// The words stored in [from] are in [kept] now, a note of one's own, where
-  /// the editor goes on.
-  void _leaveStoredDraft(Note? from, {required Note kept}) {
-    _standingSub?.close();
-    _standing = null;
-    final db = _openDb;
-    if (db == null || from == null) return;
-    final (:text, :title) = _persistence.known;
-    // The editor goes on elsewhere before the note's lock is free.
-    final pageId = _pageId;
-    unawaited(
-      takeNoteWordsOut<void>(
-        _container,
-        db,
-        from.id,
-        () async => (
-          null,
-          (
-            pageId: pageId,
-            texts: [kept.markdownContent, ?text],
-            titles: [kept.title, ?title],
-          ),
-        ),
-      ).catchError(
-        (Object error, StackTrace stackTrace) =>
-            _logFailure('note-draft-drop-failed', error, stackTrace),
-      ),
-    );
-  }
 
   Future<void> _discardStoredDraft() async {
     final id = _note?.id;

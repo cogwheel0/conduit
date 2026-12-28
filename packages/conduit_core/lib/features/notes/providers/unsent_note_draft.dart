@@ -8,6 +8,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'notes_providers.dart';
 
@@ -44,7 +45,8 @@ final storedNoteStandingProvider = StreamProvider.autoDispose
 /// has answered: false, with nothing given up, where it can't be asked. A note
 /// that is gone there, or that the account may no longer read, leaves nothing.
 /// Nothing is sent meanwhile, also when the right to edit comes back just then:
-/// a sync waits for the note's lock.
+/// a sync waits for the note's lock. What was stored since, the right being back,
+/// stays.
 Future<bool> discardUnsentNoteDraft(
   dynamic ref,
   AppDatabase db, {
@@ -54,10 +56,18 @@ Future<bool> discardUnsentNoteDraft(
   final owner = NoteMutationOwner.capture(ref);
   final api = owner.api;
   if (api == null || !identical(owner.db, db)) return false;
-  return (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
+  final locks = ref.read(noteLocksProvider) as NoteLocks;
+  final asked = await db.notesDao.getNote(id);
+  return locks.runExclusive(id, () async {
     final row = await db.notesDao.getNote(id);
+    // The words are what was chosen, whatever the right to edit is by now.
     final chosen =
-        row != null && noteRowHoldsUnsentDraft(row, accountId: accountId);
+        row != null &&
+        (noteRowHoldsUnsentDraft(row, accountId: accountId) ||
+            !row.deleted &&
+                (row.dirtyTitle || row.dirtyData) &&
+                row.title == asked?.title &&
+                row.data == asked?.data);
     // Asked even when the app holds itself offline: it may not have noticed yet
     // that the server is back.
     Map<String, dynamic>? there;
@@ -90,16 +100,28 @@ typedef KeptNoteWords = ({
 
 /// The words of note [id] that [keep] puts into a note of one's own are let go
 /// of here, also when the right to edit has come back: they were taken out. A
-/// sync waits meanwhile. What the editor did not hold stays: other pages, and
-/// words that another one has stored since.
+/// sync waits meanwhile, and one under way is waited for: [keep] looks again
+/// whether it still may. What the editor did not hold stays: other pages, and
+/// words that another one has stored since. All of it does with none kept.
 Future<T> takeNoteWordsOut<T>(
   dynamic ref,
   AppDatabase db,
   String id,
-  Future<(T, KeptNoteWords)> Function() keep,
+  Future<(T, KeptNoteWords?)> Function() keep,
 ) => (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
   final (made, kept) = await keep();
-  await _letGoOf(db, id, kept);
+  try {
+    if (kept != null) await _letGoOf(db, id, kept);
+  } catch (error, stackTrace) {
+    // They are kept all the same: failing here would have them kept twice.
+    DebugLogger.error(
+      'note-draft-drop-failed',
+      scope: 'notes/draft',
+      error: error,
+      stackTrace: stackTrace,
+      data: {'noteId': id},
+    );
+  }
   return made;
 });
 

@@ -24,6 +24,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show noteLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/notes_service.dart';
 import 'package:dio/dio.dart';
@@ -226,17 +227,11 @@ void main() {
   for (final kept in [true, false]) {
     test('they don\'t go to the shared note when the right comes back as they '
         'are ${kept ? 'kept as a note of one\'s own' : 'given up'}', () async {
-      var asked = false;
-      void rightIsBack() {
-        if (asked) return;
-        asked = true;
-        unawaited(
-          db.notesDao.mergeServerNote(
-            serverRaw: _there(write: true),
-            readerId: 'ren',
-          ),
-        );
-      }
+      Future<void>? back;
+      void rightIsBack() => back ??= db.notesDao.mergeServerNote(
+        serverRaw: _there(write: true),
+        readerId: 'ren',
+      );
 
       api
         ..onRead = kept ? null : rightIsBack
@@ -252,14 +247,92 @@ void main() {
       } else {
         await notes.discardDraft('rope-list');
       }
-      await pumpEventQueue();
-      check(asked).isTrue();
+      check(back).isNotNull();
+      await back;
       final row = await db.notesDao.getNote('rope-list');
       check(row?.dirtyData ?? false).isFalse();
       check(row?.data ?? '').not((it) => it.contains('Three ropes'));
       check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
     });
   }
+
+  test('given up, they go, too, when the right is back before their turn, but '
+      'not what another window stored since', () async {
+    for (final later in [null, 'Five ropes']) {
+      final syncing = Completer<void>();
+      unawaited(
+        container
+            .read(noteLocksProvider)
+            .runExclusive('rope-list', () => syncing.future),
+      );
+      final givingUp = notes.discardDraft('rope-list');
+      await pumpEventQueue();
+      api.write = true;
+      await db.notesDao.mergeServerNote(
+        serverRaw: _there(write: true),
+        readerId: 'ren',
+      );
+      final held = (await db.notesDao.getNote('rope-list'))!;
+      check(held.dirtyData).isTrue();
+      if (later != null) {
+        await db.notesDao.keepUnsentOnly(
+          held,
+          title: false,
+          text: true,
+          data: {
+            'content': {'md': later},
+          },
+        );
+      }
+      syncing.complete();
+      await givingUp;
+      final row = (await db.notesDao.getNote('rope-list'))!;
+      check(noteDataMarkdown(row)).equals(later ?? 'Two ropes');
+      check(row.dirtyData).equals(later != null);
+      if (later == null) {
+        check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+        // As it was: written, then refused.
+        await notes.save(
+          const NoteSave(
+            id: 'rope-list',
+            title: 'Rope list',
+            markdown: 'Three ropes',
+          ),
+        );
+        await db.notesDao.storeNoteAccessProjection(
+          'rope-list',
+          writeAccess: false,
+        );
+        api.write = false;
+      }
+    }
+  });
+
+  test('they are not kept in another account that came meanwhile', () async {
+    final syncing = Completer<void>();
+    unawaited(
+      container
+          .read(noteLocksProvider)
+          .runExclusive('rope-list', () => syncing.future),
+    );
+    final saving = check(
+      notes.save(
+        const NoteSave(
+          title: 'Rope list',
+          markdown: 'Three ropes',
+          draftOf: 'rope-list',
+        ),
+      ),
+    ).throws<RpcError>();
+    await pumpEventQueue();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    syncing.complete();
+    await saving;
+    final row = await db.select(db.notes).getSingle();
+    check(row.id).equals('rope-list');
+    check(noteDataMarkdown(row)).equals('Three ropes');
+    check(row.dirtyData).isTrue();
+  });
 
   test('a page that was kept is marked no more, also where another title '
       'stays', () async {

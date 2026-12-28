@@ -488,9 +488,15 @@ void main() {
       );
       await tester.tap(find.byKey(own));
       await settle(tester);
+      // Made and taken out as one, with no sync in between.
+      expect((await db.select(db.notes).get()).map((row) => row.id), [_tides]);
       syncing.complete();
       await settle(tester);
-      expect(await db.notesDao.getNote(_tides), isNull);
+      expect(shown(tester), 'Low at noon. Buoys');
+      expect(
+        (await db.select(db.notes).getSingle()).id,
+        startsWith('local:'),
+      );
       await close(tester);
     });
 
@@ -530,27 +536,22 @@ void main() {
           );
         }
       });
-      Future<void> storeIsRead() async {
-        // Each file access ends outside of the test's own time.
-        for (var i = 0; i < 300; i++) {
-          await tester.runAsync(pumpEventQueue);
-          await tester.pump();
-        }
-      }
-
-      await tester.tap(find.byKey(own));
-      await storeIsRead();
-      expect(find.byKey(own), findsNothing);
       // Read from the files: the store waits for work of the test's own time.
-      final stored = [
+      Map<Object?, bool> withShared() => {
         for (final file in folder.listSync(recursive: true).whereType<File>())
           if (file.path.endsWith('manifest.json'))
-            jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
-      ];
-      expect(
-        {for (final item in stored) item['fileName']: item['noteId'] == _tides},
-        {'main.m4a': false, 'p2.m4a': true},
-      );
+            if (jsonDecode(file.readAsStringSync()) case final Map item)
+              item['fileName']: item['noteId'] == _tides,
+      };
+      expect(withShared(), {'main.m4a': true, 'p2.m4a': true});
+      await tester.tap(find.byKey(own));
+      while (withShared()['main.m4a'] != false) {
+        // Each file access ends outside of the test's own time.
+        await tester.runAsync(pumpEventQueue);
+        await tester.pump();
+      }
+      expect(find.byKey(own), findsNothing);
+      expect(withShared(), {'main.m4a': false, 'p2.m4a': true});
       await close(tester);
     });
 
@@ -574,6 +575,27 @@ void main() {
       expect((await db.notesDao.getNote(_tides))!.dirtyData, isFalse);
       await close(tester);
     });
+  });
+
+  testWidgets('a note opened to read can be edited once the right to is '
+      'there', (tester) async {
+    bool readOnly() =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly;
+    api
+      ..owner = 'rae'
+      ..write = false;
+    await open(tester);
+    expect(readOnly(), isTrue);
+    api.write = true;
+    await db.notesDao.mergeServerNote(
+      serverRaw: await api.getNoteById(_tides),
+      readerId: 'ada',
+    );
+    await settle(tester);
+    expect(readOnly(), isFalse);
+    expect(shown(tester), 'High at six');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   for (final written in ['saved', 'being typed', 'typed after it']) {
