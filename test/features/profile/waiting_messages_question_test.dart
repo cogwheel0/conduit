@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/sign_out_options_dialog.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,6 +100,44 @@ void main() {
     check(left).equals(false);
     await tester.pump(const Duration(seconds: 10));
   });
+
+  for (final (kept, lost) in [(false, false), (true, false), (false, true)]) {
+    testWidgets('signing out of everything says that they are lost '
+        '(kept: $kept, lost: $lost)', (tester) async {
+      late AppLocalizations l10n;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            waitingMessagesProvider.overrideWithValue(
+              () => (kept: kept, lost: lost),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                l10n = AppLocalizations.of(context)!;
+                return TextButton(
+                  onPressed: () => showSignOutOptionsDialog(context),
+                  child: const Text('sign out'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('sign out'));
+      await tester.pumpAndSettle();
+      check(find.textContaining(l10n.signOutOptionsDescription)).findsOne();
+      check(
+        find
+            .textContaining(l10n.accountsSignOutLosesQueued)
+            .evaluate()
+            .isNotEmpty,
+      ).equals(kept || lost);
+    });
+  }
 }
 
 extension on Subject<Finder> {

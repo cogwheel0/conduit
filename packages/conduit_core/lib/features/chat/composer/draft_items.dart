@@ -261,6 +261,21 @@ class DraftItems implements DraftBoxesWatcher {
     (draft) => _heldBy(draft).files.any((file) => file.file.path == filePath),
   );
 
+  /// Has the draft of the stored chat [scopedId], which lies at [context], here
+  /// for [append], though no box has shown it since its account is in use.
+  void readFor(String scopedId, ComposerDraftContext context) {
+    final box = _draftOf(scopedId);
+    final store = context.store;
+    if (store == null ||
+        _drafts.containsKey(box) ||
+        _reading.containsKey(box)) {
+      return;
+    }
+    final reading = _reading[box] = _Reading(context);
+    final uploads = _ref.read(attachmentUploadQueueProvider);
+    _whileOpen(store, () => _read(box, context, reading, uploads));
+  }
+
   /// Puts messages that were not sent into the draft of their chat [scopedId],
   /// behind its words: their [texts], and beside them their [files] as they are,
   /// uploads and all, and [beside]. All of it is stored when this is done, or
