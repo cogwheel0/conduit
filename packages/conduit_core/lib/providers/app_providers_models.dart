@@ -16,16 +16,6 @@ enum _ListRead {
   again,
 }
 
-/// For Sync Now, and pulling a list down on the phones: reads the account's
-/// rights and the models again too, where anything shows them, and the admin's
-/// rule a page waits for.
-void readOffersAgain(ProviderContainer container) {
-  readRightsAgain(container, asked: true);
-  container.read(webEmbedServerRuleWaitProvider).askNow();
-  if (!container.read(modelsProvider.exists)) return;
-  unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
-}
-
 /// How old the list is when opening the picker reads it again.
 const Duration _listFreshFor = Duration(minutes: 1);
 
