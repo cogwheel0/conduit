@@ -14,7 +14,6 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -364,26 +363,10 @@ class SettingsController {
   Future<void> _handleNativeEditProfileCommitted(
     NativeEditProfileCommitted event,
   ) async {
-    final owner = _controlOwner();
-    AccountMetadata? saved;
-    try {
-      saved = await ref
-          .read(accountProfileProvider.notifier)
-          .edit(event.change);
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-edit-profile-commit-failed',
-        scope: 'native/sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-    // Another account's sheet by now, or none.
-    if (!_attached || owner != _controlOwner()) return;
-    unawaited(
-      ref.read(nativeSheetHydrationServiceProvider).showProfile(saved),
-    );
-    if (saved != null) return;
+    final done = await ref
+        .read(nativeSheetHydrationServiceProvider)
+        .saveProfileEdit(event.change);
+    if (done || !_attached) return;
     final l10n = currentAppLocalizations();
     await _surface.ask(
       title: l10n.artifactSaveFailed,
@@ -542,8 +525,11 @@ class SettingsController {
         case nativeAccountAutoSendId || nativeDeviceAutoSendId:
         case nativeAccountReadFinishedId || nativeDeviceReadFinishedId:
           if (value is! bool) return;
-          await setNativeVoiceSwitch(ref.read, event.id, value)
-              .onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          await setNativeVoiceSwitch(
+            ref.read,
+            event.id,
+            value,
+          ).onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -739,7 +725,9 @@ class SettingsController {
             _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
         case nativeNotificationCalendarExactId:
-          await ref.read(localNotificationServiceProvider).requestExactReminders();
+          await ref
+              .read(localNotificationServiceProvider)
+              .requestExactReminders();
           // Moves the scheduled reminders onto exact alarms if it was allowed,
           // then drops the row.
           await ref.read(calendarReminderSchedulerProvider).sync();

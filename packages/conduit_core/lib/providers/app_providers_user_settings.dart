@@ -794,38 +794,60 @@ class AccountProfile extends _$AccountProfile {
     state = next;
   }
 
+  /// Whose profile an edit is for: the user, their sign-in and the server.
+  /// Not [openWebUiAuthSessionEpochProvider]: the refresh of the sign-in that
+  /// ends a save moves that on, and would refuse the next edit.
+  (String?, String?, String?) get session => (
+    ref.read(currentUserProvider2)?.id,
+    ref.read(openWebUiSessionKeyProvider),
+    ref.read(apiServiceProvider)?.serverConfig.id,
+  );
+
+  /// The edits not answered yet, each with the [session] it was made in.
+  final List<((String?, String?, String?), AccountProfileChange)> _sent = [];
+
+  /// Whether an edit of this [session] is on its way.
+  bool get saving => _sent.any((sent) => sent.$1 == session);
+
+  /// [profile], this [session]'s, as it is once the edits on their way are
+  /// saved: what the next edit starts from.
+  AccountMetadata withEdits(AccountMetadata profile) => [
+    for (final (owner, change) in _sent)
+      if (owner == session) change,
+  ].fold(profile, (profile, change) => change.on(profile));
+
   /// The last edit: each waits for the one before, so it reads what that saved.
   Future<void> _edits = Future<void>.value();
 
   /// Saves [change] and nothing else: the rest goes back as the server has it
   /// right before, whatever copy is held here. Refused, with nothing written,
-  /// once another account is in use.
+  /// once another [session] is in use.
   Future<AccountMetadata> edit(AccountProfileChange change) {
-    (String?, String?) account() => (
-      ref.read(currentUserProvider2)?.id,
-      ref.read(apiServiceProvider)?.serverConfig.id,
-    );
-    final asked = account();
+    final asked = session;
+    final sent = (asked, change);
+    _sent.add(sent);
     final edited = _edits.then((_) async {
       ApiService mine() {
         final api = ref.read(apiServiceProvider);
-        if (api == null || account() != asked) {
+        if (api == null || session != asked) {
           throw StateError('The account changed before the profile was saved');
         }
         return api;
       }
 
-      final now = await mine().getAccountMetadata();
-      mine();
-      return save(
-        name: change.name ?? now.name,
-        profileImageUrl:
-            change.profileImageUrl ??
-            normalizeProfileImageUrl(now.profileImageUrl),
-        bio: change.bio ?? now.bio,
-        gender: change.gender ?? now.gender,
-        dateOfBirth: change.dateOfBirth ?? now.dateOfBirth,
-      );
+      try {
+        final next = change.on(await mine().getAccountMetadata());
+        mine();
+        return await save(
+          name: next.name,
+          profileImageUrl: normalizeProfileImageUrl(next.profileImageUrl),
+          bio: next.bio,
+          gender: next.gender,
+          dateOfBirth: next.dateOfBirth,
+        );
+      } finally {
+        _sent.remove(sent);
+      }
     });
     _edits = edited.then<void>((_) {}, onError: (Object _) {});
     return edited;

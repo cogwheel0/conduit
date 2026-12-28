@@ -1,5 +1,3 @@
-import 'package:conduit_core/models/account_metadata.dart';
-
 import '../../l10n/app_localizations.dart';
 import '../utils/native_sheet_utils.dart' show NativeProfileRootAccount;
 import 'native_sheet_bridge.dart';
@@ -16,7 +14,7 @@ typedef NativeProfileSheetPages =
 
 /// The native Settings root on screen and the account it was built for.
 final class NativeProfileRoot {
-  const NativeProfileRoot({
+  NativeProfileRoot({
     required this.account,
     required this.pages,
     required this.showProfile,
@@ -24,24 +22,12 @@ final class NativeProfileRoot {
     required this.userId,
   });
 
-  final NativeProfileRootAccount? account;
+  NativeProfileRootAccount? account;
   final NativeProfileSheetPages? pages;
 
-  /// Puts the profile given on its page and in the editors; with none, the one
-  /// read from the server again.
-  final Future<void> Function([AccountMetadata? saved])? showProfile;
+  /// Puts the profile the app holds, with the edits on their way, on its page
+  /// and in the editors; with `read`, once it was read from the server again.
+  final Future<void> Function({bool read})? showProfile;
   final Object? api;
   final String? userId;
-
-  /// The same root for an account that is called [name] by now.
-  NativeProfileRoot named(String name) => NativeProfileRoot(
-    account: NativeProfileRootAccount(
-      displayName: name,
-      email: account!.email,
-    ),
-    pages: pages,
-    showProfile: showProfile,
-    api: api,
-    userId: userId,
-  );
 }

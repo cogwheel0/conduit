@@ -730,9 +730,9 @@ final class NativeSettingsSheet {
       _stillFor(owner);
       final hasAccountProfile = !hermesOnly && user != null;
       // The profile editors start from what is stored, so none may open on a
-      // profile that was never loaded. The sheet opens at once, with or without a cached
-      // one; it is refreshed behind the sheet, which then takes the newer
-      // copy, and its Profile page editors wait for that refresh.
+      // profile that was never loaded. The sheet opens at once, with or without
+      // a cached one; it is refreshed behind the sheet, which then takes the
+      // newer copy, and its Profile page editors wait for that refresh.
       final accountProfile = hasAccountProfile
           ? ref.read(accountProfileProvider).asData?.value
           : null;
@@ -766,26 +766,21 @@ final class NativeSettingsSheet {
         visibility: readNativeProfileRootVisibility(ref.read),
         hermesAvatarBytes: hermesAvatarBytes,
       );
-      // What the sheet has by now: the copy it opened with, or a newer one.
-      var held = accountProfile;
-      Future<void> refreshProfile([AccountMetadata? saved]) =>
+      Future<void> refreshProfile({bool read = true}) =>
           _refreshPresentedProfile(
             ref,
             generation: generation,
-            shown: held,
-            saved: saved,
+            read: read,
+            shown: accountProfile,
             displayName: displayName,
             initials: initial,
             user: user,
             api: api,
             openedIn: l10n,
-            onState: (state, profile) {
-              profileState = state;
-              held = profile ?? held;
-            },
+            onState: (state) => profileState = state,
           );
-      Future<void> showProfile([AccountMetadata? saved]) async {
-        if (saved != null) return refreshProfile(saved);
+      Future<void> showProfile({bool read = true}) async {
+        if (!read) return refreshProfile(read: false);
         profileState = NativeProfilePageState.loading;
         await NativeSheetBridge.instance.applyDetailPatch(
           detailId: NativeSheetRoutes.profile,
@@ -807,9 +802,12 @@ final class NativeSettingsSheet {
         showProfile: hasAccountProfile ? showProfile : null,
         pages: (l10n) {
           final latest = container.read(accountProfileProvider).value;
-          final profile = latest?.id == (held?.id ?? authUser?.id)
-              ? latest ?? held
-              : held;
+          final held = latest?.id == (accountProfile?.id ?? authUser?.id)
+              ? latest ?? accountProfile
+              : accountProfile;
+          final profile = held == null
+              ? null
+              : container.read(accountProfileProvider.notifier).withEdits(held);
           final name = profile?.name.trim() ?? '';
           // The sheet's editors start from the profile it holds, so it takes
           // the one its page shows, and has no editors without.
@@ -909,10 +907,12 @@ final class NativeSettingsSheet {
   /// The page's editors start from the profile the sheet holds, so they only
   /// become reachable once that is the copy the server has now: an edit of an
   /// older bio would replace the newer one. When
-  /// the refresh fails the cached copy is all there is, and the page shows it;
+  /// the refresh fails the copy held is all there is, and the page shows it;
   /// with none the page says so, and Retry on it comes back here.
   ///
-  /// A profile just [saved] is shown as it is, not read once more.
+  /// Without [read] the profile held is shown as it is. Either way it has the
+  /// edits on their way in it, and is looked up last: one may have been saved
+  /// while this waited.
   ///
   /// Nothing reaches the sheet once it was closed and opened again, or once
   /// another account signed in: the sheet belongs to the account it was
@@ -920,20 +920,20 @@ final class NativeSettingsSheet {
   Future<void> _refreshPresentedProfile(
     WidgetRef ref, {
     required int generation,
+    required bool read,
     required AccountMetadata? shown,
     required String displayName,
     required String initials,
     required dynamic user,
     required dynamic api,
     required AppLocalizations openedIn,
-    required void Function(NativeProfilePageState, AccountMetadata?) onState,
-    AccountMetadata? saved,
+    required ValueSetter<NativeProfilePageState> onState,
   }) async {
     if (!ref.context.mounted) return;
     final userId = ref.read(currentUserProvider2)?.id;
     var refreshed = true;
     try {
-      if (saved == null) {
+      if (read) {
         await ref
             .read(accountProfileProvider.notifier)
             .refresh()
@@ -955,16 +955,20 @@ final class NativeSettingsSheet {
     }
     // `refresh` keeps a request failure in the provider's state rather than
     // throwing, so an error or a missing value counts as a failed refresh too:
-    // the page then fills in from the cached copy instead of loading forever.
+    // the page then fills in from the copy held instead of loading forever.
     final state = ref.read(accountProfileProvider);
-    final fresh =
-        saved ?? (refreshed && !state.hasError ? state.asData?.value : null);
-    if (fresh != null && fresh.id != (shown?.id ?? userId)) return;
+    final profiles = ref.read(accountProfileProvider.notifier);
+    final latest = api is ApiService
+        ? profiles.profileOn(api.serverConfig.id)
+        : state.value;
+    final own = latest != null && latest.id == (shown?.id ?? userId);
+    if (!own && latest != null && refreshed && !state.hasError) return;
+    final held = own ? latest : shown;
+    final profile = held == null ? null : profiles.withEdits(held);
     final bridge = NativeSheetBridge.instance;
-    final profile = fresh ?? shown;
     final l10n = _wordsNow(openedIn);
     Future<void> sayUnavailable() async {
-      onState(NativeProfilePageState.unavailable, null);
+      onState(NativeProfilePageState.unavailable);
       final page = buildNativeProfileUnavailableDetail(l10n);
       await bridge.applyDetailPatch(
         detailId: page.id,
@@ -992,7 +996,7 @@ final class NativeSettingsSheet {
       ),
     );
     if (!taken) return sayUnavailable();
-    onState(NativeProfilePageState.shown, profile);
+    onState(NativeProfilePageState.shown);
     await bridge.applyDetailPatch(
       detailId: NativeSheetRoutes.profile,
       title: nativeProfileTitle(l10n),
@@ -1026,9 +1030,12 @@ final class NativeSettingsSheet {
   }) {
     // Open WebUI's grey stand-in is no photo: the card shows the initials on
     // a neutral disc instead, as the sidebar's profile button does.
-    final standIn =
-        user != null && isDefaultProfileImageUrl(deriveUserProfileImage(user));
-    final avatarUrl = standIn ? null : resolveUserAvatarUrlForUser(api, user);
+    final image = accountProfile == null
+        ? deriveUserProfileImage(user)
+        : accountProfile.profileImageUrl;
+    final avatarUrl = isDefaultProfileImageUrl(image)
+        ? null
+        : resolveUserProfileImageUrl(api, image);
     final avatarBytes = _decodeDataImage(avatarUrl);
     return NativeProfileSheetUser(
       displayName: displayName,

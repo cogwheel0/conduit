@@ -60,6 +60,8 @@ import 'package:flutter/foundation.dart' show LicenseRegistry;
 
 import '../../support/native_database.dart';
 
+part 'settings_profile_editors_cases.dart';
+
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
 User _user(String id) =>
@@ -145,11 +147,26 @@ final class _Profile extends AccountProfile {
     await passwordGate?.future;
   }
 
+  final _onTheirWay = <AccountProfileChange>[];
+
+  @override
+  (String?, String?, String?) get session =>
+      (ref.read(currentUserProvider2)?.id, null, null);
+
+  @override
+  AccountMetadata withEdits(AccountMetadata profile) =>
+      _onTheirWay.fold(profile, (profile, change) => change.on(profile));
+
   @override
   Future<AccountMetadata> edit(AccountProfileChange change) async {
     final name = change.name ?? cached?.name ?? '';
     savedNames.add(name);
-    await saveGate?.future;
+    _onTheirWay.add(change);
+    try {
+      await saveGate?.future;
+    } finally {
+      _onTheirWay.remove(change);
+    }
     return _profile(change.bio ?? cached?.bio ?? '', name: name);
   }
 }
@@ -464,7 +481,9 @@ void main() {
     final rig = await _pump(
       tester,
       home: const SettingsDetailPage(detailId: nativeAccountsAddItemId),
-      overrides: [optimizedStorageServiceProvider.overrideWithValue(_Storage())],
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+      ],
     );
     // Hermes and a provider: the forms that open in Settings.
     final forms = find.byWidgetPredicate(
@@ -1359,133 +1378,5 @@ void main() {
     });
   });
 
-  group('Profile editors', () {
-    /// A Profile page whose Name row opens its editor.
-    Future<_Rig> open(WidgetTester tester, {AccountMetadata? fresh}) async {
-      final rig = await _pump(
-        tester,
-        cached: _profile('Old'),
-        fresh: fresh,
-        home: Scaffold(
-          body: Consumer(
-            builder: (context, ref, _) => GestureDetector(
-              onTap: () =>
-                  editSettingsProfileField(context, ref, 'profile-name'),
-              child: const Text('Name'),
-            ),
-          ),
-        ),
-      );
-      await rig.container.read(accountProfileProvider.future);
-      return rig;
-    }
-
-    Future<void> rename(WidgetTester tester, String name) async {
-      await tester.tap(find.text('Name'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(EditableText), name);
-    }
-
-    Future<void> save(WidgetTester tester) async {
-      await tester.tap(find.text(_l10n.save));
-      await tester.pumpAndSettle();
-      // The message the edit ends with goes away by itself.
-      await tester.pump(const Duration(seconds: 5));
-    }
-
-    testWidgets('edit the copy kept while its refresh failed', (tester) async {
-      final rig = await open(tester);
-      await rig.container.read(accountProfileProvider.notifier).refresh();
-      check(rig.container.read(accountProfileProvider).hasError).isTrue();
-
-      await rename(tester, 'Grace');
-      await save(tester);
-
-      check(rig.profile.savedNames).deepEquals(['Grace']);
-    });
-
-    testWidgets("a save that lands after another account took over is not "
-        "put on that account's page", (tester) async {
-      final rig = await open(tester);
-      final gate = rig.profile.saveGate = Completer<void>();
-      await rename(tester, 'Grace');
-      await tester.tap(find.text(_l10n.save));
-      await tester.pumpAndSettle();
-      check(rig.profile.savedNames).deepEquals(['Grace']);
-
-      rig.signIn(_user('b'));
-      await tester.pump();
-      rig.pages.register([
-        buildNativeLoadingDetail(
-          l10n: _l10n,
-          id: NativeSheetRoutes.profile,
-          title: '',
-        ),
-      ]);
-      gate.complete();
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-
-      check(rig.rows(NativeSheetRoutes.profile).map((row) => row.id))
-          .not((ids) => ids.contains('profile-name'));
-    });
-
-    // The picker hands back a photo it compressed into a JPEG of its own;
-    // the editor read it into the avatar and left it on disk.
-    testWidgets('a photo picked for the avatar leaves no copy behind', (
-      tester,
-    ) async {
-      final picked = Directory.systemTemp.createTempSync('conduit_img_');
-      addTearDown(() {
-        if (picked.existsSync()) picked.deleteSync(recursive: true);
-      });
-      final photo = File('${picked.path}/converted.jpg')
-        ..writeAsBytesSync([1, 2, 3]);
-      Future<void>? edit;
-      final rig = await _pump(
-        tester,
-        cached: _profile('Old'),
-        overrides: [
-          fileAttachmentServiceProvider.overrideWithValue(
-            _PickedPhoto(LocalAttachment(file: photo, displayName: 'me.jpg')),
-          ),
-        ],
-        home: Scaffold(
-          body: Consumer(
-            builder: (context, ref, _) => GestureDetector(
-              onTap: () => edit = editSettingsProfileField(
-                context,
-                ref,
-                'profile-photo',
-              ),
-              child: const Text('Photo'),
-            ),
-          ),
-        ),
-      );
-      await rig.container.read(accountProfileProvider.future);
-
-      await tester.tap(find.text('Photo'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(_l10n.uploadFromDevice));
-      // The editor reads the photo from disk and removes the copy.
-      await pumpDatabaseOperation(tester, () => edit!);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-
-      check(rig.profile.savedNames).deepEquals(['Ada']);
-      check(picked.existsSync()).isFalse();
-    });
-
-    testWidgets('save nothing once another account took over', (tester) async {
-      final rig = await open(tester);
-
-      await rename(tester, 'Grace');
-      rig.signIn(_user('b'));
-      await tester.pump();
-      await save(tester);
-
-      check(rig.profile.savedNames).isEmpty();
-    });
-  });
+  _profileEditors();
 }

@@ -156,4 +156,27 @@ final class AccountProfileChange {
   final String? bio;
   final String? gender;
   final String? dateOfBirth;
+
+  /// [profile] with this change made to it.
+  AccountMetadata on(AccountMetadata profile) {
+    String? changed(String? to, String? from) =>
+        to == null ? from : _normalizeString(to);
+    return AccountMetadata(
+      id: profile.id,
+      email: profile.email,
+      name: name ?? profile.name,
+      role: profile.role,
+      isActive: profile.isActive,
+      username: profile.username,
+      profileImageUrl: changed(profileImageUrl, profile.profileImageUrl),
+      bio: changed(bio, profile.bio),
+      gender: changed(gender, profile.gender),
+      dateOfBirth: changed(dateOfBirth, profile.dateOfBirth),
+      timezone: profile.timezone,
+      statusEmoji: profile.statusEmoji,
+      statusMessage: profile.statusMessage,
+      statusExpiresAt: profile.statusExpiresAt,
+      info: profile.info,
+    );
+  }
 }

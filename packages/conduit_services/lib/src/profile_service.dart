@@ -362,25 +362,26 @@ final class ProfileService {
       );
     }
     // Core refreshes the account's sign-in after saving (a new session
-    // epoch, the same account): what is shown after it is checked against
-    // the account, its server and the signed-in user, not the epoch.
+    // epoch, the same sign-in): what is shown after it is checked against
+    // the account and core's own idea of the session, not the epoch.
     final accountId = currentPreferenceAccountId();
-    final server = _api().serverConfig.id;
-    final userId = _container.read(currentUserProvider2)?.id;
-    final updated = await _container
-        .read(accountProfileProvider.notifier)
-        .edit(change);
-    final api = _container.read(apiServiceProvider);
-    if (accountId != currentPreferenceAccountId() ||
-        api == null ||
-        api.serverConfig.id != server ||
-        userId == null ||
-        _container.read(currentUserProvider2)?.id != userId) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed while the profile was saved',
-      );
+    final profiles = _container.read(accountProfileProvider.notifier);
+    final asked = profiles.session;
+    bool changed() =>
+        accountId != currentPreferenceAccountId() || profiles.session != asked;
+    const expired = RpcError(
+      code: ConduitErrorCodes.sessionExpired,
+      debugMessage: 'the account changed while the profile was saved',
+    );
+    final AccountMetadata updated;
+    try {
+      updated = await profiles.edit(change);
+    } catch (_) {
+      if (changed()) throw expired;
+      rethrow;
     }
+    final api = _container.read(apiServiceProvider);
+    if (changed() || api == null) throw expired;
     return _dto(updated, _session(), api);
   }
 

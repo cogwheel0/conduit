@@ -47,9 +47,10 @@ Future<void> editSettingsProfileField(
   String rowId,
 ) async {
   final l10n = AppLocalizations.of(context)!;
-  final account = _ProfileAccount.read(ref);
-  final profile = account?.profileIn(ref);
-  if (account == null || profile == null) {
+  final profiles = ref.read(accountProfileProvider.notifier);
+  final session = profiles.session;
+  final profile = _profileHeld(ref);
+  if (profile == null) {
     UiUtils.showMessage(context, l10n.unableToLoadProfile);
     return;
   }
@@ -61,17 +62,17 @@ Future<void> editSettingsProfileField(
     _ => Future<AccountProfileChange?>.value(),
   };
   final change = await edit;
-  if (change == null || !context.mounted) return;
-  // The edit is for the account the editor opened on, or for none.
-  if (account != _ProfileAccount.read(ref)) {
+  if (change == null || !_differs(change, profile) || !context.mounted) return;
+  // The edit is for the sign-in the editor opened in, or for none.
+  if (session != profiles.session) {
     UiUtils.showMessage(context, l10n.unableToLoadProfile);
     return;
   }
   try {
-    final saved = await ref.read(accountProfileProvider.notifier).edit(change);
-    // Another account took over while it was sent: its Profile page is not
-    // this one's.
-    if (account != _ProfileAccount.read(ref)) return;
+    final saved = profiles.withEdits(await profiles.edit(change));
+    // Settings is gone, or another account took over while it was sent: its
+    // Profile page is not this one's.
+    if (!context.mounted || session != profiles.session) return;
     // This page only: the native sheet's editors hold a profile of their own.
     ref
         .read(settingsPagesProvider.notifier)
@@ -86,7 +87,7 @@ Future<void> editSettingsProfileField(
             accountProfile: saved,
           ),
         );
-    if (context.mounted) UiUtils.showMessage(context, l10n.profileUpdated);
+    UiUtils.showMessage(context, l10n.profileUpdated);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'settings-profile-save-failed',
@@ -94,8 +95,9 @@ Future<void> editSettingsProfileField(
       error: error,
       stackTrace: stackTrace,
     );
-    if (context.mounted) UiUtils.showMessage(context, l10n.artifactSaveFailed);
-    if (account != _ProfileAccount.read(ref)) return;
+    if (!context.mounted) return;
+    UiUtils.showMessage(context, l10n.artifactSaveFailed);
+    if (session != profiles.session) return;
     // What the server still has.
     await ref
         .read(nativeSheetHydrationServiceProvider)
@@ -103,40 +105,30 @@ Future<void> editSettingsProfileField(
   }
 }
 
-/// The account a Profile edit is for: the user signed in, on the server
-/// they are signed in to.
-@immutable
-final class _ProfileAccount {
-  const _ProfileAccount(this.userId, this.serverId);
+/// Whether [change] is more than what its editor opened with, in [profile].
+bool _differs(AccountProfileChange change, AccountMetadata profile) {
+  bool other(String? to, String? from) =>
+      to != null && to != (from ?? '').trim();
+  return other(change.name, profile.name) ||
+      other(change.bio, profile.bio) ||
+      other(change.gender, profile.gender) ||
+      other(change.dateOfBirth, profile.dateOfBirth) ||
+      other(
+        change.profileImageUrl,
+        normalizeProfileImageUrl(profile.profileImageUrl),
+      );
+}
 
-  /// The account signed in now, or null with none.
-  static _ProfileAccount? read(WidgetRef ref) {
-    final userId = ref.read(currentUserProvider2)?.id;
-    final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
-    if (userId == null || serverId == null) return null;
-    return _ProfileAccount(userId, serverId);
-  }
-
-  final String userId;
-  final String serverId;
-
-  /// The profile the app holds for this account. The copy kept from before a
-  /// refresh counts, but never one left from another account.
-  AccountMetadata? profileIn(WidgetRef ref) {
-    final profile = ref
-        .read(accountProfileProvider.notifier)
-        .profileOn(serverId);
-    return profile?.id == userId ? profile : null;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is _ProfileAccount &&
-      other.userId == userId &&
-      other.serverId == serverId;
-
-  @override
-  int get hashCode => Object.hash(userId, serverId);
+/// The profile the app holds for the account signed in, with the edits on
+/// their way. The copy kept from before a refresh counts, but never one left
+/// from another account.
+AccountMetadata? _profileHeld(WidgetRef ref) {
+  final userId = ref.read(currentUserProvider2)?.id;
+  final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
+  if (userId == null || serverId == null) return null;
+  final profiles = ref.read(accountProfileProvider.notifier);
+  final profile = profiles.profileOn(serverId);
+  return profile?.id == userId ? profiles.withEdits(profile!) : null;
 }
 
 Future<AccountProfileChange?> _editName(

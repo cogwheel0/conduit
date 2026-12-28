@@ -237,7 +237,7 @@ class NativeSheetHydrationService {
   void rememberProfileRoot(
     NativeProfileRootAccount? account, {
     NativeProfileSheetPages? pages,
-    Future<void> Function([AccountMetadata? saved])? showProfile,
+    Future<void> Function({bool read})? showProfile,
   }) {
     _profileRoot = NativeProfileRoot(
       account: account,
@@ -248,16 +248,50 @@ class NativeSheetHydrationService {
     );
   }
 
-  /// The open native sheet shows the profile as it was [saved]; with none, as
-  /// the server has it now.
-  Future<void> showProfile(AccountMetadata? saved) async {
-    await _profileRoot?.showProfile?.call(saved);
-    final name = saved?.name.trim() ?? '';
+  /// Saves what an editor of the open sheet changed. The sheet has it at once,
+  /// for an editor opened again before the server answers, and then what the
+  /// server has. All of that is for the sheet and the sign-in it was asked in.
+  /// Returns whether there is nothing to say: false once it was refused.
+  Future<bool> saveProfileEdit(AccountProfileChange change) async {
     final root = _profileRoot;
+    final profiles = _ref.read(accountProfileProvider.notifier);
+    final session = profiles.session;
+    bool mine() =>
+        identical(_profileRoot, root) && profiles.session == session;
+    void show({required bool read}) {
+      if (mine()) unawaited(root?.showProfile?.call(read: read));
+    }
+
+    final edit = profiles.edit(change);
+    show(read: false);
+    final AccountMetadata saved;
+    try {
+      saved = await edit;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'native-edit-profile-commit-failed',
+        scope: 'settings/profile',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      // The next edit reads the server itself.
+      show(read: !profiles.saving);
+      return profiles.session != session;
+    }
+    show(read: false);
     final account = root?.account;
-    if (name.isEmpty || account == null || account.displayName == name) return;
-    _profileRoot = root!.named(name);
-    await refreshProfileRoot();
+    final name = saved.name.trim();
+    if (mine() &&
+        account != null &&
+        name.isNotEmpty &&
+        name != account.displayName) {
+      root!.account = NativeProfileRootAccount(
+        displayName: name,
+        email: account.email,
+      );
+      await refreshProfileRoot();
+    }
+    return true;
   }
 
   /// The root last remembered was not shown.
@@ -1104,8 +1138,8 @@ class NativeSheetHydrationService {
   /// the app holds is shown, and with none the page says so.
   ///
   /// Never the native sheet's: its editors hold a profile of their own, which
-  /// this doesn't hand over. The sheet
-  /// fills in its page itself ([rememberProfileRoot]).
+  /// this doesn't hand over. The sheet fills in its page itself
+  /// ([rememberProfileRoot]).
   Future<void> hydrateFlutterProfileDetail(AppLocalizations l10n) async {
     const pageId = NativeSheetRoutes.profile;
     final user = _ref.read(currentUserProvider2);
@@ -1120,21 +1154,22 @@ class NativeSheetHydrationService {
     final api = _ref.read(apiServiceProvider);
     // The copy kept from before an earlier refresh that failed counts too,
     // but never one left from another account.
-    final held = api == null
-        ? _ref.read(accountProfileProvider).value
-        : _ref
-              .read(accountProfileProvider.notifier)
-              .profileOn(api.serverConfig.id);
-    final cached = held?.id == user.id ? held : null;
+    AccountMetadata? held() {
+      final profiles = _ref.read(accountProfileProvider.notifier);
+      final held = api == null
+          ? _ref.read(accountProfileProvider).value
+          : profiles.profileOn(api.serverConfig.id);
+      return held?.id == user.id ? profiles.withEdits(held!) : null;
+    }
+
+    final cached = held();
     final visit = ++_profileVisits;
-    var refreshed = true;
     try {
       await _ref
           .read(accountProfileProvider.notifier)
           .refresh()
           .timeout(const Duration(seconds: 5));
     } catch (error) {
-      refreshed = false;
       DebugLogger.warning(
         'account-profile-refresh-failed',
         scope: 'settings/profile',
@@ -1148,10 +1183,9 @@ class NativeSheetHydrationService {
         _ref.read(currentUserProvider2)?.id != user.id) {
       return;
     }
-    // `refresh` keeps a failed request in the provider rather than throwing.
-    final state = _ref.read(accountProfileProvider);
-    final fresh = refreshed && !state.hasError ? state.asData?.value : null;
-    final profile = fresh ?? cached;
+    // Read or not, what is held now can be newer than the copy from before: an
+    // edit may have been saved meanwhile.
+    final profile = held() ?? cached;
     if (profile == null) {
       await _patchNativeDetailError(
         pageId,
