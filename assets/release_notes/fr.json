@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Conduit peut maintenant lire chaque réponse à voix haute dès qu'elle est terminée, et envoyer tout seul ce que vous dictez. Les chats temporaires demandent avant que ce que vous y avez dit parte ailleurs. Les notes gardent leurs tableaux et leurs listes quand vous les modifiez, l'arabe et l'hébreu se lisent de droite à gauche, et ce que vous dites comme ce qui attend d'être envoyé reste avec le compte concerné.",
+      "bullets": [
+        {
+          "text": "Voix : activez Lire la réponse automatiquement dans Réglages › Voix, et chaque réponse du chat affiché est lue à voix haute une fois terminée. Envoi automatique, sur la même page, envoie ce que vous dictez quand vous faites une pause ou touchez Arrêter. Dans les chats Open WebUI, les deux suivent les réglages de votre compte : s'ils sont activés pour vous sur le web, ils le sont maintenant ici aussi. Vous pouvez écouter une voix dans la liste avant de la choisir, et une toux ou un « euh » pendant un appel n'est plus envoyé comme message.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats temporaires : avant que ce que vous y avez dit parte vers votre serveur Open WebUI, une autre connexion directe, le Private Cloud Compute d'Apple ou Hermes, Conduit demande et indique qui le recevra. Si vous refusez, rien n'est envoyé. Hermes enregistre chaque chat, donc un nouveau chat temporaire ne peut pas y commencer. Un long chat temporaire sur Open WebUI n'oublie plus son milieu, et Enregistrer le chat garde ce qui se trouve encore dans le champ de message.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notes : modifier une note garde ses tableaux, ses listes imbriquées, ses blocs de code et ses formules tels quels. Quand une note a été modifiée sur deux appareils, les deux textes restent, l'un d'eux dans une copie en conflit. Si une note est supprimée ailleurs pendant que vous y écrivez, votre texte continue dans une nouvelle note, et l'app vous le dit. Les fichiers, pages web et notes que vous ajoutez à un message restent maintenant avec leur chat quand vous en ouvrez un autre.",
+          "icon": "direct"
+        },
+        {
+          "text": "Réponses : l'arabe, l'hébreu, le persan et l'ourdou se lisent de droite à gauche. Les formules s'affichent avec leurs couleurs et de grandes parenthèses entières, et les longs libellés restent dans les cases d'un diagramme. Quand une réponse échoue, l'app dit pourquoi dans votre langue et ce que vous pouvez faire. Les pages et les notes qu'un modèle crée dans Open WebUI s'ouvrent depuis la réponse, et les liens vers vos propres chats et canaux s'ouvrent dans l'app.",
+          "icon": "polish"
+        },
+        {
+          "text": "Comptes : après un changement de compte, l'app vous amène au chat. Un message en attente n'est plus envoyé quand vous quittez son compte, et ce que vous dictez ou faites lire à voix haute ne va qu'au serveur ou au fournisseur concerné. Si votre session prend fin pendant l'envoi d'un message, il part une fois que vous vous êtes reconnecté. Pour un serveur enregistré en http qui mène à https, Conduit propose l'adresse https. Vous pouvez vous connecter avec tout nom d'utilisateur ou e-mail que votre serveur connaît.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

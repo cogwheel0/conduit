@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Conduit kann dir jetzt jede Antwort vorlesen, sobald sie fertig ist, und Diktiertes von selbst senden. Temporäre Chats fragen nach, bevor das darin Gesagte woandershin geht. Notizen behalten beim Bearbeiten ihre Tabellen und Listen, Arabisch und Hebräisch werden von rechts gelesen, und was du sagst und was noch aufs Senden wartet, bleibt bei dem Konto, zu dem es gehört.",
+      "bullets": [
+        {
+          "text": "Stimme: Schalte unter „Einstellungen › Stimme“ den Schalter „Antwort automatisch vorlesen“ ein, und jede Antwort im angezeigten Chat wird vorgelesen, wenn sie fertig ist. „Automatisch senden“ auf derselben Seite schickt Diktiertes ab, sobald du eine Pause machst oder auf Stopp tippst. In Open-WebUI-Chats folgen beide den Schaltern deines Kontos: Sind sie bei dir im Web an, sind sie jetzt auch hier an. In der Liste kannst du eine Stimme anhören, bevor du sie wählst, und ein Husten oder „Ähm“ in einem Anruf wird nicht mehr als Nachricht gesendet.",
+          "icon": "polish"
+        },
+        {
+          "text": "Temporäre Chats: Bevor das darin Gesagte an deinen Open-WebUI-Server, eine andere Direktverbindung, Apples Private Cloud Compute oder Hermes geht, fragt Conduit nach und nennt den Empfänger. Sagst du Nein, wird nichts gesendet. Hermes speichert jeden Chat, deshalb kann ein neuer temporärer Chat dort nicht beginnen. Ein langer temporärer Chat auf Open WebUI vergisst seine Mitte nicht mehr, und „Chat speichern“ behält, was noch im Nachrichtenfeld steht.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notizen: Beim Bearbeiten bleiben Tabellen, verschachtelte Listen, Codeblöcke und Formeln, wie sie waren. Wurde eine Notiz auf zwei Geräten geändert, bleiben beide Texte erhalten, einer davon in einer Konfliktkopie. Wird eine Notiz anderswo gelöscht, während du darin schreibst, geht dein Text in einer neuen Notiz weiter, und die App sagt es dir. Dateien, Webseiten und Notizen, die du einer Nachricht hinzufügst, bleiben jetzt bei ihrem Chat, wenn du einen anderen öffnest.",
+          "icon": "direct"
+        },
+        {
+          "text": "Antworten: Arabisch, Hebräisch, Persisch und Urdu werden von rechts gelesen. Formeln erscheinen mit ihren Farben und vollständigen hohen Klammern, und lange Beschriftungen bleiben in den Kästen eines Diagramms. Schlägt eine Antwort fehl, sagt die App in deiner Sprache, warum, und was du tun kannst. Seiten und Notizen, die ein Modell in Open WebUI erstellt, öffnen sich aus der Antwort, und Links zu deinen eigenen Chats und Kanälen öffnen sich in der App.",
+          "icon": "polish"
+        },
+        {
+          "text": "Konten: Nach einem Wechsel bringt dich die App zum Chat. Eine wartende Nachricht wird nicht mehr gesendet, wenn du ihr Konto verlässt, und was du diktierst oder dir vorlesen lässt, geht nur an den Server oder Anbieter, zu dem es gehört. Endet deine Sitzung, während eine Nachricht gesendet wird, geht sie raus, sobald du wieder angemeldet bist. Führt ein mit http gespeicherter Server zu https, bietet Conduit dir die https-Adresse an. Du kannst dich mit jedem Benutzernamen und jeder E-Mail-Adresse anmelden, die dein Server kennt.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

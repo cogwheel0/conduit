@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Nieuw",
+      "intro": "Hoi! Conduit kan nu elk antwoord voorlezen zodra het klaar is, en wat je dicteert vanzelf verzenden. Tijdelijke chats vragen het eerst voordat wat je erin zei ergens anders heen gaat. Notities houden hun tabellen en lijsten als je ze bewerkt, Arabisch en Hebreeuws lees je van rechts, en wat je zegt en wat nog wacht op verzending blijft bij het account waar het bij hoort.",
+      "bullets": [
+        {
+          "text": "Stem: zet Antwoord automatisch voorlezen aan in Instellingen › Stem, en elk antwoord in de chat op het scherm wordt voorgelezen als het klaar is. Automatisch verzenden, op dezelfde pagina, verstuurt wat je dicteert zodra je pauzeert of op Stoppen tikt. In Open WebUI-chats volgen beide de schakelaars van je account: staan ze voor jou op het web aan, dan staan ze nu ook hier aan. Je kunt een stem in de lijst beluisteren voordat je hem kiest, en een kuch of \"eh\" in een oproep wordt niet meer als bericht verstuurd.",
+          "icon": "polish"
+        },
+        {
+          "text": "Tijdelijke chats: voordat wat je erin zei naar je Open WebUI-server, een andere directe verbinding, Private Cloud Compute van Apple of Hermes gaat, vraagt Conduit het je en noemt het de ontvanger. Zeg je nee, dan wordt er niets verstuurd. Hermes bewaart elke chat, dus een nieuwe tijdelijke chat kan daar niet beginnen. Een lange tijdelijke chat op Open WebUI vergeet zijn midden niet meer, en Chat opslaan houdt wat nog in het berichtvak staat.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notities: als je een notitie bewerkt, blijven tabellen, geneste lijsten, codeblokken en formules zoals ze waren. Is een notitie op twee apparaten gewijzigd, dan blijven beide teksten bestaan, een ervan in een conflictkopie. Wordt een notitie elders verwijderd terwijl je erin schrijft, dan gaat je tekst verder in een nieuwe notitie en zegt de app dat. Bestanden, webpagina's en notities die je aan een bericht toevoegt, blijven nu bij hun chat als je een andere opent.",
+          "icon": "direct"
+        },
+        {
+          "text": "Antwoorden: Arabisch, Hebreeuws, Perzisch en Urdu lees je van rechts. Formules verschijnen met hun kleuren en hele hoge haken, en lange labels blijven binnen de vakken van een diagram. Als een antwoord mislukt, zegt de app in je eigen taal waarom en wat je kunt doen. Pagina's en notities die een model in Open WebUI maakt, open je vanuit het antwoord, en links naar je eigen chats en kanalen openen in de app.",
+          "icon": "polish"
+        },
+        {
+          "text": "Accounts: na het wisselen brengt de app je naar de chat. Een wachtend bericht wordt niet meer verstuurd als je het account verlaat, en wat je dicteert of laat voorlezen gaat alleen naar de server of aanbieder waar het bij hoort. Eindigt je sessie terwijl een bericht wordt verstuurd, dan gaat het weg zodra je weer bent aangemeld. Leidt een server die met http is opgeslagen naar https, dan biedt Conduit het https-adres aan. Je kunt je aanmelden met elke gebruikersnaam of elk e-mailadres dat je server kent.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

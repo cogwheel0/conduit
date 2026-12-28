@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Novinky",
+      "intro": "Ahoj! Conduit teď umí přečíst nahlas každou odpověď, jakmile je hotová, a sám odeslat, co nadiktuješ. Dočasné chaty se zeptají, než to, co v nich zaznělo, půjde někam jinam. Poznámky si při úpravách nechají tabulky a seznamy, arabština a hebrejština se čtou zprava a to, co říkáš, i to, co čeká na odeslání, zůstává u účtu, ke kterému patří.",
+      "bullets": [
+        {
+          "text": "Hlas: zapni Automaticky přehrát odpověď v Nastavení › Hlas a každá odpověď v chatu na obrazovce se po dokončení přečte nahlas. Automaticky odeslat na téže stránce odešle, co nadiktuješ, když se odmlčíš nebo klepneš na Zastavit. V chatech Open WebUI se obojí řídí nastavením tvého účtu: pokud je máš na webu zapnuté, jsou teď zapnuté i tady. Hlas v seznamu si můžeš poslechnout, než ho vybereš, a zakašlání nebo „ehm“ se v hovoru už neodešle jako zpráva.",
+          "icon": "polish"
+        },
+        {
+          "text": "Dočasné chaty: než to, co v nich zaznělo, půjde na tvůj server Open WebUI, do jiného přímého připojení, do Private Cloud Compute od Applu nebo do Hermesu, Conduit se zeptá a řekne, kdo to dostane. Když odmítneš, nic se neodešle. Hermes ukládá každý chat, takže nový dočasný chat tam začít nemůže. Dlouhý dočasný chat na Open WebUI už nezapomíná svůj prostředek a Uložit chat zachová, co je ještě v poli zprávy.",
+          "icon": "direct"
+        },
+        {
+          "text": "Poznámky: při úpravách zůstanou tabulky, vnořené seznamy, bloky kódu a vzorce tak, jak byly. Když se poznámka změní na dvou zařízeních, zůstanou oba texty, jeden z nich v konfliktní kopii. Když někdo poznámku jinde smaže, zatímco do ní píšeš, tvůj text pokračuje v nové poznámce a aplikace to řekne. Soubory, webové stránky a poznámky přidané ke zprávě teď zůstávají u svého chatu, i když otevřeš jiný.",
+          "icon": "direct"
+        },
+        {
+          "text": "Odpovědi: arabština, hebrejština, perština a urdština se čtou zprava. Vzorce mají své barvy a celé vysoké závorky a dlouhé popisky zůstávají uvnitř rámečků diagramu. Když se odpověď nepovede, aplikace ve tvém jazyce řekne proč a co můžeš dělat. Stránky a poznámky, které model vytvoří v Open WebUI, se otevírají z odpovědi a odkazy na tvoje vlastní chaty a kanály se otevírají v aplikaci.",
+          "icon": "polish"
+        },
+        {
+          "text": "Účty: po přepnutí tě aplikace vezme do chatu. Čekající zpráva se už neodešle, když její účet opustíš, a to, co diktuješ nebo si necháš přečíst, jde jen na server nebo k poskytovateli, ke kterému patří. Když relace skončí během odesílání zprávy, zpráva odejde, jakmile se znovu přihlásíš. Když server uložený s http vede na https, Conduit nabídne adresu https. Přihlásit se můžeš jakýmkoli uživatelským jménem nebo e-mailem, který tvůj server zná.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

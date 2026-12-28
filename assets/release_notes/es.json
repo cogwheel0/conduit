@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Novedades",
+      "intro": "¡Hola! Conduit ya puede leer en voz alta cada respuesta en cuanto termina y enviar por sí solo lo que dictas. Los chats temporales preguntan antes de que lo que dijiste en ellos vaya a un sitio nuevo. Las notas conservan sus tablas y listas cuando las editas, el árabe y el hebreo se leen desde la derecha, y lo que dices y lo que espera para enviarse se queda con la cuenta a la que pertenece.",
+      "bullets": [
+        {
+          "text": "Voz: activa Reproducir la respuesta automáticamente en Ajustes › Voz y cada respuesta del chat en pantalla se lee en voz alta cuando termina. Envío automático, en la misma página, envía lo que dictas cuando haces una pausa o tocas Detener. En los chats de Open WebUI, ambos siguen los ajustes de tu cuenta: si los tienes activados en la web, ahora también lo están aquí. Puedes escuchar una voz en la lista antes de elegirla, y una tos o un «eh» en una llamada ya no se envía como mensaje.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats temporales: antes de que lo que dijiste en uno vaya a tu servidor de Open WebUI, a otra conexión directa, al Private Cloud Compute de Apple o a Hermes, Conduit pregunta e indica quién lo recibe. Si dices que no, no se envía nada. Hermes guarda todos los chats, así que un chat temporal nuevo no puede empezar allí. Un chat temporal largo en Open WebUI ya no olvida su parte central, y Guardar chat conserva lo que aún está en el cuadro de mensaje.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notas: al editar una nota, sus tablas, listas anidadas, bloques de código y fórmulas se quedan como estaban. Si una nota se cambió en dos dispositivos, se conservan ambos textos, uno de ellos en una copia en conflicto. Si una nota se elimina en otro sitio mientras escribes en ella, tu texto sigue en una nota nueva y la app te lo dice. Los archivos, páginas web y notas que añades a un mensaje ahora se quedan con su chat cuando abres otro.",
+          "icon": "direct"
+        },
+        {
+          "text": "Respuestas: el árabe, el hebreo, el persa y el urdu se leen desde la derecha. Las fórmulas se dibujan con sus colores y con los corchetes altos completos, y las etiquetas largas quedan dentro de los cuadros de un diagrama. Cuando una respuesta falla, la app dice por qué en tu idioma y qué puedes hacer. Las páginas y notas que un modelo crea en Open WebUI se abren desde la respuesta, y los enlaces a tus propios chats y canales se abren en la app.",
+          "icon": "polish"
+        },
+        {
+          "text": "Cuentas: tras cambiar de cuenta, la app te lleva al chat. Un mensaje en espera ya no se envía cuando sales de su cuenta, y lo que dictas o haces leer en voz alta solo va al servidor o proveedor al que pertenece. Si tu sesión termina mientras se envía un mensaje, sale en cuanto vuelves a iniciar sesión. Si un servidor guardado con http lleva a https, Conduit te ofrece la dirección https. Puedes iniciar sesión con cualquier nombre de usuario o correo que tu servidor conozca.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }
