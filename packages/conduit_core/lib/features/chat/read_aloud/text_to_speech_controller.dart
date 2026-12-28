@@ -76,16 +76,18 @@ String readAloudTextOfMessages(
   );
 }
 
-/// The model that wrote what is shown of answer [messageId] in [messages]: its
+/// Who wrote what is shown of answer [messageId] in [messages]: its
 /// [version] (an index into its versions), or itself. A version can share the
 /// answer's id and still have a model of its own.
-String? shownAnswerModel(
+AnswerWriter shownAnswerWriter(
   List<ChatMessage> messages,
   String messageId,
   int? version,
 ) {
   final answer = messages.firstWhere((m) => m.id == messageId);
-  return version == null ? answer.model : answer.versions[version].model;
+  return version == null
+      ? writerOf(answer)
+      : writerOfVersion(answer.versions[version]);
 }
 
 enum TtsPlaybackStatus { idle, initializing, loading, speaking, paused, error }

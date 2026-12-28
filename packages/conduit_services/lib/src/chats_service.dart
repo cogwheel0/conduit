@@ -6,7 +6,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withShownText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
-    show AnswerOwner, speechAccounts;
+    show AnswerOwner, AnswerWriter, speechAccounts, writerOf, writerOfVersion;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -2044,10 +2044,11 @@ final class ChatsService {
       messages = conversation.messages;
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
-    AnswerOwner owner(String? model) => AnswerOwner(
+    AnswerOwner owner(AnswerWriter writer) => AnswerOwner(
       chatId: chatId,
       chat: chat,
-      model: model,
+      model: writer.model,
+      transport: writer.transport,
       accounts: accounts,
     );
     // A grouped answer is read whole, from its row's part, as the phone does.
@@ -2056,11 +2057,11 @@ final class ChatsService {
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
-        return (content: whole ?? message.content, owner: owner(message.model));
+        return (content: whole ?? message.content, owner: owner(writerOf(message)));
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
-          return (content: version.content, owner: owner(version.model));
+          return (content: version.content, owner: owner(writerOfVersion(version)));
         }
       }
     }
