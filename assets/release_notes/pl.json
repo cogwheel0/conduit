@@ -484,7 +484,7 @@
           "icon": "polish"
         },
         {
-          "text": "Konta: po zmianie konta aplikacja przenosi cię do czatu. Oczekująca wiadomość nie jest już wysyłana, gdy opuszczasz jej konto, a to, co dyktujesz lub czego słuchasz, trafia tylko do serwera lub dostawcy, do którego należy. Jeśli sesja skończy się podczas wysyłania wiadomości, wiadomość wyjdzie po ponownym zalogowaniu. Gdy serwer zapisany z http prowadzi do https, Conduit proponuje adres https. Możesz się zalogować dowolną nazwą użytkownika lub adresem e-mail, które zna twój serwer.",
+          "text": "Konta: po zmianie konta aplikacja przenosi cię do czatu. Oczekująca wiadomość nie jest już wysyłana, gdy opuszczasz jej konto, a to, co dyktujesz lub co jest czytane na głos, trafia tylko do serwera lub dostawcy, do którego należy. Jeśli sesja skończy się podczas wysyłania wiadomości, wiadomość wyjdzie po ponownym zalogowaniu. Gdy serwer zapisany z http prowadzi do https, Conduit proponuje adres https. Możesz się zalogować dowolną nazwą użytkownika lub adresem e-mail, które zna twój serwer.",
           "icon": "direct"
         }
       ]

@@ -472,7 +472,7 @@
           "icon": "polish"
         },
         {
-          "text": "Dočasné chaty: než to, co v nich zaznělo, půjde na tvůj server Open WebUI, do jiného přímého připojení, do Private Cloud Compute od Applu nebo do Hermesu, Conduit se zeptá a řekne, kdo to dostane. Když odmítneš, nic se neodešle. Hermes ukládá každý chat, takže nový dočasný chat tam začít nemůže. Dlouhý dočasný chat na Open WebUI už nezapomíná svůj prostředek a Uložit chat zachová, co je ještě v poli zprávy.",
+          "text": "Dočasné chaty: než to, co v nich zaznělo, půjde na tvůj server Open WebUI, do jiného přímého připojení, do Private Cloud Compute od Applu nebo do Hermesu, Conduit se zeptá a řekne, kdo to dostane. Když odmítneš, nic se neodešle. Hermes ukládá každý chat, takže nový dočasný chat tam začít nemůže. Dlouhý dočasný chat na Open WebUI už nezapomíná svůj střed a Uložit chat zachová, co je ještě v poli zprávy.",
           "icon": "direct"
         },
         {
