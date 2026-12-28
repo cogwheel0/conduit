@@ -221,9 +221,9 @@ void main() {
     check(await device.secure.read(key: 'auth_token_v2')).equals(tokenNew);
   });
 
-  test('a switch while a renewal is waited for, then a delete failing: every '
-      'account is signed out, the marker kept, and the server still told, '
-      'with A\'s proxy cookie', () async {
+  test('a switch while a renewal is waited for, then a delete failing: B stays '
+      'signed in, A is signed out, and the server is told, with A\'s proxy '
+      'cookie', () async {
     await device.twoAccounts();
     final process = await device.start();
     final renewal = device.holdNextRenewalHold();
@@ -238,10 +238,10 @@ void main() {
     device.server.answer.complete();
     await signingOut;
 
-    check(device.markerSet).isTrue();
-    check(process.current.error).isNotNull();
-    check(await device.secure.read(key: 'auth_token_v2')).isNull();
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    check((await process.settled()).token).equals(tokenB);
+    check(process.current.error).isNull();
+    await device.checkSignedOut('a', tokenA);
+    await device.checkKept('b', tokenB);
     check(device.server.requests).deepEquals([
       (url: 'https://a.example', token: tokenA, cookie: 'proxy_session=a'),
     ]);
@@ -328,8 +328,8 @@ void main() {
     });
   }
 
-  test('one delete failing: every saved sign-in is cleared at once, the '
-      'marker kept, as a sign-out that cannot finish always ended', () async {
+  test('one delete failing: what A has saved is cleared at once, the marker '
+      'kept, and B stays signed in', () async {
     await device.twoAccounts();
     device.secure.refusedDeleteKey = 'auth_token_v2';
     final process = await device.start();
@@ -343,15 +343,16 @@ void main() {
     check(process.current.error).isNotNull();
     check(device.markerSet).isTrue();
     await device.checkSignedOut('a', tokenA);
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
-    check(await device.secure.read(key: 'user_credentials_server_v1:b'))
-        .isNull();
+    await device.checkKept('b', tokenB);
 
     // The next refresh finds the marker: the crash recovery clears (nothing
     // is left) and clears it.
     await process.auth.refresh();
     check((await process.settled()).status).equals(AuthStatus.unauthenticated);
-    check(await process.auth.switchToAccount('b')).isFalse();
+    check(process.current.error).isNull();
+    check(device.markerSet).isFalse();
+    await process.auth.switchToAccount('b');
+    check((await process.settled()).token).equals(tokenB);
   });
 
   test('a full clear that fails partway leaves Tailscale off: its node keys '
@@ -396,10 +397,10 @@ void main() {
     await thenRefreshAndSwitchToB(next);
   });
 
-  test('a crash in the clear: the next start clears every saved sign-in, '
-      'as before', () async {
+  test('a crash in the clear of an earlier version, which didn\'t say whose it '
+      'was: the next start clears every saved sign-in, as before', () async {
     await device.twoAccounts();
-    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+    await device.markUnfinishedForAll();
 
     final next = await device.start();
 
@@ -465,8 +466,8 @@ void main() {
     });
   }
 
-  test('a WebView purge that fails: every saved sign-in is cleared at once, '
-      'the marker kept, and the next start purges the WebView', () async {
+  test('a WebView purge that fails: A goes at once, the marker kept, B goes on '
+      'meanwhile, and the next start purges the WebView', () async {
     await device.twoAccounts();
     device.webView.purgeSucceeds = false;
     final process = await device.start();
@@ -479,13 +480,19 @@ void main() {
     check(process.current.error).isNotNull();
     check(device.markerSet).isTrue();
     await device.checkSignedOut('a', tokenA);
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    await device.checkKept('b', tokenB);
+    await process.auth.switchToAccount('b');
+    check((await process.settled()).token).equals(tokenB);
+    check(device.markerSet).isTrue();
 
-    device.webView.purgeSucceeds = true;
+    device.webView
+      ..purgeSucceeds = true
+      ..pendingPurgesFinished = 0;
     await device.restart();
     final next = await device.start();
     check(device.webView.pendingPurgesFinished).equals(1);
-    check(next.current.status).equals(AuthStatus.unauthenticated);
+    check(next.current.token).equals(tokenB);
+    check(device.markerSet).isFalse();
   });
 
   test('a WebView purge that fails, with the next sign-in page left to clear '
@@ -589,8 +596,8 @@ void main() {
   });
 
   test('the process ends inside the sign-out\'s hold, its marker set: the '
-      'next start clears every saved sign-in and purges, as a crash in the '
-      'clear always did', () async {
+      'next start clears what A has saved and purges, and B stays signed '
+      'in', () async {
     await device.twoAccounts();
     device.webView.holdPurges = Completer<void>();
     final process = await device.start();
@@ -608,8 +615,8 @@ void main() {
     final next = await device.start();
     check(device.webView.pendingPurgesFinished).equals(1);
     check(next.current.status).equals(AuthStatus.unauthenticated);
-    check(await device.secure.read(key: 'auth_token_v2')).isNull();
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    await device.checkSignedOut('a', tokenA);
+    await device.checkKept('b', tokenB);
   });
 
   for (final failure in [
@@ -1027,7 +1034,7 @@ void main() {
     await device.twoAccounts();
     final process = await device.start();
     // A sign-out before this one could not finish.
-    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+    await device.markUnfinishedForAll();
 
     final signingOut = process.auth.logout();
     await device.server.asked.future;

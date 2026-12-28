@@ -424,13 +424,15 @@ void main() {
   }
 
   group('an earlier sign-out left unfinished on the device', () {
-    /// Signed in, then signed out while the web view could not be purged.
+    /// Signed in, then signed out while the web view could not be purged, with
+    /// a mark that doesn't say whose sign-out it is.
     Future<SignOutProcess> unfinished() async {
       final process = await started();
       await process.auth.beginOpenWebUiWebSignIn();
       await process.auth.completeOpenWebUiWebSignIn(approved());
       check(process.current.isAuthenticated).isTrue();
       device.webView.purgeSucceeds = false;
+      await device.markUnfinishedForAll();
       await process.auth.logout();
       check(device.markerSet).isTrue();
       server.webSignInCookies.clear();
@@ -730,6 +732,7 @@ void main() {
       proxy.live = 'second';
       final at = await turnedAway(process);
       device.webView.purgeSucceeds = false;
+      await device.markUnfinishedForAll();
       await process.auth.logout();
       check(device.markerSet).isTrue();
       await device.secure.write(key: 'auth_token_server_v1:b', value: tokenB);

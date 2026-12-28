@@ -959,11 +959,15 @@ void main() {
       customHeaders: const {'Cookie': 'proxy=1'},
     );
 
+    await storage.setActiveServerId('another');
+    final fence = probes.read(incompleteLogoutFenceProvider.notifier);
     check(await probe(route)).isTrue();
-    probes.read(incompleteLogoutFenceProvider.notifier).setSuppressed(true);
+    await fence.mark(accounts: {'another'});
+    check(await probe(route)).isTrue();
+    await fence.mark(accounts: {'account'});
     check(await probe(route)).isTrue();
 
-    check(cookies).deepEquals(['proxy=1', null]);
+    check(cookies).deepEquals(['proxy=1', 'proxy=1', null]);
   });
 
   test('a route probe carries that route, not the one in use', () async {

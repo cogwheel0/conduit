@@ -472,8 +472,8 @@ void main() {
       });
     }
 
-    test('a sign-out that cannot finish clears every saved sign-in, and asks '
-        'each other account\'s server to end the session it deleted, with '
+    test('a sign-out that cannot finish, with an earlier one that names nobody, '
+        'clears every saved sign-in, and asks each other account\'s server to end the session it deleted, with '
         'what that account\'s requests carry', () async {
       const other = ServerConfig(
         id: 'b',
@@ -498,7 +498,8 @@ void main() {
       await process.settled();
 
       device.webView.purgeSucceeds = false;
-      await process.auth.logout();
+      await device.markUnfinishedForAll();
+        await process.auth.logout();
       await pumpEventQueue();
 
       check(process.current.error).isNotNull();
@@ -536,7 +537,8 @@ void main() {
       await device.secure.write(key: 'auth_token_server_v1:c', value: tokenC);
 
       device.webView.purgeSucceeds = false;
-      await process.auth.logout();
+      await device.markUnfinishedForAll();
+        await process.auth.logout();
       await pumpEventQueue();
 
       check(
@@ -603,6 +605,7 @@ void main() {
         server
           ..holdSignOuts = Completer<void>()
           ..holdSignOutsTo = 'b.example';
+        await device.markUnfinishedForAll();
         await process.auth.logout();
         await pumpEventQueue();
         device.webView.purgeSucceeds = true;
@@ -626,6 +629,7 @@ void main() {
         server
           ..holdSignOuts = Completer<void>()
           ..holdSignOutsTo = 'a.example';
+        await device.markUnfinishedForAll();
         final signingOut = process.auth.logout();
         await server.signOutAsked.future;
         device.webView.purgeSucceeds = true;
@@ -638,6 +642,7 @@ void main() {
 
       test('is no longer refused once its server failed to end it', () async {
         server.failSignOutsTo = 'b.example';
+        await device.markUnfinishedForAll();
         await process.auth.logout();
         await pumpEventQueue();
         device.webView.purgeSucceeds = true;
@@ -648,6 +653,7 @@ void main() {
       });
 
       test('stays ended once its server answered', () async {
+        await device.markUnfinishedForAll();
         await process.auth.logout();
         await pumpEventQueue();
 
@@ -692,7 +698,8 @@ void main() {
       // waits until B's rotation has been answered.
       final reading = device.secure.gate('auth_token_server_v1:b');
       device.webView.purgeSucceeds = false;
-      final signingOut = process.auth.logout();
+      await device.markUnfinishedForAll();
+        final signingOut = process.auth.logout();
       await Future.any([reading.reached.future, pumpEventQueue(times: 100)]);
       server.holdRefresh!.complete();
       await pumpEventQueue(times: 100);

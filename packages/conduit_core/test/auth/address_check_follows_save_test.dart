@@ -68,6 +68,7 @@ void main() {
   late OptimizedStorageService storage;
   late _Dials dials;
   late List<String> asked;
+  late Set<String?> cookies;
   Future<void> Function()? onHealth;
 
   setUp(() async {
@@ -99,9 +100,11 @@ void main() {
     ]);
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     asked = [];
+    cookies = {};
     onHealth = null;
     server.listen((request) async {
       asked.add(request.uri.path);
+      cookies.add(request.headers.value(HttpHeaders.cookieHeader));
       if (request.uri.path == '/health') await onHealth?.call();
       request.response
         ..headers.contentType = ContentType.json
@@ -198,6 +201,36 @@ void main() {
           ),
         );
     check(dials.dialed).isEmpty();
+  }
+
+  for (final held in ['wren', 'finch']) {
+    test('the check of an address goes ${held == 'wren' ? 'without' : 'with'} '
+        'the cookie an account not in use keeps there, while a sign-out of '
+        '$held is unfinished', () async {
+      await storage.saveServerConfigs([
+        const ServerConfig(
+          id: 'wren',
+          name: 'Lab',
+          url: _lab,
+          customHeaders: {'Cookie': 'proxy=wren'},
+        ),
+        const ServerConfig(
+          id: 'finch',
+          name: 'Home',
+          url: 'http://home.internal.lan',
+        ),
+      ]);
+      await storage.setActiveServerId('finch');
+      final container = await run();
+      await container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .mark(accounts: {held});
+
+      check(await checkAs(container, ServerTailscaleRouting.auto))
+          .isA<ServerAddressAnswered>();
+
+      check(cookies).deepEquals({held == 'wren' ? null : 'proxy=wren'});
+    });
   }
 
   /// Another connection saved for the lab's host and port as Always.

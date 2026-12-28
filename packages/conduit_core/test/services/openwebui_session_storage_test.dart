@@ -7,6 +7,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -147,6 +148,83 @@ void main() {
       check(await storage.getAuthTokenStrict()).isNull();
       check(result.token).equals(renewed);
     }
+  });
+
+  group('a sign-out beside one of C left unfinished', () {
+    final ending = sessionToken(user: 'user-a', session: 'a-1');
+    final tokenC = sessionToken(user: 'user-c', session: 'c-1');
+    late UnfinishedSignOuts left;
+
+    Future<SignOutSessionResult> signOutOfA() async {
+      left = const UnfinishedSignOuts(accounts: {'c'});
+      await keychain.write(key: 'auth_token_server_v1:c', value: tokenC);
+      Future<bool> add(Set<String> accounts) async {
+        left = left.and(UnfinishedSignOuts(accounts: accounts));
+        return true;
+      }
+
+      final result = await storage.signOutSession(
+        accountId: 'a',
+        token: ending,
+        newerSessionCommitted: () => false,
+        markIncomplete: () => add({'a'}),
+        retireMarker: () async => throw StateError('Not everybody\'s.'),
+        markerFound: () => left.any,
+        named: (
+          left: () => left,
+          add: add,
+          retire: (cleared) async {
+            left = left.without(UnfinishedSignOuts(accounts: cleared));
+            return true;
+          },
+        ),
+        webViewPurge: Future.value(true),
+      );
+      check(result.error).isNull();
+      check(left.any).isFalse();
+      check(await keychain.read(key: 'auth_token_server_v1:c')).isNull();
+      return result;
+    }
+
+    const a = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    const c = ServerConfig(
+      id: 'c',
+      name: 'C',
+      url: 'https://c.example',
+      customHeaders: {'Cookie': 'proxy=c'},
+    );
+
+    test('gives C\'s session to be ended, as C reached its server', () async {
+      await storage.saveServerConfigs([a, c]);
+      await storage.setActiveServerId('a');
+      await storage.saveAuthToken(ending);
+
+      final given = (await signOutOfA()).othersWiped.single;
+
+      check(given.token).equals(tokenC);
+      check(given.config.id).equals('c');
+      check(given.config.customHeaders['Cookie']).equals('proxy=c');
+      check(storage.isOpenWebUiSessionBeingEnded(c, tokenC)).isTrue();
+    });
+
+    test('leaves the account in use its newer sign-in, which only held a '
+        'copy of A\'s', () async {
+      final newer = sessionToken(user: 'user-b', session: 'b-1');
+      await storage.saveServerConfigs([
+        a,
+        const ServerConfig(id: 'b', name: 'B', url: 'https://a.example'),
+        c,
+      ]);
+      await storage.setActiveServerId('b');
+      await storage.saveAuthToken(newer);
+      await keychain.write(key: 'auth_token_server_v1:b', value: ending);
+
+      final result = await signOutOfA();
+
+      check(await storage.getAuthTokenStrict()).equals(newer);
+      check(await keychain.read(key: 'auth_token_server_v1:b')).isNull();
+      check(result.othersWiped.map((it) => it.token)).deepEquals([tokenC]);
+    });
   });
 
   group('a sign-out that cannot finish clears every saved sign-in, and '
