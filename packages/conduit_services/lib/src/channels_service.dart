@@ -423,6 +423,30 @@ final class ChannelsService {
     _container.read(channelSocketHandlerProvider.notifier).subscribe(channelId);
   }
 
+  /// What the list [key] holds, and whether there is more. One that was read
+  /// before answers with what is known at once. It is read again if a message
+  /// may have been missed, and what changed is announced.
+  Future<(List<ChannelMessage>, bool)> _readList(
+    String key,
+    LiveMessages list,
+    AsyncValue<List<ChannelMessage>> known,
+    ProviderListenable<Future<List<ChannelMessage>>> read, {
+    required bool older,
+  }) async {
+    // One whose read failed is tried again meanwhile: nothing to wait for.
+    final settled = !known.isLoading || known.retrying;
+    final reopened =
+        !older && settled && known.hasValue && list.holdsOwnMessages;
+    if (older) await list.loadMore();
+    final messages = reopened
+        ? known.requireValue
+        : await readSettled(_container, read);
+    final hasOlder = list.hasMore();
+    _snapshots[key] = messages;
+    if (reopened && list.mayHaveMissed) list.readAgain();
+    return (messages, hasOlder);
+  }
+
   /// A channel's messages or a thread's, starting to listen to them.
   Future<ChannelMessages> messages(ChannelMessagesQuery query) async {
     final session = _session();
@@ -434,16 +458,18 @@ final class ChannelsService {
       _watch(channelId, null, provider, () {
         return _container.read(provider.notifier).hasMore();
       });
-      if (query.older) {
-        await _container.read(provider.notifier).loadMore();
-      }
-      final messages = await readSettled(_container, provider.future);
+      final (messages, hasOlder) = await _readList(
+        channelId,
+        _container.read(provider.notifier),
+        _container.read(provider),
+        provider.future,
+        older: query.older,
+      );
       _sameAccount(session);
-      _snapshots[channelId] = messages;
       return ChannelMessages(
         channelId: channelId,
         messages: messages.map(_message).toList(growable: false),
-        hasOlder: _container.read(provider.notifier).hasMore(),
+        hasOlder: hasOlder,
       );
     }
     final provider = threadMessagesProvider(channelId, parentId);
@@ -451,12 +477,14 @@ final class ChannelsService {
     _watch(channelId, parentId, provider, () {
       return _container.read(provider.notifier).hasMore();
     });
-    if (query.older) {
-      await _container.read(provider.notifier).loadMore();
-    }
-    final messages = await readSettled(_container, provider.future);
+    final (messages, hasOlder) = await _readList(
+      key,
+      _container.read(provider.notifier),
+      _container.read(provider),
+      provider.future,
+      older: query.older,
+    );
     _sameAccount(session);
-    _snapshots[key] = messages;
     return ChannelMessages(
       channelId: channelId,
       parentId: parentId,
@@ -466,7 +494,7 @@ final class ChannelsService {
         for (final message in messages)
           if (message.id != parentId) _message(message),
       ],
-      hasOlder: _container.read(provider.notifier).hasMore(),
+      hasOlder: hasOlder,
       parent: query.older ? null : await _threadRoot(channelId, parentId),
     );
   }

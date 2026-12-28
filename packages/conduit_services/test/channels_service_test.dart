@@ -652,6 +652,140 @@ void main() {
     });
   });
 
+  for (final (name, thread) in [('a channel', null), ('a thread', 'm1')]) {
+    final key = thread == null ? 'c1' : 'c1/$thread';
+
+    group('$name opened again', () {
+      late _Posts api;
+
+      void signIn() => container.updateOverrides([
+        socketServiceProvider.overrideWithValue(socket),
+        apiServiceProvider.overrideWithValue(api),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        currentUserProvider2.overrideWithValue(null),
+        channelsListProvider.overrideWith(_Listed.new),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+      ]);
+
+      setUp(() async {
+        api = _Posts()..post('c1', 'm1');
+        if (thread != null) api.post('c1', 'r1', thread: thread);
+        signIn();
+        await container.read(channelsListProvider.future);
+      });
+
+      /// As a window opens it: the channel, and the thread beside it.
+      Future<List<String>> open(String channelId) async {
+        await channels.open(channelId);
+        var shown = await channels.messages(
+          ChannelMessagesQuery(channelId: channelId),
+        );
+        if (thread != null && channelId == 'c1') {
+          shown = await channels.messages(
+            ChannelMessagesQuery(channelId: channelId, parentId: thread),
+          );
+        }
+        return [for (final message in shown.messages) message.id];
+      }
+
+      List<ChannelMessagesChanged> changes() => [
+        for (final event in heard)
+          if (event.event == ConduitEvents.channelsMessage)
+            if (ChannelMessagesChanged.fromJson(event.payload) case final change
+                when change.parentId == thread)
+              change,
+      ];
+
+      test('shows what was posted while another was open', () async {
+        final first = await open('c1');
+        await open('c2');
+        socket.channel(api.post('c1', 'missed', thread: thread));
+        await pumpEventQueue();
+        heard.clear();
+
+        // What was known at once, then what was missed.
+        final held = api.held = Completer<void>();
+        expect(await open('c1'), first);
+        held.complete();
+        await pumpEventQueue();
+        expect(changes().single.full, isFalse);
+        expect(changes().single.upserts.map((m) => m.id), ['missed']);
+        expect(changes().single.removed, isEmpty);
+        expect(await open('c1'), ['missed', ...first]);
+      });
+
+      test('keeps what was known when it cannot be read, and reads it the next '
+          'time', () async {
+        final first = await open('c1');
+        await open('c2');
+        api.post('c1', 'missed', thread: thread);
+        final held = api.held = Completer<void>();
+        expect(await open('c1'), first);
+        await pumpEventQueue();
+        held.completeError(TimeoutException('the page'));
+        await pumpEventQueue();
+        api.held = null;
+
+        expect(await open('c1'), first);
+        await pumpEventQueue();
+        expect(await open('c1'), ['missed', ...first]);
+      });
+
+      test('shows nothing the account before had read', () async {
+        await open('c1');
+        final held = api.held = Completer<void>();
+        signIn();
+        var answered = false;
+        unawaited(
+          channels
+              .messages(ChannelMessagesQuery(channelId: 'c1', parentId: thread))
+              .then((_) => answered = true, onError: (_) => answered = false),
+        );
+        await pumpEventQueue();
+        held.completeError(TimeoutException('the page'));
+        await pumpEventQueue();
+        final again = channels.messages(
+          ChannelMessagesQuery(channelId: 'c1', parentId: thread),
+        );
+        unawaited(
+          again.then((_) => answered = true, onError: (_) => answered = false),
+        );
+        await pumpEventQueue();
+        expect(answered, isFalse);
+      });
+
+      test(
+        'shows what was posted after it was left while it was read',
+        () async {
+          final held = api.held = Completer<void>();
+          final first = open('c1');
+          await pumpEventQueue();
+          final other = channels.open('c2');
+          await pumpEventQueue();
+          socket.channel(api.post('c1', 'missed', thread: thread));
+          held.complete();
+          await first;
+          await other;
+          await open('c1');
+          await pumpEventQueue();
+          expect(await open('c1'), contains('missed'));
+        },
+      );
+
+      test('is not read again when it was listened to all along', () async {
+        await open('c1');
+        await pumpEventQueue();
+        api.asked.clear();
+        socket.channel(api.post('c1', 'heard', thread: thread));
+        await pumpEventQueue();
+        expect(await open('c1'), contains('heard'));
+        await pumpEventQueue();
+        expect(api.asked, isNot(contains(key)));
+      });
+    });
+  }
+
   test('an app answering the user alone reaches the channel', () async {
     socket.app(<String, dynamic>{
       'app_id': 'a1',
@@ -1134,6 +1268,64 @@ class _NewChannels extends ApiService {
   }
 }
 
+/// Channels whose posts are pages of messages, or a thread's when named
+/// `channel/thread`, newest first. Counts the pages asked for.
+final class _Posts extends ApiService {
+  _Posts() : super(serverConfig: _server, workerManager: WorkerManager());
+
+  final posts = <String, List<Map<String, dynamic>>>{};
+  final asked = <String>[];
+
+  /// Holds the next pages until completed, or fails them.
+  Completer<void>? held;
+
+  Map<String, dynamic> post(String channelId, String id, {String? thread}) {
+    final list = posts[thread == null ? channelId : '$channelId/$thread'] ??=
+        <Map<String, dynamic>>[];
+    final json = <String, dynamic>{
+      'id': id,
+      'channel_id': channelId,
+      'parent_id': thread,
+      'content': id,
+      'created_at': list.length + 1,
+      'user': <String, dynamic>{'id': 'u2', 'name': 'Juniper'},
+    };
+    list.insert(0, json);
+    return <String, dynamic>{
+      'channel_id': channelId,
+      'data': <String, dynamic>{'type': 'message', 'data': json},
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> _page(String key) async {
+    asked.add(key);
+    final page = [...?posts[key]];
+    await held?.future;
+    return page;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getChannel(
+    String channelId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => <String, dynamic>{'id': channelId, 'name': channelId};
+
+  @override
+  Future<List<Map<String, dynamic>>> getChannelMessages(
+    String channelId, {
+    int skip = 0,
+    int limit = 50,
+  }) => _page(channelId);
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) => _page('$channelId/$messageId');
+}
+
 class _Listed extends ChannelsList {
   int refreshes = 0;
 
@@ -1165,8 +1357,8 @@ class _Listed extends ChannelsList {
 }
 
 class _Socket implements SocketService {
-  final List<SocketChannelEventHandler> _channel =
-      <SocketChannelEventHandler>[];
+  final List<(String?, SocketChannelEventHandler)> _channel =
+      <(String?, SocketChannelEventHandler)>[];
   final List<SocketAppEventHandler> _app = <SocketAppEventHandler>[];
   final StreamController<void> _reconnects = StreamController<void>.broadcast();
   final List<String> emitted = <String>[];
@@ -1181,7 +1373,8 @@ class _Socket implements SocketService {
   String? get signedInUserId => 'me';
 
   void channel(Map<String, dynamic> event) {
-    for (final handler in List.of(_channel)) {
+    for (final (channelId, handler) in List.of(_channel)) {
+      if (channelId != null && channelId != event['channel_id']) continue;
       handler(event, null);
     }
   }
@@ -1199,8 +1392,9 @@ class _Socket implements SocketService {
     bool requireFocus = true,
     required SocketChannelEventHandler handler,
   }) {
-    _channel.add(handler);
-    return SocketEventSubscription(() => _channel.remove(handler));
+    final entry = (conversationId, handler);
+    _channel.add(entry);
+    return SocketEventSubscription(() => _channel.remove(entry));
   }
 
   @override

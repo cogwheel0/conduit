@@ -95,7 +95,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   ///
   /// Any previous subscription is cleaned up before registering the new one.
   void subscribe(String channelId) {
-    unsubscribe();
+    unsubscribe(next: channelId);
     _activeChannelId = channelId;
 
     final socket = ref.read(socketServiceProvider);
@@ -130,8 +130,18 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     );
   }
 
-  /// Unsubscribes from the current channel's socket events.
-  void unsubscribe() {
+  /// Unsubscribes from the current channel's socket events, whose lists may
+  /// miss messages from now on, unless it is the [next] one too.
+  void unsubscribe({String? next}) {
+    final left = _activeChannelId;
+    if (left != null && left != next) {
+      final channel = channelMessagesProvider(left);
+      if (ref.read(channel.exists)) ref.read(channel.notifier).noteUnheard();
+      for (final rootId in {...?ref.read(loadedThreadRootsProvider)[left]}) {
+        final thread = threadMessagesProvider(left, rootId);
+        if (ref.read(thread.exists)) ref.read(thread.notifier).noteUnheard();
+      }
+    }
     _disposeSubscription(clearActiveChannel: true);
     ref.read(channelTypingUsersProvider.notifier).clear();
   }
