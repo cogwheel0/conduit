@@ -3804,11 +3804,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // fan out through the whole composer.
     final hasUploadsInProgress = ref.watch(
       attachedFilesProvider.select(
-        (files) => files.any(
-          (f) =>
-              f.status == FileUploadStatus.uploading ||
-              f.status == FileUploadStatus.pending,
-        ),
+        (files) => files.any((f) => f.status == FileUploadStatus.uploading),
       ),
     );
     final allUploadsComplete = ref.watch(
