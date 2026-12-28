@@ -261,6 +261,19 @@ erDiagram
         false,
         0xffffffff,
       ),
+      // In between: black can be read better on this green than white.
+      (
+        '%%{init: {"themeVariables": {"lineColor": "#00bb00"}}}%%\n',
+        false,
+        0xffffffff,
+      ),
+      // The badge can't be seen: the number stands on the ground.
+      for (final page in [false, true])
+        (
+          '%%{init: {"themeVariables": {"lineColor": "transparent"}}}%%\n',
+          page,
+          page ? 0 : 0xffffffff,
+        ),
       // A ground it asks for stays.
       (
         '%%{init: {"themeVariables": {"background": "#000000"}}}%%\n',
@@ -277,6 +290,7 @@ erDiagram
         (op) => op.kind == DiagramOpKind.ellipse,
       );
       expect(number.fill! >>> 24, 0xff, reason: own);
+      expect(badge.fill! >>> 24, 0xff, reason: own);
       expect(_contrast(number.fill!, badge.fill!), greaterThan(4), reason: own);
       expect(scene.background ?? 0, ground, reason: own);
     }
@@ -429,6 +443,34 @@ erDiagram
           expect(_contrast(ground, 0xffffffff), 1, reason: '$own on $page');
         }
       }
+    }
+  });
+
+  test('a named dark theme has its ground whatever colour its text is', () {
+    for (final text in ['#000000', '#ffffff']) {
+      final scene = DiagramsService.layOut(
+        '%%{init: {"theme": "dark", "themeVariables": {"textColor": "$text"}}}%%\n'
+        'sequenceDiagram\n  Dock->>Ferry: Cast off',
+        dark: false,
+      );
+      expect(scene.background, 0xff333333, reason: text);
+    }
+  });
+
+  test('a ground one can see through is judged by how it looks on the page', () {
+    for (final (ground, page, seen) in [
+      ('rgba(0, 0, 0, 0.1)', false, 0xffe5e5e5),
+      ('rgba(255, 255, 255, 0.1)', true, 0xff1a1a1a),
+      ('rgba(0, 0, 0, 0.9)', false, 0xff191919),
+    ]) {
+      final scene = DiagramsService.layOut(
+        '%%{init: {"themeVariables": {"background": "$ground"}}}%%\n'
+        'sequenceDiagram\n  Dock->>Ferry: Cast off',
+        dark: page,
+      );
+      expect(scene.background, seen, reason: ground);
+      final words = scene.ops.singleWhere((op) => op.text == 'Cast off').fill!;
+      expect(_contrast(words, seen), greaterThan(4), reason: ground);
     }
   });
 
