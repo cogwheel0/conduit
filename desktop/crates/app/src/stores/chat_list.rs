@@ -1155,6 +1155,11 @@ impl ChatListStore {
         found
     }
 
+    /// Whether the account has folders: it can make them, or sees some.
+    pub fn has_folders(&self) -> bool {
+        self.folders_enabled() || self.list.as_ref().is_some_and(|l| !l.folders.is_empty())
+    }
+
     /// Whether the account can make folders (an Open WebUI server with the
     /// feature on).
     pub fn folders_enabled(&self) -> bool {
@@ -1850,6 +1855,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             let change = scope_change(last.borrow().as_ref(), &next);
             *last.borrow_mut() = Some(next);
             if change.reset {
+                s.app_settings.update(cx, |a, cx| a.forget_account(cx));
                 s.navigation.update(cx, |n, cx| n.reset(cx));
                 s.chat_list.update(cx, |c, cx| c.reset(cx));
             }

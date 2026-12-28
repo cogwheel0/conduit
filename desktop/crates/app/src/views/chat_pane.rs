@@ -211,6 +211,8 @@ pub struct ChatPane {
     /// nothing is in it yet: it is one only with a model that may have them
     /// ([`Self::temporary_off_for`]).
     temporary_by_setting: bool,
+    /// The new chat shown, as it was last selected ([`Self::new_chat_selected`]).
+    new_chat_shown: Option<(bool, Option<String>)>,
     /// [`Self::offers_temporary`], as the menus last heard it.
     temporary_offered: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
@@ -388,7 +390,7 @@ impl ChatPane {
                     _ => {}
                 },
             ),
-            cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
+            cx.observe(&stores.navigation, |this, _, cx| this.navigation_moved(cx)),
             // New Chat: a first message still on its way is left to it. Where
             // one is shown already, what came from outside gives way to the
             // draft, and a model it lacks is looked for again (another
@@ -714,6 +716,7 @@ impl ChatPane {
             temporary_chosen: false,
             temporary_hand_chosen: false,
             temporary_by_setting: false,
+            new_chat_shown: None,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
@@ -1335,6 +1338,37 @@ impl ChatPane {
             .map(|a| a.connection.id.clone())
     }
 
+    /// Only where the new chat shown goes can have changed: it stays as it is,
+    /// temporary or not, with all that is in its box.
+    fn navigation_moved(&mut self, cx: &mut Context<Self>) {
+        let shown = self.new_chat_shown.is_some() && self.chat.is_none() && !self.temporary_chosen;
+        if shown && self.new_chat_shown == self.new_chat_selected(cx) {
+            self.file_new_chat(cx);
+            cx.notify();
+        } else {
+            self.sync_selection(cx);
+        }
+    }
+
+    /// The new chat that is selected, if one is: temporary or not, and the folder
+    /// whose own it is.
+    fn new_chat_selected(&self, cx: &App) -> Option<(bool, Option<String>)> {
+        let navigation = self.stores.navigation.read(cx);
+        let Selection::New { temporary } = navigation.selection() else {
+            return None;
+        };
+        let folder = navigation.new_chat_folder().map(str::to_string);
+        Some((*temporary, folder))
+    }
+
+    /// The new chat shown is made in the folder the navigation says.
+    fn file_new_chat(&mut self, cx: &mut Context<Self>) {
+        let (folder, usually) = self.stores.navigation.read(cx).filing_folder();
+        let folder = folder.map(str::to_string);
+        self.composer_store
+            .update(cx, |c, cx| c.file_new_chat_in(folder, usually, cx));
+    }
+
     /// Follows the navigation store's selection.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         // A request for the message box is for the arrival it was made for:
@@ -1353,6 +1387,7 @@ impl ChatPane {
     }
 
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        self.new_chat_shown = self.new_chat_selected(cx);
         let selection = self.stores.navigation.read(cx).selection().clone();
         // A Hermes session's chat opens in this pane as any chat does.
         let selection = match selection.chat_id() {
@@ -1407,19 +1442,17 @@ impl ChatPane {
                 // all the same.
                 let navigation = self.stores.navigation.read(cx);
                 let folder = navigation.new_chat_folder().map(str::to_string);
-                let (filed_in, usually) = navigation.filing_folder();
-                let filed_in = filed_in.map(str::to_string);
                 let asked = self.asks_temporary(temporary, chosen, cx);
                 self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
                 let text = self.composer.read(cx).text(cx);
                 // The chat already shown stays as it is: the rule changes it
                 // in place, below.
-                let temporary = self.composer_store.update(cx, |c, cx| {
-                    c.switch_new_chat(folder, asked, temporary, &text, cx);
-                    c.file_new_chat_in(filed_in, usually, cx);
-                    c.is_temporary()
+                self.composer_store.update(cx, |c, cx| {
+                    c.switch_new_chat(folder, asked, temporary, &text, cx)
                 });
+                self.file_new_chat(cx);
+                let temporary = self.composer_store.read(cx).is_temporary();
                 self.leave_chat(cx);
                 self.chat = None;
                 if self.first_shown(cx).is_none() {
@@ -7457,6 +7490,7 @@ mod tests {
         mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
+        mod usual_folder;
 
         /// The header's More › Temporary Chat in a new chat (it replaced the
         /// toolbar's clock): it flips this chat's temporary state whatever

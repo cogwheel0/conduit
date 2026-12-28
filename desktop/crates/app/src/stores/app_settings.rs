@@ -194,6 +194,14 @@ impl AppSettingsStore {
         );
     }
 
+    /// Another account: the folder is the last one's, and so is what was asked
+    /// before. This one's settings are read anew.
+    pub fn forget_account(&mut self, cx: &mut Context<Self>) {
+        self.settings.new_chat_folder = None;
+        self.refresh(cx);
+        cx.notify();
+    }
+
     /// Sends `patch`; the store shows the daemon's answer.
     pub fn set(&mut self, patch: AppSettingsPatch, cx: &mut Context<Self>) {
         drop(self.save(patch, cx));

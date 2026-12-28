@@ -97,12 +97,15 @@ pub(super) async fn sidebar_folders(
     .unwrap_or_default();
     println!("SMOKE folder menus {menus:?}");
     pass &= ok(
-        "a folder's menu offers New Chat, New Subfolder, Folder Settings…, Share Folder…, \
+        "a folder's menu offers New Chat, New Subfolder, Use for New Chats, Folder Settings…, \
+         Share Folder…, \
          Rename…, Expand, Delete Folder…",
         menus.0
             == [
                 "New Chat in Folder",
                 "New Subfolder",
+                "—",
+                "Use for New Chats",
                 "—",
                 "Folder Settings…",
                 "Share Folder…",

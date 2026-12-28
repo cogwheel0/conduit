@@ -1422,6 +1422,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     await _requireBackendFor(model, request.chatId);
     if (request.chatId == null) {
       await _accountStoreFor(request, model, account, appAsked);
+      if (_folderOf(request) case final folderId?) {
+        request = request.copyWith(
+          folderId: await folderForNewChat(_container, folderId),
+        );
+      }
     }
     account.require('the backend was ready');
     // Another blank draft has no chat id either: it is not the one asked for.
@@ -3085,6 +3090,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen, chatId);
+    if (chatId == null && (folderId?.isNotEmpty ?? false)) {
+      folderId = await folderForNewChat(_container, folderId);
+    }
     final EarlierMessagesYes? agreed;
     final session = await _sessionFor(chatId, account: account);
     try {

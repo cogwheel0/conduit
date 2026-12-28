@@ -197,6 +197,7 @@ impl QuickAskView {
             // chosen.
             cx.observe(&stores.call, |this, _, cx| this.sync_call(cx)),
             cx.observe(&composer_store, |this, _, cx| this.sync_call(cx)),
+            cx.observe(&stores.navigation, |this, _, cx| this.file_new_chat(cx)),
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
@@ -314,6 +315,7 @@ impl QuickAskView {
         };
         (this.subscribe_hook())(None, cx);
         this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        this.file_new_chat(cx);
         this.sync_offline(cx);
         this
     }
@@ -426,7 +428,20 @@ impl QuickAskView {
         self.leave_chat(cx);
         self.clear(window, cx);
         self.composer_store.update(cx, |c, cx| c.start_new_chat(cx));
+        self.file_new_chat(cx);
         self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+    }
+
+    /// Its new chat goes, as New Chat does, where the account wants its new
+    /// chats, on that folder's model.
+    fn file_new_chat(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_some() || self.first.is_some() {
+            return;
+        }
+        let folder = self.stores.navigation.read(cx).usual_folder();
+        let folder = folder.map(str::to_string);
+        self.composer_store
+            .update(cx, |c, cx| c.file_new_chat_in(folder, true, cx));
     }
 
     /// Another account: drops everything of the last one's, the composer's
@@ -440,6 +455,7 @@ impl QuickAskView {
             c.accounts = accounts;
         });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
+        self.file_new_chat(cx);
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -803,14 +819,7 @@ impl QuickAskView {
             self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
-        let mut turn = options.into_turn(text.clone(), None, false);
-        // As New Chat, where the account wants its new chats.
-        turn.folder_id = self
-            .stores
-            .navigation
-            .read(cx)
-            .usual_folder()
-            .map(str::to_string);
+        let turn = options.into_turn(text.clone(), None, false);
         let call = self
             .stores
             .connection
@@ -857,6 +866,8 @@ impl QuickAskView {
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));
+                        // The account may want its new chats elsewhere by now.
+                        this.file_new_chat(cx);
                     }
                 }
                 cx.notify();
@@ -1446,6 +1457,7 @@ mod tests {
     mod notices;
     mod requests;
     mod sent_once;
+    mod usual_folder;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.

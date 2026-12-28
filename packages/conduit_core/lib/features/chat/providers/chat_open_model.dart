@@ -812,6 +812,18 @@ Future<({String? id, bool known})> folderOfAccount(
   }
 }
 
+/// [folderId] while a new chat can be made in it, else null: once the account
+/// in charge has it no more, or may not add to it. What asks for it can have
+/// known it before that. It stays where the folders can't be read.
+Future<String?> folderForNewChat(dynamic ref, String? folderId) async {
+  final (:id, :known) = await folderOfAccount(ref, folderId);
+  if (!known) return folderId;
+  if (id == null) return null;
+  final folders = await ref.read(foldersProvider.future) as List<Folder>;
+  final readOnly = folders.any((folder) => folder.id == id && !folder.canWrite);
+  return readOnly ? null : id;
+}
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws

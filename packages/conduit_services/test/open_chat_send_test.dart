@@ -144,6 +144,9 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['harbor-model', 'kiln-model'];
+    owui.folders = const [
+      {'id': 'folder-kiln', 'name': 'Kiln'},
+    ];
     for (final id in owui.models) {
       owui.modelCapabilities[id] = const {'vision': false};
     }
@@ -175,6 +178,10 @@ void main() {
     );
     await certified.future;
     watch.close();
+    await runtime.container
+        .read(appDatabaseProvider)!
+        .foldersDao
+        .replaceServerFolders(owui.folders);
     final models = await readSettled(runtime.container, modelsProvider.future);
     runtime.container
         .read(selectedModelProvider.notifier)
