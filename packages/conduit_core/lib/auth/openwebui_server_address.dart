@@ -1026,26 +1026,32 @@ String pickedFileLabel({
 
 /// [draft] with the proxy cookie the server's accounts keep on the address
 /// being edited, [endpointId]: the cookie of the first of [accountIds] that
-/// has one there. Unchanged when adding an address, or once [draft] reaches
-/// somewhere else ([keptAddressSessionHeaders]).
-ServerConfig withKeptAddressCookie(
+/// has one there, `cookieOf`. Unchanged when adding an address, or once
+/// [draft] reaches somewhere else ([keptAddressSessionHeaders]).
+({ServerConfig config, String? cookieOf}) withKeptAddressCookie(
   ServerConfig draft, {
   required OpenWebUiRegistry registry,
   required String serverId,
   required String? endpointId,
   required Iterable<String> accountIds,
 }) {
-  if (endpointId == null) return draft;
-  final kept = keptAddressSessionHeaders(
-    registry: registry,
-    serverId: serverId,
-    endpointId: endpointId,
-    draft: draft,
-    accountIds: accountIds,
-  );
-  return kept.isEmpty
-      ? draft
-      : draft.copyWith(customHeaders: {...draft.customHeaders, ...kept});
+  for (final accountId in accountIds) {
+    final kept = keptAddressSessionHeaders(
+      registry: registry,
+      serverId: serverId,
+      endpointId: endpointId,
+      draft: draft,
+      accountIds: [accountId],
+    );
+    if (kept.isEmpty) continue;
+    return (
+      config: draft.copyWith(
+        customHeaders: {...draft.customHeaders, ...kept},
+      ),
+      cookieOf: accountId,
+    );
+  }
+  return (config: draft, cookieOf: null);
 }
 
 /// The accounts whose kept proxy cookie an address of [serverId] is checked
@@ -1129,7 +1135,7 @@ Future<ServerAddressCheck> checkServerAddressDraft(
     final config = draft.configAt(url);
     final registry = await storage.getOpenWebUiRegistryStrict();
     final activeId = await storage.getEffectiveActiveServerId();
-    final checkConfig = withKeptAddressCookie(
+    final (config: checkConfig, :cookieOf) = withKeptAddressCookie(
       config,
       registry: registry,
       serverId: serverId,
@@ -1146,6 +1152,7 @@ Future<ServerAddressCheck> checkServerAddressDraft(
     final check = api = buildAddressCheckApi(
       container,
       checkConfig,
+      cookieOf: cookieOf,
       route: routeAt(url),
     );
     switch (await check.checkHealthWithProxyDetection(
@@ -1268,7 +1275,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     serverId: serverId,
     endpointId: endpointId,
     accountIds: accountIds,
-  );
+  ).config;
   var answeredWhose = false;
   var leftUnanswered = false;
   final (:found, :activeAccountId) = await checkSavedServerAddress(
@@ -1286,6 +1293,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         container,
         keptCookie([accountId]),
         authToken: token,
+        cookieOf: accountId,
         route: addressCheckRoute(
           container,
           verified.url,

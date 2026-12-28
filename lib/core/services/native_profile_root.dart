@@ -14,19 +14,20 @@ typedef NativeProfileSheetPages =
 
 /// The native Settings root on screen and the account it was built for.
 final class NativeProfileRoot {
-  const NativeProfileRoot({
+  NativeProfileRoot({
     required this.account,
     required this.pages,
-    required this.retryProfile,
+    required this.showProfile,
     required this.api,
     required this.userId,
   });
 
-  final NativeProfileRootAccount? account;
+  NativeProfileRootAccount? account;
   final NativeProfileSheetPages? pages;
 
-  /// Reads the account's profile again, for its page and the editors.
-  final Future<void> Function()? retryProfile;
+  /// Puts the profile the app holds, with the edits on their way, on its page
+  /// and in the editors; with `read`, once it was read from the server again.
+  final Future<void> Function({bool read})? showProfile;
   final Object? api;
   final String? userId;
 }

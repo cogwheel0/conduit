@@ -415,7 +415,10 @@ fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestA
     vcx.run_until_parked();
     // What a send does with the draft it sent.
     pane.update(vcx, |p, cx| {
-        p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
+        p.composer_store.update(cx, |c, cx| {
+            let along = c.clear_draft(cx);
+            c.draft_settled(&along, true, cx);
+        })
     });
     for _ in 0..3 {
         wait_past_saves(vcx);

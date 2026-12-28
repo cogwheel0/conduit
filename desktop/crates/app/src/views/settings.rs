@@ -2604,9 +2604,12 @@ impl SettingsView {
         let shell = cx
             .try_global::<Desktop>()
             .map(|d| d.shell.read(cx))
-            .map(|s| (s.hotkey, s.notifications, s.login, s.login_error.clone()))
+            .map(|s| {
+                let switched = (s.login_shown_on(), s.login_waits());
+                (s.hotkey, s.login, s.login_error.clone(), switched)
+            })
             .unwrap_or_default();
-        let (hotkey, _, login, login_error) = shell;
+        let (hotkey, login, login_error, (login_on, login_waits)) = shell;
         let settings = self.settings.clone();
         let toggle = |id: &'static str,
                       label: String,
@@ -2626,13 +2629,12 @@ impl SettingsView {
             |d, on| d.close_to_menu_bar = on,
         )
         .description(l10n.desktop_close_to_menu_bar_description());
-        let login_on = login.is_on();
         // macOS can't register this copy (it isn't in Applications), or the
         // last change failed: the switch can't work, so it says why
         // instead of flipping back.
         let login_unavailable = login == LoginState::NotFound || login_error.is_some();
         let login_switch = Switch::new("launch-at-login", l10n.desktop_launch_at_login(), login_on)
-            .disabled(login_unavailable)
+            .disabled(login_unavailable || login_waits)
             .on_click(Rc::new(move |_, _, cx| {
                 crate::desktop::set_launch_at_login(!login_on, cx)
             }));

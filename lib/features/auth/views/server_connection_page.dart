@@ -609,13 +609,16 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       // An edit that still reaches the address as stored passes its proxy
       // with the cookie the server's accounts keep there. A fresh proxy
       // sign-in below starts from tempConfig, without it.
-      final checkConfig = await _withKeptAddressCookie(tempConfig);
+      final (config: checkConfig, :cookieOf) = await _withKeptAddressCookie(
+        tempConfig,
+      );
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
       final workerManager = ref.read(workerManagerProvider);
       final api = buildAddressCheckApi(
         container,
         checkConfig,
+        cookieOf: cookieOf ?? _filledFrom?.id,
         route: _checkRoute(tempConfig.url, _tailscaleRouting),
       );
       connectionApi = api;

@@ -25,6 +25,9 @@ import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dar
     show canUsePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
     show heldAnswersProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show windowsKeepDraftsProvider;
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
@@ -1352,12 +1355,49 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<SendTurnAccepted> send(SendTurn request) =>
       _onItsWay(() => _send(request));
 
+  /// Keeps the message of a send until it is safe (`DraftsService.keepSent`).
+  Future<SentMessage?> Function(SendTurn request)? keepsSent;
+
   Future<SendTurnAccepted> _send(SendTurn request) async {
-    // The account the words are for: every wait below (the model, the
+    // The account the words are for: every wait from here on (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
     // So is what the app's composer showed, such as its temporary switch.
-    var appAsked = request.openChat ? captureChatSendOwner(_container) : null;
+    final appAsked = request.openChat ? captureChatSendOwner(_container) : null;
+    // Begun now, and waited for before the turn goes out: what the app shows is
+    // read before any wait.
+    final keeping = keepsSent?.call(request);
+    try {
+      return await _sendKept(request, account, appAsked, keeping);
+    } on Object {
+      // Told as not sent: who sent it has the words again, or takes them from the
+      // draft they were written in.
+      final sent = await keeping;
+      request.fromDraft ? await sent?.putBack() : sent?.refused();
+      rethrow;
+    }
+  }
+
+  /// [send], a run's own of [sent], in [session]'s chat: ended without being safe,
+  /// it stands there as failed.
+  Future<void> _keptIn(
+    _ChatSession session,
+    SentMessage? sent,
+    Future<void> send,
+  ) async {
+    try {
+      await send;
+    } finally {
+      if (sent != null) standsFailed(sent, session.scope.container);
+    }
+  }
+
+  Future<SendTurnAccepted> _sendKept(
+    SendTurn request,
+    AccountScope account,
+    ChatSendOwner? appAsked,
+    Future<SentMessage?>? keeping,
+  ) async {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1429,6 +1469,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (named != null) request = request.copyWith(folderId: folderId);
       if (appAsked != null) appAsked = askedInFolder(appAsked, folderId);
     }
+    final sent = await keeping;
     account.require('the backend was ready');
     // Another blank draft has no chat id either: it is not the one asked for.
     if (appAsked != null) _requireAppDraft(appAsked);
@@ -1609,7 +1650,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         for (final context in request.context) contextFromDto(context),
       ];
       if (request.compareModels.isNotEmpty) {
-        return await _compare(
+        final compared = await _compare(
           session,
           request,
           text,
@@ -1619,6 +1660,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
           namedContext: namedContext,
           onRefused: undoNewChat,
         );
+        // Stored, or its columns would not have begun.
+        sent?.safe().ignore();
+        return compared;
       }
       // Held files go as the phone's own: read on this computer, sent to
       // the gateway with the message.
@@ -1657,7 +1701,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (onPlaceholder) {
           final taken = tray;
           if (taken == null) {
-            return durableSend(
+            return _keptIn(
+              session,
+              sent,
+              durableSend(
               scope,
               text,
               fileIds.isEmpty ? null : fileIds,
@@ -1677,20 +1724,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
               pendingFolderIdOverride: _folderOf(request),
               askedBy: appAsked,
               agreed: agreed,
+              sent: sent,
+            ),
             );
           }
           trayHandedOver = true;
-          return _sendShownTray(
-            scope,
-            text,
-            taken,
-            namedContext: namedContext!,
-            toolIds: tools,
-            onPlaceholder: onPlaceholder,
-            onRefused: undoNewChat,
-            folderId: _folderOf(request),
-            askedBy: appAsked,
-            agreed: agreed,
+          return _keptIn(
+            session,
+            sent,
+            _sendShownTray(
+              scope,
+              text,
+              taken,
+              namedContext: namedContext!,
+              toolIds: tools,
+              onPlaceholder: onPlaceholder,
+              onRefused: undoNewChat,
+              folderId: _folderOf(request),
+              askedBy: appAsked,
+              agreed: agreed,
+              sent: sent,
+            ),
           );
         },
       );
@@ -5339,6 +5393,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             agreed: agreed,
           ),
         ),
+        windowsKeepDraftsProvider.overrideWithValue(!_followsAppChat),
         // A batch of queued messages goes out through [_run], so it is
         // followed and published like a turn a window started.
         chatDraftQueueSendProvider.overrideWithValue(
@@ -5644,6 +5699,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// now, and only the scope's container waits for that read to finish.
   void _close(_ChatSession session, {bool afterRead = false}) {
     session.linger?.cancel();
+    if (!session.root) {
+      _container
+          .read(sentMessagesProvider)
+          .chatClosed(session.scope.container);
+    }
     if (identical(_appChat, session)) _appChat = null;
     _releasePrompts(session);
     _releaseAppApprovals(session);

@@ -333,6 +333,7 @@ import 'package:conduit_core/features/tether/tether_relay_failure.dart'
         withTetherRecordOfVersion;
 import 'package:conduit_core/utils/system_prompt.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/features/web_search/web_search.dart';
 
 import '../services/chat_transport_dispatch.dart';
@@ -351,7 +352,13 @@ import 'package:conduit_core/features/chat/services/chat_comparison_service.dart
 import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show
+        newChatDraftOfAnyModel,
+        resolveComposerDraftContext,
+        windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -419,6 +426,7 @@ part 'chat_openwebui_requests.dart';
 part 'chat_openwebui_settings.dart';
 part 'chat_regeneration.dart';
 part 'chat_send_handle.dart';
+part 'chat_send_kept.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_session_scope.dart';

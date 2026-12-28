@@ -13,5 +13,6 @@
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": true
+  "followUp": true,
+  "fromDraft": false
 }

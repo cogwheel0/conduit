@@ -5789,6 +5789,7 @@ impl SidebarView {
                     let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
+                        Some("forkForbidden") => l.chat_fork_forbidden(),
                         _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
                     };
                     s.toast(NoticeLevel::Error, text, cx);

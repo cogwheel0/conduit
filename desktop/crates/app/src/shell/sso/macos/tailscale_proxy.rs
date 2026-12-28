@@ -14,6 +14,8 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::NSArray;
 use wry::WebViewExtMacOS as _;
 
+use super::NoPage;
+
 #[link(name = "Network", kind = "framework")]
 unsafe extern "C" {
     fn nw_endpoint_create_host(hostname: *const c_char, port: *const c_char) -> *mut c_void;
@@ -53,13 +55,14 @@ pub fn fetch(
 /// `open` (which builds the window and starts [`follow`]ing changes) runs
 /// in the same turn as that last check, so no change falls between the
 /// answer and the window's subscription. `failed` takes a lookup that
-/// failed. Without the app's state, `open` runs with no rule.
+/// failed, or a rule that shows no page while the saved servers can't be
+/// read: no window opens then. Without the app's state, `open` runs with no rule.
 pub fn with_current_rule<T: 'static>(
     target_url: String,
     routing: Option<String>,
     cx: &mut App,
     open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
-    failed: impl FnOnce(String) -> T + 'static,
+    failed: impl FnOnce(NoPage) -> T + 'static,
 ) -> Task<T> {
     let Some(store) = cx
         .try_global::<crate::AppState>()
@@ -79,15 +82,19 @@ pub fn with_current_rule<T: 'static>(
             });
             let rule = match asking.await {
                 Ok(rule) => rule,
-                Err(e) => return failed(e),
+                Err(e) => return failed(NoPage::Rule(e)),
             };
+            let unread = servers_unread(rule.as_ref(), &target_url);
             let opened = cx.update(|cx| {
-                (store.read(cx).changes() == seen)
-                    .then(|| open.take().map(|open| open(rule, cx)))
-                    .flatten()
+                (store.read(cx).changes() == seen).then(|| {
+                    let open = open.take().filter(|_| !unread)?;
+                    Some(open(rule, cx))
+                })
             });
-            if let Some(opened) = opened {
-                return opened.await;
+            match opened {
+                Some(Some(opened)) => return opened.await,
+                Some(None) => return failed(NoPage::ServersUnread),
+                None => {}
             }
         }
     })
@@ -120,13 +127,14 @@ impl Commits {
 /// A rule that cannot be read again, or attached, may leave the window
 /// going past what is saved now: `refuse` then takes why, once, and the
 /// window ends ([`cut_short`]), as one whose first rule cannot be read
-/// never opens.
+/// never opens. So does one that shows no page yet and gets none because the
+/// saved servers can't be read.
 pub(super) fn follow(
     target_url: String,
     routing: Option<String>,
     shown: super::Shown,
     commits: Commits,
-    refuse: oneshot::Sender<String>,
+    refuse: oneshot::Sender<NoPage>,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
 ) {
     let shown = std::cell::RefCell::new(shown);
@@ -135,12 +143,16 @@ pub(super) fn follow(
                      next: Option<TailscaleWebViewProxyDto>| {
         let before = shown.borrow().seen(commits.0.get());
         if !before.takes(next.as_ref()) {
-            return true;
+            return Ok(());
         }
         // No rule (nothing the page needs goes through the node) lifts the
         // one it had.
         if !attach(webview.raw(), next.as_ref()) {
-            return false;
+            let why = "the Tailscale rule could not be attached";
+            return Err(NoPage::Rule(why.into()));
+        }
+        if before.page != super::Page::Shown && servers_unread(next.as_ref(), &target) {
+            return Err(NoPage::ServersUnread);
         }
         let at_start = before.at_start(|| current_url(webview.raw()), &target);
         let reloaded = before.loads_again(next.as_ref(), at_start, &target);
@@ -149,31 +161,35 @@ pub(super) fn follow(
             let _ = webview.raw().load_url(&target);
         }
         *shown.borrow_mut() = before.after(next, reloaded, &target);
-        true
+        Ok(())
     };
     let following = follow_page(target_url, routing, or_refuse(refuse, take), cx);
     cx.on_release(move |_, _| drop(following)).detach();
 }
 
-/// A window's rule for [`follow_page`]: `take` says whether the window could
-/// have it. `refuse` takes, once, why a rule could not be read, or had.
+/// Whether `rule` keeps the page at `target` off because the saved servers
+/// can't be read.
+fn servers_unread(rule: Option<&TailscaleWebViewProxyDto>, target: &str) -> bool {
+    rule.is_some_and(|rule| rule.servers_unread && refuses(rule, target))
+}
+
+/// A window's rule for [`follow_page`]: `take` says why the window can't go on
+/// with it. `refuse` takes, once, that or why a rule could not be read.
 fn or_refuse<T>(
-    refuse: oneshot::Sender<String>,
-    take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> bool,
+    refuse: oneshot::Sender<NoPage>,
+    take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> Result<(), NoPage>,
 ) -> impl Fn(&mut T, Result<Option<TailscaleWebViewProxyDto>, String>, &mut gpui_kit::Context<T>) {
     let refuse = std::cell::Cell::new(Some(refuse));
     move |window, next, _| {
         let why = match next {
-            Ok(next) => {
-                if take(window, next) {
-                    return;
-                }
-                "the Tailscale rule could not be attached".to_string()
-            }
-            Err(why) => why,
+            Ok(next) => match take(window, next) {
+                Ok(()) => return,
+                Err(why) => why,
+            },
+            Err(why) => NoPage::Rule(why),
         };
         if let Some(refuse) = refuse.take() {
-            log::warn!("sso: the window ends: {why}");
+            log::warn!("sso: the window ends: {why:?}");
             let _ = refuse.send(why);
         }
     }
@@ -181,11 +197,11 @@ fn or_refuse<T>(
 
 /// What ends a window that is neither closed nor done: `timed_out` at its
 /// `timeout`, or `failed` with why once [`follow`] `refused` it.
-pub(super) async fn cut_short<T>(
+pub(super) async fn cut_short<T, W>(
     timeout: impl Future<Output = ()>,
-    refused: impl Future<Output = Result<String, oneshot::Canceled>>,
+    refused: impl Future<Output = Result<W, oneshot::Canceled>>,
     timed_out: T,
-    failed: impl FnOnce(String) -> T,
+    failed: impl FnOnce(W) -> T,
 ) -> T {
     let (timeout, refused) = (timeout.fuse(), refused.fuse());
     futures::pin_mut!(timeout, refused);
@@ -428,7 +444,7 @@ mod tests {
     };
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    use super::{cut_short, fetch, follow_page, or_refuse, with_current_rule};
+    use super::{NoPage, cut_short, fetch, follow_page, or_refuse, with_current_rule};
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// #1860: the lookup every sign-in window makes asks the daemon whatever
@@ -443,6 +459,7 @@ mod tests {
             let daemon = FakeDaemon::new();
             let refusing = TailscaleWebViewProxyDto {
                 page_script: String::new(),
+                servers_unread: false,
                 enabled: true,
                 host: "127.0.0.1".into(),
                 port: 1,
@@ -489,6 +506,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let refusing = TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,
@@ -543,6 +561,46 @@ mod tests {
         assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 2);
     }
 
+    /// While the saved servers can't be read no window opens, and whoever asked
+    /// for it is told why; a page the rule lets through opens all the same.
+    #[gpui_kit::test]
+    fn no_window_opens_while_the_saved_servers_are_unread(cx: &mut TestAppContext) {
+        let unread = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            servers_unread: true,
+            ..TailscaleWebViewProxyDto::default()
+        };
+        let through = TailscaleWebViewProxyDto {
+            port: 1055,
+            username: "u".into(),
+            servers_unread: false,
+            ..unread.clone()
+        };
+        for (rule, opens) in [(unread, false), (through, true)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::TailscaleWebviewProxy>(rule);
+            let temp = crate::temp_dir_for_test();
+            let stores =
+                cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+            cx.update(|cx| crate::install_state_for_test(stores, cx));
+            let task = cx.update(|cx| {
+                let url = "https://ai.internal.lan/".to_string();
+                with_current_rule(url, None, cx, |_, _| gpui_kit::Task::ready(Ok(())), Err)
+            });
+            let came = cx.foreground_executor().block_test(task);
+            assert_eq!(
+                came,
+                if opens {
+                    Ok(())
+                } else {
+                    Err(NoPage::ServersUnread)
+                }
+            );
+        }
+    }
+
     /// #1864: an open window whose rule cannot be read again at a Tailscale
     /// change, or cannot be attached, is refused with why, not left on its
     /// old rule. One whose rule is had, or a failure a newer lookup
@@ -557,6 +615,7 @@ mod tests {
         };
         let rule = TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,
@@ -583,12 +642,14 @@ mod tests {
                 cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
             let tailscale = stores.tailscale.clone();
             cx.update(|cx| crate::install_state_for_test(stores, cx));
-            let (refuse, mut why) = futures::channel::oneshot::channel::<String>();
+            let (refuse, mut why) = futures::channel::oneshot::channel::<NoPage>();
             let window = cx.new(|cx| Window {
                 _following: follow_page(
                     "https://ai.internal.lan/".into(),
                     None,
-                    or_refuse(refuse, move |_: &mut Window, _| attaches),
+                    or_refuse(refuse, move |_: &mut Window, _| {
+                        attaches.then_some(()).ok_or(NoPage::ServersUnread)
+                    }),
                     cx,
                 ),
             });

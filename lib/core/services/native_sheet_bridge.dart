@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../platform/conduit_platform_apis.g.dart';
 
+import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'native_sheet_alert.dart';
@@ -1017,11 +1018,13 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event) {
     _events.add(
       NativeEditProfileCommitted(
-        name: event.name,
-        profileImageUrl: event.profileImageUrl,
-        bio: event.bio,
-        gender: event.gender,
-        dateOfBirth: event.dateOfBirth,
+        AccountProfileChange(
+          name: event.name,
+          profileImageUrl: event.profileImageUrl,
+          bio: event.bio,
+          gender: event.gender,
+          dateOfBirth: event.dateOfBirth,
+        ),
       ),
     );
   }
@@ -1895,35 +1898,9 @@ final class NativeSheetDetailLeft extends NativeSheetEvent {
 
 /// Single atomic save from the native edit-profile overlay.
 final class NativeEditProfileCommitted extends NativeSheetEvent {
-  const NativeEditProfileCommitted({
-    required this.name,
-    required this.profileImageUrl,
-    required this.bio,
-    this.gender,
-    this.dateOfBirth,
-  });
+  const NativeEditProfileCommitted(this.change);
 
-  final String name;
-  final String profileImageUrl;
-  final String bio;
-  final String? gender;
-  final String? dateOfBirth;
-
-  static NativeEditProfileCommitted? tryParse(Object? raw) {
-    if (raw is! Map) return null;
-    final name = raw['name'] as String?;
-    final profileImageUrl = raw['profileImageUrl'] as String?;
-    if (name == null || profileImageUrl == null) return null;
-    final genderRaw = raw['gender'];
-    final dobRaw = raw['dateOfBirth'];
-    return NativeEditProfileCommitted(
-      name: name,
-      profileImageUrl: profileImageUrl,
-      bio: raw['bio'] as String? ?? '',
-      gender: genderRaw is String ? genderRaw : null,
-      dateOfBirth: dobRaw is String ? dobRaw : null,
-    );
-  }
+  final AccountProfileChange change;
 }
 
 final class NativeSheetActionResult {

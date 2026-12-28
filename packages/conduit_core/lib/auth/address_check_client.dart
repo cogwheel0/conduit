@@ -47,13 +47,15 @@ BaseOptions buildSchemeLessPlaintextHealthProbeOptions(String baseUrl) {
 ///
 /// An address being edited is checked with the proxy cookie the server's
 /// accounts keep there. An incomplete logout keeps that cookie off every
-/// other client, and a check can outlast the editor into one.
+/// other client, and a check can outlast the editor into one. [cookieOf] is
+/// the account that keeps it, when that isn't [config]'s own.
 ///
 /// It goes out by [route] ([addressCheckRoute]).
 ApiService buildAddressCheckApi(
   ProviderContainer container,
   ServerConfig config, {
   String? authToken,
+  String? cookieOf,
   required AddressCheckRoute route,
 }) => ApiService(
   routerFor: route.routerFor,
@@ -62,6 +64,7 @@ ApiService buildAddressCheckApi(
   authToken: authToken,
   shouldSuppressCookieCustomHeader: logoutFenceSuppressesCookies(
     container.read,
+    cookieOf ?? config.id,
   ),
 );
 

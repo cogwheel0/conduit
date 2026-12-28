@@ -40,6 +40,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -132,6 +133,12 @@ final class _Models extends Models {
 
   @override
   Future<List<Model>> build() => first;
+
+  /// Set where a test needs the server to have given its list.
+  bool answered = false;
+
+  @override
+  bool get openWebUiHasAnswered => answered || super.openWebUiHasAnswered;
 
   void show(List<Model> models) => state = AsyncData(models);
 }
@@ -1106,6 +1113,7 @@ void main() {
     final eligible = app.container.read(call);
     check((await eligible(true)).model?.id).equals(_accountDefault.id);
     // One in that chat is not taken to another service.
+    app.models.answered = true;
     check((await eligible(false)).reason)
         .equals(VoiceCallEligibilityReason.modelRequired);
     check(selected(app.container)).isNull();
@@ -1121,6 +1129,25 @@ void main() {
                   readinessTimeout: timeout,
                 ),
       );
+
+  test('a new call that finds no model says that the server\'s list could not '
+      'be read, not that one has to be chosen, until the list is there', () async {
+    final app = await signedIn(
+      overrides: [
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+      ],
+    );
+    app.container.read(hermesSecretsLoadingProvider.notifier).set(false);
+    final call = app.container.read(newCall);
+    check(await call(timeout: Duration.zero))
+      ..has((it) => it.canStart, 'canStart').isFalse()
+      ..has((it) => it.refusal, 'refusal').equals(VoiceCallRefusal.modelsUnread);
+    app.list.complete(listed);
+    check((await call()).model?.id).equals(_accountDefault.id);
+  });
 
   test('a new call on the default, the open chat\'s model being gone, waits '
       'for the account\'s permissions', () async {

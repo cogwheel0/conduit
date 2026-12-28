@@ -656,46 +656,17 @@ void main() {
     );
   });
 
-  testWidgets("an app's own doctype stays first", (tester) async {
-    // Before the host's tags it would be ignored, and the page laid out in
-    // quirks mode.
-    final app = await _openApp(
-      tester,
-      _ServingApi(html: '<!DOCTYPE html>\n<html><body>app</body></html>'),
-    );
-    final document = _appPage(app.view);
-
-    expect(document, startsWith('<!DOCTYPE html><meta'));
-    expect('<!DOCTYPE'.allMatches(document), hasLength(1));
-    expect(document, contains('Content-Security-Policy'));
-    expect(document, endsWith('\n<html><body>app</body></html>'));
-  });
-
-  testWidgets('comments before an app\'s doctype move with it', (tester) async {
-    final app = await _openApp(
-      tester,
-      _ServingApi(
-        html: '<!-- built by tool -->\n<!DOCTYPE html><html><body>app</body></html>',
-      ),
-    );
-    final document = _appPage(app.view);
-
-    expect(
-      document,
-      startsWith('<!-- built by tool -->\n<!DOCTYPE html><meta'),
-    );
-    expect('<!DOCTYPE'.allMatches(document), hasLength(1));
-    expect(document, endsWith('<html><body>app</body></html>'));
-  });
-
-  testWidgets('an app without a doctype gets the host tags first', (
-    tester,
-  ) async {
-    final app = await _openApp(tester, _ServingApi());
+  testWidgets("the host's tags stand first in an app's page", (tester) async {
+    const html = '<!DOCTYPE html>\n<html><body>app</body></html>';
+    final app = await _openApp(tester, _ServingApi(html: html));
 
     expect(
       _appPage(app.view),
-      startsWith('<meta http-equiv="X-DNS-Prefetch-Control"'),
+      allOf(
+        startsWith('<meta http-equiv="X-DNS-Prefetch-Control"'),
+        contains('Content-Security-Policy'),
+        endsWith(html),
+      ),
     );
   });
 

@@ -391,10 +391,12 @@ final class CallsService {
         errorKind: _errorKindOf(snapshot.errorKind),
         error: switch (snapshot.refusal) {
           null => snapshot.errorMessage,
-          // It has no [CallRefusal], so its words are sent, in the app's
+          // These have no [CallRefusal], so their words are sent, in the app's
           // language.
           VoiceCallRefusal.notAllowed =>
             _container.read(coreStringsProvider).voiceCallNotAllowed,
+          VoiceCallRefusal.modelsUnread =>
+            _container.read(coreStringsProvider).voiceCallModelsUnread,
           _ => null,
         },
         notice: _noticeOf(snapshot.notice),
@@ -402,7 +404,8 @@ final class CallsService {
         refusal: switch (snapshot.refusal) {
           null ||
           VoiceCallRefusal.notAllowed ||
-          VoiceCallRefusal.chatCovered => null,
+          VoiceCallRefusal.chatCovered ||
+          VoiceCallRefusal.modelsUnread => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,
           VoiceCallRefusal.hermesUnavailable => CallRefusal.hermesUnavailable,

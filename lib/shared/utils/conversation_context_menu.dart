@@ -454,6 +454,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         switch (error.reason) {
           ChatBranchFailure.responseRunning => l10n.chatBranchWaitForResponse,
           ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
+          ChatBranchFailure.forkForbidden => l10n.chatForkForbidden,
           _ => failed,
         },
         error,

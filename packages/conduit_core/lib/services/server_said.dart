@@ -11,6 +11,8 @@ import 'package:conduit_core/features/librechat/services/librechat_answer_errors
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show dataBeforeRedirect, sameOriginRedirectStart;
 import 'package:conduit_core/services/api_service.dart'
     show KnowledgeUploadRefused;
 import 'package:conduit_core/utils/sensitive_value_utils.dart'
@@ -54,10 +56,12 @@ ServerSaid? serverSaidIn(
 /// may quote as it refuses it: an address, also by its parts, a value named as a
 /// key or a password, and all of a tool's own settings.
 Set<String> typedSecrets(RequestOptions request) {
-  final settings = request.path.contains('/valves/');
+  // A redirect can have taken what was typed out of it.
+  final start = sameOriginRedirectStart(request);
+  final settings = start.path.contains('/valves/');
   final found = <String>{};
-  void add(String text, {int atLeast = kLeastSecretCharacters}) {
-    if (text.length >= atLeast) found.add(text);
+  void add(String text) {
+    if (text.length >= kLeastSecretCharacters) found.add(text);
   }
 
   void look(Object? value, {bool secret = false}) {
@@ -78,15 +82,15 @@ Set<String> typedSecrets(RequestOptions request) {
         add(text);
         add('$address');
         add(address.path);
-        add('${address.path}?${address.query}');
-        // Shorter ones are words, as "webhooks" is.
+        if (address.hasQuery) add('${address.path}?${address.query}');
         for (final part
             in '${address.userInfo}/${address.path}/${address.query}'.split(
               RegExp('[/&=]'),
             )) {
-          add(part, atLeast: 10);
+          if (_plainWords.contains(part.toLowerCase())) continue;
+          add(part);
           try {
-            add(Uri.decodeQueryComponent(part), atLeast: 10);
+            add(Uri.decodeQueryComponent(part));
           } catch (_) {
             // As it was typed, then.
           }
@@ -95,8 +99,18 @@ Set<String> typedSecrets(RequestOptions request) {
   }
 
   look(request.data, secret: settings);
+  look(dataBeforeRedirect(request), secret: settings);
   return found;
 }
+
+/// What stands in many a webhook's address, and in a server's sentence about
+/// it.
+const _plainWords = {
+  'webhook', 'webhooks', 'service', 'services', 'incoming', 'channel', //
+  'channels', 'message', 'messages', 'integration', 'integrations',
+  'notification', 'notifications', 'notify', 'events', 'workflow', 'workflows',
+  'automation', 'automations', 'trigger', 'triggers', 'public',
+};
 
 final RegExp _address = RegExp(
   r'^[a-z][a-z0-9+.-]*://\S+$',
@@ -135,8 +149,6 @@ ServerSaid? serverSaid(Object error) => switch (error) {
 /// [aMessage], not for a changed memory, say.
 AnswerErrorCode? refusalCode(Object error, {required bool aMessage}) {
   if (error is! LibreChatApiException) return null;
-  // It has a status, too, which says less.
-  if (error.needsHttps) return AnswerErrorCode.httpsOnly;
   final code =
       libreChatFailureCode(error) ??
       switch (error.statusCode) {
@@ -155,6 +167,7 @@ const _trueOfAnyRequest = {
   AnswerErrorCode.tooManyRequests,
   AnswerErrorCode.serverProblem,
   AnswerErrorCode.accountBlocked,
+  AnswerErrorCode.libreChatHttpsOnly,
 };
 
 String? _reasonIn(Response<dynamic> response, DioException error) =>

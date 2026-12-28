@@ -296,6 +296,24 @@ void main() {
     check((await server.open()).anySite).isFalse();
   });
 
+  test('the base and the policies stand first in a page, before a doctype', () async {
+    final server = await _Server.start()
+      ..policies = ["script-src 'none'"];
+    for (final beginning in [
+      '<!doctype html>',
+      '',
+      '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN">',
+      '<p>0</p><!doctype html>',
+      '<!doctype html><script>0</script>',
+    ]) {
+      server.page = '$beginning<p>Tides</p>';
+      final frame = _frame((await server.open()).document);
+      check(because: beginning, frame)
+        ..startsWith('<base href="${server.origin}')
+        ..endsWith('content="script-src &#39;none&#39;">${server.page}');
+    }
+  });
+
   test('only the document of the page gets what it saved, and one that is '
       'ended gets nothing more', () async {
     final server = await _Server.start();

@@ -43,6 +43,8 @@ pub struct TurnOptions {
     pub folder_id: Option<String>,
     /// A new chat's own settings (Chat Settings on a new chat).
     pub chat_params: Option<serde_json::Value>,
+    /// It is what the draft stored for its message box holds.
+    pub from_draft: bool,
 }
 
 /// A chat's queue with nothing in it.
@@ -93,6 +95,7 @@ impl TurnOptions {
             open_chat: false,
             shown_tray: None,
             follow_up: false,
+            from_draft: self.from_draft,
             earlier_messages: None,
         }
     }

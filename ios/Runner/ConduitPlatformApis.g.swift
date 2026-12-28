@@ -3592,18 +3592,18 @@ struct PlatformNativeSheetModelControlChangedEvent: Hashable, CustomStringConver
 
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformNativeEditProfileCommittedEvent: Hashable, CustomStringConvertible {
-  var name: String
-  var profileImageUrl: String
-  var bio: String
+  var name: String? = nil
+  var profileImageUrl: String? = nil
+  var bio: String? = nil
   var gender: String? = nil
   var dateOfBirth: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PlatformNativeEditProfileCommittedEvent? {
-    let name = pigeonVar_list[0] as! String
-    let profileImageUrl = pigeonVar_list[1] as! String
-    let bio = pigeonVar_list[2] as! String
+    let name: String? = nilOrValue(pigeonVar_list[0])
+    let profileImageUrl: String? = nilOrValue(pigeonVar_list[1])
+    let bio: String? = nilOrValue(pigeonVar_list[2])
     let gender: String? = nilOrValue(pigeonVar_list[3])
     let dateOfBirth: String? = nilOrValue(pigeonVar_list[4])
 

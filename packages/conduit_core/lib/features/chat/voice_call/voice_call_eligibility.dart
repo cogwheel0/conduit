@@ -309,6 +309,13 @@ Model? _callModel(Ref ref, bool newChat) {
 
 VoiceCallEligibility _callEligibility(Ref ref, bool newChat) {
   final model = _callModel(ref, newChat);
+  // Nobody can choose from a list that was not read.
+  if (model == null && openWebUiModelsUnread(ref.read)) {
+    return const VoiceCallEligibility.blocked(
+      reason: VoiceCallEligibilityReason.backendUnavailable,
+      refusal: VoiceCallRefusal.modelsUnread,
+    );
+  }
   return identical(model, ref.read(selectedModelProvider))
       ? ref.read(voiceCallEligibilityProvider)
       : voiceCallEligibilityFor(ref.read, model);

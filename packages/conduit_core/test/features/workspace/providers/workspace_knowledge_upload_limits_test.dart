@@ -477,52 +477,36 @@ void main() {
       check(server.deletions).contains('DELETE /api/v1/files/upload-2');
     });
 
-    test('a single upload the server could not process says why', () async {
-      final server = _KnowledgeServer(
-        processing: {
-          'upload-1': ['pending', 'failed'],
-        },
-      );
-      final container = await _container(server);
-      addTearDown(container.dispose);
+    for (final (saysWhy, reason, said) in [
+      (true, 'Unsupported file: upload-1', 'Unsupported file: upload-1'),
+      (false, 'The file could not be processed.', null),
+    ]) {
+      test('a single upload the server could not process says why, only if the '
+          'server did: $saysWhy', () async {
+        final server = _KnowledgeServer(
+          processing: {
+            'upload-1': ['failed'],
+          },
+          saysWhy: saysWhy,
+        );
+        final container = await _container(server);
+        addTearDown(container.dispose);
 
-      await check(
-        container
-            .read(workspaceKnowledgeFilesProvider('kb-1').notifier)
-            .uploadBytes('a.txt', const [1, 2, 3]),
-      ).throws<KnowledgeUploadRefused>(
-        (refused) => refused
-            .has((e) => e.reason, 'reason')
-            .equals('Unsupported file: upload-1'),
-      );
-      check(server.deletions.toList()).deepEquals([
-        'DELETE /api/v1/files/upload-1',
-      ]);
-      check(server.requests.where((r) => r.contains('/add'))).isEmpty();
-    });
-
-    test('a single upload that failed without a reason says nothing in the '
-        'server\'s name', () async {
-      final server = _KnowledgeServer(
-        processing: {
-          'upload-1': ['failed'],
-        },
-        saysWhy: false,
-      );
-      final container = await _container(server);
-      addTearDown(container.dispose);
-
-      await check(
-        container
-            .read(workspaceKnowledgeFilesProvider('kb-1').notifier)
-            .uploadBytes('a.txt', const [1, 2, 3]),
-      ).throws<KnowledgeUploadRefused>(
-        (refused) => refused.has((e) => e.said, 'said').isNull(),
-      );
-      check(server.deletions.toList()).deepEquals([
-        'DELETE /api/v1/files/upload-1',
-      ]);
-    });
+        await check(
+          container
+              .read(workspaceKnowledgeFilesProvider('kb-1').notifier)
+              .uploadBytes('a.txt', const [1, 2, 3]),
+        ).throws<KnowledgeUploadRefused>(
+          (refused) => refused
+            ..has((e) => e.reason, 'reason').equals(reason)
+            ..has((e) => e.said?.words, 'said').equals(said),
+        );
+        check(server.deletions.toList()).deepEquals([
+          'DELETE /api/v1/files/upload-1',
+        ]);
+        check(server.requests.where((r) => r.contains('/add'))).isEmpty();
+      });
+    }
 
     test('a file of unknown size is checked by count only', () async {
       final server = _KnowledgeServer();

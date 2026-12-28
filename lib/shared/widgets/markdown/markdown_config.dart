@@ -19,6 +19,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import '../chat_action_button.dart' show NativeSymbolGlyph;
 import '../held_web_view.dart' show heldNetworkScript;
 import '../web_content_embed.dart';
+import '../web_embed_rule_wait.dart';
+import '../web_embed_scope.dart';
 import '../webview_content_height.dart';
 import '../horizontal_gesture_ownership.dart';
 import '../themed_sheets.dart';
@@ -34,7 +36,7 @@ import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/web_embed/chart_markup.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show webEmbedShownHeight;
+    show webEmbedShownHeight, withWebEmbedServerRule;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
@@ -548,7 +550,7 @@ class ConduitMarkdown {
           ),
         );
         // The preview came from the same chat as the code block.
-        return WebEmbedServerMediaScope.carry(context, page);
+        return WebEmbedServerScope.carry(context, page);
       },
     );
   }
@@ -947,11 +949,23 @@ class ConduitMarkdown {
           placeholderHeight: _chartPreviewMinHeight,
           loadActionLabel: l10n?.loadChartPreview ?? 'Load chart preview',
           icon: Icons.bar_chart_outlined,
-          builder: (_) => ChartJsDiagram(
-            htmlContent: htmlContent,
-            brightness: materialTheme.brightness,
-            colorScheme: materialTheme.colorScheme,
-            tokens: tokens,
+          builder: (_) => Consumer(
+            builder: (context, ref, _) =>
+                switch (WebEmbedServerScope.ruleOf(context, ref)) {
+                  final rule? => ChartJsDiagram(
+                    htmlContent: htmlContent,
+                    serverRule: rule,
+                    brightness: materialTheme.brightness,
+                    colorScheme: materialTheme.colorScheme,
+                    tokens: tokens,
+                  ),
+                  null => WaitsForServerRule(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Spacing.sm),
+                      child: Text(l10n?.weCouldntReachServer ?? ''),
+                    ),
+                  ),
+                },
           ),
         ),
       ),
@@ -2459,12 +2473,16 @@ class ChartJsDiagram extends StatefulWidget {
   const ChartJsDiagram({
     super.key,
     required this.htmlContent,
+    this.serverRule = '',
     required this.brightness,
     required this.colorScheme,
     required this.tokens,
   });
 
   final String htmlContent;
+
+  /// The policy of the server's admin it is under, empty for none.
+  final String serverRule;
   final Brightness brightness;
   final ColorScheme colorScheme;
   final AppColorTokens tokens;
@@ -2482,12 +2500,14 @@ class ChartJsDiagram extends StatefulWidget {
   static String buildPreviewHtmlForTesting({
     required String htmlContent,
     String script = '/* chartjs */',
+    String serverRule = '',
     String failure = "Couldn't draw this chart: {error}",
   }) {
     return const _ChartJsDocumentComposer().build(
       htmlContent: htmlContent,
       script: script,
       failure: failure,
+      serverRule: serverRule,
     );
   }
 
@@ -2521,7 +2541,9 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
     if (_controller == null || _script == null) {
       return;
     }
-    final contentChanged = oldWidget.htmlContent != widget.htmlContent;
+    final contentChanged =
+        oldWidget.htmlContent != widget.htmlContent ||
+        oldWidget.serverRule != widget.serverRule;
     final themeChanged =
         oldWidget.brightness != widget.brightness ||
         oldWidget.colorScheme != widget.colorScheme ||
@@ -2772,6 +2794,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
       htmlContent: htmlContent,
       script: script,
       failure: failure,
+      serverRule: widget.serverRule,
     );
   }
 }
@@ -2780,11 +2803,15 @@ class _ChartJsDocumentComposer {
   const _ChartJsDocumentComposer();
 
   /// [failure] is shown for a chart whose code fails, with what the code
-  /// reported in place of `{error}`.
+  /// reported in place of `{error}`. The page is under [serverRule].
+  ///
+  /// It is loaded by itself, in no frame, so it needs its doctype first: the
+  /// app's own, then the rule, then all that comes from the answer.
   String build({
     required String htmlContent,
     required String script,
     required String failure,
+    required String serverRule,
   }) {
     final chart = chartMarkup(htmlContent);
     final fallbackCanvasMarkup = !chart.needsCanvas
@@ -2827,12 +2854,13 @@ class _ChartJsDocumentComposer {
 <script>$script</script>
 ''';
 
-    return _composeChartDocument(
+    final document = _composeChartDocument(
       markup: chart.markup,
       headInjection: headInjection,
       fallbackCanvasMarkup: fallbackCanvasMarkup,
       runtimeScript: runtimeScript,
     );
+    return '<!DOCTYPE html>\n${withWebEmbedServerRule(document, serverRule)}';
   }
 
   bool _containsHtmlTag(String html, String tagName) {
@@ -2896,7 +2924,6 @@ $fallbackShim
 
     if (!hasHtmlTag) {
       return '''
-<!DOCTYPE html>
 <html>
 <head>
 $headInjection

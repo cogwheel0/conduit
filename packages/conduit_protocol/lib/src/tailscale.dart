@@ -140,6 +140,10 @@ abstract class TailscaleWebViewProxyDto with _$TailscaleWebViewProxyDto {
     /// a server set to Always off WebRTC, which the proxy doesn't carry.
     /// Empty when no server is.
     @Default('') String pageScript,
+
+    /// The request's page is not shown because a list of saved servers could not
+    /// be read, and for nothing else: the window says so.
+    @Default(false) bool serversUnread,
   }) = _TailscaleWebViewProxyDto;
 
   factory TailscaleWebViewProxyDto.fromJson(Map<String, dynamic> json) =>

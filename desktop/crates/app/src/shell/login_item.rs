@@ -46,17 +46,33 @@ fn service() -> Retained<SMAppService> {
     unsafe { SMAppService::mainAppService() }
 }
 
-/// The login item's status now.
+/// The login item's status now. Waits for macOS, which can take most of a
+/// minute.
 pub fn status() -> LoginItemStatus {
     // SAFETY: a property read on the shared service.
     LoginItemStatus::from_raw(unsafe { service().status() })
 }
 
-/// Registers (`true`) or unregisters the app as a login item; the status
-/// after, or the system's reason.
-pub fn set(enabled: bool) -> Result<LoginItemStatus, String> {
+/// Registers (`true`) or unregisters the app as a login item: the status after,
+/// and the system's reason where it refused. Waits for macOS as [`status`] does.
+pub fn change(enabled: bool) -> (LoginItemStatus, Option<String>) {
+    let refused = set(enabled).err();
+    if let Some(e) = &refused {
+        log::warn!("login item: {e}");
+    }
+    let status = status();
+    (status, refusal(enabled, status, refused))
+}
+
+/// What counts as `refused`: not that the app is registered already, or was
+/// never, which is what was asked for.
+fn refusal(enabled: bool, status: LoginItemStatus, refused: Option<String>) -> Option<String> {
+    refused.filter(|_| status.is_on() != enabled)
+}
+
+fn set(enabled: bool) -> Result<(), String> {
     let service = service();
-    // SAFETY: SMAppService calls with an out-error, on the main thread.
+    // SAFETY: SMAppService calls with an out-error.
     let result = unsafe {
         if enabled {
             service.registerAndReturnError()
@@ -64,17 +80,7 @@ pub fn set(enabled: bool) -> Result<LoginItemStatus, String> {
             service.unregisterAndReturnError()
         }
     };
-    match result {
-        Ok(()) => Ok(status()),
-        Err(e) => {
-            let text = e.localizedDescription().to_string();
-            // Unregistering what was never registered is not a failure.
-            if !enabled && status() == LoginItemStatus::NotRegistered {
-                return Ok(LoginItemStatus::NotRegistered);
-            }
-            Err(text)
-        }
-    }
+    result.map_err(|e| e.localizedDescription().to_string())
 }
 
 /// Opens System Settings › General › Login Items.
@@ -115,4 +121,26 @@ pub fn describe() -> String {
         .bundleIdentifier()
         .unwrap_or_else(|| NSString::from_str("(none)"));
     format!("{id} at {}", bundle.bundlePath())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LoginItemStatus::*;
+    use super::*;
+
+    #[test]
+    fn an_error_counts_only_where_macos_has_not_what_was_asked_for() {
+        for (enabled, status, counts) in [
+            (true, Enabled, false),
+            (true, RequiresApproval, false),
+            (true, NotRegistered, true),
+            (true, NotFound, true),
+            (false, NotRegistered, false),
+            (false, Enabled, true),
+        ] {
+            let said = Some("Operation not permitted".to_string());
+            assert_eq!(refusal(enabled, status, said).is_some(), counts);
+            assert_eq!(refusal(enabled, status, None), None);
+        }
+    }
 }

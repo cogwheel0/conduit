@@ -14,6 +14,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
+use crate::shell::sso::NoPage;
 use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, Reports, sign_in};
 use crate::shell::sso::web_sign_in::{Nav, WebSignInOutcome, nav, proxy_nav};
@@ -90,7 +91,7 @@ pub fn run(
         WebSignInOutcome::Cancelled,
         cx,
         move |rule, cx| run_with_rule(account, start, title, rpc, attempt, rule, cx),
-        WebSignInOutcome::Failed,
+        WebSignInOutcome::from,
     )
 }
 
@@ -106,7 +107,7 @@ fn run_with_rule(
     let (pages_tx, pages) = mpsc::unbounded::<()>();
     let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
-    let (refuse, refused) = oneshot::channel::<String>();
+    let (refuse, refused) = oneshot::channel::<NoPage>();
     let prefix = Prefix::default();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
@@ -205,7 +206,7 @@ fn run_with_rule(
                     clock.timer(wait),
                     refused.clone(),
                     WebSignInOutcome::TimedOut,
-                    WebSignInOutcome::Failed,
+                    WebSignInOutcome::from,
                 )
             },
             |work| cx.foreground_executor().spawn(work).detach(),

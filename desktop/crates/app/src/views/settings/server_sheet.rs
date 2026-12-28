@@ -1368,7 +1368,7 @@ impl AddressEditor {
                                     account: None,
                                 })
                             }
-                            _ => return fail(cx, l10n.proxy_auth_failed(), false),
+                            e => return fail(cx, e.why(l10n.proxy_auth_failed(), &l10n), false),
                         }
                     }
                     _ => {
