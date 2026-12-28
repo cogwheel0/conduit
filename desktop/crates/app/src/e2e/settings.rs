@@ -3,7 +3,7 @@
 //! away again), Personalization (a memory
 //! added and deleted), Chat (switches and a quick action that persist in
 //! the daemon, message actions reordered and reset), Connection (the
-//! socket's health), Audio, Data Controls behind Advanced (the library
+//! socket's health), Voice, Data Controls behind Advanced (the library
 //! exported into a throwaway folder), Accounts' Sign Out, About, and the
 //! after-update release notes (banner, sheet). Each pane is shot in light
 //! and dark, and its controls are read through AccessKit.
@@ -669,7 +669,7 @@ async fn connection(dir: &Path, cx: &mut AsyncApp) -> bool {
 async fn audio(dir: &Path, cx: &mut AsyncApp) -> bool {
     let controls = shot(Tab::Audio, dir, "settings-audio", true, cx).await;
     let mut pass = ok(
-        "Audio has the engine, voice and speed controls and Preview",
+        "Voice has the engine, voice and speed controls and Preview",
         has(&controls, "ComboBox", "Speech Recognition")
             && has(&controls, "ComboBox", "Playback Voice")
             && has(&controls, "Button", "Preview Voice"),

@@ -25,7 +25,7 @@ import 'event_bus.dart';
 import 'settled.dart';
 
 /// The rest of `settings.*`: core's `AppSettings` (what the phone's Chats,
-/// Personalization, Data & Connection, Audio and Voice Provider pages
+/// Personalization, Data & Connection, Voice and Voice Provider pages
 /// change), the Open WebUI account's own system prompt, models' prompts,
 /// and what those pages offer to choose from.
 ///

@@ -1,5 +1,5 @@
 //! The Mac's installed voices (`AVSpeechSynthesisVoice`), for Settings ›
-//! Audio's voice pop-up and read aloud's engine
+//! Voice's voice pop-up and read aloud's engine
 //! ([`super::speech_engine`]), which says and plays everything, Settings'
 //! preview included.
 
