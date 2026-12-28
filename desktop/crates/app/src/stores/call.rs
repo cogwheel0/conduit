@@ -1354,6 +1354,7 @@ fn failure_of(notice: &Notice) -> Option<CallListenFailure> {
         Notice::VoiceProviderNotSetUp => Some(CallListenFailure::VoiceProviderNotSetUp),
         Notice::WhisperNeedsModel => Some(CallListenFailure::WhisperNeedsModel),
         Notice::TranscriptionFailed(_)
+        | Notice::NeedsHttps(_)
         | Notice::SaveFailed
         | Notice::ExportFailed
         | Notice::DiscardFailed => None,

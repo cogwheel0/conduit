@@ -188,6 +188,8 @@ pub enum Retry {
     /// The server may hold the file already, or the tries are used up: only
     /// the user tries again (Try Again).
     Manual,
+    /// [`Self::Manual`], as the server takes files at its https address only.
+    HttpsOnly,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -222,6 +224,7 @@ impl UploadError {
         let retry = match e.args.get("retry").map(String::as_str) {
             Some("offline") => Retry::Offline,
             Some("retryable") => Retry::Retryable,
+            _ if super::rpc::file_needs_https(e) => Retry::HttpsOnly,
             _ => Retry::Manual,
         };
         let wait = e
@@ -776,8 +779,13 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded (`id`: its chip, if it has
-    /// one).
-    AttachmentFailed { id: Option<u64>, name: String },
+    /// one; `https_only`: for the server's address, as
+    /// [`Retry::HttpsOnly`]).
+    AttachmentFailed {
+        id: Option<u64>,
+        name: String,
+        https_only: bool,
+    },
     /// A file attached for another model (or held for another destination)
     /// stays out of the next message, which goes elsewhere now: Try Again
     /// attaches it for where it goes.
@@ -3554,6 +3562,7 @@ impl ComposerStore {
             cx.emit(ComposerEvent::AttachmentFailed {
                 id: None,
                 name: file.name.clone(),
+                https_only: false,
             });
             return;
         }
@@ -3637,6 +3646,17 @@ impl ComposerStore {
     }
 
     fn fail(&mut self, id: u64, error: String, retry: bool, cx: &mut Context<Self>) {
+        self.fail_for(id, error, retry, false, cx);
+    }
+
+    fn fail_for(
+        &mut self,
+        id: u64,
+        error: String,
+        retry: bool,
+        https_only: bool,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(a) = self.get(id) {
             log::warn!("attachment {}: {error}", a.name);
             let name = a.name.clone();
@@ -3644,7 +3664,11 @@ impl ComposerStore {
                 a.bytes = None;
             }
             a.state = UploadState::Failed { error, retry };
-            cx.emit(ComposerEvent::AttachmentFailed { id: Some(id), name });
+            cx.emit(ComposerEvent::AttachmentFailed {
+                id: Some(id),
+                name,
+                https_only,
+            });
         }
         cx.notify();
     }
@@ -4099,7 +4123,10 @@ impl ComposerStore {
                 self.check_refused_again(cx);
                 cx.notify();
             }
-            (_, bytes) => self.fail(id, e.message, bytes.is_some(), cx),
+            (retry, bytes) => {
+                let https_only = retry == Retry::HttpsOnly;
+                self.fail_for(id, e.message, bytes.is_some(), https_only, cx)
+            }
         }
     }
 

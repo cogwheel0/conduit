@@ -901,22 +901,23 @@ void main() {
 
     // Sent on from http to https, a file is not tried a second time.
     final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
-    final needsHttps = uploadRetryArgs(
-      DioException.badResponse(
-        statusCode: 301,
+    final needsHttps = DioException.badResponse(
+      statusCode: 301,
+      requestOptions: sentOn,
+      response: Response<void>(
         requestOptions: sentOn,
-        response: Response<void>(
-          requestOptions: sentOn,
-          statusCode: 301,
-          headers: Headers.fromMap({
-            'location': ['https://chat.example/api/v1/files/'],
-          }),
-        ),
+        statusCode: 301,
+        headers: Headers.fromMap({
+          'location': ['https://chat.example/api/v1/files/'],
+        }),
       ),
-      1,
     );
-    check(needsHttps['retry']).equals('exhausted');
-    check(needsHttps['httpsOnly']).equals('true');
+    // A LibreChat server has no page of addresses to change.
+    for (final openWebUi in [true, false]) {
+      final args = uploadRetryArgs(needsHttps, 1, openWebUi: openWebUi);
+      check(args['retry']).equals('exhausted');
+      check(args['httpsOnly']).equals(openWebUi ? 'true' : null);
+    }
     check(
       uploadRetryArgs(
         const LibreChatApiException(message: 'refused', needsHttps: true),

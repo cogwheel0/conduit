@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
@@ -1176,6 +1178,9 @@ final class NotesService {
                 : item.status == NoteAudioUploadStatus.failed
                 ? NoteRecordingState.failed
                 : NoteRecordingState.waiting,
+            needsHttps:
+                item.status == NoteAudioUploadStatus.failed &&
+                item.lastError == kHttpsOnlyError,
           ),
       ],
     );

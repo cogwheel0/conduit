@@ -1135,15 +1135,20 @@ pub fn normalize_url(url: String) -> String {
     }
 }
 
+/// What went wrong on this side of the daemon.
+fn failed(e: impl ToString) -> RpcError {
+    conduit_daemon::protocol::error(conduit_daemon::protocol::codes::INTERNAL, e.to_string())
+}
+
 /// Uploads `path` through the daemon's `/upload`.
 async fn upload(
     http: Option<conduit_daemon::http::HttpClient>,
     path: &std::path::Path,
     name: &str,
     account: Option<String>,
-) -> Result<NoteFile, String> {
-    let http = http.ok_or("the daemon is not running")?;
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+) -> Result<NoteFile, RpcError> {
+    let http = http.ok_or_else(|| failed("the daemon is not running"))?;
+    let bytes = std::fs::read(path).map_err(failed)?;
     let size = bytes.len() as i64;
     let content_type = mime_for(name);
     let (tx, rx) = futures::channel::oneshot::channel();
@@ -1158,15 +1163,14 @@ async fn upload(
                 1,
                 account.as_deref(),
             )
-            .await
-            .map_err(|e| e.to_string());
+            .await;
         let _ = tx.send(result);
     });
-    let value = rx.await.map_err(|e| e.to_string())??;
+    let value = rx.await.map_err(failed)??;
     let id = value
         .get("id")
         .and_then(Value::as_str)
-        .ok_or("the upload named no file")?
+        .ok_or_else(|| failed("the upload named no file"))?
         .to_string();
     Ok(NoteFile {
         id,
