@@ -9228,7 +9228,7 @@ public enum CallNotice: Codable, Hashable, Sendable {
   }
 }
 
-/// Why a call is Standard although Settings › Audio chose Realtime: the
+/// Why a call is Standard although Settings › Voice chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime
 /// audio.
 public enum CallStandardReason: Codable, Hashable, Sendable {
@@ -9605,7 +9605,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
   /// Whether the microphone may be used (asking the user if never asked):
   /// answered with [CallReport.value].
   case permission
-  /// Listen as dictation does (Settings › Audio's engine and pause), for
+  /// Listen as dictation does (Settings › Voice's engine and pause), for
   /// listen [CallCommand.listen], reporting words, the meter and the end.
   /// [CallCommand.continuous]: after each pause, listen again until
   /// stopped, so the user can talk over the answer (barge-in).
@@ -20207,7 +20207,7 @@ public enum LocalTranscriptionUnavailable: Codable, Hashable, Sendable {
 /// each one can do. The window records; the daemon only transcribes.
 public struct DictationStatus: Codable, Equatable, Sendable {
   /// `device` (this computer's own speech recognition), `server`, or
-  /// `local` (whisper on this computer): Settings › Audio's choice.
+  /// `local` (whisper on this computer): Settings › Voice's choice.
   public var engine: String
   /// Whether the target's backend transcribes speech.
   public var serverAvailable: Bool
@@ -44265,7 +44265,7 @@ public struct SpeechSeek: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `speech.preview`: Settings › Audio's sample, in the chosen
+/// Params for `speech.preview`: Settings › Voice's sample, in the chosen
 /// engine and speed. Pressing it again stops it.
 public struct SpeechPreview: Codable, Equatable, Sendable {
   public var text: String
@@ -46975,9 +46975,10 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// to that Direct connection, Private Cloud Compute or Hermes, which has not
   /// been sent it. Not on Apple's on-device model, which sends nothing. The
   /// refusal's args are what to ask the person: `server`, the name of the
-  /// account's server or of the connection; `serverHost`, where another one has
-  /// that name too; `model`; `documents`, where the chat has some, whose text
-  /// stays on this device; `documentsSent`, where their text goes along;
+  /// account's server or of the connection; `serverHost`, where another one or
+  /// the model has that name too; `model`; `documents`, where the chat has some,
+  /// whose text stays on this device; `documentsSent`, where their text goes
+  /// along;
   /// `hermesKeeps`, where Hermes answers, which keeps the question and the
   /// answer in a session of its own until somebody deletes it there;
   /// `staysHere`, where nothing said before goes along and that is all there is
@@ -54899,7 +54900,7 @@ public enum Methods {
     public typealias Result = ConduitProtocol.SpeechState
   }
 
-  /// Settings › Audio's sample, or stops it.
+  /// Settings › Voice's sample, or stops it.
   ///
   /// `speech.preview`: SpeechPreview -> SpeechState.
   public enum SpeechPreview: ConduitMethod {

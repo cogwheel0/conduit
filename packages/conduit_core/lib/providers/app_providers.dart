@@ -129,7 +129,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         showChatModel,
         temporaryChatSessionOf;
 import 'package:conduit_core/database/account_storage_isolation.dart'
-    show conversationUsesOpenWebUiStorage;
+    show
+        conversationUsesOpenWebUiStorage,
+        openWebUiAccountStorageIsolationProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart'

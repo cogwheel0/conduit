@@ -2403,6 +2403,7 @@ abstract class _ApiServiceBase {
   /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
     ?authToken,
+    ..._authInterceptor.sentTokens,
     ...headerSecrets(serverConfig.customHeaders.values),
   };
 

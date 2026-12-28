@@ -299,9 +299,16 @@ pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
     pub temporary: bool,
+    /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
+    pub kept_elsewhere: bool,
 }
 
 impl Handoff {
+    /// Whether the greeting leaves with the words that the chat isn't saved.
+    fn not_saved(&self) -> bool {
+        self.temporary && !self.kept_elsewhere
+    }
+
     /// The greeting's opacity, and the transcript's opacity and how far it
     /// still has to rise, `elapsed` into the hand-off.
     pub fn at(elapsed: std::time::Duration, reduce_motion: bool) -> (f32, f32, f32) {
@@ -1082,12 +1089,15 @@ impl ChatPane {
     }
 
     /// Whether this new chat shows the switch: where it may be temporary, and
-    /// to turn it off where it is all the same. Hermes keeps every chat.
+    /// to turn it off where it is all the same. Not where its model's server
+    /// keeps every chat and this one is sent as it is, whatever the switch says.
     fn temporary_switch(&self, cx: &App) -> bool {
+        let temporary = self.composer.read(cx).temporary;
+        if self.kept_elsewhere(cx) {
+            return temporary && !self.only_temporary(cx);
+        }
         let next = self.composer_store.read(cx).next_model();
-        self.composer.read(cx).temporary
-            || !next.is_some_and(|m| is_hermes_agent_id(&m.id))
-                && !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+        temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
     }
 
     /// Whether a new chat whose message goes to `model` is a temporary one: the
@@ -2205,6 +2215,8 @@ impl ChatPane {
             .read(cx)
             .next_model()
             .map(|m| m.name.clone());
+        // Before the turn takes the `@` model along.
+        let kept_elsewhere = self.kept_elsewhere(cx);
         // Given back with the text if the send fails.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
@@ -2247,6 +2259,7 @@ impl ChatPane {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
             temporary,
+            kept_elsewhere,
         });
         // The composition it was sent from: replaced meanwhile (a fresh
         // Clipboard or Compose in the same new chat), it is not taken over,
@@ -4287,7 +4300,7 @@ impl ChatPane {
                 .pb(px(EMPTY_LIFT))
                 .opacity(greeting)
                 .child(empty_chat_words(h.greeting.clone(), t))
-                .when(h.temporary, |d| {
+                .when(h.not_saved(), |d| {
                     d.child(
                         div()
                             .max_w(px(420.))

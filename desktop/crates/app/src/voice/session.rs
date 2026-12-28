@@ -127,7 +127,7 @@ pub enum SessionError {
 
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
-    /// The pause that ends it (Settings › Audio).
+    /// The pause that ends it (Settings › Voice).
     pub pause_ms: u32,
     /// How long it waits for speech (the phone's 90 s).
     pub no_speech_ms: u32,

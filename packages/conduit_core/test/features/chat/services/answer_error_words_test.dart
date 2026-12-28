@@ -60,13 +60,27 @@ void main() {
     test('a call says no server\'s words: '
         '${failure['name'] ?? failure['code']}', () {
       final code = AnswerErrorCode.parse(failure['code'])!;
-      ChatMessageError error({String? words}) => ChatMessageError(
+      final words = failure['words'] as String?;
+      ChatMessageError error({String? words, String? name}) => ChatMessageError(
         content: failure['content'] as String? ?? 'Stored English.',
-        failure: AnswerFailure(code, words: words),
+        failure: AnswerFailure(code, words: words, name: name),
       );
-      final said = call(error(words: failure['words'] as String?));
+      final said = call(error(words: words));
       check(chat(error()).split('\n').first).equals(said);
       check(said).equals(call(error()));
+
+      if (failure['key'] case final String key) {
+        String line(String key) => (german[key] as String)
+            .replaceAll('{name}', 'Home Ollama')
+            .replaceAll('{words}', words ?? '');
+        final ofConnection = error(words: words, name: 'Home Ollama');
+        final named = line(key);
+        check(named.contains('Home Ollama')).equals(failure['named'] as bool);
+        check(call(ofConnection)).equals(named);
+        check(chat(ofConnection)).equals(
+          [named, if (words != null) line('answerErrorServerSays')].join('\n'),
+        );
+      }
     });
   }
 
@@ -93,5 +107,11 @@ void main() {
         ),
       ),
     ).equals(strings.answerErrorRefused(strings.answerErrorProvider));
+    // At the start with a capital, whichever letter it is.
+    for (final (name, start) in [('attic', 'Attic '), ('𐐨ttic', '𐐀ttic ')]) {
+      final source = AnswerSource(AnswerSource.genericKind, name: name);
+      check(call(answerErrorFor(AnswerErrorCode.refused, source)))
+          .startsWith(start);
+    }
   });
 }
