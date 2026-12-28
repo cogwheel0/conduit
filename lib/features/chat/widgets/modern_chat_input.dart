@@ -494,12 +494,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (text != null && text.isNotEmpty) {
         final target = ref.read(composerDraftContextProvider);
         final matchesTarget = _prefillTargetMatcher(target);
+        final below = ref.read(prefilledInputTextProvider.notifier).below;
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
         unawaited(
           _draftBinding?.applyPrefill(
             target,
             text,
+            below: below,
             matchesTarget: matchesTarget,
             follows: _prefillFollower(matchesTarget),
           ),
@@ -3724,6 +3726,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
         if (ref.read(prefilledInputTextProvider) != next) return;
+        final below = ref.read(prefilledInputTextProvider.notifier).below;
         try {
           ref.read(prefilledInputTextProvider.notifier).clear();
         } catch (_) {}
@@ -3731,6 +3734,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           _draftBinding?.applyPrefill(
             target,
             incoming,
+            below: below,
             matchesTarget: matchesTarget,
             follows: _prefillFollower(matchesTarget),
           ),

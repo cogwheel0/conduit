@@ -559,7 +559,6 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     final requests = ref.read(frontRequestsProvider);
     // What was asked for after it waits for it, and for those behind it.
     arrived ??= requests.shareComes();
-    void Function()? moved;
     try {
       var result = SharedPayloadProcessResult.processed;
       if (admission == ShareAdmission.process) {
@@ -576,11 +575,13 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           scheduleProcessPending();
           return;
         }
-        moved = requests.moving();
+        final cancelled = requests.moving();
         // A chat still loading would open over the share's.
         ref.read(conversationSelectionProvider.notifier).cancel();
+        cancelled();
         final link = imports.linkToOpen(pending);
-        if (link != null && await _openLinkedChat(link)) {
+        final opened = requests.moving();
+        if (link != null && await _openLinkedChat(link, onOpened: opened)) {
           result = SharedPayloadProcessResult.consumed;
         } else {
           if (link != null) imports.leaveAsText(pending);
@@ -634,7 +635,6 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       }
     } finally {
       isProcessingPending = false;
-      moved?.call();
       final next = ref.read(pendingSharedPayloadProvider);
       if (next == null || !canTake(next)) {
         // Its words are put into the message box in the frame after.
@@ -931,10 +931,18 @@ String? _normalizeSharedFilePath(String? value) {
 /// Opens [link]'s chat, or says why it does not open. False when none
 /// of the user's servers has it: it is then text for a message, as any share,
 /// and no server was asked.
-Future<bool> _openLinkedChat(ChatLink link) async {
+Future<bool> _openLinkedChat(
+  ChatLink link, {
+  required VoidCallback onOpened,
+}) async {
   final context = NavigationService.context;
   return context != null &&
-      await openLinkedChat(context, link, scope: 'share/receiver');
+      await openLinkedChat(
+        context,
+        link,
+        scope: 'share/receiver',
+        onOpened: onOpened,
+      );
 }
 
 /// Says which shared files were left out of a new temporary chat the account

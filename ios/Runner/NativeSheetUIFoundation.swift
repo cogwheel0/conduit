@@ -257,6 +257,10 @@ protocol NativeSheetCloseGuarding: AnyObject {
 }
 
 final class NativeSheetNavigationController: UINavigationController, UIGestureRecognizerDelegate, NativeSheetCloseGuarding {
+    /// Whether a value of a result sheet was changed: they go only with its
+    /// action.
+    var valuesEdited = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         modalPresentationStyle = .pageSheet

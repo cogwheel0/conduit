@@ -80,6 +80,12 @@ String? joinDrafts(String? above, String? below) {
   });
 }
 
+/// [draft] with the plain [words] a blank line below its own, or null when it
+/// has none.
+String? draftWithWords(String draft, String words) => _written(draft) == null
+    ? null
+    : joinDrafts(draft, jsonEncode({'v': 1, 'text': '\n$words'}));
+
 /// Whether [draft] says what [words] does, or ends with it as [joinDrafts]
 /// joins them. A mention's text does not tell whom it names.
 bool draftHolds(String? draft, String words) {

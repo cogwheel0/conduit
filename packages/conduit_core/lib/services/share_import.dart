@@ -9,8 +9,10 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -418,18 +420,16 @@ final class ShareImport {
   /// ([openWebUiAuthSessionEpochProvider]) is signed in.
   final _queuedFor = <String, ({Model model, Object session})>{};
 
-  /// The share, or its id, a new chat was opened for last. Tried again, it
-  /// goes into that chat, with the model chosen there meanwhile.
-  Object? _openedFor;
-
-  /// The words shared into that chat.
-  String _openedWith = '';
+  /// The share, or its id, that went into a new chat last, and which new chat
+  /// that is. Tried again, it goes into that chat, with the model chosen there
+  /// meanwhile, and a word of it only once.
+  ({Object share, Object draft, bool joined, bool worded})? _opened;
 
   /// Whether [payload], tried before, would find its new chat's default model
   /// still being worked out and none chosen by hand. A host tries it again only
   /// once that is over: an attempt brings the chat to the front.
   bool waitsForDefault(IncomingShare payload) =>
-      _openedFor == (payload.id ?? payload) &&
+      _opened?.share == (payload.id ?? payload) &&
       !ref.read(isManualModelSelectionProvider) &&
       ref.read(defaultModelProvider).isLoading;
 
@@ -595,14 +595,25 @@ final class ShareImport {
           importStatus.preparedComposer;
       final share = payload.id ?? payload;
       final elsewhere = ref.read(activeConversationProvider) != null;
-      final joins =
-          after != null && _openedFor == (after.id ?? after) && !elsewhere;
-      if (!(joins || shouldUsePreparedComposer || _openedFor == share) ||
+      Object draft() =>
+          ref.read(chatPicksSessionProvider.notifier).conversation;
+      final last = _opened;
+      final there =
+          last != null && !elsewhere && identical(last.draft, draft());
+      final again = there && last.share == share;
+      final joins = there && after != null && last.share == (after.id ?? after);
+      if (!(joins || again || shouldUsePreparedComposer) ||
           attachments.isNotEmpty && elsewhere) {
+        final moved = ref.read(frontRequestsProvider).moving();
         startNewChat(ref);
+        moved();
       }
-      if (!joins && _openedFor != share) _openedWith = '';
-      _openedFor = share;
+      final opened = _opened = (
+        share: share,
+        draft: draft(),
+        joined: joins || again && last.joined,
+        worded: again && last.worded,
+      );
 
       // Prefer attaching files to the composer so user can add text before sending
       if (attachments.isNotEmpty) {
@@ -733,12 +744,15 @@ final class ShareImport {
       }
 
       // Prefill text in the composer (do not auto-send) and request focus
-      if (hasText) {
-        _openedWith = [
-          if (_openedWith.isNotEmpty && _openedWith != text) _openedWith,
-          text,
-        ].join('\n\n');
-        ref.read(prefilledInputTextProvider.notifier).set(_openedWith);
+      if (hasText && !opened.worded) {
+        final box = ref.read(prefilledInputTextProvider.notifier);
+        opened.joined ? box.add(text) : box.set(text);
+        _opened = (
+          share: share,
+          draft: opened.draft,
+          joined: opened.joined,
+          worded: true,
+        );
         // Bump focus trigger to ensure input focuses after navigation/build
         final current = ref.read(inputFocusTriggerProvider);
         ref.read(inputFocusTriggerProvider.notifier).set(current + 1);

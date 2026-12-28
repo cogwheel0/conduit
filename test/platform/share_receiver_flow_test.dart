@@ -61,6 +61,7 @@ void main() {
       mediaStream: android.stream,
     );
     final router = GoRouter(
+      navigatorKey: NavigationService.navigatorKey,
       initialLocation: Routes.chat,
       routes: [GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox())],
     );
@@ -92,7 +93,13 @@ void main() {
       })
       ..read(shareReceiverInitializerProvider);
     await tester.pumpWidget(
-      WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+      UncontrolledProviderScope(
+        container: container,
+        child: WidgetsApp.router(
+          routerConfig: router,
+          color: const Color(0xFF000000),
+        ),
+      ),
     );
     await tester.pump(const Duration(seconds: 1));
   }
@@ -182,6 +189,42 @@ void main() {
       container.dispose();
     }
   });
+
+  testWidgets('a notification tapped while a shared link opens its chat comes '
+      'up after it, and not over a chat the user opens meanwhile', (
+    tester,
+  ) async {
+    for (final chosen in [false, true]) {
+      await start(tester);
+      final link = Completer<SharedLinkOpening>();
+      final chats =
+          container.read(conversationSelectionProvider.notifier) as _Selection
+            ..link = link.future;
+      await share(tester, 'https://tides.example/c/11111111-2222-4333-8444-555555555555');
+      bool? up;
+      unawaited(
+        comesUp(
+          container.read,
+          askForFront(container.read),
+        ).then((comes) => up = comes),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      check(up).isNull();
+      chats.cancel();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(_chat(chosen ? 'another' : 'linked'));
+      link.complete(
+        chosen ? SharedLinkOpening.canceled : SharedLinkOpening.opened,
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      check(because: '$chosen', up).equals(!chosen);
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    }
+  });
 }
 
 Conversation _chat(String id) => Conversation(
@@ -196,6 +239,12 @@ final class _Selection extends ConversationSelection {
   _Selection(this.onCancel);
 
   final void Function() onCancel;
+
+  /// What comes of a shared link, once it is known.
+  Future<SharedLinkOpening> link = Completer<SharedLinkOpening>().future;
+
+  @override
+  Future<SharedLinkOpening> selectLink(ChatLink _) => link;
 
   @override
   void cancel() {

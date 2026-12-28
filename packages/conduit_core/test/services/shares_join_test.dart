@@ -98,17 +98,25 @@ void main() {
     }
 
     int files() => container.read(attachedFilesProvider).length;
-    String? words() => container.read(prefilledInputTextProvider);
+    final prefilled = container.read(prefilledInputTextProvider.notifier);
+    // What the message box is given, and whether below what it holds.
+    (String?, bool) words() =>
+        (container.read(prefilledInputTextProvider), prefilled.below);
 
-    final [tides, lamps, nets] = [
-      for (final words in ['Tides', 'Lamps', 'Nets']) share(words),
+    final [tides, lamps, nets, sails] = [
+      for (final words in ['Tides', 'Lamps', 'Nets', 'Sails']) share(words),
     ];
     await take(tides);
     await take(lamps, after: tides);
-    check(words()).equals('Tides\n\nLamps');
+    check(words()).equals(('Tides\n\nLamps', false));
     check(files()).equals(2);
 
-    container
+    // Tried again once the message box has them, they do not come again.
+    prefilled.clear();
+    await take(lamps, after: tides);
+    check(words().$1).isNull();
+
+    void open() => container
         .read(activeConversationProvider.notifier)
         .set(
           withChatStorageProvenance(
@@ -121,8 +129,22 @@ void main() {
             ChatStorageKind.directLocal,
           ),
         );
-    await take(nets, after: lamps);
+    // And in a chat of its own once another is open.
+    open();
+    await take(lamps, after: tides);
     check(container.read(activeConversationProvider)).isNull();
-    check(words()).equals('Nets');
+    check(words()).equals(('Lamps', false));
+
+    // One that joins goes below what the message box holds by then.
+    prefilled.clear();
+    await take(nets, after: lamps);
+    check(words()).equals(('Nets', true));
+    check(files()).equals(2);
+
+    // Not in the new chat the user began since.
+    prefilled.clear();
+    startNewChat(container);
+    await take(sails, after: nets);
+    check(words()).equals(('Sails', false));
   });
 }
