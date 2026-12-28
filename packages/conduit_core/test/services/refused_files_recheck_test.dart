@@ -5,19 +5,25 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -55,9 +61,50 @@ final class _Discovery extends DirectModelDiscoveryController {
       DirectModelDiscoveryState(models: const []);
 }
 
+final class _Api extends ApiService {
+  _Api(WorkerManager workers)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'harbour',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        workerManager: workers,
+      );
+
+  /// All it has, hidden or not.
+  List<Model> models = const [];
+
+  /// What the next question waits for, once it was asked.
+  Completer<void>? held;
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final now = models;
+    final waits = held;
+    held = null;
+    await waits?.future;
+    return now;
+  }
+}
+
+final class _Notes extends ChatConnectionNotes {
+  _Notes({required this.readable});
+
+  bool readable;
+
+  @override
+  Map<String, ChatNotes> build() =>
+      readable ? const {} : throw StateError('The store cannot be read.');
+}
+
 void main() {
   late Directory folder;
   late ProviderContainer container;
+  late void Function(ApiService? api, List<Override> more) containerWith;
   late Provider<MediaUploadCoordinator> uploads;
   late Model blind;
   late Model sighted;
@@ -98,9 +145,11 @@ void main() {
         cacheImage: (_, _, _, _) {},
       ),
     );
-    container = ProviderContainer(
+    containerWith = (api, more) => container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(api),
+        ...more,
         reviewerModeProvider.overrideWithValue(false),
         currentUserProvider2.overrideWithValue(null),
         activeServerProvider.overrideWith((ref) async => null),
@@ -113,6 +162,7 @@ void main() {
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
     );
+    containerWith(null, const []);
     addTearDown(() async {
       container.dispose();
       queue.dispose();
@@ -214,9 +264,10 @@ void main() {
     }
   });
 
-  for (final back in [false, true]) {
+  for (final (back, cleared) in [(false, false), (true, false), (true, true)]) {
     test('a file in a chat whose model is gone waits for '
-        '${back ? 'it to come back' : 'another'}', () async {
+        '${back ? 'it to come back' : 'another'}'
+        '${cleared ? ', with none selected' : ''}', () async {
       final gone = Model(id: DirectModelId.encode('local', 'gone'), name: '');
       final date = DateTime(2026);
       container
@@ -233,7 +284,7 @@ void main() {
               ChatStorageKind.directLocal,
             ),
           );
-      choose(gone);
+      if (!cleared) choose(gone);
       standIn.complete(null);
       final attached = attach('river.png');
       await pumpEventQueue();
@@ -259,6 +310,99 @@ void main() {
       check(sent).isEmpty();
     });
   }
+
+  group('a file in an Open WebUI chat whose model is gone', () {
+    const gone = Model(id: 'gone', name: 'Gone');
+    late _Api api;
+    late _Notes notes;
+
+    setUp(() {
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      api = _Api(workers);
+    });
+
+    Future<void> attachIn({required bool signedIn, bool noted = true}) async {
+      final date = DateTime(2026);
+      container.dispose();
+      containerWith(signedIn ? api : null, [
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
+        openWebUiDirectConnectionsMovedToTetherProvider
+            .overrideWithValue(false),
+        chatConnectionNotesProvider.overrideWith(
+          () => notes = _Notes(readable: noted),
+        ),
+      ]);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'river',
+              title: 'River',
+              createdAt: date,
+              updatedAt: date,
+              model: gone.id,
+            ),
+          );
+      standIn.complete(null);
+      attach('river.png').ignore();
+      await pumpEventQueue();
+    }
+
+    test('is refused at once while signed out', () async {
+      await attachIn(signedIn: false);
+      check(only().status).equals(FileUploadStatus.failed);
+    });
+
+    test('goes on once the server has it again, hidden from the lists', () async {
+      await attachIn(signedIn: true);
+      check(only().status).equals(FileUploadStatus.pending);
+
+      api.models = const [gone];
+      container
+          .read(serverModelsReadAtProvider.notifier)
+          .set(DateTime(2026, 1, 2));
+      await settle();
+      check(sent).deepEquals(['river.png']);
+    });
+
+    for (final again in [false, true]) {
+      test('goes on where the server has it again while it is asked'
+          '${again ? ' once more' : ''}, and that question fails', () async {
+        void serverRead(int day) => container
+            .read(serverModelsReadAtProvider.notifier)
+            .set(DateTime(2026, 1, day));
+        final asked = Completer<void>();
+        if (!again) api.held = asked;
+        await attachIn(signedIn: true);
+        if (again) {
+          api.held = asked;
+          serverRead(2);
+          await pumpEventQueue();
+        }
+        check(api.held).isNull();
+
+        api.models = const [gone];
+        serverRead(3);
+        await pumpEventQueue();
+        check(only().status).equals(FileUploadStatus.pending);
+        asked.completeError(StateError('The server cannot be reached.'));
+        await settle();
+        check(sent).deepEquals(['river.png']);
+      });
+    }
+
+    test('goes on once it can be read who answered the chat', () async {
+      api.models = const [gone];
+      await attachIn(signedIn: true, noted: false);
+      check(only().status).equals(FileUploadStatus.pending);
+
+      notes.readable = true;
+      notes.readAgain();
+      await settle();
+      check(sent).deepEquals(['river.png']);
+    });
+  });
 
   test('a model of a server gets no file kept for one of this device, and the '
       'file says why', () async {

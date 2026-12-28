@@ -419,7 +419,7 @@ ChatModel? offeredNow(
       // It may have been added since. Asked once for each list just read.
       final answers = read(_modelAnswersProvider);
       final past = (id, 'past the list');
-      final readAt = justRead == null ? null : models.serverListReadAt;
+      final readAt = justRead == null ? null : read(serverModelsReadAtProvider);
       if (answers[past] case (:final listed?, answer: final Future<Model?> told)
           when listed == readAt) {
         return told;
@@ -433,7 +433,7 @@ ChatModel? offeredNow(
         rethrow;
       }
     },
-    listed: (listed, read(modelsProvider.notifier).serverListReadAt),
+    listed: (listed, read(serverModelsReadAtProvider)),
     shown: shown,
   );
 }
@@ -811,6 +811,32 @@ Future<({String? id, bool known})> folderOfAccount(
   }
 }
 
+/// What [chatModelNow] says of the open chat, and past which lists: another
+/// value once [chatTurnModel] may find a model it did not. A list on its way
+/// counts as one that failed, or each try would call for the next.
+final openChatModelStandingProvider = Provider.autoDispose<Object>((ref) {
+  final chat = ref.watch(activeConversationProvider);
+  // A pick is read from its notifier.
+  ref.watch(isManualModelSelectionProvider);
+  // Not loaded for this: an answer that hangs on the list reads it.
+  var readsList = false;
+  T read<T>(ProviderListenable<T> provider) {
+    readsList |= identical(provider, modelsProvider);
+    return ref.watch(provider);
+  }
+
+  final Object? answer = switch (chatModelNow(read, chat)) {
+    UsesModel(:final model) => (id: model?.id),
+    FindingModel(:final answerer) => answerer,
+    NoModel() => null,
+  };
+  return (
+    answer,
+    readsList ? ref.watch(modelsProvider).value : null,
+    ref.watch(serverModelsReadAtProvider),
+  );
+});
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws
@@ -930,16 +956,25 @@ FutureOr<Model?> _askChatModel(
 }
 
 /// The chat's own backend being off or signed out, where that is why.
-ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
-    (isNativeHermesConversation(chat) || isLibreChatConversation(chat)
-        ? chatBackendNotReady(
-            ref,
-            Model(id: _savedModelId(chat), name: ''),
-            conversation: chat,
-            openChatDecides: true,
-          )
-        : null) ??
-    whyModelIsGone(ref, _savedModelId(chat));
+ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) {
+  final id = _savedModelId(chat);
+  // One picked in it instead is what is missing.
+  final savedInOpenWebUi =
+      id.isNotEmpty &&
+      ModelService.saved(id, chat).isOpenWebUi &&
+      _pickIn(ref.read, chat) == null;
+  return (isNativeHermesConversation(chat) ||
+              isLibreChatConversation(chat) ||
+              savedInOpenWebUi
+          ? chatBackendNotReady(
+              ref,
+              Model(id: id, name: ''),
+              conversation: chat,
+              openChatDecides: true,
+            )
+          : null) ??
+      whyModelIsGone(ref, id);
+}
 
 /// Notes that chat [chat], of the account whose store is [database], is
 /// answered as [answererToNote] was told.

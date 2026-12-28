@@ -178,19 +178,21 @@ extension _UploadExecution on MediaUploadCoordinator {
   /// The chat of the file at [filePath], and its model once one is chosen: with
   /// none, nobody knows where the file goes. Left for another chat, the file
   /// waits with its own, whatever is chosen there. Throws when it is taken off,
-  /// or its chat goes. [refused]: the [_choice] the chat has no model with.
+  /// or its chat goes. [refused]: the [openChatModelStandingProvider] the chat
+  /// has no model with.
   Future<({Conversation? chat, Model model})> _modelOnceChosen(
     String filePath,
     UploadAttempt inflight, {
-    String? refused,
+    Object? refused,
   }) async {
     while (true) {
       final done = Completer<void>();
       void look() {
         final over =
             inflight.isCancelled ||
-            _ref.read(selectedModelProvider) != null &&
-                (refused == null || _choice != refused) &&
+            (refused == null
+                    ? _ref.read(selectedModelProvider) != null
+                    : _ref.read(openChatModelStandingProvider) != refused) &&
                 !_box.isAside(inflight.attachmentOwner);
         // Asking can bring the box up to date, which calls this again.
         if (over && !done.isCompleted) done.complete();
@@ -202,7 +204,10 @@ extension _UploadExecution on MediaUploadCoordinator {
         _ref.container.listen(selectedModelProvider, (_, _) => look()),
         _ref.container.listen(attachedFilesProvider, (_, _) => look()),
         if (refused != null)
-          _ref.container.listen(modelsProvider, (_, _) => look()),
+          _ref.container.listen(
+            openChatModelStandingProvider,
+            (_, _) => look(),
+          ),
       ];
       inflight.abortRequest = look;
       look();
@@ -216,22 +221,17 @@ extension _UploadExecution on MediaUploadCoordinator {
       }
       _throwIfOperationNotActive(filePath, inflight);
       final chat = _ref.read(activeConversationProvider);
+      final standing = _ref.read(openChatModelStandingProvider);
       try {
         final model = await _modelWhileShown(chat, inflight);
         _throwIfOperationNotActive(filePath, inflight);
         if (model != null) return (chat: chat, model: model);
       } on ChatBackendNotReadyException catch (error) {
         if (!error.reason.isModelGone) rethrow;
-        refused = _choice;
+        refused = standing;
       }
     }
   }
-
-  /// The model selected, and those there are to select.
-  String get _choice => [
-    _ref.read(selectedModelProvider)?.id,
-    ...?_ref.read(modelsProvider).value?.map((model) => model.id),
-  ].join('\n');
 
   /// [chatTurnModel] of [chat], the open one; null when it is left before that
   /// is known, with the file at [inflight] put aside.
@@ -273,7 +273,11 @@ extension _UploadExecution on MediaUploadCoordinator {
     // One tried again has its place, and a share is not taken without a model.
     final mayWait = nativeShareIdentity == null && inflight.attachedFor == null;
     Model? known;
-    String? refused;
+    Object? refused;
+    // As it is before the question: what changes meanwhile is asked past.
+    final standing = left == null && mayWait
+        ? _ref.read(openChatModelStandingProvider)
+        : null;
     try {
       final asked =
           nativeShareIdentity?.model ??
@@ -283,7 +287,7 @@ extension _UploadExecution on MediaUploadCoordinator {
           : asked;
     } on ChatBackendNotReadyException catch (error) {
       if (!mayWait || !error.reason.isModelGone) rethrow;
-      refused = _choice;
+      refused = standing;
     }
     _throwIfOperationNotActive(filePath, inflight);
     final waits = known == null && mayWait;
