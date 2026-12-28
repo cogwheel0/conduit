@@ -89,7 +89,7 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   )) {
     case LibreChatProbeFound():
       break;
-    case LibreChatProbeNotLibreChat():
+    case LibreChatProbeNotLibreChat() || LibreChatProbeNeedsHttps():
       return LibreChatRoutingOutcome.notLibreChat;
     case LibreChatProbeUnreachable(:final error):
       if (alwaysRefusalIn(error) case final refusal?) throw refusal;

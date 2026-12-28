@@ -6269,7 +6269,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "ldap": true,
     "ldapUsesUsername": true,
     "ssoProviders": []
-  }
+  },
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatSignIn': r'''
@@ -6342,7 +6343,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSignInResult': r'''
 {
   "outcome": "twoFactorRequired",
-  "flowId": "flow-1"
+  "flowId": "flow-1",
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatComposerTarget': r'''

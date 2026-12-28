@@ -386,17 +386,18 @@ bool _isNextMessageHeld(Ref ref) {
   return sentAtOnce && ref.watch(isChatAnswerOwedProvider);
 }
 
-/// Whether the newest reply being written in [messages], the one Stop stops, is
-/// [userId]'s, in a chat [ownerId] owns ([answersBeingWritten]).
+/// Whether Stop has a reply of [userId]'s to end in [messages], in a chat
+/// [ownerId] owns ([answersBeingWritten]): the newest of its own, though another
+/// person's runs after it, or one among the versions of the newest.
 bool _ownAnswerIsStreaming(
   List<ChatMessage> messages,
   String? userId,
   String? ownerId,
   Map<String, AnswerState> states,
 ) {
-  final newest = answersBeingWritten(messages, states).firstOrNull;
-  return newest != null &&
-      (newest.isWrittenBy(userId) || _runsAnswerOf(newest, userId, ownerId));
+  final written = answersBeingWritten(messages, states);
+  return written.any((reply) => reply.isWrittenBy(userId)) ||
+      written.isNotEmpty && _runsAnswerOf(written.first, userId, ownerId);
 }
 
 /// Whether another of [message]'s comparison answers still running is
@@ -452,7 +453,8 @@ List<ChatMessage> _asRunning(
 /// offers to stop; not one still waiting to go out. In a chat shared with
 /// Allow replies another person's reply can be running; it streams here too,
 /// but only they can stop it, so Open WebUI's web client shows no Stop for it,
-/// and neither does Conduit.
+/// and neither does Conduit. With this account's own running before it, the
+/// web client shows none either, and Conduit does.
 final isOwnChatStreamingProvider = Provider<bool>(_isOwnChatStreaming);
 
 bool _isOwnChatStreaming(Ref ref) {

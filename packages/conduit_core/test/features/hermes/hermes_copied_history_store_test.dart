@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -241,6 +242,16 @@ void main() {
         row.scope,
     }).deepEquals(left);
     check(await database.appCacheDao.getValue('direct.models')).equals('[]');
+
+    // What was still on its way there comes to nothing.
+    final late = ComposerDraftStore(database);
+    for (final (scope, chat) in drafts.where((d) => d.$1.contains(_alpha))) {
+      await check(late.save(scope, chat, 'Written late')).throws<StateError>();
+      await late.saveItems(scope, chat, ['{}']);
+      check(await late.read(scope, chat)).isNull();
+      check(await late.readItems(scope, chat)).isEmpty();
+    }
+    await late.save('new:hermes:$_beta:', '', 'Goes on');
   });
 
   test('a save in flight for a forgotten connection keeps nothing', () async {

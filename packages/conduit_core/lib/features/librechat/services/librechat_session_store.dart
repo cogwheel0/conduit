@@ -14,22 +14,25 @@ abstract interface class LibreChatSessionStore {
 }
 
 /// A [LibreChatSessionStore] in the platform keychain or keystore, one entry
-/// per account: `librechat_session_v1:<accountId>`.
+/// per account: `librechat_session_v1:<sessionId>`.
 final class SecureLibreChatSessionStore implements LibreChatSessionStore {
-  SecureLibreChatSessionStore(this._store, String accountId)
-    : _key = keyFor(accountId);
+  SecureLibreChatSessionStore(this._store, String sessionId)
+    : _key = keyFor(sessionId);
 
   final SecureKeyValueStore _store;
   final String _key;
 
   static const String keyPrefix = 'librechat_session_v1:';
 
-  static String keyFor(String accountId) {
-    if (accountId.isEmpty || accountId.length > 128) {
-      throw ArgumentError.value(accountId, 'accountId', 'Invalid id');
+  static String keyFor(String sessionId) {
+    if (sessionId.isEmpty || sessionId.length > 128) {
+      throw ArgumentError.value(sessionId, 'sessionId', 'Invalid id');
     }
-    return '$keyPrefix$accountId';
+    return '$keyPrefix$sessionId';
   }
+
+  /// Whether anything is stored, a session that can be read or not.
+  Future<bool> isStored() async => await _store.read(key: _key) != null;
 
   @override
   Future<LibreChatSession?> read() async {

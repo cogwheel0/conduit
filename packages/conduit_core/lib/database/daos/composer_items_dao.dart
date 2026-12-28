@@ -52,11 +52,11 @@ class ComposerItemsDao extends DatabaseAccessor<AppDatabase>
         if (scope == 'chat' && payloads.isNotEmpty && chat == null) {
           throw StateError('The chat is no longer stored');
         }
-        await _put(
+        final gone = await attachedDatabase.composerDraftsDao.chatGone(
           scope,
           resolved,
-          chat?.deleted ?? false ? const [] : payloads,
         );
+        await _put(scope, resolved, gone ? const [] : payloads);
       });
 
   Future<void> discardChat(String scope, String chatId) => (delete(
@@ -76,6 +76,10 @@ class ComposerItemsDao extends DatabaseAccessor<AppDatabase>
     if (scope == toScope && chatId == toChatId) return;
     final moving = await _payloads(scope, chatId);
     if (moving.isEmpty) return;
+    if (toScope != 'chat' &&
+        await attachedDatabase.composerDraftsDao.chatGone(toScope, toChatId)) {
+      throw StateError('The chat is no longer available for draft edits');
+    }
     await _put(toScope, toChatId, [
       ...await _payloads(toScope, toChatId),
       ...moving,
