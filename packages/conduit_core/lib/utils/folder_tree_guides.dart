@@ -36,6 +36,26 @@ class FolderTreeListEntry {
   final bool hasMoreSiblings;
 }
 
+/// The folders of [folders] that new chats can go in, as the tree lists them,
+/// each under the names of those above it.
+List<({Folder folder, String path})> foldersForNewChats(List<Folder> folders) {
+  final paths = <String, String>{};
+  return [
+    for (final FolderTreeListEntry(:folder) in folderTreeEntriesForTargets(
+      folders: folders,
+    ))
+      if ((
+            folder: folder,
+            path: paths[folder.id] = switch (paths[folder.parentId]) {
+              null => folder.name,
+              final above => '$above / ${folder.name}',
+            },
+          )
+          case final entry when folder.canWrite)
+        entry,
+  ];
+}
+
 /// Depth-first folder rows in tree order for bottom sheets and pickers.
 ///
 /// [omitFolderId] skips one folder row (e.g. current chat folder) but keeps

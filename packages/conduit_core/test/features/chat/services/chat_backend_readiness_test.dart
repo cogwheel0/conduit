@@ -874,6 +874,8 @@ void main() {
 
       const other = Model(id: 'other-model', name: 'Other model');
       container.read(selectedModelProvider.notifier).set(other);
+      // As the account's folders are read: New Chat stays on show.
+      container.read(pendingFolderIdProvider.notifier).fileIn('boats');
       opens(container);
       check(chatSendOwnerIsCurrent(container, owner)).isTrue();
       await sent;

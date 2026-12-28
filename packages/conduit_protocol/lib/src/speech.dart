@@ -26,6 +26,10 @@ abstract class SpeechProgress with _$SpeechProgress {
     /// The message read: an answer's id (a version's while one is shown),
     /// or `tts_preview` for Settings' preview.
     String? messageId,
+
+    /// The voice heard without choosing it ([SpeechPreview.voice]), while its
+    /// sample plays or has failed.
+    String? sampleVoice,
     SpeechEngine? engine,
 
     /// The sentence being said, or -1.
@@ -98,10 +102,17 @@ abstract class SpeechSeek with _$SpeechSeek {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 @freezed
 abstract class SpeechPreview with _$SpeechPreview {
-  const factory SpeechPreview({required String text}) = _SpeechPreview;
+  const factory SpeechPreview({
+    required String text,
+
+    /// A voice of the engine to hear without choosing it (empty: the engine's
+    /// default). Null reads in the voice chosen. A window offers none during
+    /// a call, which has the speech.
+    String? voice,
+  }) = _SpeechPreview;
 
   factory SpeechPreview.fromJson(Map<String, dynamic> json) =>
       _$SpeechPreviewFromJson(json);

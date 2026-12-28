@@ -173,6 +173,7 @@ import 'package:conduit_core/database/local_conversation_loader.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -194,6 +195,7 @@ part 'app_providers_feature_availability.dart';
 part 'app_providers_mark_read.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
+part 'app_providers_new_chat_folder.dart';
 part 'app_providers_openwebui_ownership.dart';
 part 'app_providers_search.dart';
 part 'app_providers_server_config.dart';

@@ -2670,6 +2670,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'composerOptions': const ComposerOptions(
     accountAutoSend: true,
     placeholderName: 'Tide',
+    chatInFolder: true,
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],
@@ -3431,6 +3432,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     citationBackground: false,
     advancedFeaturesEnabled: true,
     defaultModel: 'fake-model',
+    newChatFolder: 'folder-1',
     openRouterImageGenerationModel: 'openai/gpt-5.4-image-2',
     socketTransportMode: 'polling',
     voiceCallMode: 'standard',
@@ -4710,6 +4712,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-harbour',
   ),
   'speechProgress': const SpeechProgress(
+    sampleVoice: 'heron',
     status: SpeechStatus.speaking,
     reading: 3,
     chatId: 'chat-harbour',
@@ -4744,7 +4747,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'speechSeek': const SpeechSeek(by: -1),
   'speechSeekSentence': const SpeechSeek(sentence: 2),
-  'speechPreview': const SpeechPreview(text: 'This is how I sound.'),
+  'speechPreview': const SpeechPreview(
+    text: 'This is how I sound.',
+    voice: 'heron',
+  ),
   'speechCommandSpeak': const SpeechCommand(
     id: 7,
     kind: SpeechCommandKind.deviceSpeak,

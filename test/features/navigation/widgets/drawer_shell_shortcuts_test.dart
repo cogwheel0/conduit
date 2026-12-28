@@ -4,6 +4,7 @@ import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -343,6 +344,7 @@ void main() {
               hermesEnabled: true,
               settings: AppSettings(defaultModel: hermes.id),
               models: [hermes, if (available) serverModel],
+              folders: const [Folder(id: 'usual-folder', name: 'Usual')],
               loadServerDefaultModel: () async => serverModel.id,
               shellChat: const Scaffold(
                 body: Focus(autofocus: true, child: Text('Chat content')),
@@ -356,6 +358,9 @@ void main() {
           );
           container.read(selectedModelProvider.notifier).set(hermes);
           container.read(pendingFolderIdProvider.notifier).set('demo-folder');
+          await container
+              .read(newChatFolderChoiceProvider.notifier)
+              .choose('usual-folder');
           if (shortcut) {
             await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
             await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
@@ -372,7 +377,7 @@ void main() {
           );
           expect(
             container.read(pendingFolderIdProvider),
-            available ? null : 'demo-folder',
+            available ? 'usual-folder' : 'demo-folder',
           );
           expect(container.read(appSettingsProvider).defaultModel, hermes.id);
         },

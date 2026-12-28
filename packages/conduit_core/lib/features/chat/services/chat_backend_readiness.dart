@@ -301,7 +301,7 @@ Future<void>? accountStoreForTurn(
       (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
           .conversation,
       (ref.read(activeConversationProvider) as Conversation?)?.id,
-      ref.read(pendingFolderIdProvider),
+      ref.read(newChatDraftFolderProvider),
     ],
   ];
   final before = asked();
