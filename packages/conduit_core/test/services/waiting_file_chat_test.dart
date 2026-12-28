@@ -330,5 +330,17 @@ void main() {
     app.container.read(activeConversationProvider.notifier).set(next);
     await settle();
     check(sent).isEmpty();
+
+    await openOwn(('delta', ChatStorageKind.openWebUi));
+    await settle();
+    check(sent).isEmpty();
+    check(only().status).equals(FileUploadStatus.pending);
+    applyChatModelPick(
+      app.container,
+      model1,
+      target: captureChatModelPickTarget(app.container),
+    );
+    await taken();
+    check(sent).deepEquals(['tide.txt']);
   });
 }
