@@ -22,7 +22,6 @@
 //!   stays open, searching again, when another chat opens.
 
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
@@ -53,10 +52,10 @@ use crate::stores::chat::{
     Subscribe,
 };
 use crate::stores::composer::{
-    ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
-    UploadRequest, UploadTo, Uploader, beyond_account_rights, find_model, is_hermes_agent_id,
+    ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, beyond_account_rights, find_model,
+    is_hermes_agent_id,
 };
-use crate::stores::connection::{ConnectionEvent, ConnectionStore};
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
@@ -248,6 +247,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+mod daemon_files;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
@@ -256,6 +256,8 @@ mod queue;
 mod send_here;
 pub mod send_refusal;
 mod unsent;
+
+pub use daemon_files::{daemon_uploader, follow_daemon_http};
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -321,111 +323,6 @@ impl Handoff {
         use conduit_components::motion::specs;
         elapsed >= specs::HANDOFF_IN.duration.max(specs::HANDOFF_OUT.duration)
     }
-}
-
-/// `/upload` through the daemon's HTTP client, on its tokio runtime;
-/// `/hermes-files` for a file a message takes to the Hermes gateway,
-/// `/direct-files` for one a Direct model's own request carries, or
-/// `/librechat-files` for one a LibreChat model's message names
-/// ([`UploadTo`]): none of those ever goes to Open WebUI.
-pub fn daemon_uploader() -> Uploader {
-    Arc::new(|req: UploadRequest| -> UploadFuture {
-        let (tx, rx) = futures::channel::oneshot::channel();
-        let http = CURRENT_HTTP.lock().ok().and_then(|h| h.clone());
-        Box::pin(async move {
-            let Some(http) = http else {
-                return Err(UploadError::manual("the daemon is not running"));
-            };
-            conduit_daemon::runtime::shared().spawn(async move {
-                let progress = req.progress.clone();
-                let progress: conduit_daemon::http::Progress =
-                    Arc::new(move |sent, total| progress(sent, total));
-                let body = bytes::Bytes::from(req.bytes);
-                let sent = match req.to {
-                    UploadTo::OpenWebUi => {
-                        http.upload_to(
-                            &req.name,
-                            req.content_type.as_deref(),
-                            body,
-                            Some(progress),
-                            req.attempt,
-                            req.channel_id.as_deref(),
-                            req.account.as_deref(),
-                        )
-                        .await
-                    }
-                    UploadTo::HermesGateway => {
-                        http.hermes_file(
-                            &req.name,
-                            req.content_type.as_deref(),
-                            body,
-                            Some(progress),
-                            req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
-                        )
-                        .await
-                    }
-                    UploadTo::Device => {
-                        let Some(target) = req.direct.as_ref() else {
-                            let _ = tx.send(Err(UploadError::manual("no model to hold it for")));
-                            return;
-                        };
-                        http.direct_file(
-                            &req.name,
-                            req.content_type.as_deref(),
-                            body,
-                            Some(progress),
-                            &target.model,
-                            target.chat.as_deref(),
-                            &target.tray,
-                            req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
-                        )
-                        .await
-                    }
-                    UploadTo::LibreChat => {
-                        let Some(model) = req.model.as_deref() else {
-                            let _ = tx.send(Err(UploadError::manual("no model to send it for")));
-                            return;
-                        };
-                        http.librechat_file(
-                            &req.name,
-                            req.content_type.as_deref(),
-                            body,
-                            Some(progress),
-                            model,
-                            req.attempt,
-                            req.account.as_deref(),
-                        )
-                        .await
-                    }
-                };
-                let result = sent.map_err(|e| UploadError::from_rpc(&e)).and_then(|v| {
-                    serde_json::from_value::<conduit_protocol::UploadedFile>(v)
-                        .map_err(|e| UploadError::manual(e.to_string()))
-                });
-                let _ = tx.send(result);
-            });
-            rx.await
-                .unwrap_or_else(|_| Err(UploadError::manual("the upload was dropped")))
-        })
-    })
-}
-
-/// The daemon's HTTP client, as the connection store last published it
-/// (uploads run off the UI thread and cannot read GPUI globals).
-static CURRENT_HTTP: Mutex<Option<conduit_daemon::http::HttpClient>> = Mutex::new(None);
-
-/// Publishes `connection`'s HTTP client for [`daemon_uploader`] now and on
-/// every change. Each window with a composer keeps one, so uploads work
-/// whichever window exists (Quick Ask with no main window, say).
-pub fn follow_daemon_http(connection: &Entity<ConnectionStore>, cx: &mut App) -> Subscription {
-    let publish = |connection: &Entity<ConnectionStore>, cx: &App| {
-        let http = connection.read(cx).http().cloned();
-        if let Ok(mut current) = CURRENT_HTTP.lock() {
-            *current = http;
-        }
-    };
-    publish(connection, cx);
-    cx.observe(connection, move |connection, cx| publish(&connection, cx))
 }
 
 impl ChatPane {
@@ -637,6 +534,16 @@ impl ChatPane {
                 this.chat_moved(from, to, cx);
                 this.report_shown(cx);
             }),
+            cx.subscribe(
+                &stores.chat_list,
+                |this, _, gone: &crate::stores::chat_list::ChatsDeleted, cx| {
+                    this.composer_store.update(cx, |c, cx| {
+                        for id in &gone.0 {
+                            c.chat_deleted(id, cx);
+                        }
+                    });
+                },
+            ),
             cx.subscribe_in(
                 &composer,
                 window,
@@ -1161,11 +1068,20 @@ impl ChatPane {
         !self.no_temporary(cx) || models.is_none_or(|l| l.models.iter().any(|m| m.from_device))
     }
 
+    /// Whether the new chat's model is Hermes's or LibreChat's, which keep every
+    /// chat, though the switch is on.
+    fn kept_elsewhere(&self, cx: &App) -> bool {
+        let next = self.composer_store.read(cx).next_model();
+        next.is_some_and(|m| beyond_account_rights(m) && !m.from_device)
+    }
+
     /// Whether this new chat shows the switch: where it may be temporary, and
-    /// to turn it off where it is all the same.
+    /// to turn it off where it is all the same. Hermes keeps every chat.
     fn temporary_switch(&self, cx: &App) -> bool {
         let next = self.composer_store.read(cx).next_model();
-        self.composer.read(cx).temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+        self.composer.read(cx).temporary
+            || !next.is_some_and(|m| is_hermes_agent_id(&m.id))
+                && !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
     }
 
     /// Whether a new chat whose message goes to `model` is a temporary one: the
@@ -1322,7 +1238,7 @@ impl ChatPane {
             let saved = task.await;
             let _ = this.update(cx, |p, cx| {
                 let Some(saved) = saved else {
-                    p.composer_store.update(cx, |c, _| c.not_saved(&from));
+                    p.composer_store.update(cx, |c, cx| c.not_saved(&from, cx));
                     return;
                 };
                 let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());
@@ -5098,7 +5014,7 @@ impl Render for ChatPane {
                         // At the optical centre: a little above the middle.
                         .pb(px(EMPTY_LIFT))
                         .child(empty_chat_words(self.greeting(cx), &t))
-                        .when(temporary, |d| {
+                        .when(temporary && !self.kept_elsewhere(cx), |d| {
                             d.child(
                                 div()
                                     .max_w(px(420.))
@@ -5779,6 +5695,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
     match (action, reason) {
         (ChatAction::Load, _) => l10n.desktop_chat_load_failed(),
         (ChatAction::Send, Some("libreChatTemporaryChat")) => l10n.libre_chat_temporary_chat_off(),
+        (ChatAction::Send, Some("hermesTemporaryChat")) => l10n.hermes_temporary_chat_off(),
         (ChatAction::Send, Some("temporaryChatNotAllowed")) => l10n.temporary_chat_not_allowed(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
         (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),

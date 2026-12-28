@@ -5908,7 +5908,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "runsOnHost": false,
       "hostSetup": false
     }
-  ]
+  ],
+  "removed": false
 }''',
 
   'hermesMcpAdd': r'''
@@ -7688,6 +7689,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "phrase": "sourcesRetrieved",
   "count": 3,
   "action": "sources_retrieved",
+  "done": true,
+  "queries": [],
+  "links": [],
+  "details": []
+}''',
+
+  'messageStatusToolFailed': r'''
+{
+  "description": "Failed write_file: No room",
+  "phrase": "hermesToolFailed",
+  "tool": "write_file",
+  "action": "hermes_tool_write_file",
   "done": true,
   "queries": [],
   "links": [],

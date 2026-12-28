@@ -23,6 +23,7 @@ final class RetryNotice {
       type: AdaptiveSnackBarType.error,
       action: AppLocalizations.of(context)!.retry,
       onActionPressed: onRetry,
+      whileMeant: () => context.mounted,
     );
   }
 

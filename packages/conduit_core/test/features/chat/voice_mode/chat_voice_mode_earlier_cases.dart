@@ -147,8 +147,12 @@ final class _AgreedCall {
   ChatVoiceModeController get controller =>
       container.read(chatVoiceModeControllerProvider.notifier);
 
-  Future<ChatVoiceModeStartResult> start({Model? admitted}) => controller.start(
+  Future<ChatVoiceModeStartResult> start({
+    Model? admitted,
+    bool holdToTalk = false,
+  }) => controller.start(
     startNewConversation: false,
+    holdToTalk: holdToTalk,
     admittedModel: admitted ?? _model,
     agreed: yes,
   );
@@ -175,6 +179,21 @@ void _earlierMessagesCases() {
     check(await call.start()).equals(ChatVoiceModeStartResult.started);
     call.checkTook(true);
     await call.input.completeCurrent('And egrets?', close: false);
+    await pumpEventQueue();
+    check(call.sent).deepEquals([call.yes]);
+  });
+
+  test('a call held to talk takes the temporary chat along as it begins, and '
+      'its first words go with the yes', () async {
+    final call = await _AgreedCall.prepared();
+    check(await call.start(holdToTalk: true))
+        .equals(ChatVoiceModeStartResult.started);
+    call.checkTook(true);
+    check(call.input.beginCalls).equals(0);
+
+    await call.controller.beginTalking();
+    await call.input.completeCurrent('And egrets?', close: false);
+    await call.controller.endTalking(HoldToTalkEnd.send);
     await pumpEventQueue();
     check(call.sent).deepEquals([call.yes]);
   });

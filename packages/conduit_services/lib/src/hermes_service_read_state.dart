@@ -3,20 +3,47 @@ part of 'hermes_service.dart';
 /// Marking sessions read or unread on the gateway: Mark as Read and Mark
 /// as Unread ([HermesService.update]) and Mark All as Read.
 extension HermesServiceReadState on HermesService {
-  /// The session read in chat [chatId]: its own, or the one a temporary chat
-  /// asks in.
-  String? _sessionReadIn(String? chatId) => chatId == null
-      ? null
-      : hermesSessionOf(chatId) ?? sessionAskedIn?.call(chatId);
+  /// [chatId] is what view [view] shows now (null: no chat, or not a
+  /// Hermes one). A session coming on screen is read, as Hermes Desktop
+  /// reads a session it opens, and while on screen it stays read: a turn
+  /// that lands in it is read too.
+  void setShown(String view, String? chatId) {
+    final own = chatId == null ? null : hermesSessionOf(chatId);
+    final shown = own ?? (isTemporaryChat(chatId) ? chatId : null);
+    if (_shown[view] == shown) return;
+    if (shown == null) {
+      _shown.remove(view);
+      return;
+    }
+    _shown[view] = shown;
+    final sessionId = own ?? sessionAskedIn?.call(shown);
+    if (sessionId == null) return;
+    // Shown again: a mark of unread made while it was on screen is spent.
+    _marks.shownAgain([sessionId]);
+    final known = _known[sessionId];
+    if (known != null && _onPage.containsKey(sessionId)) {
+      _readOnScreen(known);
+    } else if (!connection.isElsewhere(sessionId)) {
+      // Not on the gateway's page (never listed, kept past it, or pushed
+      // off it since), where no list read refreshes it: its row is read
+      // from the gateway now, and it is listed from then on.
+      final reading = _adoptOpened(sessionId);
+      _adopting[sessionId] = reading;
+      unawaited(
+        reading.whenComplete(() {
+          if (identical(_adopting[sessionId], reading)) {
+            _adopting.remove(sessionId);
+          }
+        }),
+      );
+    }
+  }
 
   /// Whether session [id] is read in a view. A temporary chat may have asked in
   /// it only since it is shown.
-  bool _isOnScreen(String id) =>
-      _shown.containsValue(id) ||
-      _container
-          .read(shownTemporaryChatsProvider)
-          .values
-          .any((chatId) => sessionAskedIn?.call(chatId) == id);
+  bool _isOnScreen(String id) => _shown.values.any(
+    (shown) => shown == id || sessionAskedIn?.call(shown) == id,
+  );
 
   /// Mark All as Read: each listed session with news (archived ones
   /// too) marked read on the gateway as Mark as Read marks one; one the

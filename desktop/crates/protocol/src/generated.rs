@@ -3577,6 +3577,10 @@ pub enum StatusPhrase {
     /// not be sent again.
     #[serde(rename = "hermesSavedMessage")]
     HermesSavedMessage,
+    /// "Failed write_file", with `MessageStatusDto.tool`. The description goes on
+    /// with ": " and the error, for a window that doesn't draw the details.
+    #[serde(rename = "hermesToolFailed")]
+    HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -3595,6 +3599,9 @@ pub struct MessageStatusDto {
     /// which, for the window to word in its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
+    /// The tool `hermesToolFailed` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
@@ -11397,6 +11404,9 @@ fn default_hermes_mcp_catalog_entry_dto_can_add() -> bool {
 pub struct HermesMcpCatalog {
     #[serde(default)]
     pub entries: Vec<HermesMcpCatalogEntryDto>,
+    /// This Hermes has no catalog (1.0 removed it): offer none.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// Params for `hermes.mcp.add`: a server of the user's own, at an HTTP
@@ -34809,7 +34819,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9a22152471d4, // dto HermesMarkedAllRead
     0xea020759169d, // dto HermesMcpAdd
     0x0b76cb154b80, // dto HermesMcpApiKey
-    0x51253d6451c6, // dto HermesMcpCatalog
+    0x4e617d3851ee, // dto HermesMcpCatalog
     0x0f36e7006f11, // dto HermesMcpCatalogAdd
     0x38e207ce2846, // dto HermesMcpCatalogAdded
     0x026b82a07cad, // dto HermesMcpCatalogCredentialDto
@@ -34965,7 +34975,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
-    0x78476b972057, // dto MessageStatusDto
+    0xb33bfeb4a4c0, // dto MessageStatusDto
     0xd8795b8c4dc1, // dto MessagesDeleted
     0x0398210f1c51, // dto ModelControlDto
     0xaa6b02eb6b77, // dto ModelControlList
@@ -35411,7 +35421,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x7cc18b4bf8cf, // enum StatusPhrase
+    0xc77ca7a6fdd3, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

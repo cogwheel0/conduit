@@ -61,16 +61,16 @@ String? takeDraftOut(String stored, String draft) {
   return covered?.draft == draft ? shown : null;
 }
 
-/// One draft of both, [below] on a new line under [above]; one that can't be
-/// read is left out.
-String? joinDrafts(String? above, String? below) {
+/// One draft of both, [below] on a new line under [above], or behind [between];
+/// one that can't be read is left out.
+String? joinDrafts(String? above, String? below, {String between = '\n'}) {
   final (first, second) = (_written(above), _written(below));
   if (first == null) return second == null ? null : below;
   if (second == null) return above;
-  final shift = '${first['text']}'.length + 1;
+  final shift = '${first['text']}'.length + between.length;
   return jsonEncode({
     ...first,
-    'text': '${first['text']}\n${second['text']}',
+    'text': '${first['text']}$between${second['text']}',
     'mentions': [
       ...?first['mentions'] as List?,
       for (final mention in second['mentions'] as List? ?? const [])
@@ -97,6 +97,51 @@ Map<String, dynamic>? _written(String? stored) =>
         draft,
       _ => null,
     };
+
+/// The draft stored as [row] with messages behind it that were written, but not
+/// sent: [texts], as they would go out, a blank line between them. [plain] where
+/// the host's drafts are plain texts. Of a text that covers a draft, they are
+/// behind the text, which is what the box shows.
+String draftWithMessages(
+  String row,
+  Iterable<String> texts, {
+  bool plain = false,
+}) {
+  final written = texts.where((text) => text.trim().isNotEmpty);
+  if (written.isEmpty) return row;
+  if (plain) return [if (row.trim().isNotEmpty) row, ...written].join('\n\n');
+  final (:shown, :covered) = uncoverDraft(row);
+  final below = written
+      .map(_draftOfMessage)
+      .reduce((above, below) => joinDrafts(above, below, between: '\n\n')!);
+  return coverDraft(joinDrafts(shown, below, between: '\n\n')!, covered);
+}
+
+/// What was picked in the box as the message has it (`ComposerMention.wireToken`).
+final _picked = RegExp(r'<(?:@([MUC]):|\$)([^|>]+)\|([^>]+)>');
+
+String _draftOfMessage(String message) {
+  final text = StringBuffer();
+  final mentions = <Map<String, Object?>>[];
+  var from = 0;
+  for (final match in _picked.allMatches(message)) {
+    text.write(message.substring(from, match.start));
+    from = match.end;
+    final (idType, id, label) = (match[1], match[2]!, match[3]!);
+    final start = text.length;
+    text.write('${idType == null ? r'$' : '@'}$label');
+    mentions.add({
+      'start': start,
+      'end': text.length,
+      'idType': idType ?? 'M',
+      'id': id,
+      'label': label,
+      'kind': idType == null ? 'skill' : 'entity',
+    });
+  }
+  text.write(message.substring(from));
+  return jsonEncode({'v': 1, 'text': '$text', 'mentions': mentions});
+}
 
 Map<String, dynamic>? _draftMap(String stored) {
   try {
@@ -173,6 +218,32 @@ class ComposerDraftStore {
   Future<void> putItems(String scope, String chatId, List<String> items) =>
       _inTurn(() => _database.composerItemsDao.replace(scope, chatId, items));
 
+  /// [putItems], and makes [words] of the draft's row: all of it, or nothing.
+  /// [stored] is called once it is, before any later write.
+  Future<void> putWithWords(
+    String scope,
+    String chatId,
+    List<String> items,
+    String Function(String row) words, {
+    void Function()? stored,
+  }) {
+    final updatedAt = _stamp();
+    return _inTurn(() async {
+      await _database.transaction(() async {
+        await _database.composerItemsDao.replace(scope, chatId, items);
+        final drafts = _database.composerDraftsDao;
+        final row = await drafts.readDraft(scope, chatId);
+        await drafts.saveDraft(
+          scope: scope,
+          chatId: chatId,
+          content: words(row?.content ?? ''),
+          updatedAt: updatedAt,
+        );
+      });
+      stored?.call();
+    });
+  }
+
   /// Done once a chat of this account is stored, changed or deleted.
   Future<void> get chatsChanged => _database
       .tableUpdates(TableUpdateQuery.onTable(_database.chats))
@@ -180,8 +251,12 @@ class ComposerDraftStore {
 
   /// Whether the chat [chatId] is stored, under this id or its later one.
   Future<bool> holdsChat(String chatId) async =>
-      await _database.chatsDao.getChat(await resolveChatId('chat', chatId)) !=
-      null;
+      await chatDeleted(chatId) != null;
+
+  /// Whether the chat [chatId] was deleted here; null where it is not stored.
+  Future<bool?> chatDeleted(String chatId) async => (await _database.chatsDao
+          .getChat(await resolveChatId('chat', chatId)))
+      ?.deleted;
 
   /// The stored uploads of this account.
   Future<List<AttachmentQueueData>> uploads() =>
