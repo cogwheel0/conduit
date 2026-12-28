@@ -5782,6 +5782,7 @@
   "tailscaleSignInUrlCopied": "로그인 링크가 복사되었습니다",
   "tailscaleSignOutButton": "로그아웃 및 노드 재설정",
   "tailscaleSignOutConfirmMessage": "이 기기를 Tailnet에서 연결 해제하고 저장된 Tailscale 키를 삭제합니다.",
+  "tailscaleSignOutUnfinished": "로그아웃이 완료되지 않았습니다. 이 기기가 Tailnet 목록에 아직 남아 있을 수 있습니다.",
   "tailscaleRoutingDescription": "*.ts.net, 100.64.0.0/10 및 Tailnet 기기를 자동으로 Tailscale로 라우팅합니다.",
   "tailscaleAuthSectionTitle": "노드 및 인증",
   "tailscaleAuthKeyLabel": "인증 키 (선택 사항)",

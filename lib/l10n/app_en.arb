@@ -14608,6 +14608,10 @@
   "@tailscaleSignOutConfirmMessage": {
     "description": "Confirmation dialog body before signing out of Tailscale."
   },
+  "tailscaleSignOutUnfinished": "Signing out didn't finish: your tailnet may still list this device.",
+  "@tailscaleSignOutUnfinished": {
+    "description": "On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word."
+  },
   "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
   "@tailscaleRoutingDescription": {
     "description": "Explains which addresses inbuilt Tailscale carries; everything else connects directly."

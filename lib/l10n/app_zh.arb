@@ -6010,6 +6010,7 @@
   "tailscaleSignInUrlCopied": "已复制登录链接",
   "tailscaleSignOutButton": "退出并重置节点",
   "tailscaleSignOutConfirmMessage": "这将把此设备从你的 tailnet 断开并删除已保存的 Tailscale 密钥。",
+  "tailscaleSignOutUnfinished": "退出未完成：此设备可能仍列在你的 tailnet 中。",
   "tailscaleRoutingDescription": "自动将 *.ts.net、100.64.0.0/10 和 tailnet 设备流量通过 Tailscale 路由。",
   "tailscaleAuthSectionTitle": "节点与认证",
   "tailscaleAuthKeyLabel": "认证密钥（可选）",
