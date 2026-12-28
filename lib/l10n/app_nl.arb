@@ -5967,6 +5967,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "Spraakherkenning op het apparaat werkt niet op dit apparaat. Zet Spraak naar tekst op Server in Instellingen → Stem.",
+  "onDeviceSpeechLanguageMissing": "Spraakherkenning voor deze taal staat niet op dit apparaat. Download deze in de instellingen van Android of kies een andere herkenningstaal.",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },

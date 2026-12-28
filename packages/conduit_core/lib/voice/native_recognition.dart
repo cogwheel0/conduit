@@ -15,6 +15,10 @@ extension _NativeRecognition on VoiceCapture {
         error.toString(),
         serverTakesSpeech: _canSwitchToServer,
       ),
+    // ERROR_LANGUAGE_UNAVAILABLE. A language the recognizer cannot use at all
+    // is ERROR_LANGUAGE_NOT_SUPPORTED (12): no download may help there.
+    NativeSttException(code: 'ANDROID_SPEECH_13') =>
+      VoiceInputLanguageMissingException(error.toString()),
     NativeSttException(
       code: 'ANDROID_SPEECH_START_FAILED' ||
           'ANDROID_SPEECH_4' || // ERROR_SERVER

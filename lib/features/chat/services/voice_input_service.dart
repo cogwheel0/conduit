@@ -34,6 +34,7 @@ export 'package:conduit_core/voice/voice_capture.dart'
 export 'package:conduit_core/voice/voice_events.dart'
     show
         VoiceInputDeviceFailedException,
+        VoiceInputLanguageMissingException,
         VoiceInputMicrophoneRefusedException,
         VoiceInputPowerSaveException,
         VoiceInputUnavailableException,

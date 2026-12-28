@@ -983,6 +983,12 @@ void main() {
       "On-device speech recognition isn't working on this device.",
     ),
     (
+      'ANDROID_SPEECH_13',
+      true,
+      "Speech recognition for this language isn't on this device. Download it "
+          "in Android's settings, or choose another language.",
+    ),
+    (
       'ANDROID_SPEECH_POWER_SAVE',
       true,
       'Power saving mode may be blocking on-device speech recognition. Turn '
