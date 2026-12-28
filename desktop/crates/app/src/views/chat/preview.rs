@@ -1086,7 +1086,6 @@ mod tests {
         use super::*;
         use crate::stores::rpc::fake::FakeDaemon;
         use conduit_protocol::{ChatResult, methods};
-        use gpui_kit::AppContext as _;
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: serde_json::from_value(serde_json::json!({
