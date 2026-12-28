@@ -142,7 +142,9 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// The Hermes chats and connections deleted since the app started. Their chats
-  /// have no row here to ask, and a write begun before then can still come.
+  /// have no row here to ask, and a write begun before then can still come. A
+  /// chat's id can be back ([hermesChatIsBack]); an identity never is, as each
+  /// change of a connection makes another.
   final _goneHermesChats = <(String scope, String chatId)>{};
   final _goneHermes = <String>{};
 
@@ -158,6 +160,11 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     _goneHermesChats.add((scope, chatId));
     return deleteDraft(scope, chatId);
   }
+
+  /// The server has the Hermes chat [chatId] of connection [identity], also if
+  /// it was deleted before: something else wrote to it since.
+  void hermesChatIsBack(String identity, String chatId) =>
+      _goneHermesChats.remove(('hermes:$identity', chatId));
 
   /// Deletes what the chats of a Hermes connection hold unsent, new ones too:
   /// nothing could show it again (`resolveComposerDraftContext`'s scopes).

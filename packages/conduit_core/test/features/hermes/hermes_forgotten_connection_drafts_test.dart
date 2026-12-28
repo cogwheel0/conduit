@@ -47,43 +47,7 @@ void main() {
   ]) {
     test('what New Chat holds for a connection that is $how goes from the open '
         'account too', () async {
-      PreferencesStore.debugOverride(
-        InMemoryKeyValueStore(<String, Object?>{
-          PreferenceKeys.hermesEnabled: true,
-          PreferenceKeys.hermesConnections: HermesConnectionsDocument(
-            connections: [
-              for (final id in [_alpha, _beta])
-                HermesConnectionProfile(
-                  id: id,
-                  name: id[0],
-                  baseUrl: _address(id),
-                  documentTrustPrincipalId: _principal(id),
-                ),
-            ],
-          ).encode(),
-          PreferenceKeys.hermesActiveConnectionId: _alpha,
-        }),
-      );
-      final [device, account] = [
-        for (var i = 0; i < 2; i++) AppDatabase(NativeDatabase.memory()),
-      ];
-      addTearDown(device.close);
-      addTearDown(account.close);
-      final container = ProviderContainer(
-        overrides: [
-          secureStorageProvider.overrideWithValue(
-            InMemorySecureKeyValueStore({'hermes_api_key_v1:$_alpha': 'key'}),
-          ),
-          directLocalDatabaseProvider.overrideWithValue(device),
-          appDatabaseProvider.overrideWithValue(account),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(hermesConfigProvider);
-      while (container.read(hermesSecretsLoadingProvider)) {
-        await Future<void>.delayed(Duration.zero);
-      }
-
+      final (:container, :account, device: _) = await start();
       final drafts = ComposerDraftStore(account);
       for (final id in [_alpha, _beta]) {
         await drafts.save(_newChat(id), '', 'Half a thought');
@@ -93,4 +57,120 @@ void main() {
       check(await drafts.read(_newChat(_beta), '')).equals('Half a thought');
     });
   }
+
+  for (final (how, away, back) in [
+    (
+      'address',
+      (HermesConfigController c) =>
+          c.saveConnection(connectionId: _alpha, baseUrl: 'https://two.example'),
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+      ),
+    ),
+    (
+      'profile',
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        desktopProfile: 'work',
+      ),
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        desktopProfile: 'default',
+      ),
+    ),
+    (
+      'mode',
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        mode: HermesBackendMode.desktopGateway,
+      ),
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        mode: HermesBackendMode.responsesApi,
+      ),
+    ),
+  ]) {
+    test('a connection whose $how was changed and changed back keeps what is '
+        'unsent', () async {
+      final (:container, :account, :device) = await start();
+      final config = container.read(hermesConfigProvider.notifier);
+      String identity() => HermesConfigController.connectionIdentityFor(
+        container
+            .read(hermesConnectionsProvider)
+            .singleWhere((profile) => profile.id == _alpha),
+      )!;
+      final before = identity();
+      await away(config);
+      await back(config);
+      // Another one each time: what was kept under the first is out of reach.
+      check(identity()).not((it) => it.equals(before));
+
+      for (final (database, scope, chat) in [
+        (account, 'new:hermes:${identity()}:', ''),
+        (device, 'hermes:${identity()}', 'local:hermes_s1'),
+      ]) {
+        final drafts = ComposerDraftStore(database);
+        await drafts.save(scope, chat, 'Half a thought');
+        await drafts.saveItems(scope, chat, ['{}']);
+        await database.composerRecordingsDao.create(
+          id: scope,
+          scope: scope,
+          chatId: chat,
+          createdAt: 1,
+        );
+        check(await drafts.read(scope, chat)).equals('Half a thought');
+        check(await drafts.readItems(scope, chat)).deepEquals(['{}']);
+        check(
+          await database.composerRecordingsDao.savedIds(scope, chat),
+        ).deepEquals([scope]);
+      }
+    });
+  }
+}
+
+/// The app with two connections, the first in use, and an account's chats.
+Future<({ProviderContainer container, AppDatabase account, AppDatabase device})>
+start() async {
+  PreferencesStore.debugOverride(
+    InMemoryKeyValueStore(<String, Object?>{
+      PreferenceKeys.hermesEnabled: true,
+      PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+        connections: [
+          for (final id in [_alpha, _beta])
+            HermesConnectionProfile(
+              id: id,
+              name: id[0],
+              baseUrl: _address(id),
+              documentTrustPrincipalId: _principal(id),
+            ),
+        ],
+      ).encode(),
+      PreferenceKeys.hermesActiveConnectionId: _alpha,
+    }),
+  );
+  final [device, account] = [
+    for (var i = 0; i < 2; i++) AppDatabase(NativeDatabase.memory()),
+  ];
+  addTearDown(device.close);
+  addTearDown(account.close);
+  final container = ProviderContainer(
+    overrides: [
+      secureStorageProvider.overrideWithValue(
+        InMemorySecureKeyValueStore({'hermes_api_key_v1:$_alpha': 'key'}),
+      ),
+      directLocalDatabaseProvider.overrideWithValue(device),
+      appDatabaseProvider.overrideWithValue(account),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.read(hermesConfigProvider);
+  while (container.read(hermesSecretsLoadingProvider)) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  return (container: container, account: account, device: device);
 }

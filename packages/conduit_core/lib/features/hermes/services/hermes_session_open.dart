@@ -9,6 +9,8 @@
 /// Hermes app owns, opened read-only).
 library;
 
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -124,6 +126,21 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
     ref.read(activeConversationProvider.notifier).clear();
   }
   return true;
+}
+
+/// Session [sessionId] of [connectionIdentity] was read from the server and
+/// opens: what is written in it is kept, also if it was deleted here before.
+void hermesSessionOpened(
+  dynamic ref,
+  String? connectionIdentity,
+  String sessionId,
+) {
+  if (connectionIdentity == null) return;
+  (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao
+      .hermesChatIsBack(
+        connectionIdentity,
+        '$kHermesSessionConversationIdPrefix$sessionId',
+      );
 }
 
 /// The store a REST copy's earlier messages are kept in, for [service]:

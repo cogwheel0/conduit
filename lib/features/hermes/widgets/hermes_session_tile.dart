@@ -713,6 +713,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     } else {
       read(hermesTranscriptPagingProvider.notifier).clear();
     }
+    hermesSessionOpened(reader, connectionIdentity, session.id);
     read(hermesActiveSessionProvider.notifier).set(session.id);
     // Mark as a manual selection (same as startNewHermesChat) so the default-
     // model restoration that fires on conversation-open can't race past this

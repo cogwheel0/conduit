@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -255,6 +256,14 @@ void main() {
     await check(words('open', 'Written late')).throws<StateError>();
     check(await words('open')).isNull();
     check(await words('other', 'Goes on')).equals('Goes on');
+
+    // The server has a chat again that something else still wrote to.
+    hermesSessionOpened(
+      container,
+      hermesSessionConnectionIdentity(server, principal).connectionIdentity,
+      'open',
+    );
+    check(await words('open', 'Written anew')).equals('Written anew');
   });
 
   ProviderContainer container(_Server server, {_Delivered? delivered}) {

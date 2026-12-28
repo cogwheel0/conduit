@@ -1434,6 +1434,7 @@ final class HermesService {
     // A read that a forget overtook (a restore took turns off meanwhile)
     // holds what is gone: returned to its caller, never kept for the next.
     if ((_forgets[sessionId] ?? 0) == forgotten) {
+      hermesSessionOpened(_container, identity, sessionId);
       _transcripts.keep(sessionId)
         ..messages = messages
         ..previous = null
