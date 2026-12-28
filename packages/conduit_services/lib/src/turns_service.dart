@@ -3970,6 +3970,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // it as soon as the core has made the chat; an Open WebUI turn returns
     // once its send has, by which time a new chat has the server's id.
     final chatId = session.scope.conversation?.id;
+    if (chatId == null &&
+        !answer.isStreaming &&
+        pending.sendSettled &&
+        pending.sendError == null) {
+      pending.started.completeError(
+        pending.dropped
+            ? const RpcError(
+                code: ConduitErrorCodes.conflict,
+                args: <String, String>{'reason': 'stopped'},
+                debugMessage: 'stopped before there was a chat',
+              )
+            : chatNotMade(answer.error),
+      );
+      return;
+    }
     if (chatId == null ||
         !_heldPastRefusal(pending, answer.id) &&
             ((!clientOwned && !pending.sendSettled && !pending.committed) ||
