@@ -88,13 +88,6 @@ abstract interface class BridgeCallHost {
   /// assistant messages, labeled the way the voice should read them.
   List<Map<String, String>> chatSnapshot();
 
-  /// The user said [words], input [itemId], which are to go into the chat
-  /// ([recordExchange], [delegate]) and wait for that.
-  void owes(String itemId, String words);
-
-  /// The words of input [itemId] are not to go into the chat any more.
-  void owesNoMore(String itemId);
-
   /// Saves what was said into the chat.
   Future<void> recordExchange(RealtimeVoiceExchange exchange);
 

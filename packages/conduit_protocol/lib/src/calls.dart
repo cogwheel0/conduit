@@ -43,15 +43,7 @@ enum CallErrorKind {
 
 /// Something worth telling the user mid-call that does not end it: the
 /// phone's `ChatVoiceModeNotice`.
-enum CallNotice {
-  transcriptionFailed,
-  replyIncomplete,
-  transcriptNotSaved,
-
-  /// The account's session ended before some of the user's words were in the
-  /// chat: they are in its message box now, as a draft.
-  wordsKeptAsDraft,
-}
+enum CallNotice { transcriptionFailed, replyIncomplete, transcriptNotSaved }
 
 /// Why a call is Standard although Settings › Audio chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime

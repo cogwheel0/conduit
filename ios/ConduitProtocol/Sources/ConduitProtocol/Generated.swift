@@ -9143,9 +9143,6 @@ public enum CallNotice: Codable, Hashable, Sendable {
   case transcriptionFailed
   case replyIncomplete
   case transcriptNotSaved
-  /// The account's session ended before some of the user's words were in the
-  /// chat: they are in its message box now, as a draft.
-  case wordsKeptAsDraft
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9154,7 +9151,6 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case "transcriptionFailed": self = .transcriptionFailed
     case "replyIncomplete": self = .replyIncomplete
     case "transcriptNotSaved": self = .transcriptNotSaved
-    case "wordsKeptAsDraft": self = .wordsKeptAsDraft
     default: self = .unknown(rawValue)
     }
   }
@@ -9165,7 +9161,6 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case .transcriptionFailed: return "transcriptionFailed"
     case .replyIncomplete: return "replyIncomplete"
     case .transcriptNotSaved: return "transcriptNotSaved"
-    case .wordsKeptAsDraft: return "wordsKeptAsDraft"
     case .unknown(let raw): return raw
     }
   }
@@ -61105,7 +61100,7 @@ let wireEntries: [UInt64] = [
   0xef9224decb8f, // enum CallErrorKind
   0x062555aec0f6, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
-  0x05664b0cc1df, // enum CallNotice
+  0xa863fa3520e9, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind

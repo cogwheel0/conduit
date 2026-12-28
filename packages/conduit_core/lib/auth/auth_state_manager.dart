@@ -386,9 +386,13 @@ class AuthStateManager extends _$AuthStateManager {
   /// browser sign-in, so a burst of refused requests renews once.
   String? _renewingRejectedToken;
 
-  /// The token of a session that is over and ends once the messages on their
-  /// way are sent: refused meanwhile, it is not asked about again.
-  String? _endOwedFor;
+  /// How many sign-ins have been committed. A token alone doesn't tell them
+  /// apart: older servers can give each the same one.
+  int _signInsCommitted = 0;
+
+  /// The session that is over and ends once the messages on their way are
+  /// sent: refused meanwhile, it is not asked about again.
+  ({String token, int signIn})? _endOwed;
 
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
@@ -399,7 +403,11 @@ class AuthStateManager extends _$AuthStateManager {
   Completer<void>? _renewingDone;
 
   /// Whether the session in use is over and only waits for its end.
-  bool get _endIsOwed => _endOwedFor != null && _endOwedFor == _current.token;
+  bool get _endIsOwed => switch (_endOwed) {
+    null => false,
+    (:final token, :final signIn) =>
+      token == _current.token && signIn == _signInsCommitted,
+  };
   int _authAttemptRevision = 0;
   int _authAttemptSafetyEpoch = 0;
   int _sessionSafetyEpoch = 0;
@@ -739,6 +747,7 @@ class AuthStateManager extends _$AuthStateManager {
                 );
               }
               _lastTransactionalSessionRevision = attemptRevision;
+              _signInsCommitted++;
               // Auth state is the final externally observable commit point. No
               // stale ownership metadata may be written after listeners run.
               _update(
@@ -4337,6 +4346,7 @@ class AuthStateManager extends _$AuthStateManager {
             );
           }
           _lastTransactionalSessionRevision = commitRevision;
+          _signInsCommitted++;
           _update(
             (current) => current.copyWith(
               status: AuthStatus.authenticated,
@@ -4512,7 +4522,7 @@ class AuthStateManager extends _$AuthStateManager {
           : ref.read(messagesOnTheirWayProvider).sent;
       if (token != null && sent != null) {
         DebugLogger.auth('Session end waits for messages on their way');
-        _endOwedFor = token;
+        _endOwed = (token: token, signIn: _signInsCommitted);
         // Not awaited: a message's own request can be waiting for this answer.
         unawaited(sent.then((_) => _endOwedSession(storage, token, end)));
         return false;

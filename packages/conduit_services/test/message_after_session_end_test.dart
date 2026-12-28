@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
-import 'package:conduit_core/providers/host_ports.dart' show browserAuthPortProvider;
+import 'package:conduit_core/providers/host_ports.dart'
+    show browserAuthPortProvider;
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
@@ -437,55 +438,17 @@ void main() {
 
   // What is saved could sign in again, until the server refuses that, too: it
   // is asked once, and what it said then ends the session after the wait.
-  for (final (how, route) in [
-    ('a saved password', 'POST /api/v1/auths/signin'),
-    ('a session the app renews', 'POST /api/v1/auths/sessions/refresh'),
-  ]) {
-    test('so does one sent with $how, which is tried once', () async {
-      final tried = <String>[];
-      await refusedMeanwhile(
-        (_) => turns.send(
-          const SendTurn(
-            chatId: chatId,
-            model: 'harbor-model',
-            text: 'Do herons fly?',
-          ),
-        ),
-        signedIn: () {
-          owui.sessionRoutes.enabled = !how.contains('password');
-          return signIn('ada');
-        },
-        over: () {
-          owui.sessionRoutes.endAll();
-          owui.changePassword('ada@example.com', 'pw-ada-new');
-          owui.onRequest = (request) {
-            if (request == route) tried.add(request);
-          };
-        },
-        // Refused again meanwhile, as any request is.
-        meanwhile: () async {
-          runtime.container
-              .read(authStateManagerProvider.notifier)
-              .onAuthIssue(AuthFailureKind.sessionRejected);
-          await pumpEventQueue();
-        },
-        after: () async {
-          check(tried).length.equals(1);
-          // Nor does the refused session come back with the app.
-          final storage = runtime.container.read(
-            optimizedStorageServiceProvider,
-          );
-          check(await storage.getAuthToken()).isNull();
-          owui.onRequest = null;
-          owui.changePassword('ada@example.com', 'pw-ada');
-        },
-      );
-    });
-  }
-
-  // Nor does anything that comes meanwhile ask it again, or call the end off.
+  // Nothing that comes meanwhile asks it again, or calls the end off.
   for (final (what, comes)
       in <(String, Future<void> Function(AuthStateManager))>[
+        (
+          'a saved password is refused',
+          (auth) async => auth.onAuthIssue(AuthFailureKind.sessionRejected),
+        ),
+        (
+          'a session the app renews is refused',
+          (auth) async => auth.onAuthIssue(AuthFailureKind.sessionRejected),
+        ),
         (
           'a browser sign-in is begun and called off',
           (auth) => auth.loginWithBrowser(
@@ -514,36 +477,52 @@ void main() {
           },
         ),
       ]) {
-    test('the session ends once, after the message, though $what', () async {
-      final tried = <String>[];
-      await refusedMeanwhile(
-        (_) => turns.send(
-          const SendTurn(
-            chatId: chatId,
-            model: 'harbor-model',
-            text: 'Do herons fly?',
+    test(
+      'so does one sent as $what, and the session ends once after it',
+      () async {
+        final renews = what.contains('renews');
+        final route = renews
+            ? 'POST /api/v1/auths/sessions/refresh'
+            : 'POST /api/v1/auths/signin';
+        final tried = <String>[];
+        await refusedMeanwhile(
+          (_) => turns.send(
+            const SendTurn(
+              chatId: chatId,
+              model: 'harbor-model',
+              text: 'Do herons fly?',
+            ),
           ),
-        ),
-        signedIn: () => signIn('ada'),
-        over: () {
-          owui.changePassword('ada@example.com', 'pw-ada-new');
-          owui.onRequest = (request) {
-            if (request == 'POST /api/v1/auths/signin') tried.add(request);
-          };
-        },
-        meanwhile: () async {
-          await comes(
-            runtime.container.read(authStateManagerProvider.notifier),
-          );
-          await pumpEventQueue();
-        },
-        after: () async {
-          check(tried).length.equals(1);
-          owui.onRequest = null;
-          owui.changePassword('ada@example.com', 'pw-ada');
-        },
-      );
-    });
+          signedIn: () {
+            owui.sessionRoutes.enabled = renews;
+            return signIn('ada');
+          },
+          over: () {
+            owui.sessionRoutes.endAll();
+            owui.changePassword('ada@example.com', 'pw-ada-new');
+            owui.onRequest = (request) {
+              if (request == route) tried.add(request);
+            };
+          },
+          meanwhile: () async {
+            await comes(
+              runtime.container.read(authStateManagerProvider.notifier),
+            );
+            await pumpEventQueue();
+          },
+          after: () async {
+            check(tried).length.equals(1);
+            // Nor does the refused session come back with the app.
+            final storage = runtime.container.read(
+              optimizedStorageServiceProvider,
+            );
+            check(await storage.getAuthToken()).isNull();
+            owui.onRequest = null;
+            owui.changePassword('ada@example.com', 'pw-ada');
+          },
+        );
+      },
+    );
   }
 
   for (final inBrowser in [false, true]) {
@@ -606,34 +585,44 @@ void main() {
     );
   }
 
-  test('a sign-in made while the end waits is left as it is', () async {
-    await signIn('ada');
-    await openedFor('user-ada');
-    final container = runtime.container;
-    final message = Completer<void>();
-    final going = container
-        .read(messagesOnTheirWayProvider)
-        .during(() => message.future);
-    final waits = endWaits = Completer<void>();
-    owui.revokeSessions();
-    owui.changePassword('ada@example.com', 'pw-ada-new');
-    container
-        .read(authStateManagerProvider.notifier)
-        .onAuthIssue(AuthFailureKind.sessionRejected);
-    await waits.future;
-    owui.changePassword('ada@example.com', 'pw-ada');
-    await signIn('ada');
-    message.complete();
-    await going;
-    await pumpEventQueue();
+  // Older servers can give every sign-in the same token.
+  for (final sameToken in [false, true]) {
+    test('a sign-in made while the end waits is left as it is'
+        '${sameToken ? ', its token the refused one' : ''}', () async {
+      await signIn('ada');
+      await openedFor('user-ada');
+      final container = runtime.container;
+      final message = Completer<void>();
+      final going = container
+          .read(messagesOnTheirWayProvider)
+          .during(() => message.future);
+      final waits = endWaits = Completer<void>();
+      owui.revokeSessions();
+      owui.changePassword('ada@example.com', 'pw-ada-new');
+      container
+          .read(authStateManagerProvider.notifier)
+          .onAuthIssue(AuthFailureKind.sessionRejected);
+      await waits.future;
+      owui.changePassword('ada@example.com', 'pw-ada');
+      if (sameToken) owui.nextToken = owui.lastIssued;
+      await signIn('ada');
+      message.complete();
+      await going;
+      await pumpEventQueue();
 
-    check((await auth.status()).isAuthenticated).isTrue();
-    check(
-      await container
-          .read(optimizedStorageServiceProvider)
-          .getSavedCredentialsStrict(),
-    ).isNotNull()['password'].equals('pw-ada');
-  });
+      check((await auth.status()).isAuthenticated).isTrue();
+      check(container.read(authStateManagerProvider).value?.token)
+          .equals(owui.lastIssued);
+      check(
+        await container.read(optimizedStorageServiceProvider).getAuthToken(),
+      ).equals(owui.lastIssued);
+      check(
+        await container
+            .read(optimizedStorageServiceProvider)
+            .getSavedCredentialsStrict(),
+      ).isNotNull()['password'].equals('pw-ada');
+    });
+  }
 
   test('so does an edit', () async {
     await refusedMeanwhile(

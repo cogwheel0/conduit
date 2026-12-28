@@ -74,6 +74,4 @@ String voiceModeNoticeText(AppLocalizations l10n, ChatVoiceModeNotice notice) =>
       ChatVoiceModeNotice.replyIncomplete => l10n.voiceCallNoticeReplyIncomplete,
       ChatVoiceModeNotice.transcriptNotSaved =>
         l10n.voiceCallNoticeTranscriptNotSaved,
-      ChatVoiceModeNotice.wordsKeptAsDraft =>
-        l10n.voiceCallNoticeWordsKeptAsDraft,
     };

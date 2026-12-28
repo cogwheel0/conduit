@@ -230,12 +230,6 @@ final class FakeCallHost implements BridgeCallHost {
   List<Map<String, String>> chatSnapshot() => snapshot;
 
   @override
-  void owes(String itemId, String words) {}
-
-  @override
-  void owesNoMore(String itemId) {}
-
-  @override
   Future<void> recordExchange(RealtimeVoiceExchange exchange) async =>
       exchanges.add(exchange);
 

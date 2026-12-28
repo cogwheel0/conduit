@@ -4089,10 +4089,6 @@ pub enum CallNotice {
     ReplyIncomplete,
     #[serde(rename = "transcriptNotSaved")]
     TranscriptNotSaved,
-    /// The account's session ended before some of the user's words were in the
-    /// chat: they are in its message box now, as a draft.
-    #[serde(rename = "wordsKeptAsDraft")]
-    WordsKeptAsDraft,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -35296,7 +35292,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
-    0x05664b0cc1df, // enum CallNotice
+    0xa863fa3520e9, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind

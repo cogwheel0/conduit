@@ -1724,7 +1724,6 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebylo dobře rozumět. Řekněte to prosím znovu.",
   "voiceCallNoticeReplyIncomplete": "Odpověď hlasu byla přerušena.",
   "voiceCallNoticeTranscriptNotSaved": "Část hovoru se nepodařilo uložit do chatu.",
-  "voiceCallNoticeWordsKeptAsDraft": "Vaše poslední slova se do chatu nedostala. Jsou v poli zprávy.",
   "voiceCallAnsweredByVoice": "Odpověděl hlas. Dotaz nebyl předán modelu {model}.",
   "voiceCallModelMissedWords": "Model {model} tohle nedostal a dál pracuje.",
   "voiceCallStopWork": "Zastavit práci",

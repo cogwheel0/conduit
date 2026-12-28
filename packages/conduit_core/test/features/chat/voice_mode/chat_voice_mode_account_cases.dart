@@ -98,9 +98,6 @@ final class _AccountCall {
     this.certifies = true,
     this.token = 'token-heron',
     this.chats,
-    this.store,
-    this.sends,
-    this.plainDrafts = false,
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
@@ -113,16 +110,6 @@ final class _AccountCall {
   final bool certifies;
   final String token;
   final ChatDatabaseRepository? chats;
-
-  /// The account's database, which closes with its session.
-  final AppDatabase? store;
-
-  /// How a message goes out; at once without it.
-  final Future<void> Function()? sends;
-
-  /// The message each send shows, once it does.
-  ChatSendPlaceholderHandle Function(dynamic ref)? shows;
-  final bool plainDrafts;
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
   final background = _FakeChatVoiceBackgroundCoordinator();
@@ -145,15 +132,7 @@ final class _AccountCall {
       ),
       apiServiceProvider.overrideWithValue(null),
       libreChatSessionProvider.overrideWith(_LibreChat.new),
-      appDatabaseProvider.overrideWith((ref) {
-        final store = this.store;
-        if (store == null ||
-            ref.watch(authStateManagerProvider).value?.token != token) {
-          return null;
-        }
-        ref.onDispose(store.close);
-        return store;
-      }),
+      appDatabaseProvider.overrideWithValue(null),
       if (chats case final chats?)
         chatDatabaseRepositoryProvider.overrideWithValue(chats),
       socketServiceProvider.overrideWithValue(null),
@@ -178,7 +157,6 @@ final class _AccountCall {
       messagesOnTheirWayProvider.overrideWithValue(
         MessagesOnTheirWay(pause: (_) => Completer<void>().future),
       ),
-      if (plainDrafts) draftsArePlainTextProvider.overrideWithValue(true),
       voiceAudioSessionProvider.overrideWithValue(
         _FakeChatVoiceAudioSessionCoordinator(),
       ),
@@ -211,10 +189,6 @@ final class _AccountCall {
         agreed,
       }) async {
         sent.add(text);
-        if (shows?.call(ref) case final shown?) {
-          onAssistantPlaceholderCreated?.call(shown);
-        }
-        await sends?.call();
       }),
     ],
   );
@@ -363,6 +337,24 @@ void _accountCases() {
       await call.checkGoesOn();
     });
   }
+
+  test('words of an ordinary call are on their way while the call still gets '
+      'ready to send them', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    final onTheirWay = call.container.read(messagesOnTheirWayProvider);
+    check(onTheirWay.sent).isNull();
+    final ready = call.background.keepingAlive = Completer<void>();
+    await call.input.completeCurrent('How deep is the pond?');
+    await pumpEventQueue();
+    check(call.sent).isEmpty();
+    check(onTheirWay.sent).isNotNull();
+    ready.complete();
+    await pumpEventQueue();
+    check(call.sent).deepEquals(['How deep is the pond?']);
+    check(onTheirWay.sent).isNull();
+    await call.controller.stop();
+  });
 
   test(
     'a call with a Hermes agent goes on before its chat has begun',

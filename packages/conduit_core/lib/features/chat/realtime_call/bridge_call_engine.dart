@@ -629,10 +629,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     if (turn.finished) return;
     // The chat model's history must hold what was said before this request.
     input.persisted = true;
-    _host.owes(input.itemId, input.text);
     await _writes;
-    // Stopped, not cut off by the end of the call.
-    if (turn.finished) _host.owesNoMore(input.itemId);
     if (_ended || turn.finished) return;
     _pending = turn;
     _update(_state.copyWith(working: true, approval: false, ownReply: false));
@@ -890,7 +887,6 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final input = _inputs[response.inputId];
     if (input == null || input.persisted || speech.isEmpty) return;
     input.persisted = true;
-    _host.owes(input.itemId, input.text);
     _record(
       RealtimeVoiceExchange(
         userText: input.text,

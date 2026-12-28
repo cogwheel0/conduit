@@ -497,7 +497,6 @@ impl CallStore {
                 CallNotice::TranscriptionFailed => l10n.voice_call_notice_transcription_failed(),
                 CallNotice::ReplyIncomplete => l10n.voice_call_notice_reply_incomplete(),
                 CallNotice::TranscriptNotSaved => l10n.voice_call_notice_transcript_not_saved(),
-                CallNotice::WordsKeptAsDraft => l10n.voice_call_notice_words_kept_as_draft(),
                 CallNotice::Unknown => String::new(),
             };
             if !text.is_empty()

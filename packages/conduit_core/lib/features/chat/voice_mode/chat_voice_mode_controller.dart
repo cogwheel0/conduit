@@ -895,17 +895,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         !isActiveConversationInPlaceRemap(ref, chatId, openChatId)) {
       throw const _ChatVoiceModeStartCancelled();
     }
-    final account = _account;
     final host = ChatBridgeCallHost(
       ref,
-      account: account,
+      account: _account,
       firstTurn: agreed,
       onNotice: (notice) {
-        // Its account gone, the call is over; what became of its last words
-        // is said all the same.
-        if (_disposed || !_isCurrent(token) && !(account?.isGone ?? false)) {
-          return;
-        }
+        if (!_isCurrent(token) || _disposed) return;
         state = state.copyWith(
           notice: notice,
           noticeCount: state.noticeCount + 1,
@@ -1052,9 +1047,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// asks its account at each step; [readiness] ends what it may wait for.
   void _accountGone(VoiceCallAccount account, Completer<void>? readiness) {
     if (identical(account, _account)) {
-      final host = _realtimeHost;
       unawaited(stop());
-      host?.keepOwed();
     } else if (readiness != null && !readiness.isCompleted) {
       readiness.complete();
     }

@@ -1,14 +1,11 @@
-import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
-import 'package:drift/native.dart';
-import 'package:conduit_core/auth/messages_on_their_way.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -81,7 +78,6 @@ import '../../../support/openwebui_session_tokens.dart';
 
 part 'chat_voice_mode_account_cases.dart';
 part 'chat_voice_mode_account_end_cases.dart';
-part 'chat_voice_mode_kept_words_cases.dart';
 part 'chat_voice_mode_earlier_cases.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_fake_input.dart';
@@ -1997,7 +1993,6 @@ void main() {
   _muteTests();
   group('the account a call is in', _accountCases);
   group('a call that should end', _accountEndCases);
-  group('words said as the session ends', _keptWordsCases);
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [

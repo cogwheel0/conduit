@@ -467,13 +467,16 @@ extension RefusedOpenWebUiSession on AuthStateManager {
 
   /// [end]s the session of the refused [token], once the messages on their way
   /// are sent, and forgets the token. A sign-in under way by then comes first:
-  /// one that is called off leaves the refused session, which ends after all.
+  /// a new session stays, whatever its token, and one that is called off leaves
+  /// the refused session, which ends after all.
   Future<void> _endOwedSession(
     OptimizedStorageService storage,
     String token,
     Future<void> Function(bool Function() canCommit) end,
   ) async {
-    bool isInUse() => _ref.mounted && _current.token == token;
+    final owed = _endOwed;
+    bool isInUse() =>
+        _ref.mounted && identical(_endOwed, owed) && _endIsOwed;
     try {
       while (isInUse()) {
         if (_browserSignInsUnderWay > 0 ||
@@ -486,7 +489,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
         await _dropRefusedToken(storage, token);
       }
     } finally {
-      if (_endOwedFor == token) _endOwedFor = null;
+      if (identical(_endOwed, owed)) _endOwed = null;
     }
   }
 

@@ -467,7 +467,6 @@
   "voiceCallNoticeTranscriptionFailed": "Dat was moeilijk te verstaan. Zeg het nog eens.",
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
-  "voiceCallNoticeWordsKeptAsDraft": "Je laatste woorden kwamen niet meer in de chat. Ze staan in het berichtveld.",
   "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
   "voiceCallModelMissedWords": "{model} heeft dit niet gekregen en werkt nog door.",
   "voiceCallStopWork": "Stop met werken",

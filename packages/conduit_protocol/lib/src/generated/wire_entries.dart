@@ -924,7 +924,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum CallErrorKind': 0xef9224decb8f,
   'enum CallListenFailure': 0x062555aec0f6,
   'enum CallMode': 0x77f56efaf29e,
-  'enum CallNotice': 0x05664b0cc1df,
+  'enum CallNotice': 0xa863fa3520e9,
   'enum CallPhase': 0xe968ddb4b5f9,
   'enum CallRefusal': 0x6a7c3121bbc1,
   'enum CallReportKind': 0x305b1581fdb7,

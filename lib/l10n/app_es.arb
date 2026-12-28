@@ -467,7 +467,6 @@
   "voiceCallNoticeTranscriptionFailed": "No se entendió bien. Repítelo, por favor.",
   "voiceCallNoticeReplyIncomplete": "La respuesta de la voz se cortó.",
   "voiceCallNoticeTranscriptNotSaved": "No se pudo guardar parte de la llamada en el chat.",
-  "voiceCallNoticeWordsKeptAsDraft": "Tus últimas palabras no llegaron al chat. Están en su cuadro de mensaje.",
   "voiceCallAnsweredByVoice": "Ha respondido la voz. No se ha preguntado a {model}.",
   "voiceCallModelMissedWords": "{model} no ha recibido esto y sigue trabajando.",
   "voiceCallStopWork": "Detener el trabajo",

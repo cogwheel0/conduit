@@ -542,7 +542,6 @@ final class CallsService {
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
-    ChatVoiceModeNotice.wordsKeptAsDraft => CallNotice.wordsKeptAsDraft,
   };
 
   static CallStandardReason? _reasonOf(
