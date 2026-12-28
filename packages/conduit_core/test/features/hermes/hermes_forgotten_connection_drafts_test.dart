@@ -1,15 +1,23 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -57,6 +65,60 @@ void main() {
       check(await drafts.read(_newChat(_beta), '')).equals('Half a thought');
     });
   }
+
+  test('an account opened after a connection was deleted keeps nothing of it, '
+      'and takes nothing of it into New Chat', () async {
+    final (:container, :account, device: _) = await start();
+    // Kept while the account was open last.
+    const gone = 'new:hermes:0f0f:';
+    for (final scope in [gone, _newChat(_beta)]) {
+      await _keep(account, scope, 'Kept for $scope');
+    }
+    check(await _newChatOfAnyModel(container))
+        .equals('Kept for ${_newChat(_beta)}');
+    check(await _scopes(account)).deepEquals({'new:'});
+  });
+
+  for (final (how, spoil) in [
+    ('a connection can\'t be read', (List rows) => (rows.last as Map).remove('id')),
+    (
+      'a connection has no address for the moment',
+      (List rows) => (rows.last as Map)['base_url'] = '',
+    ),
+  ]) {
+    test('while $how, nothing is taken for gone', () async {
+      final (:container, :account, device: _) = await start();
+      final saved =
+          jsonDecode(PreferencesStore.getString(PreferenceKeys.hermesConnections)!)
+              as Map;
+      spoil(saved['connections'] as List);
+      await PreferencesStore.putChecked(
+        PreferenceKeys.hermesConnections,
+        jsonEncode(saved),
+      );
+      await _keep(account, _newChat(_beta), 'Half a thought');
+      check(await _newChatOfAnyModel(container)).equals('Half a thought');
+    });
+  }
+
+  test('one storage that fails keeps nothing of a deleted connection in the '
+      'other, which takes nothing more of it', () async {
+    final (:container, :account, :device) = await start();
+    final scope = _newChat(_alpha);
+    await _keep(account, scope, 'Half a thought');
+    final store = HermesCopiedHistoryStore(device, account: () => account);
+    await device.customStatement(
+      'DROP TABLE ${device.composerItems.actualTableName}',
+    );
+    await check(store.forgetConnection(scope.split(':')[2])).throws<Object>();
+    check(await _scopes(account)).isEmpty();
+    // Deleting can fail here too: its words are not New Chat's all the same.
+    await account.customStatement(
+      "INSERT INTO composer_drafts (scope, chat_id, content, updated_at) "
+      "VALUES ('$scope', '', 'Left behind', 1)",
+    );
+    check(await _newChatOfAnyModel(container)).isNull();
+  });
 
   for (final (how, away, back) in [
     (
@@ -133,6 +195,14 @@ void main() {
   }
 }
 
+/// What this account's New Chat holds, as the Mac's reads it for any model.
+Future<String?> _newChatOfAnyModel(ProviderContainer container) async {
+  await container.read(activeServerProvider.future);
+  final draft = newChatDraftOfAnyModel(container.read, folderId: null);
+  await bringHermesNewChatDrafts(draft, atWrite: () {});
+  return draft.store!.read(draft.scope, '');
+}
+
 /// The app with two connections, the first in use, and an account's chats.
 Future<({ProviderContainer container, AppDatabase account, AppDatabase device})>
 start() async {
@@ -165,6 +235,11 @@ start() async {
       ),
       directLocalDatabaseProvider.overrideWithValue(device),
       appDatabaseProvider.overrideWithValue(account),
+      activeServerProvider.overrideWith((_) async => null),
+      currentUserProvider2.overrideWithValue(null),
+      primaryAccountKindProvider.overrideWithValue(
+        PrimaryAccountKind.openWebUi,
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -174,3 +249,16 @@ start() async {
   }
   return (container: container, account: account, device: device);
 }
+
+Future<void> _keep(AppDatabase database, String scope, String words) async {
+  await ComposerDraftStore(database).save(scope, '', words);
+  await database.composerItemsDao.replace(scope, '', ['{}']);
+}
+
+/// The scopes with words or files in [database].
+Future<Set<String>> _scopes(AppDatabase database) async => {
+  for (final row in await database.select(database.composerDrafts).get())
+    row.scope,
+  for (final row in await database.select(database.composerItems).get())
+    row.scope,
+};

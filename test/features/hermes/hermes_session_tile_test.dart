@@ -31,7 +31,6 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
-import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit/features/hermes/widgets/hermes_bot_tile.dart';
 import 'package:conduit/features/hermes/widgets/hermes_read_only_session_notice.dart';
@@ -1256,16 +1255,6 @@ void main() {
       check(
         container.read(activeConversationProvider)?.id,
       ).equals('local:hermes_session-1');
-      await tester.pumpAndSettle();
-
-      // Deleted, and there again as something else wrote to it: what is
-      // written in it is kept.
-      await pumpDatabaseOperation(tester, () => deleteHermesSessionLeavingIt(container, 'session-1'));
-      const back = HermesSessionSummary(id: 'session-1', title: 'Tide tables');
-      await openHermesSessionReading(tester.element(find.byType(Scaffold)), container.read, back, invalidate: container.invalidate);
-      final drafts = container.read(directLocalDatabaseProvider).composerDraftsDao;
-      final scope = 'hermes:${container.read(activeConversationProvider)!.metadata[kHermesConnectionIdentityMetadataKey]}';
-      await pumpDatabaseOperation(tester, () => drafts.saveDraft(scope: scope, chatId: 'local:hermes_session-1', content: 'Half', updatedAt: 1));
       await tester.pumpAndSettle();
 
       (context, ref, container) = await pump(

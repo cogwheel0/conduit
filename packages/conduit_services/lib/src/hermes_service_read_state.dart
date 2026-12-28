@@ -96,7 +96,7 @@ extension HermesServiceReadState on HermesService {
             asOf: asOf,
           );
           _stillServer(generation);
-          if (!_deleted.contains(id)) _known[id] = marked;
+          if (!_deleted.containsKey(id)) _known[id] = marked;
         });
       } on Object catch (error) {
         connection.stillCurrent(key);

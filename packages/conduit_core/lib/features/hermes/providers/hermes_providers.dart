@@ -3846,14 +3846,6 @@ class HermesSessionsController
       return false;
     }
     await service.deleteSession(id);
-    try {
-      await HermesSetAsideSessionStore.forget(
-        scope: hermesSetAsideScope(service.config),
-        sessionId: id,
-      );
-    } catch (_) {
-      // A leftover record is dropped once its lookup finds no session.
-    }
     if (connectionIdentity != null) {
       try {
         await draftDatabase!.composerDraftsDao.forgetHermesChat(
@@ -3881,6 +3873,14 @@ class HermesSessionsController
           data: {'errorType': error.runtimeType.toString()},
         );
       }
+    }
+    try {
+      await HermesSetAsideSessionStore.forget(
+        scope: hermesSetAsideScope(service.config),
+        sessionId: id,
+      );
+    } catch (_) {
+      // A leftover record is dropped once its lookup finds no session.
     }
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {

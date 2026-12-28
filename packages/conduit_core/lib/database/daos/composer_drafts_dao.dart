@@ -72,11 +72,14 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     throw StateError('Invalid chat draft ownership');
   }
 
-  /// The new chats' scopes [where] takes that hold a draft or a recording, and
-  /// those drafts, the newest first.
+  /// The new chats' scopes [taken] takes that hold a draft or a recording, and
+  /// those drafts, the newest first. Not those of a Hermes connection that is
+  /// gone, whatever became of deleting them.
   Future<({Set<String> scopes, List<ComposerDraft> drafts})> newChatsWhere(
-    bool Function(String scope) where,
+    bool Function(String scope) taken,
   ) => attachedDatabase.transaction(() async {
+    bool where(String scope) =>
+        taken(scope) && !_goneHermes.contains(hermesIdentityOf(scope));
     final drafts =
         await (select(composerDrafts)
               ..where((row) => row.chatId.equals(''))
@@ -135,7 +138,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   Future<bool> chatGone(String scope, String chatId) async {
     if (scope != 'chat') {
       return _goneHermesChats.contains((scope, chatId)) ||
-          _goneHermes.any((identity) => _isOfHermes(scope, identity));
+          _goneHermes.contains(hermesIdentityOf(scope));
     }
     final chat = await attachedDatabase.chatsDao.getChat(chatId);
     return chat == null || chat.deleted;
@@ -148,8 +151,16 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   final _goneHermesChats = <(String scope, String chatId)>{};
   final _goneHermes = <String>{};
 
-  static bool _isOfHermes(String scope, String identity) =>
-      scope == 'hermes:$identity' || scope.startsWith('new:hermes:$identity:');
+  /// How often each Hermes chat was deleted.
+  final _hermesDeletes = <(String scope, String chatId), int>{};
+
+  /// The identity of the Hermes connection [scope]'s chats are of, new ones
+  /// too (`resolveComposerDraftContext`'s scopes); null for any other scope.
+  static String? hermesIdentityOf(String scope) => switch (scope.split(':')) {
+    ['hermes', final identity] || ['new', 'hermes', final identity, _] =>
+      identity,
+    _ => null,
+  };
 
   Future<void> deleteChatDraft(String chatId) => deleteDraft('chat', chatId);
 
@@ -157,32 +168,65 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   /// as the chat was deleted.
   Future<void> forgetHermesChat(String identity, String chatId) {
     final scope = 'hermes:$identity';
-    _goneHermesChats.add((scope, chatId));
+    final chat = (scope, chatId);
+    _goneHermesChats.add(chat);
+    _hermesDeletes[chat] = hermesDeletes(identity, chatId) + 1;
     return deleteDraft(scope, chatId);
   }
 
+  /// How often the Hermes chat [chatId] of connection [identity] was deleted, to
+  /// be asked before it is read from the server ([hermesChatIsBack]).
+  int hermesDeletes(String identity, String chatId) =>
+      _hermesDeletes[('hermes:$identity', chatId)] ?? 0;
+
   /// The server has the Hermes chat [chatId] of connection [identity], also if
-  /// it was deleted before: something else wrote to it since.
-  void hermesChatIsBack(String identity, String chatId) =>
-      _goneHermesChats.remove(('hermes:$identity', chatId));
+  /// it was deleted before: something else wrote to it since. False when it was
+  /// deleted after the read that says so began at [deletes].
+  bool hermesChatIsBack(
+    String identity,
+    String chatId, {
+    required int deletes,
+  }) {
+    if (hermesDeletes(identity, chatId) != deletes) return false;
+    _goneHermesChats.remove(('hermes:$identity', chatId));
+    return true;
+  }
 
   /// Deletes what the chats of a Hermes connection hold unsent, new ones too:
-  /// nothing could show it again (`resolveComposerDraftContext`'s scopes).
+  /// nothing could show it again.
   Future<void> forgetHermesConnection(String identity) {
     _goneHermes.add(identity);
-    final ofNew = 'new:hermes:$identity:';
-    Expression<bool> its(GeneratedColumn<String> scope) =>
-        scope.equals('hermes:$identity') |
-        scope.substr(1, ofNew.length).equals(ofNew);
+    return _deleteHermes((other) => other == identity);
+  }
+
+  /// Deletes what the chats of any Hermes connection but those of [saved] hold
+  /// unsent.
+  Future<void> keepHermesOf(Set<String> saved) =>
+      _deleteHermes((identity) => !saved.contains(identity));
+
+  Future<void> _deleteHermes(bool Function(String identity) gone) async {
     final db = attachedDatabase;
-    return db.transaction(() async {
-      await (delete(composerDrafts)..where((row) => its(row.scope))).go();
-      await (db.delete(
-        db.composerItems,
-      )..where((row) => its(row.scope))).go();
-      await (db.delete(
-        db.composerRecordings,
-      )..where((row) => its(row.scope))).go();
+    final tables = <(TableInfo<Table, dynamic>, GeneratedColumn<String>)>[
+      (composerDrafts, composerDrafts.scope),
+      (db.composerItems, db.composerItems.scope),
+      (db.composerRecordings, db.composerRecordings.scope),
+    ];
+    await db.transaction(() async {
+      for (final (table, scope) in tables) {
+        final held = await (selectOnly(table, distinct: true)
+              ..addColumns([scope])
+              ..where(scope.like('hermes:%') | scope.like('new:hermes:%')))
+            .map((row) => row.read(scope)!)
+            .get();
+        final going = [
+          for (final one in held)
+            if (hermesIdentityOf(one) case final identity? when gone(identity))
+              one,
+        ];
+        if (going.isNotEmpty) {
+          await (db.delete(table)..where((_) => scope.isIn(going))).go();
+        }
+      }
     });
   }
 

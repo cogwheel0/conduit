@@ -10,6 +10,7 @@
 library;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -128,20 +129,38 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   return true;
 }
 
-/// Session [sessionId] of [connectionIdentity] was read from the server and
-/// opens: what is written in it is kept, also if it was deleted here before.
-void hermesSessionOpened(
+/// How often session [sessionId] of [connectionIdentity] was deleted here, asked
+/// before it is read from the server ([hermesSessionOpened]).
+int hermesSessionDeletes(
   dynamic ref,
   String? connectionIdentity,
   String sessionId,
-) {
-  if (connectionIdentity == null) return;
-  (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao
-      .hermesChatIsBack(
+) => connectionIdentity == null
+    ? 0
+    : _draftsOf(ref).hermesDeletes(
         connectionIdentity,
         '$kHermesSessionConversationIdPrefix$sessionId',
       );
-}
+
+/// Session [sessionId] of [connectionIdentity] was read from the server and
+/// opens: what is written in it is kept, also if it was deleted here before.
+/// False when it was deleted since that read began, at [deletes]
+/// ([hermesSessionDeletes]): what was read is gone.
+bool hermesSessionOpened(
+  dynamic ref,
+  String? connectionIdentity,
+  String sessionId, {
+  required int deletes,
+}) =>
+    connectionIdentity == null ||
+    _draftsOf(ref).hermesChatIsBack(
+      connectionIdentity,
+      '$kHermesSessionConversationIdPrefix$sessionId',
+      deletes: deletes,
+    );
+
+ComposerDraftsDao _draftsOf(dynamic ref) =>
+    (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao;
 
 /// The store a REST copy's earlier messages are kept in, for [service]:
 /// none on a Desktop Gateway (its session keeps the whole transcript) or

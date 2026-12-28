@@ -11,6 +11,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
     show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -59,7 +60,10 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore(database),
+      (ref, database) => ComposerDraftStore.kept(
+        database,
+        savedHermes: HermesConnectionStore.savedIdentities,
+      ),
     );
 
 /// The store of the drafts in [database].

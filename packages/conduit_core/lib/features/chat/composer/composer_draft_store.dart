@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -5,6 +6,7 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 
 import '../../../database/app_database.dart';
+import '../../../utils/debug_logger.dart';
 import 'composer_recording_store.dart';
 
 /// What a text the app put in lies over, until that is sent or emptied: the
@@ -163,6 +165,31 @@ Map<String, dynamic>? _draftMap(String stored) {
 /// again after an asynchronous boundary.
 class ComposerDraftStore {
   ComposerDraftStore(this._database);
+
+  /// [ComposerDraftStore] for a host. Before anything is read, what is unsent for
+  /// a Hermes connection that isn't saved any more goes: a connection can be
+  /// deleted while this account's storage isn't open, and deleting can fail.
+  /// [savedHermes] are the identities of the saved ones, null while they can't
+  /// be told.
+  factory ComposerDraftStore.kept(
+    AppDatabase database, {
+    required Set<String>? Function() savedHermes,
+  }) {
+    final store = ComposerDraftStore(database);
+    unawaited(
+      store._queue(() async {
+        final saved = savedHermes();
+        if (saved != null) await database.composerDraftsDao.keepHermesOf(saved);
+      }).catchError((Object error) {
+        DebugLogger.warning(
+          'gone-hermes-drafts-not-deleted',
+          scope: 'chat/composer-draft',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }),
+    );
+    return store;
+  }
 
   final AppDatabase _database;
   late final recordings = ComposerRecordingStore(_database);

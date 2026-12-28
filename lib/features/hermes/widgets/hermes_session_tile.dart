@@ -561,6 +561,11 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
       connectionIdentity,
     );
 
+    final deletes = hermesSessionDeletes(
+      reader,
+      connectionIdentity,
+      session.id,
+    );
     List<Map<String, dynamic>> raw;
     HermesTranscriptPage? tailPage;
     var pendingDecisions = const <HermesPendingDesktopDecision>[];
@@ -662,7 +667,13 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
         openEpoch != read(hermesSessionNavigationEpochProvider) ||
         !configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(read(hermesApiServiceProvider), service) ||
-        configController.documentTrustPrincipalId() != trustPrincipalId) {
+        configController.documentTrustPrincipalId() != trustPrincipalId ||
+        !hermesSessionOpened(
+          reader,
+          connectionIdentity,
+          session.id,
+          deletes: deletes,
+        )) {
       return HermesSessionOpenOutcome.overtaken;
     }
 
@@ -713,7 +724,6 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     } else {
       read(hermesTranscriptPagingProvider.notifier).clear();
     }
-    hermesSessionOpened(reader, connectionIdentity, session.id);
     read(hermesActiveSessionProvider.notifier).set(session.id);
     // Mark as a manual selection (same as startNewHermesChat) so the default-
     // model restoration that fires on conversation-open can't race past this

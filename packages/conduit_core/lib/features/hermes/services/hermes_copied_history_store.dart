@@ -155,10 +155,12 @@ final class HermesCopiedHistoryStore {
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
     final account = _account?.call();
-    await _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix));
-    for (final database in {_database, ?account}) {
-      await database.composerDraftsDao.forgetHermesConnection(connection);
-    }
+    // Each on its own: what fails keeps nothing of the others.
+    await Future.wait([
+      _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix)),
+      for (final database in {_database, ?account})
+        database.composerDraftsDao.forgetHermesConnection(connection),
+    ]);
   }
 
   static String? _key(String connectionIdentity, String sessionId) {
