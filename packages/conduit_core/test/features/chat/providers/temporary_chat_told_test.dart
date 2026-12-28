@@ -434,6 +434,15 @@ void main() {
         .equals('bay.example.test');
   });
 
+  test('of a connection called as its model is, the address says that the '
+      'connection is meant', () async {
+    final cove = _at('cove', name: 'tides');
+    final container = await opened(null, connections: [reef, cove]);
+    pick(container, on(cove));
+    check(earlierMessagesNotSent(container)?.serverHost)
+        .equals('cove.example.test');
+  });
+
   test(
     'a turn refused after a yes leaves the chat told to no one new',
     () async {

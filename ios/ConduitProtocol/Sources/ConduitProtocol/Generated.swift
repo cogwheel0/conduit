@@ -46964,9 +46964,10 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// to that Direct connection, Private Cloud Compute or Hermes, which has not
   /// been sent it. Not on Apple's on-device model, which sends nothing. The
   /// refusal's args are what to ask the person: `server`, the name of the
-  /// account's server or of the connection; `serverHost`, where another one has
-  /// that name too; `model`; `documents`, where the chat has some, whose text
-  /// stays on this device; `documentsSent`, where their text goes along;
+  /// account's server or of the connection; `serverHost`, where another one or
+  /// the model has that name too; `model`; `documents`, where the chat has some,
+  /// whose text stays on this device; `documentsSent`, where their text goes
+  /// along;
   /// `hermesKeeps`, where Hermes answers, which keeps the question and the
   /// answer in a session of its own until somebody deletes it there;
   /// `staysHere`, where nothing said before goes along and that is all there is
