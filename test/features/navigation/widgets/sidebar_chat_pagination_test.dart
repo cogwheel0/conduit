@@ -34,7 +34,7 @@ void main() {
             controllers: SidebarTestSidebarHarnessControllers(),
             extraOverrides: [
               emptyChatListIsKnownProvider.overrideWithValue(known),
-              chatListFailedProvider.overrideWithBuild((_, _) => failed),
+              chatListFailedProvider.overrideWithValue(failed),
             ],
           ),
         ),

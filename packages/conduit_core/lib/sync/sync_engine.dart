@@ -25,6 +25,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind;
 import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_core/sync/sync_status.dart';
@@ -1187,7 +1189,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           );
         }
       } else if (ref.mounted) {
-        ref.read(chatListFailedProvider.notifier).openWebUiPulled(result);
+        final ends = ref.read(chatListPullEndProvider.notifier);
+        lastError == null
+            ? ends.openWebUiPulled(result)
+            : ends.broke(PrimaryAccountKind.openWebUi);
         state = SyncStatus(
           phase: SyncPhase.idle,
           lastSuccessUpdatedAtWatermark:

@@ -45,7 +45,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show libreChatSyncEngineProvider;
+    show libreChatPullingProvider, libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
@@ -369,19 +369,25 @@ final class ChatsService {
   /// `net.connectionFailed`: the window then asks for it again.
   SyncState syncState() => _describe(_container.read(syncEngineProvider));
 
-  SyncState _describe(SyncStatus status) => SyncState(
-    running: status.phase == SyncPhase.running,
-    progress: status.progress,
-    everCompleted:
-        _container.read(primaryAccountKindProvider) ==
-            PrimaryAccountKind.libreChat
-        ? _container.read(accountChatListReadProvider)
-        : status.lastSuccessUpdatedAtWatermark != null,
-    lastError: _container.read(chatListFailedProvider)
-        ? ConduitErrorCodes.connectionFailed
-        : status.lastError,
-    online: _online,
-  );
+  SyncState _describe(SyncStatus status) {
+    // The engine's own state is Open WebUI's alone.
+    final own =
+        _container.read(primaryAccountKindProvider) !=
+        PrimaryAccountKind.libreChat;
+    return SyncState(
+      running: own
+          ? status.phase == SyncPhase.running
+          : _container.read(libreChatPullingProvider),
+      progress: own ? status.progress : null,
+      everCompleted: _container.read(accountChatListReadProvider),
+      lastError: _container.read(chatListFailedProvider)
+          ? ConduitErrorCodes.connectionFailed
+          : own
+          ? status.lastError
+          : null,
+      online: _online,
+    );
+  }
 
   /// Republishes `sync.status` when the network comes or goes, so
   /// a window can say it is offline rather than letting a send fail.
@@ -461,6 +467,10 @@ final class ChatsService {
       )
       ..listen<bool>(
         accountChatListReadProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      )
+      ..listen<bool>(
+        libreChatPullingProvider,
         (_, _) => changed(_container.read(syncEngineProvider)),
       );
   }
