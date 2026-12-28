@@ -1159,7 +1159,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
     if (!_shouldRenderWebView) {
       _scheduleControllerInitialization(context);
       if (!widget.showChrome) {
-        return const Center(child: AdaptiveProgressIndicator());
+        const waits = Center(child: AdaptiveProgressIndicator());
+        // What stands below must not move once the page is there.
+        return widget.fillAvailableHeight
+            ? waits
+            : SizedBox(height: _height, child: waits);
       }
       return _EmbedLoadingCard(
         height: widget.initialHeight ?? _embedFallbackHeight,
