@@ -187,6 +187,38 @@ void main() {
       );
     }
 
+    // What is unsent in a chat, in New Chat and in a folder's.
+    final drafts = [
+      for (final connection in [_alpha, _beta]) ...[
+        ('hermes:$connection', 'local:hermes_s1'),
+        ('new:hermes:$connection:', ''),
+        ('new:hermes:$connection:folder', ''),
+      ],
+      ('chat', 'local:c1'),
+    ];
+    for (final (scope, chat) in drafts) {
+      await database
+          .into(database.composerDrafts)
+          .insert(
+            ComposerDraftsCompanion.insert(
+              scope: scope,
+              chatId: chat,
+              content: 'Half a thought',
+              updatedAt: 1,
+            ),
+          );
+      await database
+          .into(database.composerItems)
+          .insert(
+            ComposerItemsCompanion.insert(
+              scope: scope,
+              chatId: chat,
+              position: 0,
+              payload: '{}',
+            ),
+          );
+    }
+
     await store.forgetConnection(_alpha);
 
     check(
@@ -195,6 +227,19 @@ void main() {
     check(
       await store.load(connectionIdentity: _beta, sessionId: 'copy-1'),
     ).isNotNull();
+    final left = {
+      for (final (scope, _) in drafts)
+        if (!scope.contains(_alpha)) scope,
+    };
+    check(left).length.equals(4);
+    check({
+      for (final row in await database.select(database.composerDrafts).get())
+        row.scope,
+    }).deepEquals(left);
+    check({
+      for (final row in await database.select(database.composerItems).get())
+        row.scope,
+    }).deepEquals(left);
     check(await database.appCacheDao.getValue('direct.models')).equals('[]');
   });
 

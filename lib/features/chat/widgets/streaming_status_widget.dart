@@ -15,6 +15,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'assistant_detail_header.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 export 'package:conduit_core/features/chat/views/chat_status_display.dart'
     show filterVisibleStatusUpdates;
@@ -158,6 +159,7 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
 
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       showHandle: false,
       padding: EdgeInsets.zero,
@@ -705,6 +707,9 @@ String _statusText(BuildContext context, ChatStatusUpdate update) {
     ChatStatusPhrase.sourcesRetrieved => l10n.chatStatusSources(update.count!),
     ChatStatusPhrase.processing => l10n.chatStatusProcessing,
     ChatStatusPhrase.hermesSavedMessage => l10n.answerErrorHermesSavedMessage,
+    ChatStatusPhrase.hermesToolFailed => l10n.toolCallFailed(
+      failedHermesTool(update)!,
+    ),
     null => resolveStatusDescription(update),
   };
 }

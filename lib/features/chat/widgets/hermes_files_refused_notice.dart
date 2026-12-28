@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/utils/file_refusal_text.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'not_sent_notice.dart';
 
 /// Why a Hermes model's files were refused, for [reason].
 String hermesFilesRefusedMessage(
@@ -22,6 +23,7 @@ void showHermesFilesRefused(BuildContext context, HermesFilesRefusal reason) {
     context,
     message: hermesFilesRefusedMessage(AppLocalizations.of(context)!, reason),
     type: AdaptiveSnackBarType.error,
+    whileMeant: whileChatShown(context),
   );
 }
 
@@ -32,6 +34,7 @@ void showSendFileRefused(BuildContext context, FileRefusal refusal) {
     context,
     message: fileRefusalText(AppLocalizations.of(context)!, refusal),
     type: AdaptiveSnackBarType.error,
+    whileMeant: whileChatShown(context),
   );
 }
 

@@ -7,6 +7,8 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/native_drawer.dart';
@@ -18,6 +20,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'sidebar_page_test_support.dart';
 
 void main() {
+  testWidgets('an empty list has no words until it is known, and is not '
+      'called empty when it could not be read', (tester) async {
+    for (final (known, failed) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      await tester.pumpWidget(
+        KeyedSubtree(
+          key: UniqueKey(),
+          child: sidebarTestBuildHarness(
+            controllers: SidebarTestSidebarHarnessControllers(),
+            extraOverrides: [
+              emptyChatListIsKnownProvider.overrideWithValue(known),
+              chatListFailedProvider.overrideWithValue(failed),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SidebarPage)),
+      )!;
+      final refresh = MaterialLocalizations.of(
+        tester.element(find.byType(SidebarPage)),
+      ).refreshIndicatorSemanticLabel;
+      expect(
+        find.text(l10n.noConversationsYet),
+        known ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(l10n.failedToLoadChats),
+        failed ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(refresh),
+        known || failed ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
   testWidgets('empty chats tab shows a refresh action below the message', (
     tester,
   ) async {
@@ -209,9 +252,8 @@ void main() {
         // As the person left the section before choosing the native screen.
         showArchived: true,
         extraOverrides: [
-          nativeScreenChosenProvider(archivedChatsScreen).overrideWithValue(
-            true,
-          ),
+          nativeScreenChosenProvider(archivedChatsScreen)
+              .overrideWithValue(true),
         ],
       ),
     );

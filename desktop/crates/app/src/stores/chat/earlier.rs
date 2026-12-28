@@ -1,6 +1,6 @@
-//! What a temporary chat of a Direct or Apple model has not told the
-//! account's server: the daemon refuses a turn that would send it there until
-//! the person has said yes (`SendTurn.earlierMessages`).
+//! What a temporary chat has not told the account's server, or a connection:
+//! the daemon refuses a turn that would send it there until the person has said
+//! yes (`SendTurn.earlierMessages`).
 
 use super::*;
 use crate::l10n::L10n;
@@ -13,7 +13,14 @@ pub struct EarlierMessages {
     pub agreement: String,
     server: String,
     model: String,
+    /// Documents whose text stays on this computer.
     documents: bool,
+    /// Documents whose text goes along.
+    documents_sent: bool,
+    /// Hermes answers, which keeps the question and the answer.
+    hermes_keeps: bool,
+    /// Nothing said before goes along: only what Hermes keeps is asked about.
+    stays_here: bool,
     /// Every chat of the account is temporary: it goes without saying.
     only_temporary: bool,
 }
@@ -33,27 +40,46 @@ impl EarlierMessages {
             },
             model: said("model"),
             documents: args.contains_key("documents"),
+            documents_sent: args.contains_key("documentsSent"),
+            hermes_keeps: args.contains_key("hermesKeeps"),
+            stays_here: args.contains_key("staysHere"),
             only_temporary: args.contains_key("onlyTemporary"),
         })
     }
 
     pub fn title(&self, l10n: &L10n) -> String {
+        if self.stays_here {
+            return l10n.hermes_keeps_title(&self.server);
+        }
         l10n.earlier_messages_title(&self.server)
     }
 
     /// Which model the turn is on, and that the chat's messages go to its
-    /// server: also why waiting messages do not go.
+    /// server; where none do, what Hermes keeps. Also why waiting messages do
+    /// not go.
     pub fn goes_to(&self, l10n: &L10n) -> String {
+        if self.stays_here {
+            return l10n.hermes_keeps_message();
+        }
         l10n.earlier_messages_message(&self.model, &self.server)
     }
 
     pub fn message(&self, l10n: &L10n) -> String {
+        if self.stays_here {
+            return self.goes_to(l10n);
+        }
         let mut sentences = vec![self.goes_to(l10n)];
         if !self.only_temporary {
             sentences.push(l10n.earlier_messages_stays_temporary());
         }
         if self.documents {
             sentences.push(l10n.earlier_messages_documents());
+        }
+        if self.documents_sent {
+            sentences.push(l10n.earlier_messages_documents_sent());
+        }
+        if self.hermes_keeps {
+            sentences.push(l10n.hermes_keeps_message());
         }
         sentences.join(" ")
     }
@@ -139,6 +165,34 @@ mod tests {
         let many = asked(&all).unwrap();
         assert!(many.title(&l10n).contains(named));
         assert_eq!(many.message(&l10n), format!("{going} {documents}"));
+
+        let sent = asked(&[
+            all[0],
+            all[1],
+            all[2],
+            all[3],
+            ("documentsSent", "true"),
+            all[6],
+        ]);
+        let going = l10n.earlier_messages_message("Kestrel", "Harbour");
+        let documents = l10n.earlier_messages_documents_sent();
+        assert_eq!(sent.unwrap().message(&l10n), format!("{going} {documents}"));
+
+        let keeps = l10n.hermes_keeps_message();
+        let along = asked(&[
+            all[0],
+            all[1],
+            all[2],
+            all[3],
+            ("hermesKeeps", "true"),
+            all[6],
+        ]);
+        assert_eq!(along.unwrap().message(&l10n), format!("{going} {keeps}"));
+        let hermes = [("hermesKeeps", "true"), ("staysHere", "true")];
+        let alone = asked(&[all[0], all[1], all[2], all[3], hermes[0], hermes[1]]).unwrap();
+        assert_eq!(alone.title(&l10n), l10n.hermes_keeps_title("Harbour"));
+        assert_eq!(alone.message(&l10n), keeps);
+        assert_eq!(alone.goes_to(&l10n), keeps);
 
         assert_eq!(asked(&[("reason", "stopped"), ("agreement", "x")]), None);
     }

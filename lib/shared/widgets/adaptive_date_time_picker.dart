@@ -140,6 +140,7 @@ Future<T?> _showCupertinoPickerSheet<T>(
 }) {
   return showAdaptiveSelectionSheet<T>(
     context: context,
+    closesForChat: false,
     builder: (sheetContext) {
       final theme = sheetContext.conduitTheme;
       final materialL10n = MaterialLocalizations.of(sheetContext);

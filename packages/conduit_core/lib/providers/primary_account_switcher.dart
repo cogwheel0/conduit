@@ -251,6 +251,7 @@ final class PrimaryAccountSwitcher {
           _ref.read(addedAccountProvider.notifier).set(config.id);
         }
       }
+      await _ref.read(keepWaitingMessagesProvider)();
       return _ref
           .read(authStateManagerProvider.notifier)
           .selectUnauthenticatedServerConfig(
@@ -595,7 +596,7 @@ final class PrimaryAccountSwitcher {
     final from = _ref.read(primaryAccountProvider);
     if (!force &&
         from != to &&
-        _ref.read(accountChangeReplyGuardProvider)()) {
+        _ref.read(accountSwitchAsksProvider)()) {
       return PrimarySwitchResult.blockedByActiveReply;
     }
     // Before anything is written, so one that fails changes nothing.
@@ -633,6 +634,8 @@ final class PrimaryAccountSwitcher {
       throw const AccountChangeSuperseded();
     }
 
+    if (!current()) await superseded();
+    await _ref.read(keepWaitingMessagesProvider)();
     if (!current()) await superseded();
     await PrimarySwitchIntent(from: from, to: to).write();
     if (!current()) await superseded();
@@ -776,9 +779,11 @@ final class PrimaryAccountSwitcher {
           .read(openWebUiAccountsControllerProvider)
           .switchTo(accountId, force: force, stillFrom: stillFrom);
     }
-    if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
+    if (!force && _ref.read(accountSwitchAsksProvider)()) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
+    await _ref.read(keepWaitingMessagesProvider)();
+    requireFrom();
     await PrimarySwitchIntent(from: from, to: to).write();
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);

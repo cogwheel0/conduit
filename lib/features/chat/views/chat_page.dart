@@ -171,6 +171,7 @@ import '../voice_mode/chat_voice_mode_controller.dart';
 import '../voice_mode/chat_voice_mode_overlay.dart';
 import '../voice_mode/voice_mode_error_text.dart';
 import '../voice_call/presentation/voice_call_launcher.dart';
+import '../voice_call/presentation/voice_call_not_started.dart';
 import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -223,6 +224,7 @@ import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/transcript_time_line.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 export 'package:conduit_core/features/chat/composer/composer_placeholder.dart'
     show kChatComposerPlaceholderMaxNameLength;
@@ -2430,6 +2432,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (!mounted) return;
         ThemedSheets.showCustom<void>(
           context: context,
+          routeSettings: const ClosesForChat(),
           isScrollControlled: true,
           builder: (_) => ServerFilePickerSheet(
             onSelected: (file) {
@@ -2443,6 +2446,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (_) => ServerFilePickerSheet(
         onSelected: (file) {
@@ -2862,19 +2866,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      final message = error is VoiceCallStartException
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n.errorMessage;
+      if (error is VoiceCallStartException && error.chatCovered) return;
+      final text = voiceCallFailure(AppLocalizations.of(context)!, error).text;
       // Started from the native page, which stays: said there.
-      if (_nativePage?.composerNotice(message) ?? false) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: message,
-        type: AdaptiveSnackBarType.error,
-      );
+      if (_nativePage?.composerNotice(text) ?? false) return;
+      sayVoiceCallNotStarted(context, error);
     }
   }
 
@@ -6426,6 +6422,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (context) => ModelSelectorSheet(models: models),
     );

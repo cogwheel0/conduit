@@ -119,9 +119,12 @@ void main() {
   });
 
   fakeTimeTest('the window stays covered from one sheet to the next', () async {
-    final cover = NativeSheetCover();
+    bridge.debugSettingsSheetOpen = false;
+    final cover = NativeSheetCover.instance;
     final seen = <bool>[];
-    cover.addListener(() => seen.add(cover.value));
+    void note() => seen.add(cover.value);
+    cover.addListener(note);
+    addTearDown(() => cover.removeListener(note));
     await cover.over(() async {});
     final second = Completer<void>();
     final presenting = cover.over(() => second.future);

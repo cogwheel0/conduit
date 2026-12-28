@@ -44,6 +44,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import '../../../shared/services/raster_media_policy.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 export '../../../core/services/image_attachment_cache_service.dart'
     show

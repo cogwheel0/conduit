@@ -15,6 +15,12 @@ use conduit_daemon::protocol::{RpcMethod, codes, error};
 use conduit_daemon::{RpcClient, RpcError};
 use serde_json::Value;
 
+/// Whether `e` says why a file didn't go up: the Open WebUI server takes files
+/// at its https address only, and is saved with its http one.
+pub fn file_needs_https(e: &RpcError) -> bool {
+    e.args.get("httpsOnly").is_some_and(|only| only == "true")
+}
+
 /// A boxed, `'static` call.
 pub type CallFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
 

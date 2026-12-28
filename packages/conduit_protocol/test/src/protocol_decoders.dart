@@ -620,6 +620,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'toolCount': ToolCountDto.fromJson,
       'messageStatus': MessageStatusDto.fromJson,
       'messageStatusSources': MessageStatusDto.fromJson,
+      'messageStatusToolFailed': MessageStatusDto.fromJson,
       'folderSummary': FolderSummary.fromJson,
       'archivedVisibility': ArchivedVisibility.fromJson,
       'uploadedFile': UploadedFile.fromJson,

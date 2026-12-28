@@ -901,22 +901,23 @@ void main() {
 
     // Sent on from http to https, a file is not tried a second time.
     final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
-    final needsHttps = uploadRetryArgs(
-      DioException.badResponse(
-        statusCode: 301,
+    final needsHttps = DioException.badResponse(
+      statusCode: 301,
+      requestOptions: sentOn,
+      response: Response<void>(
         requestOptions: sentOn,
-        response: Response<void>(
-          requestOptions: sentOn,
-          statusCode: 301,
-          headers: Headers.fromMap({
-            'location': ['https://chat.example/api/v1/files/'],
-          }),
-        ),
+        statusCode: 301,
+        headers: Headers.fromMap({
+          'location': ['https://chat.example/api/v1/files/'],
+        }),
       ),
-      1,
     );
-    check(needsHttps['retry']).equals('exhausted');
-    check(needsHttps['httpsOnly']).equals('true');
+    // A LibreChat server has no page of addresses to change.
+    for (final openWebUi in [true, false]) {
+      final args = uploadRetryArgs(needsHttps, 1, openWebUi: openWebUi);
+      check(args['retry']).equals('exhausted');
+      check(args['httpsOnly']).equals(openWebUi ? 'true' : null);
+    }
     check(
       uploadRetryArgs(
         const LibreChatApiException(message: 'refused', needsHttps: true),
@@ -1198,6 +1199,30 @@ void main() {
       final plain = await ComposerService(runtime.container).options();
       expect(plain.agentChat, isFalse);
       expect(plain.ownEffortControl, isFalse);
+    });
+
+    test("the account's Auto-Send counts for its own models, this device's for "
+        'the rest, and neither for one nobody finds', () async {
+      final composer = ComposerService(runtime.container);
+      for (final (id, account) in [
+        ('agent:bench:codex:gpt-5.1', true),
+        (modelId, false),
+        ('gone', null),
+      ]) {
+        final options = await composer.options(
+          ComposerOptionsQuery(modelId: id),
+        );
+        expect(options.accountAutoSend, account, reason: id);
+      }
+
+      final settings = CoreSettingsService(runtime.container);
+      expect(settings.get().voiceAutoSendFinal, isFalse);
+      // The next tests share this container.
+      addTearDown(
+        () => settings.set(const AppSettingsPatch(voiceAutoSendFinal: false)),
+      );
+      await settings.set(const AppSettingsPatch(voiceAutoSendFinal: true));
+      expect(settings.get().voiceAutoSendFinal, isTrue);
     });
 
     test('a draft is kept per chat, and a new chat\'s per folder', () async {

@@ -708,8 +708,7 @@ class PlatformNativeSheetMonthCalendar {
   String id;
 
   /// The language the grid's month and weekday names are in, as a BCP 47
-  /// tag: the app's own, which may not be the device's. Null for the
-  /// device's.
+  /// tag: the app's own, which may not be the device's. Null for the device's.
   String? locale;
 
   /// The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
@@ -1612,8 +1611,7 @@ enum PlatformNativeChatReadAloud {
 enum PlatformNativeChatDictation {
   idle,
 
-  /// Asked to start: permissions, the engine and the recording getting
-  /// ready.
+  /// Asked to start: permissions, the engine and the recording getting ready.
   starting,
 
   /// Listening: the words reach the draft as they come.
@@ -2065,6 +2063,8 @@ abstract class NativeSheetHostApi {
   bool presentProfileMenu(PlatformNativeProfileSheetConfig config);
 
   bool dismiss();
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  @async bool uncover(String? tell);
   bool requestAppStoreReview();
 
   @async

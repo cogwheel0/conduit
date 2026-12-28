@@ -205,9 +205,21 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     @Default(false) bool voiceCall,
 
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason ([voiceCall]) leaves this true:
+    /// a composer that says why keeps its button.
+    @Default(true) bool voiceCallAllowed,
+
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     @Default(true) bool dictation,
+
+    /// Whose Auto-Send sends a finished dictation here (the core's
+    /// `accountAutoSendCounts`): the Open WebUI account's
+    /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+    /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+    /// sent then.
+    bool? accountAutoSend,
 
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a

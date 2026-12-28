@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/core/utils/current_localizations.dart';
-import 'package:conduit/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -19,12 +20,11 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'app_intents_service.dart';
 import '../shared/services/navigation_service.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
-import '../features/chat/voice_mode/voice_mode_error_text.dart';
+import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
-import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../shared/theme/theme_providers.dart';
 
@@ -77,8 +77,8 @@ final class QuickActionsBootstrap {
 
 @Riverpod(keepAlive: true)
 class QuickActionsCoordinator extends _$QuickActionsCoordinator {
-  final ListQueue<_QuickActionEvent> _pendingEvents =
-      ListQueue<_QuickActionEvent>();
+  final ListQueue<({_QuickActionEvent event, FrontRequest request})>
+  _pendingEvents = ListQueue();
   final Set<int> _seenEventIds = <int>{};
 
   StreamSubscription<_QuickActionEvent>? _eventsSubscription;
@@ -171,7 +171,8 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
 
   void _enqueueEvent(_QuickActionEvent event) {
     if (!_seenEventIds.add(event.id)) return;
-    _pendingEvents.addLast(event);
+    // One before it that still waits gives way, and so does it to a later one.
+    _pendingEvents.addLast((event: event, request: askForFront(ref.read)));
     unawaited(_maybeProcessPendingActions());
   }
 
@@ -189,7 +190,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
         final authState = ref.read(authNavigationStateProvider);
         final dispatchIndex = quickActionDispatchIndex(
           queuedTypes: _pendingEvents
-              .map((event) => event.type)
+              .map((pending) => pending.event.type)
               .toList(growable: false),
           chatReady: ref.read(chatEntryReadyProvider),
           voiceCanBypassAuthLoading: voiceCallCanResolveWithoutOpenWebUiAuth(
@@ -203,9 +204,10 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
           return;
         }
 
-        final event = _pendingEvents.elementAt(dispatchIndex);
-        _pendingEvents.remove(event);
-        await _dispatch(event.type);
+        final pending = _pendingEvents.elementAt(dispatchIndex);
+        _pendingEvents.remove(pending);
+        if (!pending.request.isNewest) continue;
+        await _dispatch(pending.event.type, pending.request);
       }
     } finally {
       _isProcessing = false;
@@ -220,12 +222,16 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     });
   }
 
-  Future<void> _dispatch(String type) async {
+  Future<void> _dispatch(String type, FrontRequest request) async {
     switch (type) {
       case _quickActionNewChat:
         await ref
             .read(appIntentCoordinatorProvider.notifier)
-            .openChatFromExternal(focusComposer: true, resetChat: true);
+            .openChatFromExternal(
+              asked: request,
+              focusComposer: true,
+              resetChat: true,
+            );
         return;
       case _quickActionVoiceCall:
         try {
@@ -239,18 +245,13 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
             error: error,
             stackTrace: stackTrace,
           );
+          if (error is VoiceCallStartException && error.chatCovered) return;
           await ref
               .read(appIntentCoordinatorProvider.notifier)
               .openChatFromExternal(focusComposer: true, resetChat: true);
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
-          final l10n = AppLocalizations.of(context);
-          final message = error is VoiceCallStartException && l10n != null
-              ? voiceCallStartErrorText(l10n, error)
-              : error is StateError
-              ? error.message.toString()
-              : l10n?.errorMessage ?? 'Unable to start a voice call.';
-          AdaptiveSnackBar.show(context, message: message);
+          sayVoiceCallNotStarted(context, error);
         }
         return;
       default:

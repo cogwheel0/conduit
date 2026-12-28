@@ -60,7 +60,8 @@ abstract class DictationStatus with _$DictationStatus {
     @Default(false) bool serverAvailable,
 
     /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-    /// `libreChat`; null when there is none.
+    /// `libreChat`; null when there is none. A Direct or Apple chat's is
+    /// `direct` also while no Voice Provider is set up to transcribe.
     String? serverSource,
 
     /// Whether this build transcribes on the device at all: whisper's

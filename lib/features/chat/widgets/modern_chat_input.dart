@@ -126,6 +126,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
+import '../voice_mode/hold_to_talk_area.dart';
 import 'composer_recordings.dart';
 import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
 import 'chat_draft_queue_sheet.dart';
@@ -149,8 +150,10 @@ import 'prompt_suggestion_overlay.dart';
 import 'retry_notice.dart';
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 part 'composer_busy_controls.dart';
+part 'composer_hold_to_talk.dart';
 part 'composer_key_actions.dart';
 part 'composer_native_icon_button.dart';
 part 'composer_rules.dart';
@@ -410,6 +413,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   StreamSubscription<int>? _levelSub;
 
   ComposerDictation? _dictation;
+  final _hold = _DictationHold();
 
   /// What the native page's panel was last listed for here.
   ({bool empty, bool recording})? _nativePanelListedFor;
@@ -490,12 +494,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (text != null && text.isNotEmpty) {
         final target = ref.read(composerDraftContextProvider);
         final matchesTarget = _prefillTargetMatcher(target);
+        final below = ref.read(prefilledInputTextProvider.notifier).below;
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
         unawaited(
           _draftBinding?.applyPrefill(
             target,
             text,
+            below: below,
             matchesTarget: matchesTarget,
             follows: _prefillFollower(matchesTarget),
           ),
@@ -652,7 +658,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _readingDirection.dispose();
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
-
+    _hold.dispose(_voiceService);
     if (widget.nativePage case final page?
         when identical(page.composer, _nativeComposer)) {
       page.composer = null;
@@ -2835,6 +2841,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (modalContext) {
         return ModalSheetSafeArea(
@@ -3719,6 +3726,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
         if (ref.read(prefilledInputTextProvider) != next) return;
+        final below = ref.read(prefilledInputTextProvider.notifier).below;
         try {
           ref.read(prefilledInputTextProvider.notifier).clear();
         } catch (_) {}
@@ -3726,6 +3734,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           _draftBinding?.applyPrefill(
             target,
             incoming,
+            below: below,
             matchesTarget: matchesTarget,
             follows: _prefillFollower(matchesTarget),
           ),
@@ -4648,6 +4657,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _hold.anchor,
           ComposerRecordings(
             key: ValueKey(ref.watch(composerDraftContextProvider)),
             owner: ref.watch(composerDraftContextProvider),
@@ -5210,11 +5220,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         label: dictationLabel,
         onTap: onPressed,
         excludeSemantics: true,
-        child: GestureDetector(
-          key: ValueKey<String>(
-            active ? 'composer-dictation-stop' : 'composer-dictation-start',
-          ),
-          behavior: HitTestBehavior.opaque,
+        child: _micTouches(
           onTap: onPressed,
           child: SizedBox.square(
             dimension: buttonSize,
@@ -6087,7 +6093,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              _autoSend(run);
+              if (!_hold.holds(run)) _autoSend(run);
             },
             onError: (Object error) async {
               run.noteFailure();
@@ -6096,6 +6102,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;
               final why = voiceInputFailureText(l10n, error);
+              if (error is VoiceProviderNotSetUpException) {
+                // Not what the system refused: that only stood in for it.
+                return _showVoiceUnavailable(
+                  why!,
+                  duration: const Duration(seconds: 6),
+                );
+              }
               // A kept recording has its own notice, which does not say why.
               if (why != null || !saved) {
                 unawaited(
@@ -6156,11 +6169,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Whether what [run] wrote goes out by itself now. Not while Send is off,
   /// nor in a channel, where others read it, as on the web, nor under the
   /// expanded editor, which does not show the words. Nor with a file that is
-  /// not uploaded: Return would queue the two.
+  /// not uploaded: Return would queue the two. Words cut off by the time limit
+  /// go only when the button was held until then and let go of.
   bool _autoSends(ComposerDictation run) =>
       mounted &&
       !_isDeactivated &&
       _dictation == run &&
+      _hold.takenAway != run &&
       widget.enabled &&
       !_expandModalOpen &&
       widget.onPostDraft == null &&
@@ -6170,7 +6185,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       run.sends(
         dictationTarget(ref.read),
         text: _controller.text,
-        complete: _voiceInputService.heardToTheEnd,
+        complete:
+            _voiceInputService.heardToTheEnd ||
+            _hold.letGo == run && _voiceInputService.endedAtLimit,
         autoSend: ref.read(dictationAutoSendProvider),
       );
 
@@ -6179,9 +6196,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// it was (only while it is still what dictation last wrote) and the
   /// recording is discarded.
   Future<void> _cancelVoice() async {
-    if (!_isRecording && !_startingVoice) return;
+    final waits = _hold.waits;
+    if (!_isRecording && !_startingVoice && !waits) return;
+    _hold.waits = false;
     ++_voiceStartGeneration;
-    final run = _dictation;
+    final run = waits ? _hold.pressed : _dictation;
     final text = _textSub;
     final level = _levelSub;
     _textSub = null;
@@ -6249,6 +6268,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         });
       }
     }
+  }
+
+  /// The held dictation is at its time limit: the microphone is closed.
+  void _waitForFinger() {
+    if (!mounted) return;
+    _hold.waits = true;
+    setState(() => _isRecording = false);
   }
 
   Future<void> _stopVoice() async {

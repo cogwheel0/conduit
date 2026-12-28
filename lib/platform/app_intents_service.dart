@@ -8,8 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
-import 'uncover_app.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show composerAttachmentKinds;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -38,6 +38,8 @@ import '../core/services/media_upload_controller.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/voice/voice_session.dart'
     show ChatVoiceModeError;
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 
 part 'app_intents_service.g.dart';
 
@@ -765,6 +767,14 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ownedFilePathOnSuccess: ownedFilePathOnSuccess,
         execute: () async {
           try {
+            // Told now, not made to wait: iOS gives up on an answer after a
+            // few seconds and says it failed, and it would come up later.
+            if (!await clearWayToChat()) {
+              return PlatformAppIntentResponse(
+                success: false,
+                error: phoneLocalizations().closeWhatIsOpenFirst,
+              );
+            }
             return _responseFromMap(await handler());
           } catch (error, stackTrace) {
             DebugLogger.error(
@@ -1047,16 +1057,30 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     );
   }
 
-  Future<void> openChatFromExternal({
+  /// Returns what came up, to ask again before doing more in its chat. Null
+  /// when something asked for later, or chosen by the user, takes its place.
+  ///
+  /// [asked] is the request it comes with, when that was made before: as a link
+  /// or a quick action came, and not once it could open.
+  Future<FrontRequest?> openChatFromExternal({
+    FrontRequest? asked,
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
-  }) {
-    return _prepareChatWithOptions(
-      prompt: prompt,
-      focusComposer: focusComposer,
-      resetChat: resetChat,
-    );
+  }) async {
+    final request = asked ?? askForFront(ref.read);
+    if (!await comesUp(ref.read, request)) return null;
+    try {
+      await _prepareChatWithOptions(
+        prompt: prompt,
+        focusComposer: focusComposer,
+        resetChat: resetChat,
+        request: request,
+      );
+    } on _GaveWay {
+      return null;
+    }
+    return request;
   }
 
   Future<void> startVoiceCallFromExternal() => _startVoiceCall();
@@ -1065,14 +1089,18 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
+    FrontRequest? request,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
-    await uncoverApp();
+    final mine = request ?? askForFront(ref.read);
+    if (!await clearWayToChat()) throw StateError('Something is open');
     if (!ref.mounted) throw StateError('App not ready');
+    if (!mine.isNewest) throw const _GaveWay();
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
+    mine.choiceCountsFromHere();
     // A cold launch can arrive before Direct profiles or auth finish loading;
     // resetting only once chat is reachable keeps the prompt out of the
     // previous conversation.
@@ -1080,9 +1108,15 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
+    if (gaveWay(ref.read, mine)) throw const _GaveWay();
     if (chatReady && resetChat) {
+      final moved = ref.read(frontRequestsProvider).moving();
+      // One still loading would open over it.
+      ref.read(conversationSelectionProvider.notifier).cancel();
       startNewChat(ref);
+      moved();
     }
+    mine.choiceCountsFromHere();
 
     _fillComposer(prompt, focus: focusComposer);
   }
@@ -1110,8 +1144,6 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   }
 
   Future<void> _startVoiceCall() async {
-    if (!ref.mounted) throw StateError('App not ready');
-    await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
@@ -1162,4 +1194,9 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     // return immediately while network upload continues asynchronously.
     onOwnershipTransferred?.call();
   }
+}
+
+/// Something asked for later, or a chat the user opened, is there instead.
+final class _GaveWay implements Exception {
+  const _GaveWay();
 }

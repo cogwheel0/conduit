@@ -1,6 +1,7 @@
 import 'package:html_unescape/html_unescape.dart';
 
 import 'markdown_code_regions.dart' show offsetsInCode;
+import 'pictures_by_name.dart' show picturesByName;
 import 'reasoning_parser.dart' show defaultReasoningTagPairs;
 import 'semantic_details.dart' show semanticDetailsAt;
 
@@ -33,7 +34,8 @@ final class AnswerPart {
   final String title;
 
   /// What the section holds, as plain text; empty for a tool, whose arguments
-  /// and result are not for reading, and for [AnswerPartKind.text].
+  /// and result are not for reading, and for [AnswerPartKind.text]. Thinking
+  /// is without the tools and code that a server left inside it.
   final String body;
 }
 
@@ -77,25 +79,40 @@ String _openerSource(String tag) => RegExp(r'^<\w+>$').hasMatch(tag)
 /// tools it used and the code it ran, in order; joined, the sources are
 /// [content] exactly. A tag shown in code is text, and a section that was cut
 /// off goes on to the end.
-List<AnswerPart> answerParts(String content) {
-  final openers = [
-    for (final match in _opener.allMatches(content))
-      if (match.namedGroup('details') == null ||
-          _kinds.containsKey(semanticDetailsAt(content, match.start)?.type))
-        match,
-  ];
-  final parts = <AnswerPart>[];
+List<AnswerPart> answerParts(String content) => _cut(content).toList();
+
+/// Whether [content], an answer as stored, has thinking to read.
+bool hasThinking(String content) => _cut(content).any(
+  (part) =>
+      part.kind == AnswerPartKind.thinking && readableThinking(part).isNotEmpty,
+);
+
+/// What there is to read in a [part] that is thinking: its pictures by name,
+/// and without the references the chat hides.
+String readableThinking(AnswerPart part) =>
+    picturesByName(part.body, hidesUnused: true).trim();
+
+/// With [inThinking], [content] is thinking, and only its tools and code are
+/// cut out.
+Iterable<AnswerPart> _cut(String content, {bool inThinking = false}) sync* {
+  bool opens(RegExpMatch match) {
+    if (match.namedGroup('details') == null) return !inThinking;
+    final kind = _kinds[semanticDetailsAt(content, match.start)?.type];
+    return kind != null && !(inThinking && kind == AnswerPartKind.thinking);
+  }
+
+  final openers = _opener.allMatches(content).where(opens).toList();
   var start = 0;
   while (true) {
     openers.removeWhere((opener) => opener.start < start);
     final opener = _firstOutsideCode(content, start, openers);
     final words = content.substring(start, opener?.start);
-    if (words.isNotEmpty) parts.add(AnswerPart(AnswerPartKind.text, words));
-    if (opener == null) return parts;
+    if (words.isNotEmpty) yield AnswerPart(AnswerPartKind.text, words);
+    if (opener == null) return;
     final part = opener.namedGroup('details') == null
         ? _tagged(content, opener)
         : _details(content, opener.start);
-    parts.add(part);
+    yield part;
     start = opener.start + part.source.length;
   }
 }
@@ -201,7 +218,7 @@ AnswerPart _tagged(String content, RegExpMatch opener) {
   return AnswerPart(
     AnswerPartKind.thinking,
     content.substring(opener.start, close?.end),
-    body: _plain(content.substring(opener.end, close?.start)),
+    body: _plain(_withoutTools(content.substring(opener.end, close?.start))),
   );
 }
 
@@ -239,12 +256,26 @@ AnswerPart _details(String content, int start) {
   }
   final inner = content.substring(inside, close?.start);
   final summary = _summary.firstMatch(inner);
+  final body = inner.substring(summary?.end ?? 0);
   return AnswerPart(
     kind,
     source,
     title: _unescape.convert(summary?[1] ?? '').trim(),
-    body: _plain(inner.substring(summary?.end ?? 0)),
+    body: _plain(kind == AnswerPartKind.thinking ? _withoutTools(body) : body),
   );
+}
+
+/// [thinking] without the tools and code in it: a server that doesn't look for
+/// a model's own tags leaves what it called in between there.
+String _withoutTools(String thinking) {
+  if (!_detailsTag.hasMatch(thinking)) return thinking;
+  final parts = _cut(thinking, inThinking: true).toList();
+  if (parts.every((part) => part.kind == AnswerPartKind.text)) return thinking;
+  return [
+    for (final part in parts)
+      if (part.kind == AnswerPartKind.text)
+        part.source.replaceFirst(_leadingSpace, '').trimRight(),
+  ].where((text) => text.isNotEmpty).join('\n\n');
 }
 
 /// A section's text: entities decoded, and without the quote marks a server

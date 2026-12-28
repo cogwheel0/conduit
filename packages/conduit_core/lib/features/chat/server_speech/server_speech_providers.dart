@@ -125,7 +125,7 @@ ServerSpeechProvider? serverSpeechProviderFor(
   if (model != null &&
       isDeviceDirectModel(read(directModelRegistryProvider), model)) {
     final voice = read(directVoiceProviderProvider);
-    if (voice == null) return null;
+    if (voice == null) return const NoVoiceProvider();
     return DirectServerSpeech(
       profile: voice.profile,
       settings: voice.settings,

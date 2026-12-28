@@ -1,5 +1,10 @@
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show AnswerPart, AnswerPartKind, answerParts, picturesByName;
+    show
+        AnswerPart,
+        AnswerPartKind,
+        answerParts,
+        picturesByName,
+        readableThinking;
 import 'package:html_unescape/html_unescape.dart';
 
 import '../../../models/chat_comparison.dart';
@@ -121,14 +126,7 @@ String _answerPart(
   required bool thinking,
 }) => switch (part.kind) {
   AnswerPartKind.text => _words(part.source),
-  AnswerPartKind.thinking =>
-    thinking && part.body.isNotEmpty
-        ? _quote(
-            part.title.isEmpty ? 'Thinking' : part.title,
-            part.body,
-            hidesUnused: true,
-          )
-        : '',
+  AnswerPartKind.thinking => thinking ? quotedThinking(part) : '',
   AnswerPartKind.tool =>
     part.title.trim().isEmpty
         ? '*Used a tool*'
@@ -136,15 +134,26 @@ String _answerPart(
   AnswerPartKind.code =>
     part.body.isEmpty
         ? ''
-        : _quote(part.title.isEmpty ? 'Code' : part.title, part.body),
+        : _quote(
+            part.title.isEmpty ? 'Code' : part.title,
+            picturesByName(part.body).trim(),
+          ),
 };
 
-/// [body], as a quote under its [title]. [hidesUnused] is for what the chat
-/// draws as Markdown, not for what a program printed.
-String _quote(String title, String body, {bool hidesUnused = false}) => [
+/// A [part] of an answer that is thinking, as a quote under its label; empty
+/// when there is nothing to read in it.
+String quotedThinking(AnswerPart part) {
+  final body = readableThinking(part);
+  return body.isEmpty
+      ? ''
+      : _quote(part.title.isEmpty ? 'Thinking' : part.title, body);
+}
+
+/// [body], as a quote under its [title].
+String _quote(String title, String body) => [
   '**$title**',
   '',
-  ...picturesByName(body, hidesUnused: hidesUnused).trim().split('\n'),
+  ...body.split('\n'),
 ].map((line) => line.trimRight().isEmpty ? '>' : '> $line').join('\n');
 
 /// The names of [files], never their addresses.

@@ -50,7 +50,17 @@ abstract interface class UiRequestPort {
   });
 
   /// Fire-and-forget notice. Never blocks the stream.
-  void notify(UiNoticeLevel level, String message);
+  ///
+  /// [whileMeant] marks one the user must not miss: a host that knows that it
+  /// can't be seen now holds it back, and drops it if that is false by then.
+  /// [foreignWords] says that the words are not the app's, and can be any
+  /// length.
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  });
 }
 
 /// Declines everything and drops notices.
@@ -85,5 +95,10 @@ class NullUiRequestPort implements UiRequestPort {
   }) async => null;
 
   @override
-  void notify(UiNoticeLevel level, String message) {}
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {}
 }

@@ -15,7 +15,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         | ComposerEvent::LeftOutForAnotherModel { id, .. }
         | ComposerEvent::DirectFileRefused { id, .. }
         | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
-        ComposerEvent::AttachmentFailed { id: None, name } => {
+        ComposerEvent::AttachmentFailed { id: None, name, .. } => {
             return format!("server-file:{store}:{name}");
         }
         ComposerEvent::ToolSignInFailed(_) | ComposerEvent::ToolSignInBegun => "tool-sign-in",
@@ -51,6 +51,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
 pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
     let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
     Some(match event {
+        ComposerEvent::AttachmentFailed {
+            https_only: true, ..
+        } => l10n.server_takes_files_https_only(),
         ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
         ComposerEvent::LeftOutForAnotherModel { name, .. } => {
             l10n.desktop_attachment_left_out(name)

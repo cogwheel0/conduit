@@ -135,7 +135,7 @@ fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["knowledge"][0]["id"], "k1");
 }
 
-/// A Hermes agent's chats are not that server's.
+/// A Hermes agent's chats are not that server's, and Hermes keeps each.
 #[gpui_kit::test]
 fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -151,7 +151,7 @@ fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     assert!(!is_temporary(&pane, vcx));
     pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     vcx.run_until_parked();
-    assert!(is_temporary(&pane, vcx));
+    assert!(!is_temporary(&pane, vcx));
 }
 
 /// Save Chat is offered for a temporary chat only where the server would keep

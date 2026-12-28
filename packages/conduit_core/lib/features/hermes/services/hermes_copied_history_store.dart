@@ -128,6 +128,8 @@ final class HermesCopiedHistoryStore {
   /// another endpoint or principal. Unreachable, they would still count
   /// toward [maxCopies] and push out copies a connection can still open.
   ///
+  /// What its chats hold unsent goes with them, as unreachable.
+  ///
   /// A save still in flight for this identity stores nothing afterwards.
   /// That relies on identities never being reused: deleted connections'
   /// ids are not, and an endpoint or principal change mints a new trust
@@ -139,6 +141,7 @@ final class HermesCopiedHistoryStore {
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
     await _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix));
+    await _database.composerDraftsDao.forgetHermesConnection(connection);
   }
 
   static String? _key(String connectionIdentity, String sessionId) {

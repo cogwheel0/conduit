@@ -294,7 +294,9 @@ void main() {
               updatedAt: date,
             ),
           );
-      await tester.pumpAndSettle();
+      // A spinner turns until the list is there.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(
         container.read(terminalAvailableServersProvider).isLoading,
         isTrue,

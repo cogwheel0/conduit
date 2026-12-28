@@ -567,6 +567,8 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
           proxyPort: 0,
           clearProxyCredentials: true,
           clearAuthUrl: true,
+          // While it is off, only a sign-out leaves one.
+          clearErrorMessage: true,
         ),
       ),
     );

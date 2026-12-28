@@ -77,8 +77,21 @@ def bundled(repo: Path, args) -> list[str]:
             ],
         )
     )
-    # Sparkle and the whisper library ship in the Mac's bundle only.
+    # Sparkle, AccessKit's Mac adapter and the whisper library ship in the Mac's
+    # bundle only.
     if args.platform == "macos":
+        out.append(
+            section(
+                "accesskit_macos 0.26.3 (AccessKit), vendored and modified",
+                [
+                    "The AccessKit Authors' macOS adapter, MIT or Apache-2.0, used here under",
+                    "Apache-2.0. Conduit vendors a copy in `desktop/vendor/accesskit_macos`",
+                    "with one change; its `PATCHES.md` describes it.",
+                    "",
+                    fence(read(desktop / "vendor/accesskit_macos/LICENSE-APACHE")),
+                ],
+            )
+        )
         out.append(
             section(
                 f"Sparkle {env['SPARKLE_VERSION']}",
@@ -275,7 +288,7 @@ def missing_crates(rust: str, expected_path: str) -> list[str]:
     """The crates cargo builds into the app that the notices leave out.
 
     `cargo tree` lists each as `name vX.Y.Z`, marked `(*)` when repeated or
-    `(proc-macro)`; the workspace's own crates and the vendored gpui-pre are
+    `(proc-macro)`; the workspace's own crates and the vendored ones are
     path crates (`(/…)`): ours, or listed with the bundled components.
     """
     listed = set(re.findall(r"^- (\S+ \S+)", rust, re.M))

@@ -249,6 +249,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Something is still open. Close it first.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Search models...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1511,6 +1515,10 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Copy with Thinking",
+  "@copyWithThinking": {
+    "description": "In the More menu of an answer that holds the model's thinking: copies the answer with that thinking in it. Beside it, Copy takes the answer alone. The word for thinking is the one of chatExportIncludeThinking."
+  },
   "ttsSkipBackward": "Go Back 15 Seconds",
   "@ttsSkipBackward": {"description": "Accessibility label for jumping backward 15 seconds in read-aloud audio."},
   "ttsSkipForward": "Go Forward 15 Seconds",
@@ -2167,6 +2175,10 @@
   "voiceProviderModelsHint": "Use the model names your provider lists. A direction left empty uses this device instead.",
   "@voiceProviderModelsHint": {
     "description": "Hint under the Voice provider's model fields."
+  },
+  "voiceProviderNotSetUp": "To transcribe on a server, Direct and Apple chats need a Voice Provider with a transcription model. Set it up in Settings › Voice.",
+  "@voiceProviderNotSetUp": {
+    "description": "Why dictation or a call could not listen in a Direct or Apple chat: Speech to Text is set to Server, no Voice Provider (voiceProviderTitle) is chosen or it has no Transcription Model (voiceProviderTranscriptionModel), and this device could not listen instead. Voice is the page of Settings (voice)."
   },
   "voiceProviderRealtimeModel": "Realtime Model",
   "@voiceProviderRealtimeModel": {
@@ -8216,6 +8228,18 @@
   "@markdownShowMoreLines": {"description":"Action that expands a collapsed Markdown code block.","placeholders":{"count":{"type":"int","example":"12"}}},
   "markdownShowLess": "Show Less",
   "@markdownShowLess": {"description":"Action that collapses an expanded Markdown code block."},
+  "voiceHoldToTalkDescription": "Hold the microphone button while you speak. Standard calls start muted. A short tap still turns the microphone on or off.",
+  "@voiceHoldToTalkDescription": {"description":"Explains the Hold to Talk setting. Standard is the name of the voice call kind, as in voiceCallModeStandard."},
+  "voiceCallHoldRelease": "Let go to send",
+  "@voiceCallHoldRelease": {"description":"State line of a voice call while the microphone button is held: letting go sends what was said."},
+  "voiceHoldRelease": "Let go to finish",
+  "@voiceHoldRelease": {"description":"Hint while the dictation button is held: letting go ends the dictation."},
+  "voiceHoldBeside": "Let go to discard",
+  "@voiceHoldBeside": {"description":"Said while the finger that holds the microphone button is beside it: letting go there throws away what was said."},
+  "voiceCallNoticeNothingHeard": "No words were heard, so nothing was sent.",
+  "@voiceCallNoticeNothingHeard": {"description":"Notice in a voice call: the microphone button was held, and no words were heard."},
+  "voiceCallNoticeHoldTooLong": "That's the longest you can hold.",
+  "@voiceCallNoticeHoldTooLong": {"description":"Notice in a voice call: the microphone button was held for as long as it can be. Whether words were heard is not known yet."},
   "voiceBargeIn": "Barge In",
   "@voiceBargeIn": {"description":"Setting that allows speech to interrupt a voice response."},
   "voiceBargeInDescription": "Keep listening while the assistant speaks so you can interrupt it.",
@@ -8604,6 +8628,8 @@
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
   "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
   "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
+  "resourceSharingSessionChangedUnconfirmed": "The signed-in account changed, and it isn't known whether your change was saved. Close this and open it again.",
+  "@resourceSharingSessionChangedUnconfirmed": {"description": "Shown in place of resourceSharingSessionChanged when a change of who has access had been sent before the account changed."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -10464,6 +10490,22 @@
   "accountsSignOutStopsReply": "Signing out stops it.",
   "@accountsSignOutStopsReply": {
     "description": "Body of the confirmation shown before signing out of the current account while a reply is still streaming."
+  },
+  "accountsSwitchKeepsQueued": "Queued messages will be in their chats' message boxes when you come back.",
+  "@accountsSwitchKeepsQueued": {
+    "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
+  },
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "@accountsSwitchLosesQueued": {
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+  },
+  "accountsQueuedLostTitle": "Queued messages will be lost",
+  "@accountsQueuedLostTitle": {
+    "description": "Title of the confirmation before switching accounts when no reply is being written, but messages are queued in a temporary chat, which can't be kept."
+  },
+  "accountsSignOutLosesQueued": "Queued messages will be lost.",
+  "@accountsSignOutLosesQueued": {
+    "description": "Sentence added to the confirmation before signing out of the current account while messages are queued in its chats."
   },
   "accountsSwitchAnyway": "Switch Anyway",
   "@accountsSwitchAnyway": {
@@ -13773,7 +13815,7 @@
   },
   "toolCallFailed": "Failed {name}",
   "@toolCallFailed": {
-    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "description": "Says that a tool the model or a Hermes agent used failed: the title of its sheet, and its line in the answer; {name} is the tool's name.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -14569,6 +14611,10 @@
   "tailscaleSignOutConfirmMessage": "This disconnects this device from your tailnet and removes its saved Tailscale keys.",
   "@tailscaleSignOutConfirmMessage": {
     "description": "Confirmation dialog body before signing out of Tailscale."
+  },
+  "tailscaleSignOutUnfinished": "Signing out didn't finish: your tailnet may still list this device.",
+  "@tailscaleSignOutUnfinished": {
+    "description": "On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word."
   },
   "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
   "@tailscaleRoutingDescription": {

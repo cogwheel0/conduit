@@ -434,8 +434,11 @@ extension _UploadExecution on MediaUploadCoordinator {
         : nativeShareReceiptKey(nativeShareIdentity);
     if (durableKey == null ||
         !uploader.queue.any((item) => item.durableKey == durableKey)) {
-      await accountPermissionsRead(_ref.read);
-      _throwIfOperationNotActive(filePath, inflight);
+      // A share has waited for it, once for all its files.
+      if (nativeShareIdentity == null) {
+        await accountPermissionsRead(_ref.read);
+        _throwIfOperationNotActive(filePath, inflight);
+      }
       if (!_ref.read(openWebUiAttachingSwitchedOnProvider)) {
         throw const UploadsNotAllowedException();
       }

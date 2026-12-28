@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'dictation_service.dart';
 import 'drafts_service.dart';
+import 'https_only_args.dart';
 
 /// `recordings.*` and `GET /recordings/{id}`: a dictation's audio, kept with
 /// the unsent draft as the phone keeps it (core's [ComposerRecordingStore]).
@@ -120,6 +121,9 @@ final class RecordingsService {
               RecordingFailure.transcription,
           },
           failureNoted: store.recordings.noteOf(row.id)?.noted,
+          failureNeedsHttps:
+              store.recordings.noteOf(row.id)?.kind ==
+              ComposerRecordingFailure.needsHttps,
         ),
     ];
   }
@@ -328,11 +332,13 @@ final class RecordingsService {
       }
       store.recordings.clearFailure(request.id);
       return transcript;
-    } on Object {
+    } on Object catch (error) {
       // Dropped by the store when the recording was discarded meanwhile.
       store.recordings.noteFailure(
         request.id,
-        ComposerRecordingFailure.transcription,
+        saysHttpsOnly(error)
+            ? ComposerRecordingFailure.needsHttps
+            : ComposerRecordingFailure.transcription,
       );
       rethrow;
     }

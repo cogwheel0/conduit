@@ -114,6 +114,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "まだ開いているものがあります。先に閉じてください。",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "モデルを検索...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1142,6 +1146,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "思考を含めてコピー",
   "ttsSkipBackward": "15秒戻る",
   "ttsSkipForward": "15秒進む",
   "ttsListen": "聞く",
@@ -1712,6 +1717,7 @@
   "voiceProviderTranscriptionModel": "文字起こしモデル",
   "voiceProviderSpeechModel": "音声合成モデル",
   "voiceProviderModelsHint": "プロバイダーが提示するモデル名を使用してください。空欄にした方向は、代わりにこのデバイスで処理されます。",
+  "voiceProviderNotSetUp": "サーバーで文字起こしするには、Direct と Apple のチャットに文字起こしモデルを指定した音声プロバイダーが必要です。設定 › 音声で設定してください。",
   "voiceProviderRealtimeModel": "リアルタイムモデル",
   "voiceProviderRealtimeInstructions": "指示",
   "voiceProviderRealtimeInstructionsHint": "空欄にすると Conduit の指示を使用します。",
@@ -5530,6 +5536,12 @@
   "markdownShowMoreLines": "あと{count}行を表示",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "表示を減らす",
+  "voiceHoldToTalkDescription": "話している間、マイクボタンを押し続けます。「標準」の通話はミュートで始まります。短くタップすると、これまでどおりマイクのオンとオフが切り替わります。",
+  "voiceCallHoldRelease": "離すと送信",
+  "voiceHoldRelease": "離すと終了",
+  "voiceHoldBeside": "離すと破棄",
+  "voiceCallNoticeNothingHeard": "言葉が聞き取れなかったため、何も送信されませんでした。",
+  "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
   "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",
@@ -5852,6 +5864,7 @@
   "resourceSharingLoadFailed": "アクセス権を持つユーザーを読み込めませんでした。",
   "resourceSharingSaveFailed": "アクセス権を保存できませんでした。もう一度お試しください。",
   "resourceSharingNotConfirmed": "サーバーが変更を確認しなかったため、保存されたかどうかは不明です。もう一度試す前に、アクセス権を持つユーザーを確認してください。",
+  "resourceSharingSessionChangedUnconfirmed": "サインイン中のアカウントが変更されました。変更が保存されたかどうかは不明です。この画面を閉じて、もう一度開いてください。",
   "resourceAudiencePrivateHint": "下に表示されたユーザーとグループのみが開けます。",
   "resourceAudienceOpenHint": "リンクを知っている人なら誰でも閲覧できます。",
   "channelMembersSearchHint": "メンバーを検索",
@@ -6533,6 +6546,10 @@
   "accountsReplyInProgressTitle": "まだ返信を生成中です",
   "accountsSwitchStopsReply": "アカウントを切り替えると停止します。",
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
+  "accountsSwitchKeepsQueued": "キューのメッセージは、このアカウントに戻ると各チャットの入力欄に表示されます。",
+  "accountsSwitchLosesQueued": "一時チャットのキューにあるメッセージは失われます。",
+  "accountsQueuedLostTitle": "キューのメッセージは失われます",
+  "accountsSignOutLosesQueued": "キューのメッセージは失われます。",
   "accountsSwitchAnyway": "それでも切り替える",
   "accountsAddressChangeStopsReply": "使用中のアドレスを変更すると停止します。",
   "libreChatConnectionChangeStopsReply": "Conduit がこのサーバーに接続する方法を変更すると停止します。",
@@ -7837,6 +7854,7 @@
   "tailscaleSignInUrlCopied": "サインインリンクをコピーしました",
   "tailscaleSignOutButton": "サインアウトしてノードをリセット",
   "tailscaleSignOutConfirmMessage": "このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。",
+  "tailscaleSignOutUnfinished": "サインアウトが完了しませんでした。このデバイスが Tailnet の一覧にまだ残っている可能性があります。",
   "tailscaleRoutingDescription": "*.ts.net、100.64.0.0/10、および Tailnet デバイスを自動的に Tailscale 経由にします。",
   "tailscaleAuthSectionTitle": "ノードと認証",
   "tailscaleAuthKeyLabel": "認証キー（任意）",

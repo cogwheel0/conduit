@@ -344,6 +344,12 @@ pub fn status_text(status: &MessageStatusDto, l10n: &L10n) -> String {
         (Some(StatusPhrase::SourcesRetrieved), _, Some(n)) => l10n.chat_status_sources(n),
         (Some(StatusPhrase::Processing), _, _) => l10n.chat_status_processing(),
         (Some(StatusPhrase::HermesSavedMessage), _, _) => l10n.answer_error_hermes_saved_message(),
+        // Its details aren't drawn here: the line ends with the error, too.
+        (Some(StatusPhrase::HermesToolFailed), _, _) if status.tool.is_some() => {
+            let tool = status.tool.as_deref().unwrap_or_default();
+            let error = status.description.strip_prefix(&format!("Failed {tool}"));
+            l10n.tool_call_failed(tool) + error.unwrap_or_default()
+        }
         _ => status.description.clone(),
     }
 }
