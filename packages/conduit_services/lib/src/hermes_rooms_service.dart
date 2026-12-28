@@ -27,6 +27,9 @@ import 'hermes_connection.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 
+export 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart'
+    show kHermesRoomListInterval;
+
 /// The scope a room's `hermes.rooms.changed` goes out under: windows that
 /// show room [roomId] subscribe to it.
 String hermesRoomScope(String roomId) => 'hermes-room:$roomId';
@@ -37,10 +40,6 @@ const Duration kHermesRoomWatchInterval = core.kHermesRoomPollInterval;
 /// How often a room nobody shows any more is read while its bots still
 /// work, so its row's working dot and unread mark stay true.
 const Duration kHermesRoomLingerInterval = Duration(seconds: 5);
-
-/// How often the room list is read again while a window lists it: Hermes
-/// pushes nothing, so news in a room nobody has open shows this late.
-const Duration kHermesRoomListInterval = Duration(seconds: 15);
 
 /// Implements `hermes.bots.*` and `hermes.rooms.*` over the core's Bot Mode
 /// and Group Chat providers -- the roster, the room list, and each open

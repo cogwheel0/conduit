@@ -18,6 +18,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../navigation/widgets/sidebar_disclosure.dart';
 import '../../navigation/widgets/conversation_tile.dart';
@@ -34,10 +35,13 @@ void openHermesRoom(BuildContext context, String roomId) {
 /// The Hermes tab's Rooms section: the gateway's Group Chats, and "+" to
 /// seat bots in a new one. Absent where Hermes has no rooms to offer.
 class HermesRoomsSection extends ConsumerWidget {
-  const HermesRoomsSection({super.key, this.tellFailure = true});
+  const HermesRoomsSection({super.key, this.tellFailure = true, this.menu});
 
   /// Whether to say that the rooms could not be read.
   final bool tellFailure;
+
+  /// Stands at the header's end.
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,6 +52,7 @@ class HermesRoomsSection extends ConsumerWidget {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final roomsAsync = ref.watch(hermesRoomsProvider);
+    if (OnScreenScope.of(context)) ref.watch(hermesRoomsOnScreenProvider);
     final rooms =
         hermesStillRead(service, roomsAsync) ?? const <HermesRoom>[];
     final bots =
@@ -74,6 +79,7 @@ class HermesRoomsSection extends ConsumerWidget {
             onCreate: canCreate
                 ? () => showHermesRoomCreateSheet(context)
                 : null,
+            menu: menu,
           ),
         ),
         if (failed)
@@ -107,12 +113,14 @@ class _RoomsHeader extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.onCreate,
+    this.menu,
   });
 
   final int count;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onCreate;
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +178,7 @@ class _RoomsHeader extends StatelessWidget {
               isCompact: true,
               onPressed: onCreate,
             ),
+          ?menu,
         ],
       ),
     );

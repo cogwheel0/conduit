@@ -11,6 +11,7 @@ import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/timeline_day_headers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -344,6 +346,44 @@ void main() {
       await tester.pump();
       expect(dot, findsNothing);
       semantics.dispose();
+    });
+
+    testWidgets('news in the rooms comes by itself, only while they are on '
+        'screen', (tester) async {
+      final onScreen = ValueNotifier(true);
+      addTearDown(onScreen.dispose);
+      var reads = 0;
+      await tester.pumpWidget(
+        _app(
+          overrides: [
+            hermesRoomCapabilitiesProvider.overrideWith(
+              (ref) async => const HermesRoomCapabilities(driver: true),
+            ),
+            hermesRoomsProvider.overrideWith((ref) async {
+              reads++;
+              return [_room];
+            }),
+            hermesBotsProvider.overrideWith((ref) async => _bots),
+            hermesApiServiceProvider.overrideWithValue(null),
+          ],
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: onScreen,
+              builder: (_, shown, child) =>
+                  OnScreenScope(onScreen: shown, child: child!),
+              child: const CustomScrollView(slivers: [HermesRoomsSection()]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = reads;
+      await tester.pump(kHermesRoomListInterval);
+      expect(reads, first + 1);
+      onScreen.value = false;
+      await tester.pumpAndSettle();
+      await tester.pump(kHermesRoomListInterval * 2);
+      expect(reads, first + 1);
     });
 
     testWidgets('is absent without rooms to show or bots to seat', (

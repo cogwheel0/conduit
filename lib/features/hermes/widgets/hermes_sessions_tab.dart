@@ -146,7 +146,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         else ...[
           // One message is enough where nothing could be read: the chats'.
           ..._botSlivers(context, tellFailure: !sessionsAsync.hasError),
-          HermesRoomsSection(tellFailure: !sessionsAsync.hasError),
+          HermesRoomsSection(
+            tellFailure: !sessionsAsync.hasError,
+            menu: _menuWithoutChats(sessionsAsync),
+          ),
           if (showJobs)
             const SliverToBoxAdapter(
               child: HermesJobsLook(child: _ScheduledAgentsTile()),
@@ -235,6 +238,44 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     ];
   }
 
+  /// Mark All as Read, where [chats] or the rooms have read state.
+  Widget? _menuOver(List<HermesSessionSummary> chats) {
+    final service = ref.watch(hermesApiServiceProvider);
+    final anyUnread = hermesMarkAllReadOffer(
+      chats,
+      // A gateway without rooms is not asked for them.
+      rooms:
+          hermesStillRead(service, ref.watch(hermesRoomCapabilitiesProvider)) ==
+              null
+          ? const []
+          : hermesStillRead(service, ref.watch(hermesRoomsProvider)) ??
+                const [],
+      seen: ref.watch(hermesRoomSeenProvider),
+    );
+    return anyUnread == null ? null : _SessionsMenu(anyUnread: anyUnread);
+  }
+
+  /// The menu for the Rooms header, once it is read that no chat is listed whose
+  /// header would have it.
+  Widget? _menuWithoutChats(AsyncValue<List<HermesSessionSummary>> sessions) {
+    final service = ref.watch(hermesApiServiceProvider);
+    final listed = hermesStillRead(service, sessions);
+    final archived = hermesStillRead(
+      service,
+      ref.watch(hermesArchivedSessionsProvider),
+    );
+    if (listed == null || archived == null) return null;
+    final showScheduled = ref.watch(
+      appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
+    );
+    return hermesListedSessions([
+          ...listed,
+          ...archived,
+        ], showScheduled: showScheduled).isEmpty
+        ? _menuOver(const [])
+        : null;
+  }
+
   List<Widget> _sessionSlivers(
     BuildContext context,
     AsyncValue<List<HermesSessionSummary>> sessionsAsync,
@@ -301,23 +342,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           if (!session.pinned) session,
       ];
       // Over the conversations, or over what there is of them.
-      final anyUnread = hermesMarkAllReadOffer(
-        [...sessions, ...archived],
-        // A gateway without rooms is not asked for them.
-        rooms:
-            hermesStillRead(
-                  service,
-                  ref.watch(hermesRoomCapabilitiesProvider),
-                ) ==
-                null
-            ? const []
-            : hermesStillRead(service, ref.watch(hermesRoomsProvider)) ??
-                  const [],
-        seen: ref.watch(hermesRoomSeenProvider),
-      );
-      final menu = anyUnread == null
-          ? null
-          : _SessionsMenu(anyUnread: anyUnread);
+      final menu = _menuOver([...sessions, ...archived]);
       return [
         if (pinned.isNotEmpty) ...[
           SliverToBoxAdapter(

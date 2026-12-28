@@ -5,6 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -12,9 +13,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show shownHermesSessionsProvider, shownTemporaryChatsProvider;
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettings, appSettingsProvider;
 import 'package:fake_async/fake_async.dart';
@@ -385,6 +389,21 @@ void main() {
       check(container.read(hermesMarkAllReadProvider)).isFalse();
     });
 
+    test('marks the chats though nothing can be kept, where no room has '
+        'news', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({seenKey: '{"dock":7}'}),
+        writeInterceptor: (_, key, _) async => key == seenKey ? false : null,
+      );
+      rooms = [room('dock', 7), room('new', null)];
+      final gateway = _Gateway({'news': true});
+      final container = start(gateway);
+      await container.read(hermesRoomsProvider.future);
+      check(await container.read(hermesMarkAllReadProvider.notifier).run())
+          .equals(0);
+      check(gateway.unread).deepEquals({'news': false});
+    });
+
     test('is offered where read state is kept, with something to read', () {
       bool? offer(List<bool?> unread) => hermesMarkAllReadOffer([
         for (final news in unread)
@@ -634,6 +653,49 @@ void main() {
         final second = start(_Gateway({}));
         check(unread(second, room('dock', 7))).isFalse();
         check(unread(second, room('dock', 8))).isTrue();
+      });
+    });
+
+    test('comes by itself while the rooms are on screen, with the app in '
+        'front', () {
+      fakeAsync((async) {
+        final lifecycle = FakeAppLifecycle();
+        var reads = 0;
+        final container = ProviderContainer(
+          overrides: [
+            appLifecycleProvider.overrideWithValue(lifecycle),
+            hermesRoomsProvider.overrideWith((ref) async {
+              reads++;
+              return [room('dock', reads)];
+            }),
+          ],
+        );
+        int after(Duration time) {
+          final before = reads;
+          async.elapse(time);
+          return reads - before;
+        }
+
+        final screen = container.listen(hermesRoomsOnScreenProvider, (_, _) {});
+        check(because: 'no rooms are asked for', after(kHermesRoomListInterval))
+            .equals(0);
+        container.listen(hermesRoomsProvider, (_, _) {});
+        check(after(kHermesRoomListInterval * 2)).equals(2);
+
+        lifecycle.emit(AppLifecyclePhase.paused);
+        check(because: 'in the background', after(kHermesRoomListInterval * 3))
+            .equals(0);
+        lifecycle.emit(AppLifecyclePhase.resumed);
+        check(because: 'at once in front', after(Duration.zero)).equals(1);
+
+        screen.close();
+        async.flushMicrotasks();
+        check(because: 'not on screen', after(kHermesRoomListInterval * 3))
+            .equals(0);
+        container.listen(hermesRoomsOnScreenProvider, (_, _) {});
+        check(because: 'on screen again', after(Duration.zero)).equals(1);
+        container.dispose();
+        async.flushMicrotasks();
       });
     });
 

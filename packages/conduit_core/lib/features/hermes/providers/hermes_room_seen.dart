@@ -124,6 +124,8 @@ class HermesRoomSeen extends Notifier<Map<String, int>> {
       state = back;
       // A read meanwhile is kept, and saved as any read is.
       if (waiting || kept) _writeSoon();
+      // No room had news: no mark is lost.
+      if (before.isEmpty) return;
       throw const HermesRoomMarksNotKept();
     }
   }
