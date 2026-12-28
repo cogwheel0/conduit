@@ -33,6 +33,7 @@ import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
     show
         LibreChatProbeFound,
+        LibreChatProbeNeedsHttps,
         LibreChatProbeNotLibreChat,
         LibreChatProbeUnreachable,
         probeLibreChatServer;
@@ -97,6 +98,9 @@ final class LibreChatService {
 
   /// The https address each http one led to when it was probed last.
   final Map<String, String> _sentOn = {};
+
+  /// The http address each https one was offered for, at another port.
+  final Map<String, String> _offered = {};
 
   /// Two-step sign-ins waiting for their code, by flow id.
   final Map<String, _TwoFactorFlow> _flows = {};
@@ -171,6 +175,12 @@ final class LibreChatService {
             ],
           ),
         );
+      case LibreChatProbeNeedsHttps(:final address):
+        _offered[address] = baseUrl;
+        return LibreChatProbeResult(
+          outcome: LibreChatProbeOutcome.needsHttps,
+          httpsAddress: address,
+        );
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         return LibreChatProbeResult(
           outcome: looksLikeOpenWebUi
@@ -198,12 +208,12 @@ final class LibreChatService {
   /// address led to it, else [asked] itself.
   Future<LibreChatServer> _asSaved(LibreChatServer asked) async {
     final registry = await _registry();
-    final before = _sentOn.entries
-        .where((sent) => sent.value == asked.baseUrl)
-        .map((sent) => registry.savedServerAt(sent.key))
-        .nonNulls
-        .firstOrNull;
-    return registry.asSaved(before?.atHttps() ?? asked);
+    final before = [
+      for (final sent in _sentOn.entries)
+        if (sent.value == asked.baseUrl) sent.key,
+      ?_offered[asked.baseUrl],
+    ].map(registry.savedServerAt).nonNulls.firstOrNull;
+    return registry.asSaved(before?.at(asked.baseUrl) ?? asked);
   }
 
   Future<LibreChatRegistry> _registry() =>
@@ -297,7 +307,7 @@ final class LibreChatService {
           );
       }
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -357,10 +367,10 @@ final class LibreChatService {
             flowId: request.flowId,
           );
         case LibreChatTwoFactorFailure.rejected:
-          return _failure(error, StackTrace.current);
+          return _failure(error, StackTrace.current, at: target);
       }
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -456,7 +466,7 @@ final class LibreChatService {
         outcome: LibreChatSignInOutcome.ssoUnfinished,
       );
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -531,16 +541,26 @@ final class LibreChatService {
   /// phone's form shows it, or a plain failure. A request refused for a
   /// server set to Always use Tailscale fails the call instead, so the
   /// window says why (`net.tailscaleNotConnected`, `routing: always`).
-  LibreChatSignInResult _failure(Object error, StackTrace stackTrace) {
+  LibreChatSignInResult _failure(
+    Object error,
+    StackTrace stackTrace, {
+    _Target? at,
+  }) {
     if (alwaysRefusalIn(error) case final refused?) throw refused;
+    if (error case LibreChatSignInNeedsHttps(:final address)) {
+      if (at != null) _offered[address] = at.server.baseUrl;
+      return LibreChatSignInResult(
+        outcome: LibreChatSignInOutcome.needsHttps,
+        serverMessage: _container
+            .read(coreStringsProvider)
+            .signInHttpsNeeded(address),
+        httpsAddress: address,
+      );
+    }
     if (error is LibreChatApiException) {
       return LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.rejected,
-        serverMessage: switch (error) {
-          LibreChatSignInNeedsHttps(:final address) =>
-            _container.read(coreStringsProvider).signInHttpsNeeded(address),
-          _ => libreChatRefusalText(error),
-        },
+        serverMessage: libreChatRefusalText(error),
       );
     }
     DebugLogger.error(

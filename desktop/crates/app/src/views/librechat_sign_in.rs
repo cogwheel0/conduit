@@ -302,6 +302,10 @@ impl LibreChatSignInView {
                                 let first = s.first_field();
                                 forms::focus_invalid(&first, window, cx);
                             }
+                            LibreChatProbeOutcome::NeedsHttps => {
+                                let address = found.https_address.unwrap_or_default();
+                                s.error = Some(l10n.sign_in_https_needed(&address));
+                            }
                             other => s.error = Some(probe_error(other, &l10n)),
                         },
                         Err(e) => {
@@ -588,7 +592,7 @@ impl LibreChatSignInView {
                 self.flow_id = None;
                 self.error = Some(l10n.sign_in_two_step_verification_required());
             }
-            O::Rejected => {
+            O::Rejected | O::NeedsHttps => {
                 self.error = Some(
                     result
                         .server_message

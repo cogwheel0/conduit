@@ -179,6 +179,9 @@ class LibreChatSignInController extends ChangeNotifier {
         this.server = server;
         this.info = info;
         step = LibreChatSignInStep.methods;
+      case LibreChatProbeNeedsHttps(:final address):
+        httpsAddress = address;
+        issue = LibreChatSignInIssue.needsHttps;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         issue = looksLikeOpenWebUi
             ? LibreChatSignInIssue.isOpenWebUi

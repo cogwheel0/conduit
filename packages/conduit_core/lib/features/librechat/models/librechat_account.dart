@@ -262,6 +262,17 @@ final class LibreChatRegistry {
   LibreChatAccount? byId(String id) =>
       accounts.where((account) => account.id == id).firstOrNull;
 
+  /// The account of [userId] on the server at [baseUrl]. One whose server moved
+  /// to that address keeps the id it had ([LibreChatAccount.idFor]).
+  LibreChatAccount? of(String userId, String baseUrl) =>
+      byId(LibreChatAccount.idFor(baseUrl, userId)) ??
+      accounts
+          .where(
+            (account) =>
+                account.userId == userId && account.server.baseUrl == baseUrl,
+          )
+          .firstOrNull;
+
   /// The server at [baseUrl] with the settings its saved accounts reach it
   /// by, those that cannot be read last; null when no account is on it.
   LibreChatServer? savedServerAt(String baseUrl) => [

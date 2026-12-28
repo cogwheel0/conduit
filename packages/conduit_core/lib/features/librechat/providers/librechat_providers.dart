@@ -464,8 +464,8 @@ final libreChatDatabaseManagerProvider = Provider<DatabaseManager>((ref) {
 
 /// The signed-in LibreChat account's local database, or null.
 ///
-/// An account id is derived from its server and user, so an account's file
-/// can only ever hold that user's chats; the session's user was checked
+/// An account id is derived from its user and the server's address at the first
+/// sign-in, so an account's file can only ever hold that user's chats; the session's user was checked
 /// against the account before it was signed in.
 ///
 /// Switching A -> B -> A quickly can ask for A while its first connection is
@@ -540,8 +540,10 @@ final class LibreChatAccounts {
     final clears = store.clears;
     final registry = await _ref.read(libreChatRegistryProvider.future);
     requireCurrent();
-    final id = LibreChatAccount.idFor(server.baseUrl, session.user.id);
-    final existing = registry.byId(id);
+    final existing =
+        registry.of(session.user.id, server.baseUrl) ??
+        await _movingTo(server, session.user.id, registry);
+    requireCurrent();
     final account =
         (existing?.copyWith(server: server).withUser(session.user) ??
                 LibreChatAccount.forUser(server, session.user))
@@ -590,6 +592,38 @@ final class LibreChatAccounts {
     }
     return _ref.read(libreChatRegistryProvider).value?.byId(account.id) ??
         account;
+  }
+
+  /// The account of [userId], who just signed in at [server], that is saved at
+  /// an http address of the same host which sends a sign-in on to [server] now.
+  /// Saved with [server], it moves there with its id, and so with its chats,
+  /// drafts and what waits; that one write is the whole move. Null when there is
+  /// none: then the sign-in is a new account's.
+  Future<LibreChatAccount?> _movingTo(
+    LibreChatServer server,
+    String userId,
+    LibreChatRegistry registry,
+  ) async {
+    final to = Uri.parse(server.baseUrl);
+    if (!to.isScheme('https')) return null;
+    for (final account in registry.accounts) {
+      final from = Uri.parse(account.server.baseUrl);
+      if (account.userId != userId ||
+          !from.isScheme('http') ||
+          from.host != to.host) {
+        continue;
+      }
+      final asking = LibreChatAuthService(
+        account.server,
+        adapter: _ref.read(libreChatHttpAdapterProvider),
+      );
+      try {
+        if (await asking.httpsOfSignIn() == server.baseUrl) return account;
+      } finally {
+        asking.close();
+      }
+    }
+    return null;
   }
 
   void _scopeEnded(String scope) {

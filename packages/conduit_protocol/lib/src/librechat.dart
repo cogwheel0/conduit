@@ -27,6 +27,11 @@ enum LibreChatProbeOutcome {
 
   /// The address is not one a server can be reached at.
   invalidAddress,
+
+  /// The http address leads to [LibreChatProbeResult.httpsAddress], at another
+  /// port, where a LibreChat server answers. Asked for that address, the check
+  /// goes on there.
+  needsHttps,
 }
 
 /// A single sign-on button the server's sign-in page offers.
@@ -98,6 +103,9 @@ abstract class LibreChatProbeResult with _$LibreChatProbeResult {
 
     /// Set when [outcome] is [LibreChatProbeOutcome.found].
     LibreChatServerDto? server,
+
+    /// Set when [outcome] is [LibreChatProbeOutcome.needsHttps].
+    String? httpsAddress,
   }) = _LibreChatProbeResult;
 
   factory LibreChatProbeResult.fromJson(Map<String, dynamic> json) =>
@@ -292,6 +300,11 @@ enum LibreChatSignInOutcome {
 
   /// Something else failed, such as saving the session.
   failed,
+
+  /// Nothing was sent: the server's http address leads to
+  /// [LibreChatSignInResult.httpsAddress], where a password or a code can be
+  /// used. [LibreChatSignInResult.serverMessage] says so.
+  needsHttps,
 }
 
 /// Reply to the sign-in steps.
@@ -312,6 +325,9 @@ abstract class LibreChatSignInResult with _$LibreChatSignInResult {
 
     /// The accounts after the step.
     AccountList? accounts,
+
+    /// For [LibreChatSignInOutcome.needsHttps].
+    String? httpsAddress,
   }) = _LibreChatSignInResult;
 
   factory LibreChatSignInResult.fromJson(Map<String, dynamic> json) =>
