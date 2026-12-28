@@ -950,6 +950,38 @@ class DatabaseManager {
     return (chats: chats, notes: notes);
   }
 
+  /// The ids of the notes in every server's database, and those servers. Read
+  /// as [storedFileNames] is; throws where one can't be.
+  Future<({Set<String> serverIds, Set<String> noteIds})> storedNotes() async {
+    final files = await serverDatabaseFileNames();
+    return (
+      serverIds: files.map(_serverIdOf).toSet(),
+      noteIds: {
+        for (final fileName in files)
+          ...await _readAsItIs(
+            fileName,
+            open: (database) async => [
+              for (final row
+                  in await database.customSelect('SELECT id FROM notes').get())
+                row.read<String>('id'),
+            ],
+            closed: (reader) async => [
+              if (await _holds(reader, 'notes'))
+                for (final row in await reader.runSelect(
+                  'SELECT id FROM notes',
+                  const [],
+                ))
+                  row['id']! as String,
+            ],
+          ),
+      },
+    );
+  }
+
+  static String _serverIdOf(String fileName) => utf8.decode(
+    base64Url.decode(base64Url.normalize(fileName.substring('server_'.length))),
+  );
+
   static String _neverSentIn(String table) =>
       "SELECT 1 FROM $table WHERE deleted = 0 AND id LIKE 'local:%' LIMIT 1";
 

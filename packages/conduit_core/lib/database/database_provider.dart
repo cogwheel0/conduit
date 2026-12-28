@@ -19,6 +19,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart'
+    show noteAudioUploadStoreProvider;
 
 part 'database_provider.g.dart';
 
@@ -182,19 +184,36 @@ Future<void> _finishPendingAccountDatabaseWipe(DatabaseManager manager) async {
 
 typedef OpenWebUiDatabasePurge = Future<void> Function(String serverId);
 
-/// Testable deletion boundary used by account-session isolation.
+/// Testable deletion boundary used by account-session isolation: an account's
+/// database and the recordings that wait for its notes, each whatever becomes of
+/// the other.
 final openWebUiDatabasePurgeProvider = Provider<OpenWebUiDatabasePurge>((ref) {
   final manager = ref.watch(databaseManagerProvider);
-  return manager.deleteFor;
+  final recordings = ref.watch(noteAudioUploadStoreProvider);
+  return (serverId) async {
+    try {
+      await recordings?.removeAll(serverId: serverId);
+    } finally {
+      await manager.deleteFor(serverId);
+    }
+  };
 });
 
 typedef OpenWebUiDatabaseSweep = Future<void> Function();
 
-/// Testable boundary deleting every Open WebUI account's database, used by
+/// Testable boundary deleting every Open WebUI account's database and the
+/// recordings that wait for its notes, each whatever becomes of the other, used by
 /// the full-data sign-out.
 final openWebUiDatabaseSweepProvider = Provider<OpenWebUiDatabaseSweep>((ref) {
   final manager = ref.watch(databaseManagerProvider);
-  return manager.deleteAllServerDatabases;
+  final recordings = ref.watch(noteAudioUploadStoreProvider);
+  return () async {
+    try {
+      await recordings?.removeAll();
+    } finally {
+      await manager.deleteAllServerDatabases();
+    }
+  };
 });
 
 /// The account database files now on disk, for a sign-out that could not
